@@ -1,7 +1,7 @@
 import 'package:collection/collection.dart' show MapEquality;
 import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
-import 'package:riverpod/riverpod.dart' show AsyncValue;
+import 'package:riverpod/riverpod.dart' show AsyncValue, ProviderContainer;
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
@@ -116,6 +116,22 @@ Future<bool> _isUser(
   } finally {
     api.dispose();
   }
+}
+
+/// Whether the session in use as this is called still is, when the result is:
+/// what a window opened for one account brings back, however late, is never
+/// used with another's.
+bool Function() sessionStillInUse(ProviderContainer container) {
+  ({String? account, String? token}) read() => (
+    account: container.read(activeServerProvider).value?.id,
+    token: container.read(authStateManagerProvider).value?.token,
+  );
+  final asked = read();
+  return () {
+    final now = read();
+    return now.account == asked.account &&
+        sameOpenWebUiSession(now.token, asked.token);
+  };
 }
 
 /// A renewal whose captured session is not the renewed account's own user

@@ -7,6 +7,8 @@ import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/native_chat_page.dart'
+    show nativeChatPageChosenProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
@@ -339,6 +341,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Proxy page'), findsOneWidget);
   }, variant: phones);
+
+  testWidgets('asked for while a proxy page is open, the notice comes as that '
+      'page is left', (tester) async {
+    final container = await openChat(tester);
+    openProxyRenewal(
+      NavigationService.context!,
+      _server,
+      onFinished: (_, _) {},
+    );
+    await tester.pumpAndSettle();
+    await answered(tester, container, byProxy: true);
+    expect(find.text(_notice), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text(_notice), findsOneWidget);
+    await noticeGoes(tester);
+  }, variant: phones);
+
+  testWidgets('signed in there after another account was taken into use, '
+      'nothing is renewed', (tester) async {
+    final container = await openChat(tester);
+    await answered(tester, container, byProxy: true);
+    signInToProxyAgain(NavigationService.context!);
+    await tester.pumpAndSettle();
+    container.read(_active.notifier).use(_other);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    // Begun, it would fail here and say so.
+    expect(
+      find.text("Couldn't connect. Double-check the address and try again."),
+      findsNothing,
+    );
+  });
+
+  test('said in Flutter only where its chat page is the one shown', () {
+    for (final native in [false, true]) {
+      final container = ProviderContainer(
+        overrides: [
+          nativeChatPageChosenProvider.overrideWithValue(native),
+          proxySignInShownInPlaceProvider.overrideWith(
+            proxySignInShownByFlutter,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(container.read(proxySignInShownInPlaceProvider), !native);
+    }
+  });
 
   testWidgets('the notice goes once the proxy lets the app through', (
     tester,

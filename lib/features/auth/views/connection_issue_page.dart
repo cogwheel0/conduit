@@ -165,14 +165,15 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
       openProxyRenewal(
         context,
         activeServer,
-        onFinished: (result) =>
-            unawaited(_renewProxy(activeServer, l10n, result)),
+        onFinished: (result, inUse) =>
+            unawaited(_renewProxy(activeServer, l10n, result, inUse)),
       );
 
   Future<void> _renewProxy(
     ServerConfig activeServer,
     AppLocalizations l10n,
     ProxyAuthResult? result,
+    bool Function() inUse,
   ) async {
     if (!mounted) return;
     setState(() {
@@ -184,6 +185,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
       activeServer,
       result,
       l10n,
+      inUse: inUse,
       stillWanted: () => mounted,
     );
     if (!mounted) return;

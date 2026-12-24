@@ -480,6 +480,18 @@ void main() {
 
       final shown = container.read(chatMessagesProvider);
       expect(shown.map((m) => m.content), stays ? ['Stars'] : isEmpty);
+
+      // As its settings changed: the open chat still carries what it was
+      // opened with.
+      final open = container.read(activeConversationProvider)!;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(open.copyWith(title: 'Changed'));
+      await _settle();
+      expect(
+        container.read(chatMessagesProvider).map((m) => m.content),
+        stays ? ['Stars'] : isEmpty,
+      );
       expect(shown.where((m) => m.isStreaming), isEmpty);
     });
   }

@@ -20,6 +20,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../platform/native_chat_page.dart'
+    show nativeChatPageChosenProvider;
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../views/proxy_auth_page.dart';
@@ -30,6 +32,12 @@ const _otherBackends = {
   kHermesTransport,
   kLibreChatTransport,
 };
+
+/// Whether what [proxySignInNoticeProvider] shows can be seen. The native chat
+/// page lies over it and has nothing of its own yet: there the connection issue
+/// page keeps the way to renew.
+bool proxySignInShownByFlutter(Ref ref) =>
+    !ref.watch(nativeChatPageChosenProvider);
 
 /// The answers asked for that wait in the outbox of the account in use, by the
 /// newest: a message for a new chat waits there for its chat, and fails
@@ -66,8 +74,9 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
         NavigationService.currentRoute == Routes.splash) {
       return;
     }
-    due = false;
+    // Once that page is left.
     if (ref.read(proxySignInForRouteEditingProvider)) return;
+    due = false;
     close();
     final l10n = AppLocalizations.of(context)!;
     shown = AdaptiveSnackBar.show(
@@ -143,10 +152,16 @@ void signInToProxyAgain(BuildContext context) {
   openProxyRenewal(
     context,
     server,
-    onFinished: (result) async {
+    onFinished: (result, inUse) async {
       // Left without signing in: still asked for, and nothing went wrong.
       if (result == null) return;
-      final failure = await renewProxySignIn(container, server, result, l10n);
+      final failure = await renewProxySignIn(
+        container,
+        server,
+        result,
+        l10n,
+        inUse: inUse,
+      );
       if (failure == null || !context.mounted) return;
       AdaptiveSnackBar.show(
         context,
@@ -158,16 +173,19 @@ void signInToProxyAgain(BuildContext context) {
 }
 
 /// Opens the sign-in of the proxy in front of [server], unless one is open
-/// already. [onFinished] is told once, however the page is left.
+/// already. [onFinished] is told once, however the page is left, with whether
+/// the session it was opened for is still in use.
 void openProxyRenewal(
   BuildContext context,
   ServerConfig server, {
-  required void Function(ProxyAuthResult? result) onFinished,
+  required void Function(ProxyAuthResult? result, bool Function() inUse)
+  onFinished,
 }) {
   final container = ProviderScope.containerOf(context, listen: false);
   if (container.read(proxySignInForRouteEditingProvider)) return;
   final open = container.read(proxySignInForRouteEditingProvider.notifier)
     ..begin();
+  final inUse = sessionStillInUse(container);
   // Opened, not awaited: a router refresh leaves a push's future
   // unanswered, and the renewal with it. The page answers here instead.
   unawaited(
@@ -177,7 +195,7 @@ void openProxyRenewal(
         serverConfig: server,
         onFinished: (result) {
           open.end();
-          onFinished(result);
+          onFinished(result, inUse);
         },
       ),
     ),
@@ -186,14 +204,17 @@ void openProxyRenewal(
 
 /// Stores the cookies [result] brought in place, so an expired proxy session
 /// is renewed without signing out of Conduit (issues #690, #698). Returns why
-/// it failed, null when it did not.
+/// it failed, null when it did not, or when the session it was for is no longer
+/// [inUse].
 Future<String?> renewProxySignIn(
   ProviderContainer container,
   ServerConfig server,
   ProxyAuthResult? result,
   AppLocalizations l10n, {
+  required bool Function() inUse,
   bool Function()? stillWanted,
 }) async {
+  if (!inUse()) return null;
   final cookies = result?.cookies ?? const <String, String>{};
   if (result == null ||
       !result.success ||
@@ -206,6 +227,7 @@ Future<String?> renewProxySignIn(
       activeServer: server,
       capture: ProxyAuthCapture(cookies: cookies, token: result.jwtToken),
       stillWanted: stillWanted,
+      canCommit: inUse,
     );
     return null;
   } catch (error) {

@@ -17,7 +17,11 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     // Between two clients there is none: the account is the last one's still.
     final now = (user: read.user, account: read.account ?? before.account);
     _activeOpenWebUiOwner = now;
-    if (now.user == null || now != before || !isTemporaryChat(conversation?.id)) return const [];
+    if (now.user == null || now != before) return const [];
+    // The open chat is still the one it was: a change to its settings is
+    // none to its messages.
+    _openWebUiContextChangedSinceConversation = false;
+    if (!isTemporaryChat(conversation?.id)) return const [];
     return [
       for (final message in _messages)
         message.isStreaming ? message.copyWith(isStreaming: false) : message,

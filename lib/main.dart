@@ -146,7 +146,7 @@ import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
 import 'features/auth/services/proxy_sign_in_again.dart'
-    show proxySignInNoticeProvider;
+    show proxySignInNoticeProvider, proxySignInShownByFlutter;
 
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart'
     show proxySignInShownInPlaceProvider;
@@ -426,7 +426,7 @@ void main() {
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
-          proxySignInShownInPlaceProvider.overrideWithValue(true),
+          proxySignInShownInPlaceProvider.overrideWith(proxySignInShownByFlutter),
           flushSchedulerProvider.overrideWithValue(
             const FlutterFlushScheduler(),
           ),
