@@ -1529,7 +1529,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         _pendingQuery = null;
       }
     }
-    if (l10n != null && _listShown) await _applyList(l10n);
+    if (_l10n case final l10n? when _listShown) await _applyList(l10n);
   }
 
   Future<void> _loadMore() async {
@@ -1543,7 +1543,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     } finally {
       _loadingMore = false;
     }
-    if (l10n != null && _listShown) await _applyList(l10n);
+    if (_l10n case final l10n? when _listShown) await _applyList(l10n);
   }
 
   /// A change made from a task's row on the list, for the account the list
