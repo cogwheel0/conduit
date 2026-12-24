@@ -861,6 +861,7 @@ class TerminalService {
       return TerminalFileReadResult(
         fileName: file.fileName,
         contentType: 'text/plain',
+        path: filePath,
         text: decoded['content']?.toString() ?? '',
       );
     } on DioException catch (error) {
@@ -869,6 +870,7 @@ class TerminalService {
         return TerminalFileReadResult(
           fileName: p.basename(filePath),
           contentType: 'application/octet-stream',
+          path: filePath,
         );
       }
       if (status != 415) rethrow;
@@ -889,10 +891,16 @@ class TerminalService {
   ) async {
     // As a listing or a tool names it, not as typed: a space at either end
     // is part of the name.
-    final filePath = _terminalPathOf(path);
-    if (filePath.startsWith(RegExp('/|[A-Za-z]:/'))) return filePath;
+    if (path.startsWith(RegExp(r'/|[A-Za-z]:[/\\]'))) {
+      return _terminalPathOf(path);
+    }
     final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
-    return cwd == null ? filePath : _terminalPathOf('$cwd/$path');
+    // A leading `\` is the drive's root on Windows, and else a part of the
+    // name: only the session's folder tells which.
+    if (cwd == null || path.startsWith('\\') && !cwd.startsWith('/')) {
+      return _terminalPathOf(path);
+    }
+    return _terminalPathOf('$cwd/$path');
   }
 
   /// What `/files/[route]` has at [filePath], without its bytes when no viewer
@@ -942,6 +950,7 @@ class TerminalService {
     return TerminalFileReadResult(
       fileName: p.basename(filePath),
       contentType: contentType,
+      path: filePath,
       bytes: bytes?.takeBytes(),
     );
   }

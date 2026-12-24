@@ -303,11 +303,16 @@ class TerminalFileReadResult {
   const TerminalFileReadResult({
     required this.fileName,
     required this.contentType,
+    this.path,
     this.text,
     this.bytes,
   });
 
   final String fileName;
+
+  /// The file that was read, also where a relative path was asked for: what
+  /// that names changes with the session's folder.
+  final String? path;
   final String contentType;
   final String? text;
   final Uint8List? bytes;
