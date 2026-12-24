@@ -285,7 +285,16 @@ final class ProtocolServices {
       turns: turns,
       sharesAppContainer: shared,
     );
-    _models = ModelsService(container, events: events);
+    final temporaryChat = (
+      read: turns.readTemporary,
+      change: turns.inTemporary,
+    );
+    _models = ModelsService(
+      container,
+      events: events,
+      temporary: temporaryChat,
+      scopeOf: turns.scopeOf,
+    );
     _composer = ComposerService(container, readChat: turns.readChat);
     _prompts = PromptsService(container);
     _direct = DirectService(container);
@@ -362,7 +371,7 @@ final class ProtocolServices {
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),
       openChat: turns.openChat,
-      temporary: (read: turns.readTemporary, change: turns.inTemporary),
+      temporary: temporaryChat,
     );
     chats.chatSettings = chatSettings;
     _valves = ValvesService(container);
