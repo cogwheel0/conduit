@@ -80,3 +80,21 @@ final class _Companion {
   /// turn runs on.
   _Ended? end;
 }
+
+extension _FailedSend on TurnsService {
+  /// What a send that failed with [error] tells the window.
+  String _describe(Object error) => switch (error) {
+    ChatCompletionHttpException() => chatErrorContentForException(error),
+    LibreChatApiException(:final message) =>
+      withoutSecrets(
+        message,
+        _container.read(libreChatApiServiceProvider)?.sentSecrets ?? const [],
+      ) ??
+          'The LibreChat server refused the message.',
+    _ when tailscaleAlwaysRefusalMessage(error) != null =>
+      tailscaleAlwaysRefusalMessage(error)!,
+    RpcError(:final debugMessage?) => debugMessage,
+    StateError(:final message) => message,
+    _ => '$error',
+  };
+}

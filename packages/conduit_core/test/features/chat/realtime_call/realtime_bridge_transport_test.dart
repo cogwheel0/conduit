@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/realtime_call/bridge_commands.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -186,6 +187,7 @@ void main() {
 
       await check(ready).throws<RealtimeBridgeException>();
       check(await transport.closed).equals('Call permission denied');
+      check(transport.endKind).equals(ChatVoiceModeError.message);
       check(socket.closed).isTrue();
     });
 
@@ -269,6 +271,7 @@ void main() {
       check(await transport.closed)
           .isNotNull()
           .not((it) => it.contains('secret'));
+      check(transport.endKind).equals(ChatVoiceModeError.callRefused);
     });
 
     test('passes only call events, and answers pings itself', () async {
@@ -353,6 +356,7 @@ void main() {
 
       check(await transport.closed)
           .equals('The voice provider rejected a request.');
+      check(transport.endKind).equals(ChatVoiceModeError.callCutOff);
     });
   });
 }

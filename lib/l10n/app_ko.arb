@@ -5550,6 +5550,8 @@
   "answerErrorHermesTooOld": "이 Hermes는 너무 오래되어 지원하지 않습니다. Hermes를 업데이트한 후 다시 시도하세요.",
   "answerErrorHermesSavedMessage": "Hermes가 메시지를 저장했으며 다시 작동하면 실행합니다. 다시 보내지 마세요.",
   "answerErrorUnknown": "이 답변에 문제가 발생했습니다. 다시 시도하세요.",
+  "answerErrorCallCutOff": "통화가 끊겼습니다. 계속하려면 새 통화를 시작하세요.",
+  "answerErrorCallRefused": "음성 서비스가 통화를 받아들이지 않았습니다. 설정에서 모델과 음성을 확인하세요.",
   "answerErrorServerSays": "{name}의 메시지: “{words}”",
   "labsTitle": "실험실",
   "labsArchivedChats": "네이티브 보관된 채팅",

@@ -5778,6 +5778,8 @@
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",
   "answerErrorUnknown": "Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.",
+  "answerErrorCallCutOff": "Der Anruf wurde unterbrochen. Starte einen neuen, um weiterzumachen.",
+  "answerErrorCallRefused": "Der Sprachdienst hat den Anruf nicht angenommen. Prüfe Modell und Stimme in den Einstellungen.",
   "answerErrorServerSays": "{name} meldet: „{words}“",
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",

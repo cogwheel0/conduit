@@ -5778,6 +5778,8 @@
   "answerErrorHermesTooOld": "此 Hermes 版本過舊，不支援此操作。請更新 Hermes，然後再試一次。",
   "answerErrorHermesSavedMessage": "Hermes 已儲存您的訊息，恢復後會執行。請勿再次傳送。",
   "answerErrorUnknown": "此回答發生問題。請再試一次。",
+  "answerErrorCallCutOff": "通話已中斷。若要繼續，請開始新的通話。",
+  "answerErrorCallRefused": "語音服務未接受通話。請在設定中檢查其模型和語音。",
   "answerErrorServerSays": "{name} 表示：「{words}」",
   "labsTitle": "實驗室",
   "labsArchivedChats": "原生已存檔聊天",

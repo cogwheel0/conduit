@@ -66,6 +66,8 @@ final class _Transport implements RealtimeBridgeTransport {
   }
 
   @override
+  ChatVoiceModeError endKind = ChatVoiceModeError.callCutOff;
+  @override
   Future<String?> get closed => _closed.future;
 
   @override
@@ -1394,7 +1396,7 @@ void main() {
     await _settle();
 
     check(engine.state.phase).equals(RealtimeCallPhase.ended);
-    check(engine.state.error).equals('Call session expired. Start a new call.');
+    check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
   });
 
   test('every end waits for the one ending', () async {

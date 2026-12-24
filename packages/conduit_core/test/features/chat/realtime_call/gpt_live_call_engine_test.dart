@@ -678,7 +678,7 @@ void main() {
     await _settle();
 
     check(engine.state.phase).equals(RealtimeCallPhase.ended);
-    check(engine.state.error).isNotNull().contains('time limit');
+    check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
   });
 
   test('a session that never starts fails the call', () {

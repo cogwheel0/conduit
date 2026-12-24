@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'bridge_call_host.dart';
@@ -187,16 +188,19 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (_state.held) _hush();
     } on TimeoutException {
       if (_ended) return;
-      await _fail('Voice connection timed out.');
-      throw const RealtimeBridgeException('Voice connection timed out.');
+      await _fail('Voice connection timed out.', ChatVoiceModeError.timeout);
+      throw const RealtimeBridgeException(
+        'Voice connection timed out.',
+        kind: ChatVoiceModeError.timeout,
+      );
     } on Object catch (error) {
       // An ending call's own teardown is not a failure to start.
       if (_ended) return;
       final message = error is StateError
           ? error.message
           : 'Could not start the voice call.';
-      await _fail(message);
-      throw RealtimeBridgeException(message);
+      await _fail(message, ChatVoiceModeError.other);
+      throw RealtimeBridgeException(message, kind: ChatVoiceModeError.other);
     }
   }
 
@@ -600,9 +604,12 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     }
   }
 
-  Future<void> _fail(String message) {
+  Future<void> _fail(
+    String message, [
+    ChatVoiceModeError kind = ChatVoiceModeError.callCutOff,
+  ]) {
     if (_ended) return Future.value();
-    _update(_state.copyWith(error: message));
+    _update(_state.copyWith(error: message, errorKind: kind));
     return end();
   }
 

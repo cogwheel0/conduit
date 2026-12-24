@@ -512,6 +512,8 @@ final class CallsService {
         ChatVoiceModeError.onDeviceSttFailed ||
         ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
+        ChatVoiceModeError.callCutOff => CallErrorKind.callCutOff,
+        ChatVoiceModeError.callRefused => CallErrorKind.callRefused,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,
       };
