@@ -18,8 +18,10 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -1167,6 +1169,44 @@ void main() {
       check(summaries).isEmpty();
     });
 
+    test('offers Move for a chat its server does not have yet', () async {
+      await seedServerChat('local:moth', updatedAt: 200, folderId: 'f1');
+      final container = makeContainer();
+
+      final chat = (await container.read(
+        folderConversationSummariesProvider('f1').future,
+      )).single;
+
+      check(isUnsentChat(chat)).isTrue();
+    });
+
+    for (final (label, answers) in [('online', true), ('offline', false)]) {
+      test('a folder shared with this account, $label, '
+          '${answers ? 'holds its own chats beside the others\'' : 'is an error, not half a list'}',
+          () async {
+        await seedServerChat('local:mine', updatedAt: 200, folderId: 'f1');
+        // Moved out or deleted on another device, which no sync brought yet.
+        await seedServerChat('gone', updatedAt: 300, folderId: 'f1');
+        final container = makeContainer(
+          extraOverrides: [
+            foldersProvider.overrideWith(_SharedFolder.new),
+            apiServiceProvider.overrideWithValue(_SharedFolderApi(answers)),
+          ],
+        );
+        await container.read(foldersProvider.future);
+
+        final listing = folderConversationSummariesProvider('f1');
+        container.listen(listing, (_, _) {});
+        await waitFor(() => !container.read(listing).isLoading);
+        final read = container.read(listing);
+        if (answers) {
+          check(idsOf(read.requireValue)).deepEquals(['local:mine', 'theirs']);
+        } else {
+          check(read.hasError).isTrue();
+        }
+      });
+    }
+
     test('refreshConversationsCache bumps the refresh tick', () async {
       await seedServerChat('chat-a', updatedAt: 200, folderId: 'f1');
       final container = makeContainer();
@@ -1188,6 +1228,29 @@ void main() {
       check(idsOf(after)).deepEquals(['chat-b', 'chat-a']);
     });
   });
+}
+
+class _SharedFolder extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [
+    Folder(id: 'f1', name: 'Field notes', shared: true),
+  ];
+}
+
+class _SharedFolderApi extends Fake implements ApiService {
+  _SharedFolderApi(this.answers);
+
+  final bool answers;
+
+  @override
+  Future<List<Map<String, dynamic>>> getSharedFolderChats(
+    String folderId, {
+    int maxPages = 100,
+  }) async => answers
+      ? [
+          {'id': 'theirs', 'title': 'Terns', 'updated_at': 1, 'created_at': 1},
+        ]
+      : throw StateError('offline');
 }
 
 Conversation _conversation(

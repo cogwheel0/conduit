@@ -6,6 +6,8 @@ import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show AnswerState;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show ChatSettingsUnread;
@@ -146,6 +148,34 @@ void main() {
         ChatsChanged.fromJson(e.payload).chatId,
   ];
 
+  test('a chat read as its request changes says one thing of its answer: it '
+      'waits, with Cancel, or it is being written', () async {
+    final seq = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await settle();
+    for (final (change, waits) in [
+      (() => db.outboxDao.markOfflineDeferred(seq, nextAttemptAt: 0), true),
+      (
+        () => db.outboxDao.claimNextRunnable(
+          nowEpochSeconds: 1 << 40,
+          busyChatIds: const <String>{},
+        ),
+        false,
+      ),
+    ]) {
+      // Read at once, before this service hears of the change.
+      await change();
+      final (queued: shown, :states) = await queued.forChat('c1');
+      expect(shown.containsKey('a1'), waits);
+      expect(states, {'a1': waits ? AnswerState.waiting : AnswerState.written});
+    }
+  });
+
   test(
     'an answer held up by its chat\'s update shows queued until it goes out',
     () async {
@@ -159,13 +189,13 @@ void main() {
       );
       await settle();
       // Not tried yet: nothing shows, as a send normally goes out at once.
-      expect(await queued.forChat('c1'), isEmpty);
+      expect((await queued.forChat('c1')).queued, isEmpty);
       expect(queued.isQueued('c1', 'a1'), isFalse);
 
       // The chat's update could not go out: the server is out of reach.
       await db.outboxDao.markOfflineDeferred(update, nextAttemptAt: 0);
       await settle();
-      expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
         'a1': const QueuedCompletionDto(offline: true),
       });
       expect(queued.isQueued('c1', 'a1'), isTrue);
@@ -195,7 +225,7 @@ void main() {
     await container.read(activeServerProvider.future);
     // The answer waits, saying [reason] or none.
     Future<void> waits([String? reason]) async => expect(
-      await queued.forChat('c1'),
+      (await queued.forChat('c1')).queued,
       {'a1': QueuedCompletionDto(offline: true, alwaysRefused: reason)},
     );
     final completion = await enqueue(
@@ -208,7 +238,7 @@ void main() {
     await namedAfter(
       () => db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0),
     );
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
     });
 
@@ -244,7 +274,7 @@ void main() {
         ),
       ),
     );
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
 
@@ -281,20 +311,20 @@ void main() {
       nextAttemptAt: 0,
     );
     await settle();
-    expect(await queued.forChat('c1'), isEmpty);
+    expect((await queued.forChat('c1')).queued, isEmpty);
 
     // The connection goes: the outbox tries nothing more until it is back,
     // so the update waits for it, and the answer behind it shows waiting
     // (the phone's rule).
     container.read(_online.notifier).set(false);
     await settle();
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true, error: 'connection error'),
     });
     expect(queued.isQueued('c1', 'a1'), isTrue);
     await db.outboxDao.markOfflineDeferred(update, nextAttemptAt: 0);
     await settle();
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
     expect(queued.isQueued('c1', 'a1'), isTrue);
@@ -321,12 +351,12 @@ void main() {
       error: unread,
       nextAttemptAt: 0,
     );
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(errorType: 'settingsUnread'),
     });
     // Without a connection that is what it waits for.
     container.read(_online.notifier).set(false);
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
     container.read(_online.notifier).set(true);
@@ -335,10 +365,10 @@ void main() {
       nowEpochSeconds: 1,
       busyChatIds: const <String>{},
     );
-    expect(await queued.forChat('c1'), isEmpty);
+    expect((await queued.forChat('c1')).queued, isEmpty);
 
     await db.outboxDao.markParked(seq, error: unread);
-    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+    expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(
         failed: true,
         errorType: 'settingsUnread',
@@ -404,7 +434,7 @@ void main() {
       );
       await settle();
 
-      final shown = await queued.forChat('c1');
+      final shown = (await queued.forChat('c1')).queued;
       expect(shown['a1']?.failed, isTrue);
       expect(shown['a1']?.reasoningEffortRejected, offered);
     });

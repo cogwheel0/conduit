@@ -178,7 +178,8 @@
         title: strings.renameChat, placeholder: strings.enterChatName, text: chat.title,
         confirm: strings.save
       ) { [weak target] title in
-        guard let target, title != chat.title else { return }
+        // The name it has, confirmed, is a choice: the core tells.
+        guard let target else { return }
         Task { await target.rename(chat.id, to: title) }
       }
     }
@@ -233,6 +234,7 @@
       case .markUnread: strings.failedToMarkChatUnread
       case .duplicate: strings.libreChatCopyFailed
       case .duplicateWhileAnswering: strings.chatBranchWaitForResponse
+      case .duplicateWhileWaiting: strings.chatBranchWaitForSend
       case .move: strings.failedToMoveChat
       case .createFolder: strings.failedToCreateFolder
       case .renameFolder: strings.failedToRenameFolder

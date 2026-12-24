@@ -129,11 +129,9 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
     setState(() => _ready = true);
   }
 
-  static Future<bool> _clearWebSession() async {
-    final cookiesCleared = await WebViewCookieHelper.clearCookies();
-    final websiteDataCleared = await WebViewCookieHelper.clearWebsiteData();
-    return cookiesCleared && websiteDataCleared;
-  }
+  /// What an account signed out of left there is settled with it.
+  static Future<bool> _clearWebSession() =>
+      WebViewCookieHelper.wipeSignInStore();
 
   Future<NavigationActionPolicy?> _onNavigation(
     InAppWebViewController controller,

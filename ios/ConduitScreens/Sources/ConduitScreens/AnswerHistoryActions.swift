@@ -164,6 +164,7 @@ public final class AnswerHistoryActions {
   private static func forkRefusal(_ reason: String?, openWebUi: Bool, strings: ConduitStrings) -> String {
     switch reason {
     case "responseRunning", "forkConflict": strings.chatBranchWaitForResponse
+    case "responseWaiting": strings.chatBranchWaitForSend
     case "unavailable": strings.chatBranchUnavailable
     case "messageNotFound", "notAnAlternative": strings.chatBranchMessageMissing
     case "offline": strings.chatForkOffline

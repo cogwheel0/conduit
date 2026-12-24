@@ -30,6 +30,7 @@ import 'package:conduit_core/sync/chat_merger.dart'
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/refused_answers.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 const int _sqliteVariableBatchSize = 900;
@@ -256,6 +257,8 @@ class PushSync {
         );
       }
       final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
+      // Also when it joined an update queued before edits were named.
+      final renamed = edit.flags.contains('titleEdit');
       if (edit.folder &&
           !folderGone &&
           chat.folderId != null &&
@@ -287,7 +290,10 @@ class PushSync {
         chatId,
         onTaken: () => _db.chatsDao.notePushLanded(chatId),
       );
-      var rows = chatRowsFromDb(chat, messages).withoutMessages(heldAnswers);
+      var rows = chatRowsFromDb(
+        chat,
+        messages,
+      ).withoutMessages(heldAnswers).withRefusedAnswersWaiting();
       // The answers this device finished itself, stopped or cut off.
       final settled = {
         for (final message in rows.messages)
@@ -303,12 +309,9 @@ class PushSync {
 
       Map<String, dynamic> updateBlob() {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
+        if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
-          if (edit.title) {
-            blob['title'] = chat.title;
-          } else {
-            blob.remove('title');
-          }
+          if (!edit.title) blob.remove('title');
           if (!edit.params) blob.remove('params');
           if (!edit.models) blob.remove('models');
         }
@@ -330,6 +333,7 @@ class PushSync {
       // below: a copy read before this is older than them, even should a
       // pin or a move fail and leave the push to run again.
       _db.chatsDao.notePushLanded(chatId);
+      if (renamed) _db.chatsDao.noteTitleWritten(chatId, chat.title);
 
       // Open WebUI keeps its own copy of an answer it holds as not done,
       // whatever an update sends: one its server stopped in the middle of
@@ -694,7 +698,7 @@ class PushSync {
         messages.add(await _settledOver(message, copy, rows.messages));
       }
     }
-    return _withRows(rows, messages).withoutMessages(absent);
+    return rows.withMessages(messages).withoutMessages(absent);
   }
 
   /// [rows] for the update that follows a stop the server took, built on the
@@ -751,7 +755,7 @@ class PushSync {
         messages.add(await _caughtUp(message, copy, rows.messages));
       }
     }
-    return _withRows(rows, messages).withoutMessages(absent);
+    return rows.withMessages(messages).withoutMessages(absent);
   }
 
   /// [local], an answer this device finished, as it goes over [server]
@@ -775,24 +779,9 @@ class PushSync {
     return finished;
   }
 
-  /// [rows] with [messages] in place of its own.
-  static ChatRows _withRows(ChatRows rows, List<MessageRowData> messages) =>
-      ChatRows(
-        chat: rows.chat,
-        messages: messages,
-        unmappableMessages: rows.unmappableMessages,
-        unmappableMessageOrder: rows.unmappableMessageOrder,
-        blobHadTitle: rows.blobHadTitle,
-        blobTitleValue: rows.blobTitleValue,
-        blobHadHistory: rows.blobHadHistory,
-        historyHadMessages: rows.historyHadMessages,
-        historyHadCurrentId: rows.historyHadCurrentId,
-        historyExtra: rows.historyExtra,
-      );
-
   /// [rows] as the server is sent them: without the marks this device keeps
   /// on the answers it settled, or took from the server's copy.
-  static ChatRows _forServer(ChatRows rows) => _withRows(rows, [
+  static ChatRows _forServer(ChatRows rows) => rows.withMessages([
     for (final message in rows.messages)
       _isSettledHere(message) || _isTakenFromServer(message)
           ? _withoutMark(

@@ -75,6 +75,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../services/fake_engine_io_server.dart';
+import '../../../support/seed_turns.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
 import '../../../support/read_tap.dart';
@@ -1383,15 +1384,7 @@ Future<void> _seedChat(
           createdAt: 1,
           updatedAt: 1,
           bodySynced: const Value(true),
-          blobMeta: withHistory
-              ? Value(
-                  jsonEncode(<String, dynamic>{
-                    'blobHadHistory': true,
-                    'historyHadMessages': true,
-                    'historyHadCurrentId': true,
-                  }),
-                )
-              : const Value.absent(),
+          blobMeta: Value.absentIfNull(withHistory ? kStoredHistory : null),
           rawExtra: storedParams == null
               ? const Value.absent()
               : Value(jsonEncode(<String, dynamic>{'params': storedParams})),
@@ -2721,7 +2714,8 @@ void main() {
       'one sent after it', () async {
     const chatId = 'chained-chat';
     const assistantId = 'first-answer';
-    await _seedChat(db, chatId, assistantId: assistantId);
+    await _seedChat(db, chatId, withHistory: true);
+    await seedFollowedAnswer(db, chatId, assistantId);
     final api = _GatedCompletionApi(Completer<void>()..complete());
     final messages = <ChatMessage>[
       _user('first-question', 'Sow the basil?'),
@@ -6812,6 +6806,20 @@ void main() {
           check(api.tagged).deepEquals([('server-chat', 'Travel')]);
         });
 
+        test('keeps a name given here the server has not heard of', () async {
+          final api = _VoiceMetadataApi();
+          final engine = _RemappingSyncEngine(db, api, remapOnDrain: false);
+          final app = opened(api, engine: engine);
+          await say(app);
+          final id = app.read(activeConversationProvider)!.id;
+          await renameOpenWebUiConversation(app, id, 'My trip');
+          await engine.landCreation();
+          await made;
+
+          check(api.requests).not((it) => it.containsKey('title'));
+          check(api.renamed).isEmpty();
+        });
+
         test('waits for a rename still reaching the server', () async {
           final api = _VoiceMetadataApi();
           final container = opened(api);
@@ -10663,6 +10671,9 @@ void main() {
         'request, and no answer shows as streaming again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       api.holdSettings = Completer<void>();
 
       final running = runnerFor(container)
@@ -10691,6 +10702,9 @@ void main() {
         'its op sends no request, and no answer streams again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       final wire = _HeldCompletionAdapter();
       api.sendOverWire(wire);
       // Taken as the answers' send is registered, right before the check

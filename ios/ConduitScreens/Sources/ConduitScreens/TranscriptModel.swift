@@ -1265,7 +1265,8 @@ public final class TranscriptModel {
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
-    let chatStreaming = answering
+    // One still to come keeps the chat's earlier answers as they are.
+    let chatStreaming = answering || stored.contains { $0.queued != nil }
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -1335,17 +1336,6 @@ public final class TranscriptModel {
     onRows?()
   }
 
-  /// The core's `isChatStreamingProvider`: one of the replies after the
-  /// last question still streams; or an answer streams here.
-  static func answering(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
-    if live.values.contains(where: { !$0.ended }) { return true }
-    for message in stored.reversed() {
-      guard message.role == "assistant" else { return false }
-      if message.streaming { return true }
-    }
-    return false
-  }
-
   private func name(_ model: String?, _ modelName: String?) -> String? {
     TranscriptRules.answerName(model: model, modelName: modelName, models: models, botTitle: botTitle)
   }
@@ -1390,7 +1380,7 @@ public final class TranscriptModel {
         case .block(let block):
           switch block.kind {
           case .status: counts.statuses += block.statuses?.count ?? 0
-          case .files: counts.files += block.drawnFiles.count
+          case .files: counts.files += block.files?.count ?? 0
           case .error: counts.error = true
           case .codeExecution: counts.code += 1
           case .embeds: counts.embeds += 1
@@ -1441,7 +1431,7 @@ public final class TranscriptModel {
         content: answer == nil ? shown?.content ?? "" : "",
         hasStreamedContent: !streamedText.isEmpty,
         visibleStatuses: blocks.filter { $0.kind == .status }.reduce(0) { $0 + ($1.statuses?.count ?? 0) },
-        files: blocks.filter { $0.kind == .files }.reduce(0) { $0 + $1.drawnFiles.count },
+        files: blocks.filter { $0.kind == .files }.reduce(0) { $0 + ($1.files?.count ?? 0) },
         codeExecutions: blocks.filter { $0.kind == .codeExecution }.count)
       {
         parts.append(.thinking)
@@ -1487,7 +1477,7 @@ public final class TranscriptModel {
       case .text, .alert: .markdown(block.markdown ?? "")
       case .reasoning, .toolCalls, .details, .codeInterpreter, .codeExecution, .status, .error, .compaction:
         .block(block)
-      case .files: block.drawnFiles.isEmpty ? nil : .block(block)
+      case .files: (block.files ?? []).isEmpty ? nil : .block(block)
       case .changedFiles: (block.changedFiles ?? []).isEmpty ? nil : .block(block)
       case .embeds: (block.embeds ?? []).isEmpty ? nil : .block(block)
       // In the row, not among its parts; a kind this build does not know

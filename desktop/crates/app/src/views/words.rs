@@ -183,6 +183,24 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     }
 }
 
+/// Whether the daemon refused a connection's form because the connection is
+/// not saved any more as the form was filled.
+pub fn changed_elsewhere(error: &RpcError) -> bool {
+    error
+        .args
+        .get("reason")
+        .is_some_and(|r| r == "changedElsewhere")
+}
+
+/// Why a saved connection's Test or Save failed.
+pub fn connection_error(error: &RpcError, l10n: &L10n) -> String {
+    if changed_elsewhere(error) {
+        l10n.direct_connection_save_conflict()
+    } else {
+        connect_error(error, l10n)
+    }
+}
+
 /// Whether a failed connect was the credentials' fault (a refused key),
 /// not the address's: the form puts focus on the key then.
 pub fn is_unauthorized(error: &RpcError) -> bool {

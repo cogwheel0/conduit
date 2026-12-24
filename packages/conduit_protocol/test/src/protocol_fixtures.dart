@@ -692,6 +692,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     tags: <String>['work'],
     certificatePem: '-----BEGIN CERTIFICATE-----',
     certificateLabel: 'client.pem',
+    filledWith: DirectConnectionSummary(
+      id: 'azure',
+      name: 'Azure',
+      kind: DirectKind.openai,
+      baseUrl: 'https://example.openai.azure.com/openai',
+    ),
   ),
   'directTestResult': const DirectTestResult(reachable: true, modelCount: 12),
   'directRef': const DirectRef(id: 'ollama'),
@@ -2166,6 +2172,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       HermesAccessHeaderEdit(name: 'X-Gate', savedName: 'X-Old-Gate'),
     ],
     memoryKey: 'demo-memory',
+    filledWith: HermesConnectionDto(
+      id: 'c1',
+      name: 'Home',
+      accessHeaderNames: <String>['X-Old-Gate'],
+    ),
   ),
   'hermesAccessHeaderEdit': const HermesAccessHeaderEdit(
     name: 'X-Gate',

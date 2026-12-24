@@ -12,6 +12,7 @@ import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
+import 'outbox_completion_answers.dart' show kindsLetPast;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -400,7 +401,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// True when no still-live (pending|inFlight) OR parked (failed) op with a
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
   /// must block a dependent op (a requestCompletion behind a parked createChat,
-  /// say; §7.2), but for one nothing after it needs ([parkedOpHoldsUpLaterOps]).
+  /// say; §7.2), but for one of the [kindsLetPast]. [requeueParked] re-arms it.
   Future<bool> _isChatHead(OutboxOp op) async {
     final live = [OutboxStatus.pending, OutboxStatus.inFlight];
     final predecessor =
@@ -415,7 +416,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                     (_failedPredecessorsBlock(op)
                         ? t.status.isIn(live) |
                               (t.status.equals(OutboxStatus.failed) &
-                                  t.kind.isNotValue('deleteMessages'))
+                                  t.kind.isNotIn(kindsLetPast(op.kind)))
                         : t.status.isIn(live)),
               )
               ..limit(1))
@@ -842,35 +843,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// The live ops (pending, in flight or parked; seq ASC) of every chat
-  /// that has a queued request-completion, or of [chatId] alone. A chat's
-  /// ops run in order, so what holds an answer's request up can be an
-  /// earlier op of its chat, its create or update: the queued-completion
-  /// display (`queuedCompletionDisplaysOf`) reads them together.
-  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) {
+  /// that has a request-completion, or of [chatId] alone. A chat's ops run in
+  /// order, so what holds an answer's request up can be an earlier op of its
+  /// chat, its create or update: `answerStates` reads them together.
+  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) =>
+      _chatQueues(chatId).watch();
+
+  /// The live ops of [chatId] now, as [watchChatQueuesWithCompletions] gives
+  /// them.
+  Future<List<OutboxOp>> chatQueueWithCompletions(String chatId) =>
+      _chatQueues(chatId).get();
+
+  Selectable<OutboxOp> _chatQueues(String? chatId) {
     final withCompletion = selectOnly(outboxOps)
       ..addColumns([outboxOps.chatId])
+      ..where(outboxOps.kind.equals(OutboxKind.requestCompletion.name));
+    return select(outboxOps)
       ..where(
-        outboxOps.kind.equals(OutboxKind.requestCompletion.name) &
-            outboxOps.status.isIn(const [
+        (t) =>
+            t.status.isIn(const [
               OutboxStatus.pending,
+              OutboxStatus.inFlight,
               OutboxStatus.failed,
-            ]),
-      );
-    return (select(outboxOps)
-          ..where(
-            (t) =>
-                t.status.isIn(const [
-                  OutboxStatus.pending,
-                  OutboxStatus.inFlight,
-                  OutboxStatus.failed,
-                ]) &
-                t.chatId.isInQuery(withCompletion) &
-                (chatId == null
-                    ? const Constant<bool>(true)
-                    : t.chatId.equals(chatId)),
-          )
-          ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-        .watch();
+            ]) &
+            t.chatId.isInQuery(withCompletion) &
+            (chatId == null
+                ? const Constant<bool>(true)
+                : t.chatId.equals(chatId)),
+      )
+      ..orderBy([(t) => OrderingTerm.asc(t.seq)]);
   }
 
   /// Queued request-completion ops in every chat (pending|failed, seq ASC):
