@@ -24,6 +24,7 @@ import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:meta/meta.dart';
@@ -846,6 +847,15 @@ class PullSync {
     ];
   }
 
+  /// Reads chat [chatId] when it was joined with no copy of the server's read
+  /// since, to merge what other devices did in it. A read that fails is left
+  /// to the next pull.
+  Future<void> readIfUnread(String chatId) async {
+    final chat = await _db.chatsDao.getChat(chatId);
+    if (chat == null || chat.serverUpdatedAt != null) return;
+    await pullChat(chatId).then((_) {}, onError: (Object _) {});
+  }
+
   /// Full `ChatResponse` fetch; null on 404. Adapter seam.
   Future<Map<String, dynamic>?> fetchChatRaw(String id) async {
     final taskVersion = _db.chatsDao.taskEventVersion(id);
@@ -1137,34 +1147,16 @@ class PullSync {
         ? resp['share_id'] as String
         : null;
 
-    // §7.3 createChat crash-heal: if this server chat is the materialization of
-    // a local createChat that crashed between server-create and remap-commit,
-    // its content hash matches a still-pending createChat op carrying a DIFFERENT
-    // (local:) chat id. Complete the remap (folding the local row into this
-    // server id) and drop the op instead of inserting a duplicate row that would
-    // then be re-POSTed on the next drain.
-    if (await _tryHealCreate(
+    // §7.3: this may be the chat a creation here made, whose reply was lost or
+    // is still on its way. Then the chat here takes its id, and the copy is
+    // merged into it below as into any other, rather than stored beside it.
+    await _tryHealCreate(
       rows: rows,
       serverId: id,
       serverCreatedAt: createdAt,
       serverUpdatedAt: updatedAt,
       hasPendingCreateHashes: hasPendingCreateHashes,
-    )) {
-      await _db.chatsDao.refreshServerEnvelope(
-        id,
-        meta: meta,
-        readAt: readAt,
-        shareId: shareId,
-      );
-      _db.chatsDao.clearPendingServerTasks(id);
-      final here = {
-        for (final message in await _db.messagesDao.getForChat(id)) message.id,
-      };
-      if (rows.messages.every((message) => here.contains(message.id))) {
-        return (mustPush: false, staleRead: false, deletedHere: false);
-      }
-      // It went on elsewhere meanwhile: what is new there is merged below.
-    }
+    );
 
     // §7.4 three-way merge runs inside ONE drift transaction in the DAO
     // (REQ §10.1); the dirty read + decision + write are atomic under the chat
@@ -1243,12 +1235,10 @@ class PullSync {
     return _db.messagesDao.upsertLocalEcho(answerAt(copy, place));
   }
 
-  /// Attempts the §7.3 content-hash crash-heal. Returns true when it ran the
-  /// remap (caller must NOT then upsert a separate row). No-op (false) when no
-  /// remapper is wired, the server id already matches the op's chat id (the row
-  /// is already at the server id), or no pending createChat op fingerprint
-  /// matches this server blob.
-  Future<bool> _tryHealCreate({
+  /// Joins the chat here whose creation made [rows], if one waits
+  /// ([isSentChat]), and ends that creation. Not one the drainer has: that one
+  /// joins with the server's reply.
+  Future<void> _tryHealCreate({
     required ChatRows rows,
     required String serverId,
     required int serverCreatedAt,
@@ -1257,42 +1247,29 @@ class PullSync {
   }) async {
     final remapper = _remapper;
     // Every empty chat reads the same: it names no create.
-    if (remapper == null || rows.messages.isEmpty) return false;
-
-    final hasPendingCreate =
-        hasPendingCreateHashes ??
-        await _db.outboxDao.hasPendingCreateContentHashes();
-    if (!hasPendingCreate) return false;
-
-    final local = await unsentChatWith(
-      _db,
-      rows.messages.take(100).map((message) => message.id),
-    );
-    final create = local == null
-        ? null
-        : await _db.outboxDao.liveCreateForChat(local.chat.id);
-    // With no chat here, the copy as it is may still name an orphaned op.
-    final hash =
-        create != null && isSentChat(rows, create: create, local: local!)
-        ? create.contentHash!
-        : createChatContentHash(rows);
-    final op = await _db.outboxDao.claimPendingCreateForHash(hash);
-    if (op == null) return false;
-    final localId = op.chatId;
-    if (localId == null) {
-      await _db.outboxDao.markDeferred(
-        op.seq,
-        error: 'malformed create crash-heal op',
-        nextAttemptAt: 0,
-      );
-      return false;
+    if (remapper == null || rows.messages.isEmpty) return;
+    if (!(hasPendingCreateHashes ??
+        await _db.outboxDao.hasPendingCreateContentHashes())) {
+      return;
     }
+    OutboxOp? claimed;
+    for (final create in await _db.outboxDao.waitingCreations()) {
+      final local = await chatOfCreation(_db, create);
+      if (isSentChat(rows, create, local: local) &&
+          await _db.outboxDao.claimWaiting(create.seq)) {
+        claimed = create;
+        break;
+      }
+    }
+    if (claimed == null) return;
+    final op = claimed;
+    final localId = op.chatId!;
     if (localId == serverId) {
       // The op was already repointed to this server id by a prior heal/remap.
       // The server chat exists, so satisfy the create and let the normal upsert
       // refresh the row.
       await _db.outboxDao.markDone(op.seq);
-      return false;
+      return;
     }
 
     DebugLogger.log(
@@ -1300,40 +1277,22 @@ class PullSync {
       scope: 'sync/pull',
       data: {'from': localId, 'to': serverId, 'seq': op.seq},
     );
-    var healed = false;
     try {
       // We already hold the SERVER id lock (this merge runs under it). The
       // create op was claimed before this LOCAL lock, so a drain worker cannot
       // concurrently claim it and enter pushCreateChat with the opposite lock
       // order.
       await _locks.runExclusive(localId, () async {
-        // A delete that held the lock made the create another one: this copy
-        // still has what was deleted.
-        final claimed = await _db.outboxDao.opBySeq(op.seq);
-        if (claimed != null && claimed.contentHash != hash) {
-          await _db.outboxDao.markDeferred(
-            op.seq,
-            error: 'create changed before its heal',
-            nextAttemptAt: 0,
-          );
-          return;
-        }
-        final result = await remapper.remapChat(
+        await remapper.remapChat(
           localId: localId,
           serverId: serverId,
           serverCreatedAt: serverCreatedAt,
-          serverUpdatedAt: local == null
-              ? serverUpdatedAt
-              : joinedAt(rows, serverUpdatedAt, local: local),
+          serverUpdatedAt: serverUpdatedAt,
+          isReply: false,
         );
-        if (result == ChatRemapResult.sourceMissing) {
-          // The fingerprint matched an orphaned create op, but absence of the
-          // local row is not proof that it became this server chat. Drop the
-          // stale create and let the caller normally upsert the fetched B row.
-          await _db.outboxDao.markDone(op.seq);
-          return;
-        }
-        healed = true;
+        // With no chat here any more there is nothing to join, and nothing to
+        // create either: the op is done all the same.
+        //
         // The remap repointed the claimed createChat op's chat_id to the server
         // id (§7.3). The chat now exists server-side, so the create is
         // satisfied: drop the op so the drainer never re-POSTs it.
@@ -1354,7 +1313,6 @@ class PullSync {
       );
       Error.throwWithStackTrace(error, stackTrace);
     }
-    return healed;
   }
 
   _ChangedItem? _parseListItem(Map<String, dynamic> item) {

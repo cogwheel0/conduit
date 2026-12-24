@@ -120,8 +120,6 @@ extension UnsentChatDeletes on ChatsDao {
     )..where((t) => t.seq.equals(create.seq))).write(
       OutboxOpsCompanion(
         contentHash: Value(hash),
-        // What it sent before still has the deleted messages: not this chat.
-        payload: const Value('{}'),
         attempts: const Value(0),
         lastError: const Value(null),
         nextAttemptAt: const Value(null),

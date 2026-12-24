@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -57,7 +58,7 @@ void main() {
             'role': 'user',
             'content': 'And egrets?',
           },
-          false,
+          true,
         ),
         (
           'other words in it',
@@ -65,7 +66,7 @@ void main() {
               (((chat['history'] as Map)['messages'] as Map).values.first
                       as Map)['content'] =
                   'Other words',
-          false,
+          true,
         ),
       ]) {
     test('a new chat here and the server\'s, with $what, are '
@@ -128,8 +129,63 @@ void main() {
       check(here).unorderedEquals([if (!isTheSame) localId, 'srv-made']);
       check(await db.outboxDao.pendingForChat(localId)).length
           .equals(isTheSame ? 0 : 1);
+      check({
+        for (final row in await db.messagesDao.getForChat('srv-made'))
+          row.id: row.content,
+      }).deepEquals({
+        for (final message
+            in ((made['history'] as Map)['messages'] as Map).values)
+          message['id']: message['content'],
+      });
     });
   }
+
+  test('a creation whose chat is gone here ends with the chat the server made '
+      'of it, and joins nothing', () async {
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    const localId = 'local:gone';
+    final blob = {
+      'title': 'Herons',
+      'history': {
+        'messages': {
+          'q1': {'id': 'q1', 'role': 'user', 'content': 'Any herons?'},
+        },
+        'currentId': 'q1',
+      },
+    };
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: localId,
+      blob: blob,
+      title: 'Herons',
+      createdAt: 100,
+      updatedAt: 200,
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    final create = (await db.outboxDao.pendingForChat(localId)).single;
+    await db.outboxDao.noteCreationSent(create.seq, (
+      messages: {'q1': sentMessageHash(rows.messages.single.payload)},
+      after: 0,
+    ));
+    await (db.delete(db.chats)..where((t) => t.id.equals(localId))).go();
+    final made = server.createChat(blob)['id'] as String;
+
+    await PullSync(
+      client: client,
+      db: db,
+      locks: locks,
+      remapper: remapper,
+    ).run();
+
+    check((await db.select(db.chats).get()).single.id).equals(made);
+    check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
+    check(await db.outboxDao.pendingForChat(localId)).isEmpty();
+  });
 
   test(
     'a create that waited through an update of the app is still known',

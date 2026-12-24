@@ -5,11 +5,14 @@ import 'package:drift/drift.dart';
 
 import 'outbox_dao.dart';
 
-/// What a chat's creation sent: the ids of its messages, made on this device,
-/// and when. The chat here may change afterwards; this does not.
-typedef SentCreation = ({Set<String> messageIds, int at});
+/// What a chat's creation sent: its messages, by the ids made on this device,
+/// each with the hash of what it said ([sentMessageHash]). [after] is the
+/// newest date of the server's that a pull had seen then: the chat it made is
+/// no older, by the server's own clock.
+typedef SentCreation = ({Map<String, String> messages, int after});
 
-/// `sent` in a createChat op's payload, written just before its request.
+/// `sent` in a createChat op's payload, written just before its request and
+/// kept until the chat has the server's id, whatever changes here meanwhile.
 SentCreation? sentCreationOf(OutboxOp op) {
   final Object? payload;
   try {
@@ -18,9 +21,11 @@ SentCreation? sentCreationOf(OutboxOp op) {
     return null;
   }
   return switch (payload) {
-    {'sent': {'messages': final List ids, 'at': final int at}} => (
-      messageIds: ids.whereType<String>().toSet(),
-      at: at,
+    {'sent': {'messages': final Map messages, 'after': final int after}} => (
+      messages: {
+        for (final MapEntry(:key, :value) in messages.entries) '$key': '$value',
+      },
+      after: after,
     ),
     _ => null,
   };
@@ -38,12 +43,30 @@ extension OutboxSentCreations on OutboxDao {
         OutboxOpsCompanion(
           payload: Value(
             jsonEncode({
-              'sent': {
-                'messages': [...sent.messageIds],
-                'at': sent.at,
-              },
+              'sent': {'messages': sent.messages, 'after': sent.after},
             }),
           ),
         ),
       );
+
+  /// The createChat ops waiting for a try.
+  Future<List<OutboxOp>> waitingCreations() =>
+      (select(outboxOps)
+            ..where(
+              (t) =>
+                  t.kind.equals(OutboxKind.createChat.name) &
+                  t.status.equals(OutboxStatus.pending),
+            )
+            ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
+          .get();
+
+  /// Takes waiting op [seq] from the drainer. False when it has it already.
+  Future<bool> claimWaiting(int seq) async =>
+      await (update(outboxOps)..where(
+            (t) => t.seq.equals(seq) & t.status.equals(OutboxStatus.pending),
+          ))
+          .write(
+            const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+          ) >
+      0;
 }

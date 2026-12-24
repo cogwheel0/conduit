@@ -5,7 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import '../database/daos/outbox_completion_answers.dart';
 import '../database/daos/outbox_dao.dart';
+import '../database/daos/outbox_sent_creates.dart';
 import '../database/mappers/chat_blob_mapper.dart';
 import '../database/mappers/conversation_assembler.dart';
 
@@ -54,71 +56,24 @@ enum ChatRemapResult { rewritten, alreadyCommitted, sourceMissing }
 /// canonical JSON of `ChatBlobMapper.rowsToBlob`, map keys sorted recursively,
 /// without the top-level `timestamp` and `id`, which a creation or its remap
 /// rewrites. Waiting ops of earlier versions hold it, so it must not change.
-///
-/// A server's copy has fields of the server's own and never gives the same:
-/// for that one there is [createChatContentHashAsSent].
-String createChatContentHash(ChatRows rows) =>
-    _contentHash(ChatBlobMapper.rowsToBlob(rows));
-
-/// The [createChatContentHash] of [server], a server's copy of a chat, counting
-/// only what the app sends: a field that [local], the chat as it is here, has
-/// not got is the server's own (since Open WebUI 0.12.4 each message's author)
-/// and is left out, at any depth. A message [local] has not got still counts,
-/// and so does the mark of a clone or a fork, which keep the message ids.
-String createChatContentHashAsSent(ChatRows server, {required ChatRows local}) {
-  final theirs = ChatBlobMapper.rowsToBlob(server);
-  final ours = ChatBlobMapper.rowsToBlob(local);
-  final sent = _sentPart(theirs, ours) as Map<String, dynamic>;
-  if (theirs[kCloneOfKey] case final original?) sent[kCloneOfKey] = original;
-  if ((theirs['history'], sent['history'])
-      case ({'messages': final Map all}, final Map<String, dynamic> history)
-      when history['messages'] is Map) {
-    history['messages'] = {...all, ...history['messages'] as Map};
-  }
-  return _contentHash(sent);
+/// A server's copy has fields of the server's own and never gives the same.
+String createChatContentHash(ChatRows rows) {
+  final stable = Map<String, dynamic>.of(ChatBlobMapper.rowsToBlob(rows))
+    ..remove('timestamp')
+    ..remove('id');
+  return _hash(stable);
 }
+
+/// Fingerprint of a message as its creation sends it, without its children:
+/// one more reply does not change what a message says.
+String sentMessageHash(Map<String, dynamic> payload) =>
+    _hash({...payload}..remove('childrenIds'));
 
 /// What Open WebUI marks a clone or a fork of a chat with: the chat's id.
 const kCloneOfKey = 'originalChatId';
 
-/// The chat still to be created on the server that holds one of [messageIds].
-Future<ChatRows?> unsentChatWith(
-  AppDatabase db,
-  Iterable<String> messageIds,
-) async {
-  final held =
-      await (db.select(db.messages)
-            ..where(
-              // A range, for the index: every chat id that begins `local:`.
-              (t) =>
-                  t.chatId.isBiggerOrEqualValue('local:') &
-                  t.chatId.isSmallerThanValue('local;') &
-                  t.id.isIn(messageIds),
-            )
-            ..limit(1))
-          .getSingleOrNull();
-  final chat = held == null ? null : await db.chatsDao.getChat(held.chatId);
-  if (chat == null) return null;
-  return chatRowsFromDb(chat, await db.messagesDao.getForChat(chat.id));
-}
-
-Object? _sentPart(Object? theirs, Object? ours) => switch ((theirs, ours)) {
-  (final Map theirs, final Map ours) => <String, dynamic>{
-    for (final MapEntry(:key, :value) in theirs.entries)
-      if (ours.containsKey(key)) '$key': _sentPart(value, ours[key]),
-  },
-  (final List theirs, final List ours) when theirs.length == ours.length => [
-    for (final (index, value) in theirs.indexed) _sentPart(value, ours[index]),
-  ],
-  _ => theirs,
-};
-
-String _contentHash(Map<String, dynamic> blob) {
-  final stable = Map<String, dynamic>.of(blob)
-    ..remove('timestamp')
-    ..remove('id');
-  return sha256.convert(utf8.encode(_canonicalJson(stable))).toString();
-}
+String _hash(Object? value) =>
+    sha256.convert(utf8.encode(_canonicalJson(value))).toString();
 
 /// Deterministic JSON: object keys sorted ascending, recursively.
 String _canonicalJson(Object? value) {
@@ -185,11 +140,20 @@ class IdRemapper {
   Future<void> dispose() => _events.close();
 
   /// Rewrites chat [localId] to [serverId] in one transaction (§7.3).
+  ///
+  /// The rows here stay as they are, with their links, branch and title, and a
+  /// copy of the chat that a pull stored meanwhile gives way to them. What
+  /// other devices did is the next read's to merge, so the chat has no merge
+  /// base (`serverUpdatedAt`) unless [isReply]: the server's own answer to the
+  /// creation, at [serverUpdatedAt], with no copy stored since. Otherwise the
+  /// chat was found, and what changed here since it was sent is kept as still
+  /// to send: the messages that say something else now, and the deletes.
   Future<ChatRemapResult> remapChat({
     required String localId,
     required String serverId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
+    bool isReply = true,
   }) async {
     if (localId == serverId) {
       // Idempotent no-op: a prior crash-heal already adopted the server id.
@@ -216,16 +180,20 @@ class IdRemapper {
         );
       }
 
-      ChatRow? replaced;
-      var onlyThere = const <MessageRow>[];
-      var endsThere = false;
+      final create = await _db.outboxDao.liveCreateForChat(localId);
+      final localMessages = await _messagesForChat(localId);
+      final sent = create == null
+          ? null
+          : sentCreationOf(create)?.messages ??
+                _sentBefore(create, local, localMessages);
+      final localIds = {for (final message in localMessages) message.id};
+      var unsentThere = const <MessageRow>[];
+      var envelope = local;
       final serverRow = await _getChat(serverId);
+      final asSent = isReply && serverRow == null;
       if (serverRow != null) {
-        // Crash-heal collision: a pull already inserted the server chat.
-        // Keep exactly one row at serverId, preferring the side that carries
-        // the messages (BINDING simplest-correct rule §7.3 step 1).
         final serverMessages = await _messagesForChat(serverId);
-        final disposableEnvelopeStub =
+        final stub =
             serverMessages.isEmpty &&
             !serverRow.bodySynced &&
             !serverRow.dirty &&
@@ -234,94 +202,52 @@ class IdRemapper {
             !await _hasAnyOutboxForChat(serverId) &&
             await _db.syncMetaDao.getChatRemapTarget(serverId) == null &&
             !await _db.syncMetaDao.hasChatRemapTargetForServer(serverId);
-        final localMessages = await _messagesForChat(localId);
-        final localRows = chatRowsFromDb(local, localMessages);
-        final serverRows = chatRowsFromDb(serverRow, serverMessages);
-        final same =
-            createChatContentHash(localRows) ==
-            createChatContentHashAsSent(serverRows, local: localRows);
-        // The same chat, gone on here since the server made it, or elsewhere:
-        // the rows here win, and what only the other copy has is kept, its
-        // messages, its pin and the like.
-        final ids = {for (final message in localMessages) message.id};
-        if (!same &&
-            serverMessages.any((message) => ids.contains(message.id)) &&
-            serverRows.chat.rawExtra[kCloneOfKey] ==
-                localRows.chat.rawExtra[kCloneOfKey] &&
-            !serverRow.dirty &&
-            !serverRow.deleted &&
-            !serverMessages.any((message) => message.dirty) &&
-            !await _hasAnyOutboxForChat(serverId)) {
-          replaced = serverRow;
-          onlyThere = [
-            for (final message in serverMessages)
-              if (!ids.contains(message.id)) message,
-          ];
-          // Unless something was added here too.
-          endsThere =
-              onlyThere.length + ids.length == serverMessages.length;
-          await _deleteMessagesForChat(serverId);
-        }
-        if (disposableEnvelopeStub || replaced != null) {
-          // Server row is a bodiless stub; prefer the local rows. Drop the
-          // stub, then fall through to the INSERT-copy/rename below. Replacing
-          // this row also invalidates every older source relation that targeted
-          // its identity; otherwise those sources could redirect into the new
-          // chat after an ABA-style server-id reuse.
-          await _db.syncMetaDao.deleteChatRemapTarget(serverId);
-          await _db.syncMetaDao.deleteChatRemapTargetsForServer(serverId);
-          await _deleteChatRow(serverId);
-        } else {
-          if (serverRow.deleted) {
-            throw StateError(
-              'Cannot remap a local chat onto a deleted destination: '
-              '$localId -> $serverId',
-            );
-          }
-          if (!same) {
-            throw StateError(
-              'Chat remap destination contains a different conversation: '
-              '$localId -> $serverId',
-            );
-          }
-          // Server row already has the body (the authoritative copy). Discard
-          // the local duplicate: repoint its ops, drop its messages + row.
-          // _deleteMessagesForChat is a DIRECT delete on `messages`, so trigger
-          // #2 already purges the local msg FTS rows; the subsequent
-          // _deleteChatRow fires trigger #7 (purges the local title row). No
-          // surviving local FTS rows remain to repoint, so the FTS remap is a
-          // safe no-op on this branch.
-          // The queued update sends what the row says: it says what was
-          // changed here.
-          // An update queued before edits were named says of none: nothing
-          // could be changed in such a chat then.
-          final edits = (await _db.outboxDao.pendingChatEdits(localId)).flags;
-          await _db.chatsDao.updateEnvelopeWithOutbox(
-            serverId,
-            title: Value.absentIfNull(edits.contains('titleEdit') ? local.title : null),
-            folderId: edits.contains('folderEdit')
-                ? Value(local.folderId)
-                : const Value.absent(),
-            pinned: Value.absentIfNull(edits.contains('pinEdit') ? local.pinned : null),
-            archived: Value.absentIfNull(edits.contains('archiveEdit') ? local.archived : null),
-            enqueue: false,
+        if (serverRow.deleted) {
+          throw StateError(
+            'Cannot remap a local chat onto a deleted destination: '
+            '$localId -> $serverId',
           );
-          await _rewriteOutboxChatId(localId, serverId);
-          await _deleteMessagesForChat(localId);
-          await _deleteChatRow(localId);
-          await _db.composerDraftsDao.remapDraft('chat', localId, serverId);
-          await _db.syncMetaDao.setChatRemapTarget(localId, serverId);
-          return ChatRemapResult.rewritten;
         }
+        final ids = {...localIds, ...?sent?.keys};
+        if (!stub &&
+            (_cloneOf(serverRow) != _cloneOf(local) ||
+                !serverMessages.any((message) => ids.contains(message.id)))) {
+          throw StateError(
+            'Chat remap destination contains a different conversation: '
+            '$localId -> $serverId',
+          );
+        }
+        // While both were shown, something may have been done in the copy. What
+        // it has still to send comes along, with the name, folder and end it
+        // was given, unless they were changed here as well.
+        unsentThere = [
+          for (final message in serverMessages)
+            if (message.dirty) message,
+        ];
+        if ((unsentThere.isNotEmpty || await _isEdited(serverId)) &&
+            !await _isEdited(localId)) {
+          envelope = serverRow;
+        }
+        // Replacing this row also invalidates every older source relation that
+        // targeted its identity; otherwise those sources could redirect into
+        // the new chat after an ABA-style server-id reuse.
+        await _db.syncMetaDao.deleteChatRemapTarget(serverId);
+        await _db.syncMetaDao.deleteChatRemapTargetsForServer(serverId);
+        await _deleteMessagesForChat(serverId);
+        await _deleteChatRow(serverId);
       }
 
       // (a) INSERT a row at serverId copying every column from the local row,
       // stamping server timestamps and keeping any outstanding edits dirty.
       await _insertChatCopy(
-        from: local,
+        from: envelope,
         newId: serverId,
         serverCreatedAt: serverCreatedAt,
         serverUpdatedAt: serverUpdatedAt,
+        base: asSent ? serverUpdatedAt : null,
+        dirty:
+            await _db.outboxDao.hasUnconfirmedUpdate(localId) ||
+            await _db.outboxDao.hasUnconfirmedUpdate(serverId),
       );
       // (b) Repoint children to the new id.
       await _rewriteMessagesChatId(localId, serverId);
@@ -340,31 +266,21 @@ class IdRemapper {
       // (e) Repoint live and parked outbox ops (the running createChat op is
       // inFlight; after remap the drainer markDone()s it — harmless).
       await _rewriteOutboxChatId(localId, serverId);
-      for (final message in onlyThere) {
-        await _db.into(_db.messages).insert(message);
+      if (!asSent) {
+        await _keepUnsent(serverId, localMessages, sent);
+        // An update queued before edits were named means the whole chat. For
+        // one that had no server id it means its messages: nothing else could
+        // be changed in it then.
+        await (_db.update(_db.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(serverId) &
+                  t.kind.equals(OutboxKind.updateChat.name) &
+                  t.payload.equals('{}'),
+            ))
+            .write(const OutboxOpsCompanion(payload: Value('{"v":2}')));
       }
-      if (replaced != null) {
-        if (endsThere) {
-          await (_db.update(
-            _db.chats,
-          )..where((t) => t.id.equals(serverId))).write(
-            ChatsCompanion(currentMessageId: Value(replaced.currentMessageId)),
-          );
-        }
-        final edits = (await _db.outboxDao.pendingChatEdits(serverId)).flags;
-        await _db.chatsDao.updateEnvelopeWithOutbox(
-          serverId,
-          folderId: edits.contains('folderEdit')
-              ? const Value.absent()
-              : Value(replaced.folderId),
-          pinned: edits.contains('pinEdit')
-              ? const Value.absent()
-              : Value(replaced.pinned),
-          archived: edits.contains('archiveEdit')
-              ? const Value.absent()
-              : Value(replaced.archived),
-          enqueue: false,
-        );
+      for (final message in unsentThere) {
+        await _db.into(_db.messages).insertOnConflictUpdate(message);
       }
       // (f) Record durable proof of this exact local->server relation in the
       // SAME transaction as the row/outbox rewrite. Recovery must never infer
@@ -385,6 +301,66 @@ class IdRemapper {
     );
     return result;
   }
+
+  /// Marks what of [messages], now chat [chatId]'s, says something else than
+  /// was [sent], and has the server delete what was sent and is gone here.
+  /// With nothing known of what was sent, all of it is still to send.
+  Future<void> _keepUnsent(
+    String chatId,
+    List<MessageRow> messages,
+    Map<String, String>? sent,
+  ) async {
+    final clean = {
+      for (final message in messages)
+        if (sent?[message.id] ==
+            sentMessageHash(jsonDecode(message.payload) as Map<String, dynamic>))
+          message.id,
+    };
+    for (final message in messages) {
+      final dirty = !clean.contains(message.id);
+      if (message.dirty == dirty) continue;
+      await (_db.update(_db.messages)..where(
+            (t) => t.chatId.equals(chatId) & t.id.equals(message.id),
+          ))
+          .write(MessagesCompanion(dirty: Value(dirty)));
+    }
+    if (clean.length < messages.length) {
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        const ChatsCompanion(dirty: Value(true)),
+      );
+    }
+    final here = {for (final message in messages) message.id};
+    final gone = {...?sent?.keys}..removeAll(here);
+    if (gone.isEmpty) return;
+    await _db.outboxDao.enqueue(
+      kind: OutboxKind.deleteMessages,
+      chatId: chatId,
+      payload: {kDeleteMessagesIdsKey: gone.toList()},
+    );
+    // Behind the delete: Open WebUI answers from the messages it has stored.
+    await _db.outboxDao.requeueCompletionsWithout(chatId, gone);
+  }
+
+  /// What [create], an op of an earlier version, sent: its fingerprint says
+  /// so while the chat is still as it was. Null when it no longer is.
+  static Map<String, String>? _sentBefore(
+    OutboxOp create,
+    ChatRow chat,
+    List<MessageRow> messages,
+  ) {
+    final rows = chatRowsFromDb(chat, messages);
+    if (create.contentHash != createChatContentHash(rows)) return null;
+    return {
+      for (final message in rows.messages)
+        message.id: sentMessageHash(message.payload),
+    };
+  }
+
+  Future<bool> _isEdited(String chatId) async =>
+      (await _db.outboxDao.pendingChatEdits(chatId)).flags.isNotEmpty;
+
+  static Object? _cloneOf(ChatRow chat) =>
+      (jsonDecode(chat.rawExtra) as Map)[kCloneOfKey];
 
   /// Rewrites folder [localId] to [serverId] in one transaction. Same
   /// INSERT-copy/repoint-children/delete-local shape as [remapChat]; children
@@ -618,6 +594,8 @@ class IdRemapper {
     required String newId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
+    required int? base,
+    required bool dirty,
   }) async {
     await _db
         .into(_db.chats)
@@ -631,8 +609,8 @@ class IdRemapper {
             currentMessageId: Value(from.currentMessageId),
             createdAt: serverCreatedAt,
             updatedAt: serverUpdatedAt,
-            serverUpdatedAt: Value(serverUpdatedAt),
-            dirty: Value(await _db.outboxDao.hasUnconfirmedUpdate(from.id)),
+            serverUpdatedAt: Value(base),
+            dirty: Value(dirty),
             deleted: Value(from.deleted),
             bodySynced: Value(from.bodySynced),
             rawExtra: Value(from.rawExtra),

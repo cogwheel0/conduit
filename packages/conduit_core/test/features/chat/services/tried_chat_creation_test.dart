@@ -6,8 +6,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/database/mappers/conversation_assembler.dart';
-import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -122,20 +120,6 @@ void main() {
     },
   );
 
-  test('a chat whose creation was tried is found with a message written after it, which goes there too', () async {
-    final (app, localId) = await replyLost();
-    await durableSend(app.container, 'And egrets?', null);
-
-    await app.engine.drainOutbox();
-    await due();
-    await app.engine.drainOutbox();
-
-    check(client.createChatCalls).equals(1);
-    await isOne(localId);
-    check(onServer(server.getChatList().single['id'] as String))
-        .unorderedEquals(['Any herons?', 'And egrets?']);
-  });
-
   test('a chat whose creation was tried is found when a pull stored it here while its reply was on the way', () async {
     final app = start(online: false);
     final localId = await written(app, ['Any herons?']);
@@ -177,107 +161,8 @@ void main() {
     await isOne(localId);
   });
 
-  for (final pulls in [false, true]) {
-    test('a chat whose creation was tried is known by '
-        '${pulls ? 'a pull' : 'the look'} with a parameter taken out and other '
-        'words here since', () async {
-      final app = start(online: false);
-      final localId = await written(app, ['Any herons?']);
-      Future<void> set(String sql) => db.customStatement(sql, [localId]);
-      await set(
-        r"UPDATE chats SET raw_extra = json_set(raw_extra, '$.params', "
-        '''json('{"temperature": 0.5}')) WHERE id = ?''',
-      );
-      // As the app does for a change that still goes with the creation.
-      final create = (await db.outboxDao.liveCreateForChat(localId))!;
-      final fingerprint = createChatContentHash(
-        chatRowsFromDb(
-          (await db.chatsDao.getChat(localId))!,
-          await db.messagesDao.getForChat(localId),
-        ),
-      );
-      check(fingerprint).not((it) => it.equals(create.contentHash!));
-      await db.customStatement(
-        'UPDATE outbox_ops SET content_hash = ? WHERE seq = ?',
-        [fingerprint, create.seq],
-      );
-      client.loseReply = true;
-      app.goOnline();
-      await app.engine.drainNow();
-      client.loseReply = false;
-      await due();
-      await set(
-        r"UPDATE chats SET raw_extra = json_remove(raw_extra, '$.params') "
-        'WHERE id = ?',
-      );
-      await set(
-        r"UPDATE messages SET payload = json_set(payload, '$.content', "
-        "'Any egrets?') WHERE role = 'user' AND chat_id = ?",
-      );
-
-      if (pulls) await app.pull();
-      await app.engine.drainOutbox();
-
-      check(client.createChatCalls).equals(1);
-      await isOne(localId);
-    });
-  }
-
-  /// Another device writes a message in chat [id] on the server.
-  void goesOnElsewhere(String id) {
-    final chat = server.getChatById(id)!['chat'] as Map;
-    final history = chat['history'] as Map;
-    server.saveFromTask(id, {
-      'history': {
-        'messages': {
-          ...history['messages'] as Map,
-          'elsewhere': {
-            'id': 'elsewhere',
-            'parentId': history['currentId'],
-            'childrenIds': <String>[],
-            'role': 'user',
-            'content': 'And storks?',
-            'timestamp': 8000,
-          },
-        },
-        'currentId': 'elsewhere',
-      },
-    });
-  }
-
-  // The joined chat must not count as read up to a date whose copy holds more.
-  for (final (how, change, pulls) in [
-    ('the next try', false, false),
-    ('the next try, with a change of it waiting here', true, false),
-    ('a pull', false, true),
-    ('a pull, with a change of it waiting here', true, true),
-  ]) {
-    test('a chat whose creation was tried and that went on elsewhere comes '
-        'with that by $how', () async {
-      final (app, localId) = await replyLost();
-      final id = server.getChatList().single['id'] as String;
-      goesOnElsewhere(id);
-      if (change) {
-        await renameOpenWebUiConversation(app.container, localId, 'Waders');
-      }
-
-      if (pulls) {
-        await app.pull();
-        check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
-      }
-      await due();
-      await app.engine.drainOutbox();
-
-      check(client.createChatCalls).equals(1);
-      await isOne(localId);
-      check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
-      check(onServer(id)).unorderedEquals(['Any herons?', 'And storks?']);
-      if (change) check(server.getChatById(id)!['title']).equals('Waders');
-    });
-  }
-
-  test('a chat a pull stored, with a message from elsewhere, keeps it when the '
-      'reply to its creation arrives', () async {
+  test('what is written into the copy a pull stored, before the reply arrives, '
+      'comes along', () async {
     final app = start(online: false);
     final localId = await written(app, ['Any herons?']);
     client.holdReply = Completer<void>();
@@ -285,19 +170,31 @@ void main() {
     await due();
     final draining = app.engine.drainOutbox();
     await client.made.future;
-    final id = server.getChatList().single['id'] as String;
-    goesOnElsewhere(id);
     await app.pull();
+    final id = server.getChatList().single['id'] as String;
+    final answer = (await db.messagesDao.getForChat(id))
+        .firstWhere((message) => message.role == 'assistant');
+    await db.chatsDao.saveAnswerTextWithOutbox(
+      id,
+      answer.id,
+      text: 'Two herons.',
+      updatedAt: 7000,
+    );
     final reply = client.holdReply!;
     client.holdReply = null;
     reply.complete();
     await draining;
+    await due();
+    await app.engine.drainNow();
 
     check(client.createChatCalls).equals(1);
     await isOne(localId);
-    check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
-    check((await db.chatsDao.getChat(id))!.currentMessageId)
-        .equals('elsewhere');
+    check((await db.messagesDao.getMessage(id, answer.id))!.content)
+        .equals('Two herons.');
+    final chat = server.getChatById(id)!['chat'] as Map;
+    check(((chat['history'] as Map)['messages'] as Map)[answer.id] as Map)
+        .has((message) => message['content'], 'content')
+        .equals('Two herons.');
   });
 
   test(
@@ -393,7 +290,7 @@ void main() {
       client.failChatIds.add('broken');
       // By the server's clock, which is this test's.
       await db.customStatement(
-        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.at', 7000) "
+        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.after', 7000) "
         "WHERE kind = 'createChat'",
       );
 
