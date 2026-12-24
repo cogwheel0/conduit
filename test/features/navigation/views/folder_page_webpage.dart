@@ -25,8 +25,36 @@ void webpageTests() {
   void newChat(ProviderContainer container) =>
       container.read(pendingFolderIdProvider.notifier).clear();
 
+  Future<void> cover(WidgetTester tester) async {
+    Navigator.of(tester.element(find.byType(AlertDialog)))
+        .push(MaterialPageRoute<void>(builder: (_) => const Text('Cover')))
+        .ignore();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   for (final (name, change, attached, closed) in [
     ('the same draft', (_, _) async {}, true, true),
+    (
+      'the same draft, under another screen,',
+      (WidgetTester tester, _) => cover(tester),
+      true,
+      true,
+    ),
+    (
+      'a new chat, under another screen,',
+      (WidgetTester tester, ProviderContainer container) async {
+        await cover(tester);
+        newChat(container);
+      },
+      false,
+      false,
+    ),
+    (
+      'the same draft, as the dialog is closing,',
+      (WidgetTester tester, _) => tester.tapAt(const Offset(5, 5)),
+      true,
+      true,
+    ),
     (
       'the same draft, left for another page,',
       (WidgetTester tester, _) async {
@@ -143,8 +171,17 @@ void webpageTests() {
           'meta': {'name': 'Reeds'},
         },
       });
-      await tester.pumpAndSettle();
+      if (find.text('Cover').evaluate().isEmpty) {
+        await tester.pumpAndSettle();
+      } else {
+        await tester.pump(const Duration(seconds: 1));
+        Navigator.of(tester.element(find.text('Cover'))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
 
+      expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+      expect(find.byType(FolderPage, skipOffstage: false), findsOneWidget);
       expect(
         container.read(contextAttachmentsProvider).map((item) => item.url),
         attached ? [address] : isEmpty,

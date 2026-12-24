@@ -109,12 +109,15 @@ Future<void> promptFolderWebpage(BuildContext context) async {
                               .addUrlContext,
                         );
                         // Closed meanwhile: there is nothing to say it in.
-                        if (!dialogContext.mounted ||
-                            ModalRoute.of(dialogContext)?.isCurrent != true) {
-                          return;
-                        }
+                        if (!dialogContext.mounted) return;
+                        final route = ModalRoute.of(dialogContext);
+                        if (route == null || !route.isActive) return;
                         if (refusal == null) {
-                          Navigator.of(dialogContext).pop();
+                          final navigator = Navigator.of(dialogContext);
+                          // Under another screen, it goes from there.
+                          route.isCurrent
+                              ? navigator.pop()
+                              : navigator.removeRoute(route);
                           return;
                         }
                         setState(() {
