@@ -157,7 +157,7 @@ OpenWebUiChatSettingsMenuEntry openWebUiChatSettingsMenuEntryFor(
 
   if (conversation != null) {
     final isOpenWebUiChat =
-        chatMutationOwnerScopeForConversation(conversation) ==
+        chatMutationOwnerScopeForConversation(asItsOwners(conversation)) ==
         openWebUiChatMutationOwnerScope(conversation.id);
     if (!isOpenWebUiChat ||
         isReadOnlySharedConversation(
@@ -937,10 +937,13 @@ OpenWebUiReasoningPickTarget captureOpenWebUiReasoningPickTarget(dynamic ref) {
 OpenWebUiReasoningPickTarget captureOpenWebUiReasoningPickTargetFor(
   dynamic ref,
   Conversation? conversation,
-) => OpenWebUiReasoningPickTarget._(
-  conversation,
-  captureChatMutationOwner(ref, conversation),
-);
+) {
+  final chat = conversation == null ? null : asItsOwners(conversation);
+  return OpenWebUiReasoningPickTarget._(
+    chat,
+    captureChatMutationOwner(ref, chat),
+  );
+}
 
 /// After the per-chat settings saved [patch] for [model], records the saved
 /// reasoning effort as the model's own pick too.

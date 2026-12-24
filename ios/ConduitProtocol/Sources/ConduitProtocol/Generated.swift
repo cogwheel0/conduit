@@ -16577,6 +16577,9 @@ public enum ChatShareUnavailable: Codable, Hashable, Sendable {
   /// Another user's chat, reached through a shared folder: its server
   /// refuses every change to it.
   case readOnly
+  /// A chat its Open WebUI server does not have yet: it can be shared once
+  /// the server has made it.
+  case unsent
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -16586,6 +16589,7 @@ public enum ChatShareUnavailable: Codable, Hashable, Sendable {
     case "temporary": self = .temporary
     case "hermes": self = .hermes
     case "readOnly": self = .readOnly
+    case "unsent": self = .unsent
     default: self = .unknown(rawValue)
     }
   }
@@ -16597,6 +16601,7 @@ public enum ChatShareUnavailable: Codable, Hashable, Sendable {
     case .temporary: return "temporary"
     case .hermes: return "hermes"
     case .readOnly: return "readOnly"
+    case .unsent: return "unsent"
     case .unknown(let raw): return raw
     }
   }
@@ -58825,7 +58830,7 @@ let wireEntries: [UInt64] = [
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode
   0xac1894118f0c, // enum ChatSettingsEntry
-  0xeb668c799d3d, // enum ChatShareUnavailable
+  0x46e13b07c559, // enum ChatShareUnavailable
   0xa055b7fc8e53, // enum ChatTextDirectionDto
   0xf94fc65da700, // enum ChatView
   0xdfda9a50d2aa, // enum ComputerSurfaceKind
