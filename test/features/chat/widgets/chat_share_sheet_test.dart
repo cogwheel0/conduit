@@ -11,6 +11,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
@@ -235,6 +236,66 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   }
+
+  testWidgets('a chat the server has made since its menu opened is shared '
+      'under the id it has now', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.runAsync(() async {
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'tides',
+              title: 'Tides',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+      await db.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
+    });
+    final api = _RecordingShareApiService();
+    final asTheMenuHasIt = withChatStorageProvenance(
+      _chat().copyWith(id: 'local:tides'),
+      ChatStorageKind.openWebUi,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          ..._signedInOverrides(api),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showChatShareSheet(
+                  context: context,
+                  conversation: asTheMenuHasIt,
+                ),
+                child: const Text('Share'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Share'));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text(l10n.chatShareUnavailableUnsent), findsNothing);
+    check(
+      tester
+          .widget<ChatShareSheet>(find.byType(ChatShareSheet))
+          .conversation
+          .id,
+    ).equals('tides');
+  });
 
   group('a LibreChat chat', () {
     final conversation = withChatStorageProvenance(

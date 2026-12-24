@@ -99,6 +99,13 @@ Future<void> showChatShareSheet({
   required Conversation conversation,
 }) async {
   if (isUnsentChat(conversation)) {
+    conversation = await chatUnderItsIdNow(
+      ProviderScope.containerOf(context, listen: false),
+      conversation,
+    );
+    if (!context.mounted) return;
+  }
+  if (isUnsentChat(conversation)) {
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.chatShareUnavailableUnsent,
