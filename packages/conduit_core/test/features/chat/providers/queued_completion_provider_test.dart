@@ -1225,6 +1225,26 @@ void main() {
       });
     }
 
+    for (final newer in [
+      null,
+      OutboxStatus.failed,
+      OutboxStatus.pending,
+      OutboxStatus.inFlight,
+    ]) {
+      final again = newer != null && newer != OutboxStatus.failed;
+      test('an answer behind a refused change, with '
+          '${newer == null ? 'none' : 'one $newer'} after it, '
+          '${again ? 'is queued' : 'was not sent'}', () {
+        final shown = queuedCompletionDisplaysOf([
+          op(OutboxKind.updateChat, status: OutboxStatus.failed),
+          op(ask, answer: 'a1'),
+          if (newer != null) op(OutboxKind.updateChat, status: newer),
+          op(OutboxKind.updateChat, chatId: 'c2'),
+        ], isOnline: true);
+        check(shown['a1']!.showsFailed).equals(!again);
+      });
+    }
+
     test('an op sending now holds nothing up; a parked one holds up the '
         'answers after it in its chat only', () {
       final shown = queuedCompletionDisplaysOf([
