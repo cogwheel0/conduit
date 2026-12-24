@@ -2,6 +2,7 @@ import 'accounts.dart';
 import 'automations.dart';
 import 'chat_prompts.dart';
 import 'channels.dart';
+import 'chat_refusals.dart';
 import 'chats.dart';
 import 'composer.dart';
 import 'events.dart';
@@ -68,6 +69,11 @@ abstract final class ConduitEventSpecs {
   static const chatsChanged = ConduitEventSpec<ChatsChanged>(
     ConduitEvents.chatsChanged,
     payload: ChatsChanged.fromJson,
+    scoped: false,
+  );
+  static const chatsChangeRefused = ConduitEventSpec<ChatChangeRefused>(
+    ConduitEvents.chatsChangeRefused,
+    payload: ChatChangeRefused.fromJson,
     scoped: false,
   );
   static const chatsOpenChanged = ConduitEventSpec<OpenChat>(
@@ -334,6 +340,7 @@ abstract final class ConduitEventSpecs {
         turnFailed,
         turnFinished,
         chatsChanged,
+        chatsChangeRefused,
         chatsOpenChanged,
         accountsChanged,
         serversChanged,

@@ -18,6 +18,7 @@ import 'webhooks_service.dart';
 import 'mcp_apps_service.dart';
 import 'mcp_service.dart';
 import 'notes_service.dart';
+import 'ports/chat_refusals.dart';
 import 'channels_service.dart';
 import 'prompts_service.dart';
 import 'event_bus.dart';
@@ -356,6 +357,7 @@ class RpcSession {
         handoffs: _handoff,
         notifications: _notifications,
         notes: _notes,
+        chatRefusals: _services().chatRefusals,
       );
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].

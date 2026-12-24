@@ -283,3 +283,13 @@ PrimaryBootRecovery decidePrimaryBootRecovery({
   }
   return PrimaryBootRecovery.none;
 }
+
+/// Whose a refusal said now is, by [Object.==]: the account in charge and its
+/// session. A host that keeps one to say later drops it once this is another,
+/// as after a sign-out, which leaves the account selected.
+final chatRefusalOwnerProvider = Provider<Object>(
+  (ref) => (
+    ref.watch(primaryAccountProvider),
+    ref.watch(openWebUiAuthSessionEpochProvider),
+  ),
+);

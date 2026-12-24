@@ -7057,6 +7057,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'chatChangeRefused': r'''
+{
+  "refusal": "moved",
+  "title": "Tide tables"
+}''',
+
   'openChat': r'''
 {
   "chatId": "chat-7c1f0b2a"

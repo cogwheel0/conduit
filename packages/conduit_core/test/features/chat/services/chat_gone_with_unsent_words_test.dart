@@ -29,13 +29,16 @@ class _Client extends ChatSyncClient {
   final _Gone how;
   bool gone = false;
 
+  /// Saves and reads of the gone chat.
+  int asked = 0;
+
   @override
   Future<Map<String, dynamic>?> updateChat(
     String id,
     Map<String, dynamic> fullBlob,
   ) async {
     if (!gone) return super.updateChat(id, fullBlob);
-    updateChatCalls++;
+    asked++;
     if (how == _Gone.isNotFound) return null;
     throw const SyncTerminalException(statusCode: 401, message: 'refused');
   }
@@ -44,10 +47,8 @@ class _Client extends ChatSyncClient {
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
     if (!gone) return super.getChatRaw(id);
+    asked++;
     if (how == _Gone.isNotFound) return null;
-    if (how == _Gone.isGoneToARead || how == _Gone.isGoneToTheFirstRead) {
-      updateChatCalls++;
-    }
     final request = RequestOptions(path: '/api/v1/chats/$id');
     throw DioException(
       requestOptions: request,
@@ -66,8 +67,10 @@ void main() {
   tearDown(PreferencesStore.debugReset);
 
   for (final how in _Gone.values) {
-    test('the chat stays with the message, which shows that it was not sent, '
-        'and Retry asks the server once (${how.name})', () async {
+    final waits = how == _Gone.isNotFound;
+    test('the chat stays with the message, which '
+        '${waits ? 'waits, as no Open WebUI answers so' : 'shows that it was '
+                  'not sent, and Retry tries it once'} (${how.name})', () async {
       final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000)
         ..seedChat(
           id: 'heron',
@@ -147,6 +150,12 @@ void main() {
         'requestCompletion': OutboxStatus.pending,
       };
       check(await own()).deepEquals(['Any egrets?']);
+      if (waits) {
+        check(await queue()).deepEquals({
+          for (final kind in refused.keys) kind: OutboxStatus.pending,
+        });
+        return;
+      }
       check(await queue()).deepEquals(refused);
 
       final answer = (await db.messagesDao.getForChat('heron')).last.id;
@@ -155,12 +164,13 @@ void main() {
       final info = (await container.read(shown.future))!;
       check(info.showsFailed).isTrue();
 
-      final asked = client.updateChatCalls;
+      final asked = client.asked;
       await container.read(queuedCompletionActionsProvider).retry(info);
       await app.engine.drainNow();
       await app.engine.reconcileNow();
 
-      check(client.updateChatCalls).equals(asked + 1);
+      // Refused once, and a read says what that means.
+      check(client.asked).equals(asked + 2);
       check(app.runner.asked).isEmpty();
       check(await own()).deepEquals(['Any egrets?']);
       check(await queue()).deepEquals(refused);
@@ -172,7 +182,7 @@ void main() {
   test('the words open though the chat\'s body was never stored, wait for no '
       'copy of the server\'s, and stay once cancelled', () async {
     final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-    final client = _Client(server, _Gone.isNotFound)..gone = true;
+    final client = _Client(server, _Gone.refuses)..gone = true;
     final db = AppDatabase(NativeDatabase.memory());
     final device = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
