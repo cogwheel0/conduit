@@ -13,22 +13,40 @@ typedef SentCreation = ({Map<String, String> messages, int after});
 
 /// `sent` in a createChat op's payload, written just before its request and
 /// kept until the chat has the server's id, whatever changes here meanwhile.
-SentCreation? sentCreationOf(OutboxOp op) {
-  final Object? payload;
+SentCreation? sentCreationOf(OutboxOp op) => switch (sentIn(op)) {
+  {'messages': final Map messages, 'after': final int after} => (
+    messages: {
+      for (final MapEntry(:key, :value) in messages.entries) '$key': '$value',
+    },
+    after: after,
+  ),
+  _ => null,
+};
+
+/// What a note's creation sent: a hash of its title and one of its text.
+/// [after] is [SentCreation]'s, in the notes' nanoseconds.
+typedef SentNote = ({String title, String data, int after});
+
+SentNote? sentNoteOf(OutboxOp op) => switch (sentIn(op)) {
+  {
+    'title': final String title,
+    'data': final String data,
+    'after': final int after,
+  } =>
+    (title: title, data: data, after: after),
+  _ => null,
+};
+
+/// What [op]'s payload says was sent, null when it says nothing.
+Object? sentIn(OutboxOp op) {
   try {
-    payload = jsonDecode(op.payload);
+    return switch (jsonDecode(op.payload)) {
+      {'sent': final Object? sent} => sent,
+      _ => null,
+    };
   } on FormatException {
     return null;
   }
-  return switch (payload) {
-    {'sent': {'messages': final Map messages, 'after': final int after}} => (
-      messages: {
-        for (final MapEntry(:key, :value) in messages.entries) '$key': '$value',
-      },
-      after: after,
-    ),
-    _ => null,
-  };
 }
 
 /// Whether the request of createChat op [op] may have reached the server: it
@@ -39,22 +57,27 @@ bool creationWasTried(OutboxOp op) =>
 
 extension OutboxSentCreations on OutboxDao {
   Future<void> noteCreationSent(int seq, SentCreation sent) =>
+      _noteSent(seq, {'messages': sent.messages, 'after': sent.after});
+
+  Future<void> noteNoteSent(int seq, SentNote sent) => _noteSent(seq, {
+    'title': sent.title,
+    'data': sent.data,
+    'after': sent.after,
+  });
+
+  Future<void> _noteSent(int seq, Object sent) =>
       (update(outboxOps)..where((t) => t.seq.equals(seq))).write(
-        OutboxOpsCompanion(
-          payload: Value(
-            jsonEncode({
-              'sent': {'messages': sent.messages, 'after': sent.after},
-            }),
-          ),
-        ),
+        OutboxOpsCompanion(payload: Value(jsonEncode({'sent': sent}))),
       );
 
-  /// The createChat ops waiting for a try.
-  Future<List<OutboxOp>> waitingCreations() =>
+  /// The creations of [kind] waiting for a try.
+  Future<List<OutboxOp>> waitingCreations([
+    OutboxKind kind = OutboxKind.createChat,
+  ]) =>
       (select(outboxOps)
             ..where(
               (t) =>
-                  t.kind.equals(OutboxKind.createChat.name) &
+                  t.kind.equals(kind.name) &
                   t.status.equals(OutboxStatus.pending),
             )
             ..orderBy([(t) => OrderingTerm.asc(t.seq)]))

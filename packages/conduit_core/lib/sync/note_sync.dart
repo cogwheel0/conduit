@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
@@ -14,6 +15,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/sync/sent_note_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException;
@@ -75,22 +77,13 @@ class NotePullSync {
   /// On a merge that retained local-dirty content, enqueues a `noteUpdate`
   /// (mirrors the chat `mustPush` → updateChat enqueue). Public so the
   /// [NoteAdapter] seam can route a single raw map through it.
-  Future<bool> mergeNoteResponse(
-    Map<String, dynamic> resp, {
-    bool? hasPendingCreateHashes,
-  }) {
+  Future<bool> mergeNoteResponse(Map<String, dynamic> resp) {
     final id = resp['id'] is String ? resp['id'] as String : '';
     if (id.isEmpty) {
       throw const FormatException('NoteResponse without a string id');
     }
     return _locks.runExclusive(id, () async {
-      final healed = await _tryHealCreate(
-        serverRaw: resp,
-        serverId: id,
-        serverCreatedAt: asNs(resp['created_at']) ?? 0,
-        serverUpdatedAt: asNs(resp['updated_at']) ?? 0,
-        hasPendingCreateHashes: hasPendingCreateHashes,
-      );
+      final healed = await _tryHealCreate(serverRaw: resp, serverId: id);
       if (healed) return false;
 
       final write = await _db.notesDao.mergeServerNote(
@@ -101,38 +94,29 @@ class NotePullSync {
     });
   }
 
-  Future<bool> hasPendingCreateContentHashes() {
-    return _db.outboxDao.hasPendingCreateContentHashes(
-      kind: OutboxKind.noteCreate,
-    );
-  }
-
-  /// Attempts the note-create content-hash crash-heal. Returns true when the
+  /// Attempts the note-create crash-heal ([isSentNote]). Returns true when the
   /// pending local create was remapped to [serverId] and the caller must skip
   /// the normal server-row merge.
   Future<bool> _tryHealCreate({
     required Map<String, dynamic> serverRaw,
     required String serverId,
-    required int serverCreatedAt,
-    required int serverUpdatedAt,
-    bool? hasPendingCreateHashes,
   }) async {
     final remapper = _remapper;
     if (remapper == null) return false;
     // A create only makes notes of one's own.
     if (noteOwnerId(serverRaw) != _readerAccountId?.call()) return false;
 
-    final hasPendingCreate =
-        hasPendingCreateHashes ?? await hasPendingCreateContentHashes();
-    if (!hasPendingCreate) return false;
-
+    // Asked for each note: a send can be given up while the note is read.
     OutboxOp? claimed;
-    for (final hash in noteCreateContentHashesFromServer(serverRaw)) {
-      claimed = await _db.outboxDao.claimPendingCreateForHash(
-        hash,
-        kind: OutboxKind.noteCreate,
-      );
-      if (claimed != null) break;
+    for (final create in await _db.outboxDao.waitingCreations(
+      OutboxKind.noteCreate,
+    )) {
+      // From the drainer first, which locks the two ids the other way round.
+      if (isSentNote(serverRaw, create) &&
+          await _db.outboxDao.claimWaiting(create.seq)) {
+        claimed = create;
+        break;
+      }
     }
     if (claimed == null) return false;
     final op = claimed;
@@ -142,7 +126,7 @@ class NotePullSync {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: 'malformed note create crash-heal op',
-        nextAttemptAt: 0,
+        nextAttemptAt: op.nextAttemptAt ?? 0,
       );
       return false;
     }
@@ -159,11 +143,12 @@ class NotePullSync {
 
     try {
       await _locks.runExclusive(localId, () async {
-        await remapper.remapNote(
-          localId: localId,
-          serverId: serverId,
-          serverCreatedAt: serverCreatedAt,
-          serverUpdatedAt: serverUpdatedAt,
+        await adoptSentNote(
+          _db,
+          remapper,
+          create: op,
+          raw: serverRaw,
+          readerId: _readerAccountId?.call(),
         );
         // Alias the lock key so an edit/pin/delete already queued on the stale
         // local id reroutes to the server-id lock (the DAO resolves the remap
@@ -185,7 +170,7 @@ class NotePullSync {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: 'note create crash-heal failed: $error',
-        nextAttemptAt: 0,
+        nextAttemptAt: op.nextAttemptAt ?? 0,
       );
       Error.throwWithStackTrace(error, stackTrace);
     }
@@ -272,7 +257,8 @@ class NotePushSync {
   /// Pushes a new local note [localId], remaps it to the server id, clears the
   /// title/data dirty axes. Returns the server id (or null when the row was
   /// annihilated/already-remapped). Mirrors [PushSync.pushCreateChat] but flat.
-  Future<String?> pushNoteCreate(String localId) async {
+  /// One that [op] tried before is looked for there first.
+  Future<String?> pushNoteCreate(String localId, {OutboxOp? op}) async {
     // Re-run idempotency: a non-local id means the remap already committed and
     // the create is satisfied; never POST a second note.
     if (!localId.startsWith('local:')) {
@@ -294,12 +280,31 @@ class NotePushSync {
       // A conflict copy of a note read from a 0.12.5 server carries its
       // pages; the server refuses those in a create and rebuilds them anyway.
       final data = noteDataForCreate(decodeNoteData(note.data));
-      final resp = await client.createNote(
-        title: note.title,
-        data: data,
-        // Own-notes sync NEVER sends meta/access_grants (D-11): meta round-trips
-        // through rawExtra untouched and the server preserves it.
-      );
+      final found = op == null
+          ? null
+          : await findSentNote(
+              client,
+              _db,
+              op,
+              note,
+              ownerId: _currentAccountId?.call(),
+            );
+      if (op != null && found == null) {
+        await _db.outboxDao.noteNoteSent(op.seq, (
+          title: noteTitleHash(note),
+          data: noteDataHash(note),
+          after: await _db.syncMetaDao.getNotesPullWatermark(),
+        ));
+      }
+      final resp =
+          found ??
+          await client.createNote(
+            title: note.title,
+            data: data,
+            // All that own-notes sync ever sends of meta/access_grants (D-11):
+            // the rest round-trips through rawExtra, and the server keeps it.
+            meta: {kNoteCreatedAsKey: localId},
+          );
       final serverId = resp['id'];
       if (serverId is! String || serverId.isEmpty) {
         throw StateError('createNote response without a string id');
@@ -313,12 +318,22 @@ class NotePushSync {
       // once this push worker owns the op as inFlight, crash-heal exits before
       // taking localId and cannot form an opposite-order cycle.
       await _noteLocks.runExclusive(serverId, () async {
-        await _remapper.remapNote(
-          localId: localId,
-          serverId: serverId,
-          serverCreatedAt: serverCreatedAt,
-          serverUpdatedAt: serverUpdatedAt,
-        );
+        if (found != null) {
+          await adoptSentNote(
+            _db,
+            _remapper,
+            create: op!,
+            raw: found,
+            readerId: _currentAccountId?.call(),
+          );
+        } else {
+          await _remapper.remapNote(
+            localId: localId,
+            serverId: serverId,
+            serverCreatedAt: serverCreatedAt,
+            serverUpdatedAt: serverUpdatedAt,
+          );
+        }
         _noteLocks.remapKeyInPlace(fromId: localId, toId: serverId);
       });
       return serverId;
