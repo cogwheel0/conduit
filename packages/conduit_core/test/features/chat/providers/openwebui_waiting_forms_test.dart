@@ -3,9 +3,14 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSessionScope, openChatAnswersProvider;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -17,6 +22,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
+import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -309,6 +316,88 @@ void main() {
       check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
     });
   });
+
+  // The answer of the first of two waiting messages has no stream here.
+  for (final (name, app, window, shown, stopped, takes) in [
+    ('of the open chat is taken', 'chat-1', null, true, false, 'app'),
+    (
+      'goes past a fork with the same answer to the chat itself',
+      'chat-fork',
+      'chat-1',
+      true,
+      false,
+      'window',
+    ),
+    (
+      'of a chat whose last window closed is cancelled',
+      null,
+      'chat-1',
+      false,
+      false,
+      null,
+    ),
+    ('of a stopped answer is cancelled', 'chat-1', null, true, true, null),
+  ]) {
+    test('a form no stream takes $name', () async {
+      final socket = _socketService();
+      addTearDown(socket.service.dispose);
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'chat-1',
+        payload: RequestCompletionPayload(
+          assistantMessageId: 'answer-1',
+          model: 'model-0',
+          submitted: true,
+          stopped: stopped,
+        ).toJson(),
+      );
+      final c = container(
+        socket: socket.service,
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          isOnlineProvider.overrideWithValue(true),
+        ],
+      );
+      c.read(openWebUiWaitingFormsProvider);
+      final scope = ChatSessionScope.open(c, isShown: () => shown);
+      addTearDown(scope.dispose);
+      for (final (container, chat) in [(c, app), (scope.container, window)]) {
+        if (chat == null) continue;
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: chat,
+                title: 'Berths',
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            );
+        container.listen(openChatAnswersProvider, (_, _) {});
+      }
+      await pumpEventQueue();
+
+      final replies = <Object?>[];
+      socket.service.debugHandleChatEvent(<String, dynamic>{
+        'chat_id': 'chat-1',
+        'message_id': 'answer-1',
+        'data': <String, dynamic>{
+          'type': 'request:elicitation',
+          'data': _form('i-1'),
+        },
+      }, replies.add);
+
+      check({
+        if (c.read(openWebUiLivePromptProvider) != null) 'app',
+        if (scope.container.read(openWebUiLivePromptProvider) != null) 'window',
+      }).deepEquals({?takes});
+      check(replies).deepEquals([
+        if (takes == null) {'action': 'cancel'},
+      ]);
+    });
+  }
 
   test('a waiting form\'s chat is kept by its id and deadline only, marked '
       'in the chat list, and let go once it is answered', () {

@@ -15,7 +15,7 @@ import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSessionScope, chatMessagesProvider, isChatStreamingProvider;
+    show chatMessagesProvider, isChatStreamingProvider;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart'
     show openWebUiLivePromptProvider;
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -307,51 +307,32 @@ void main() {
   });
 
   // #2289. No stream of this device's takes the form.
-  for (final (where, session) in [('app', false), ('window', true)]) {
-    test('a form the first of two queued answers asks for shows in the $where '
-        'that has the chat open, and can be answered', () async {
-      var open = app;
-      if (session) {
-        final scope = ChatSessionScope.open(app);
-        addTearDown(scope.dispose);
-        open = scope.container;
-        open
-          ..listen(chatMessagesProvider, (_, _) {})
-          ..listen(openWebUiLivePromptProvider, (_, _) => changes.add(null));
-        final chat = app.read(activeConversationProvider)!;
-        final messages = page();
-        open.read(activeConversationProvider.notifier).set(chat);
-        open.read(chatMessagesProvider.notifier).setMessages(messages);
-        app.read(activeConversationProvider.notifier).clear();
-      }
-      final rest = owui.chats.holdStream = Completer<void>();
-      await backOnline();
-      await until('the first is put off', putOff);
-      owui.chats.askForm(chatId, first);
-      await until(
-        'the form shows',
-        () => open.read(openWebUiLivePromptProvider)?.conversationId == chatId,
-      );
-      expect(owui.chats.formAnswers, isEmpty);
-      expect(asked(second), isFalse);
+  test('a form the first of two queued answers asks for shows, and can be '
+      'answered', () async {
+    final rest = owui.chats.holdStream = Completer<void>();
+    await backOnline();
+    await until('the first is put off', putOff);
+    final answer = owui.chats.askForm(chatId, first);
+    await until(
+      'the form shows',
+      () => app.read(openWebUiLivePromptProvider)?.conversationId == chatId,
+    );
+    expect(asked(second), isFalse);
 
-      open.read(openWebUiLivePromptProvider.notifier).respondElicitation(
-        open.read(openWebUiLivePromptProvider)!.prompt.identity,
-        const {
-          'action': 'accept',
-          'content': {'hide': 'North'},
-        },
-      );
-      await until('it is answered', () => owui.chats.formAnswers.isNotEmpty);
-      expect(owui.chats.formAnswers.single, contains('North'));
-      rest.complete();
-      await passUntil(
-        'both answered',
-        () =>
-            answeredOnServer(first) && answeredOnServer(second) && ops.isEmpty,
-      );
-    });
-  }
+    app.read(openWebUiLivePromptProvider.notifier).respondElicitation(
+      app.read(openWebUiLivePromptProvider)!.prompt.identity,
+      const {
+        'action': 'accept',
+        'content': {'hide': 'North'},
+      },
+    );
+    expect(await answer, contains('North'));
+    rest.complete();
+    await passUntil(
+      'both answered',
+      () => answeredOnServer(first) && answeredOnServer(second) && ops.isEmpty,
+    );
+  });
 
   test('an earlier answer stored as running, with no request behind it, is not '
       'told as being written', () async {

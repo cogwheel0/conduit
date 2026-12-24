@@ -232,9 +232,10 @@ final class FakeOwuiChats {
   );
 
   /// An MCP server's form for the answer [messageId], asked on the socket with
-  /// an acknowledgement, as Open WebUI asks (`request:elicitation`). What it
-  /// is answered comes to [formAnswers].
-  void askForm(String chatId, String messageId) => _push(
+  /// an acknowledgement, as Open WebUI asks (`request:elicitation`). Completes
+  /// with the first answer to it, as sent (`431[...]`).
+  Future<String> askForm(String chatId, String messageId) {
+    _push(
     '421${jsonEncode(<Object>[
       'events',
       <String, dynamic>{
@@ -251,10 +252,11 @@ final class FakeOwuiChats {
         },
       },
     ])}',
-  );
+    );
+    return _formAnswer.future;
+  }
 
-  /// The acknowledgements of [askForm], as sent (`431[...]`).
-  final List<String> formAnswers = <String>[];
+  final Completer<String> _formAnswer = Completer<String>();
 
   /// Says on the socket whether [chatId] has a task running, as Open WebUI's
   /// `chat:active` does when the chat's first task starts and its last ends.
@@ -397,7 +399,11 @@ final class FakeOwuiChats {
       );
       socket.listen(
         (data) {
-          if (data is String && data.startsWith('431')) formAnswers.add(data);
+          if (data is String &&
+              data.startsWith('431') &&
+              !_formAnswer.isCompleted) {
+            _formAnswer.complete(data);
+          }
           // A Socket.IO CONNECT to the default namespace, with its auth.
           if (data is String && (data == '40' || data.startsWith('40{'))) {
             try {

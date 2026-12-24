@@ -7,7 +7,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, chatSessionRegistryProvider;
+    show chatSessionRegistryProvider, openChatAwaitsAnswer;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -309,7 +309,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       return false;
     }
     final kept = deadlineFor(chatId) != null;
-    final live = kept ? _live() : _liveShowing(event['message_id']);
+    final live = kept ? _live() : _liveShowing(chatId, event['message_id']);
     if (live == null) return false;
     // Held, or waiting behind another chat's prompt: the live prompt decides.
     live.handleSocketRequest(
@@ -323,18 +323,17 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     return true;
   }
 
-  /// The live prompt of the app's page, or of a chat's own window, that shows
-  /// answer [answerId]. That of the first of two waiting messages is fetched,
-  /// with no stream here to take its form. Whether it is being written is not
-  /// asked: a chat opened again shows only its last answer so.
-  OpenWebUiLivePromptNotifier? _liveShowing(Object? answerId) {
+  /// The live prompt of the app's page, or of a chat's own window, that has
+  /// [chatId] open while its answer [answerId] has a request out in the outbox.
+  /// The answer of the first of two waiting messages is fetched, with no stream
+  /// here to take its form.
+  OpenWebUiLivePromptNotifier? _liveShowing(String chatId, Object? answerId) {
     for (final container in [
       ref.container,
       for (final scope in ref.read(chatSessionRegistryProvider).scopes)
-        scope.container,
+        if (scope.isShown) scope.container,
     ]) {
-      final shown = container.read(chatMessagesProvider);
-      if (shown.any((message) => message.id == answerId)) {
+      if (openChatAwaitsAnswer(container, chatId, answerId)) {
         return container.read(openWebUiLivePromptProvider.notifier);
       }
     }
