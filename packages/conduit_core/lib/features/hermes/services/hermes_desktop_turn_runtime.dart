@@ -315,11 +315,16 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             );
           } else if (failed) {
             finish(
-              error: HermesRunError.said(
-                value('error').isEmpty && errorCopy ? content : value('error'),
-                fallback: 'Hermes failed to complete the response.',
-                surface: surface,
-              ),
+              // Interrupted is that, whatever Hermes says beside it.
+              error: interrupted
+                  ? kHermesRunInterrupted
+                  : HermesRunError.said(
+                      value('error').isEmpty && errorCopy
+                          ? content
+                          : value('error'),
+                      fallback: 'Hermes failed to complete the response.',
+                      surface: surface,
+                    ),
             );
           } else if (forwarded) {
             // The owner wrote the reply to the stored transcript; read it.

@@ -802,6 +802,25 @@ void main() {
       check(events.whereType<HermesFinalOutput>()).isEmpty();
     });
 
+    test('may have done its work when it was interrupted', () async {
+      final events = await run(_Gateway(), {
+        ..._failed(
+          {'layer': 'provider', 'code': 'truncated', 'retryable': true},
+          partial: true,
+          text: 'Synthetic half answer',
+        ),
+        'status': 'interrupted',
+      });
+
+      final error = events.whereType<HermesRunError>().single;
+      check(error.surface).isNull();
+      check(hermesRunErrorFor(error, const AnswerSource('Hermes')))
+          .has((it) => it.turnMayHaveRun, 'turnMayHaveRun')
+          .isTrue();
+      check(events.whereType<HermesFinalOutput>().single.text)
+          .equals('Synthetic half answer');
+    });
+
     test('keeps a partial answer', () async {
       final events = await run(
         _Gateway(),

@@ -496,7 +496,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   final isToolLifecycle = eventType?.contains('tool') ?? false;
   if (eventType == 'run.interrupted' ||
       !isToolLifecycle && _lifecycleStatus(eventType, data) == 'interrupted') {
-    yield _runInterrupted;
+    yield kHermesRunInterrupted;
     yield const HermesRunDone();
     return;
   }
@@ -968,7 +968,7 @@ const HermesRunError _unreadableOutput = HermesRunError(
   code: AnswerErrorCode.hermesUnsure,
 );
 
-const HermesRunError _runInterrupted = HermesRunError(
+const HermesRunError kHermesRunInterrupted = HermesRunError(
   kHermesRunInterruptedMessage,
   code: AnswerErrorCode.hermesUnsure,
 );

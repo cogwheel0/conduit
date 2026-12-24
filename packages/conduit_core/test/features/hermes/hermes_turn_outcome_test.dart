@@ -316,6 +316,15 @@ void main() {
   group('a refusal is told by what it is', () {
     const source = AnswerSource('Hermes');
 
+    test('as unreachable when there was no handshake', () {
+      final error = _failed(
+        DioExceptionType.unknown,
+        const HandshakeException('no'),
+      );
+      check(hermesTurnError(error, source).failure!.known)
+          .equals(AnswerErrorCode.unreachable);
+    });
+
     test('in words of its own where no advice fits', () {
       for (final code in [
         HermesApiErrorCode.admissionConflict,
