@@ -67,6 +67,9 @@ void main() {
           request.response.add(
             file.contains('saved-as-binary')
                 ? [0x00, 0xff, 0xfe]
+                : file.contains('saved-as-zeros')
+                // Valid UTF-8, and no text.
+                ? List.filled(64, 0)
                 : utf8.encode('${real ? '%PDF-1.7 ' : ''}bytes of $file'),
           );
           return request.response.close();
@@ -241,12 +244,13 @@ void main() {
       'text/plain',
       null,
     ));
-    expect(await read('/a/saved-as-binary.pdf'), (
-      null,
-      'application/octet-stream',
-      null,
-    ));
-    expect([for (final r in reads) r.uri.pathSegments.last], ['view', 'view']);
+    for (final path in ['/a/saved-as-binary.pdf', '/a/saved-as-zeros.pdf']) {
+      expect(await read(path), (null, 'application/octet-stream', null));
+    }
+    expect(
+      [for (final r in reads) r.uri.pathSegments.last],
+      ['view', 'view', 'view'],
+    );
   });
 
   test('a preview loads no file no viewer shows, and none over its limit',

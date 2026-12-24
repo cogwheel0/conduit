@@ -13,6 +13,7 @@ import 'package:conduit_core/features/integrations/personal_connection_settings.
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
+import 'package:conduit_core/utils/binary_text.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
@@ -860,6 +861,7 @@ class TerminalService {
       String? text;
       try {
         text = utf8.decode(bytes);
+        if (holdsBinaryControls(text)) text = null;
       } on FormatException {
         // No viewer shows it.
       }
