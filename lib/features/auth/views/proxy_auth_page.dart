@@ -679,10 +679,9 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
+      if (cleared) return stop(gate.why((l10n) => l10n.pleaseCheckConnection));
       return stop(
-        (l10n) => cleared
-            ? l10n.pleaseCheckConnection
-            : widget.config.storeIsOpeners
+        (l10n) => widget.config.storeIsOpeners
             ? l10n.webSignInNotFinished
             : l10n.earlierSignInNotCleared,
       );
@@ -1472,7 +1471,9 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       return setState(() => _isLoading = false);
     }
     if (!webViewLoadFailed(request, error)) return;
-    stop((l10n) => signInFailureMessage(l10n, error)!);
+    stop(
+      _gate!.why((l10n) => signInFailureMessage(l10n, error)!, at: request.url),
+    );
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -1486,7 +1487,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     );
     final stopped = await _gate?.stops(
       request,
-      (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+      stop,
     );
     return stopped != false || !mounted
         ? NavigationActionPolicy.CANCEL

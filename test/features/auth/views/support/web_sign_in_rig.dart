@@ -74,11 +74,14 @@ final class WebSignInRig {
       final sessionRequest = this.sessionRequest;
       if (sessionRequest is String) return sessionRequest;
       final request = RequestOptions(path: '/api/v1/auths/sessions/requests');
+      if (sessionRequest is! int) {
+        throw DioException(requestOptions: request, error: sessionRequest);
+      }
       throw DioException(
         requestOptions: request,
         response: Response<void>(
           requestOptions: request,
-          statusCode: sessionRequest as int,
+          statusCode: sessionRequest,
           headers: Headers.fromMap({
             'location': ['https://proxy.example/sign-in'],
           }),
@@ -92,7 +95,8 @@ final class WebSignInRig {
   /// How many Open WebUI accounts are saved; null while that can't be read.
   int? savedAccounts = 1;
 
-  /// What the server answers the next request with.
+  /// What the server answers the next request with: a request, a status, or
+  /// the error it fails with.
   Object sessionRequest;
 
   /// The `Cookie` header of each client the sign-in made.
