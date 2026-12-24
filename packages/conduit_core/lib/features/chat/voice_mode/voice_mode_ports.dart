@@ -102,7 +102,9 @@ abstract interface class VoiceModeSpeech {
     TtsEngine engine = TtsEngine.device,
   });
 
-  Future<void> startStreamingTts();
+  /// Begins a reply. [again]: the last one begun, from its beginning, by the
+  /// server and in the voice it had then. Throws when it can't be.
+  Future<void> startStreamingTts({bool again = false});
 
   /// Feeds the accumulated reply; complete sentences start speaking.
   Future<void> feedStreamingText(String accumulatedText);
@@ -315,7 +317,7 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
     TtsEngine engine = TtsEngine.device,
   }) async => false;
   @override
-  Future<void> startStreamingTts() async {}
+  Future<void> startStreamingTts({bool again = false}) async {}
   @override
   Future<void> feedStreamingText(String accumulatedText) async {}
   @override

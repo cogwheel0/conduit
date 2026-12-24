@@ -16,6 +16,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as speech;
 
 import 'device_speech_engine.dart';
+import 'tts_config.dart';
 
 export 'package:conduit_core/voice/voice_events.dart'
     show
@@ -28,6 +29,8 @@ export 'package:conduit_core/voice/voice_events.dart'
         TtsResumed,
         TtsStarted,
         TtsWordProgress;
+
+export 'tts_config.dart';
 
 // =============================================================================
 // TTS Events live in conduit_core (voice/voice_events.dart), so the core
@@ -103,53 +106,6 @@ bool _isServerTtsPlaybackComplete({
   return processingState == AudioProcessingState.completed &&
       currentIndex >= lastChunkIndex &&
       lastEnqueuedIndex >= lastChunkIndex;
-}
-
-// =============================================================================
-// TTS Configuration
-// =============================================================================
-
-/// Configuration for TTS playback.
-class TtsConfig {
-  const TtsConfig({
-    this.voice,
-    this.serverVoice,
-    this.splitOn = TtsManager.splitOnPunctuation,
-    this.speed = 1.0,
-    this.pitch = 1.0,
-    this.volume = 1.0,
-    this.preferServer = false,
-  });
-
-  final String? voice;
-  final String? serverVoice;
-  final String splitOn;
-
-  /// How fast speech plays, as a multiple of the voice's own pace.
-  final double speed;
-  final double pitch;
-  final double volume;
-  final bool preferServer;
-
-  TtsConfig copyWith({
-    String? voice,
-    String? serverVoice,
-    String? splitOn,
-    double? speed,
-    double? pitch,
-    double? volume,
-    bool? preferServer,
-  }) {
-    return TtsConfig(
-      voice: voice ?? this.voice,
-      serverVoice: serverVoice ?? this.serverVoice,
-      splitOn: splitOn ?? this.splitOn,
-      speed: speed ?? this.speed,
-      pitch: pitch ?? this.pitch,
-      volume: volume ?? this.volume,
-      preferServer: preferServer ?? this.preferServer,
-    );
-  }
 }
 
 // =============================================================================
@@ -233,6 +189,9 @@ class TtsManager {
 
   /// The start of the word the device engine said last, in its chunk.
   int _deviceWordStart = 0;
+
+  /// Whether the device engine has begun to say this reading.
+  bool _deviceStarted = false;
 
   /// Whether a live device reading is paused.
   bool _devicePaused = false;
@@ -605,21 +564,41 @@ class TtsManager {
     }
   }
 
+  /// What spoke the last streaming session, for one begun again.
+  ({bool useServer, ServerSpeechProvider? speech, String? voice})? _streamedBy;
+
   /// Starts a mutable TTS session that accepts accumulated assistant text.
-  Future<TtsPlaybackSession?> startStreaming({bool? useServer}) async {
+  /// [again]: with the server and voice of the last one, whatever was chosen
+  /// since, or not at all: its text never goes to another server.
+  Future<TtsPlaybackSession?> startStreaming({
+    bool? useServer,
+    bool again = false,
+  }) async {
+    final last = again ? _streamedBy : null;
+    if (again &&
+        (last == null ||
+            last.useServer && last.speech?.canSynthesize != true)) {
+      throw StateError('What spoke this reply is no longer available');
+    }
+    _streamedBy = last;
     final request = ++_readingRequests;
     await stop();
     await _ensureTtsInitialized();
     // Asked for again meanwhile: the later request plays, not this one.
     if (request != _readingRequests) return null;
 
-    final shouldUseServer = useServer ?? _shouldUseServer();
+    final shouldUseServer = last?.useServer ?? useServer ?? _shouldUseServer();
+    final speech = last != null
+        ? last.speech
+        : shouldUseServer
+        ? _serverSpeech
+        : null;
     _sessionCounter++;
     final session = TtsPlaybackSession._(
       id: _sessionCounter,
       chunks: <String>[],
       useServerTts: shouldUseServer,
-      serverSpeech: shouldUseServer ? _serverSpeech : null,
+      serverSpeech: speech,
     );
     _activeSession = session;
     _isStreamingSession = true;
@@ -631,9 +610,14 @@ class TtsManager {
     _deviceWaitingForStreamingChunk = false;
     _serverLastFetchScheduledIndex = -1;
     _serverFetchingIndices.clear();
-    final voice = shouldUseServer ? await _resolveServerVoice() : null;
+    final voice = last != null
+        ? last.voice
+        : shouldUseServer
+        ? await _resolveServerVoice()
+        : null;
     if (!_owns(session)) return null;
     _serverPlaybackVoice = voice;
+    _streamedBy = (useServer: shouldUseServer, speech: speech, voice: voice);
 
     if (shouldUseServer) {
       await _startServerBackgroundLease(session.id);
@@ -1191,6 +1175,8 @@ class TtsManager {
     _serverAudioBuffer.clear();
     _serverWaitingForNext = false;
 
+    _streamedBy = null;
+
     // Reset cached voice defaults so they're refetched if needed
     _serverDefaultVoice = null;
   }
@@ -1487,10 +1473,14 @@ class TtsManager {
 
     switch (event.type) {
       case 'start':
+        _deviceStarted = true;
         _emitEvent(const TtsStarted());
       case 'complete':
         _onDeviceChunkComplete();
       case 'cancel':
+        // Told of the reading before: iOS answers a stop first. This one, if
+        // it doesn't start, fails in [DeviceSpeechEngine.speak].
+        if (!_deviceStarted) return;
         _activeSession = null;
         _resetPlaybackState();
         _emitEvent(const TtsCancelled());
@@ -2096,6 +2086,7 @@ class TtsManager {
     _currentChunkIndex = -1;
     _deviceWordBase = 0;
     _deviceWordStart = 0;
+    _deviceStarted = false;
     _devicePaused = false;
     _deviceResumeAt = null;
     _serverCurrentIndex = -1;

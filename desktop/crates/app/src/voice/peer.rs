@@ -249,6 +249,10 @@ impl PeerStats {
                 self.microphone_on = value.get("enabled").and_then(Value::as_bool) == Some(true);
                 Said::Other
             }
+            "release" => {
+                self.microphone_on = false;
+                Said::Other
+            }
             "stop" => Said::Stop,
             _ => Said::Other,
         }
@@ -627,6 +631,9 @@ mod tests {
         stats.from_daemon(&json!({"type": "send", "text": "{\"type\":\"session.close\"}"}));
         assert_eq!(stats.sent, vec!["session.close"]);
         stats.from_daemon(&json!({"type": "mic", "enabled": false}));
+        assert!(!stats.microphone_on);
+        stats.microphone_on = true;
+        stats.from_daemon(&json!({"type": "release"}));
         assert!(!stats.microphone_on);
         assert_eq!(
             stats.from_page(
