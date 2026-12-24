@@ -25,6 +25,9 @@ enum TailscaleRefusalReason {
 
   /// This build has no Tailscale library.
   notInBuild,
+
+  /// The node is connected, and the tailnet has no route to the address.
+  noRoute,
 }
 
 /// A request refused before it opened a connection or looked up its host,
@@ -161,16 +164,19 @@ TailscaleRouteRefused? alwaysRefusalIn(Object? error) =>
       _ => null,
     };
 
-/// [notConnected], or [notInBuild] for a build without the Tailscale
-/// library, when [error] carries a final refusal of a server set to Always:
-/// how a check picks its words. Null for anything else.
+/// [notConnected], [notInBuild] for a build without the Tailscale library, or
+/// [noRoute] for an address the tailnet does not reach, when [error] carries
+/// a final refusal of a server set to Always: how a check picks its words.
+/// Null for anything else.
 T? whenAlwaysRefused<T>(
   Object? error, {
   required T notConnected,
   required T notInBuild,
+  required T noRoute,
 }) => switch (alwaysRefusalIn(error)?.reason) {
   null => null,
   TailscaleRefusalReason.notInBuild => notInBuild,
+  TailscaleRefusalReason.noRoute => noRoute,
   _ => notConnected,
 };
 

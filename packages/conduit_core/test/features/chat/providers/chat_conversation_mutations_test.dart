@@ -2101,7 +2101,11 @@ void main() {
     });
 
     test('on-device chats, with no server, are read here', () async {
-      final container = containerWith(pulls: <String>[]);
+      final container = containerWith(
+        pulls: <String>[],
+        extraOverrides: [activeServerProvider.overrideWith((ref) => null)],
+      );
+      await container.read(activeServerProvider.future);
       await seedDirect('device', title: 'On this device', updatedAt: 120);
 
       check(markAllConversationsReadOffered(container)).isTrue();

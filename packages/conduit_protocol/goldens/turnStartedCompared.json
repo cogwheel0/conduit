@@ -4,5 +4,6 @@
   "model": "fake-model",
   "companionIds": [
     "msg-b1"
-  ]
+  ],
+  "over": []
 }

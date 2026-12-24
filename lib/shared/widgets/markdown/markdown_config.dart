@@ -16,6 +16,7 @@ import 'package:highlight/highlight.dart' show Node, highlight;
 import 'package:mermaid_core/mermaid_core.dart' as mermaid_core;
 import 'package:mermaid_flutter/mermaid_flutter.dart' as mermaid_flutter;
 
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../chat_action_button.dart' show NativeSymbolGlyph;
@@ -2488,6 +2489,7 @@ class ChartJsDiagram extends StatefulWidget {
 class _ChartJsDiagramState extends State<ChartJsDiagram> {
   InAppWebViewController? _controller;
   String? _script;
+  bool _refused = false;
   double _height = _chartPreviewMinHeight;
   bool _isLoading = true;
   int _loadRequestId = 0;
@@ -2529,6 +2531,15 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       return const SizedBox(
         height: _chartPreviewMinHeight,
         width: double.infinity,
+      );
+    }
+
+    if (_refused) {
+      return Text(
+        AppLocalizations.of(context)!.embedLoadFailed,
+        style: AppTypography.bodySmallStyle.copyWith(
+          color: context.conduitTheme.textSecondary,
+        ),
       );
     }
 
@@ -2631,11 +2642,12 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
 
     try {
       final value = await ChartJsDiagram._loadScript();
+      final mayLoad = await TailscaleWebViewGate.embedReady();
       if (!mounted) {
         return;
       }
       setState(() {
-        _script = value;
+        mayLoad ? _script = value : _refused = true;
       });
     } finally {
       _loadScheduled = false;

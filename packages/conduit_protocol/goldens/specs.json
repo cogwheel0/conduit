@@ -1,5 +1,4 @@
 {
-  "protocolVersion": "wire-da4d7dd37220",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -921,6 +920,21 @@
       "name": "composer.setTemporary",
       "params": "ComposerTemporary",
       "result": "OkResult"
+    },
+    {
+      "name": "composer.beginToolSignIn",
+      "params": "ToolSignInStart",
+      "result": "ToolSignInStarted"
+    },
+    {
+      "name": "composer.completeToolSignIn",
+      "params": "WebSignInCallback",
+      "result": "ToolSummary"
+    },
+    {
+      "name": "composer.cancelToolSignIn",
+      "params": "ToolSignInCancel",
+      "result": "CancelledResult"
     },
     {
       "name": "drafts.get",
@@ -2596,6 +2610,11 @@
       "name": "librechat.completeSso",
       "params": "LibreChatSsoCompletion",
       "result": "LibreChatSignInResult"
+    },
+    {
+      "name": "librechat.setRouting",
+      "params": "LibreChatSetRouting",
+      "result": "LibreChatSetRoutingResult"
     },
     {
       "name": "librechat.composer",

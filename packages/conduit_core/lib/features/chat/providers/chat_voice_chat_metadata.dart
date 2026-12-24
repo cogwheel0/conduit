@@ -161,7 +161,8 @@ Future<void> _generateVoiceChatMetadata(
 /// has synced; null when it is gone, or still unsynced
 /// [_voiceChatServerIdWait] after its creation was tried. Older writes go out
 /// first, and [drained] does not say they have: a drain asked for while
-/// another runs returns at once, and that other one sends the chat.
+/// another runs returns at once, and that other one sends the chat. Nor does
+/// it say when a creation failed: other chats can keep the drain going.
 Future<String?> _createdChatServerId(
   AppDatabase db,
   SyncEngine syncEngine, {
@@ -187,10 +188,16 @@ Future<String?> _createdChatServerId(
     return owner;
   }
   try {
-    await Future.any<void>([
-      remapped,
-      drained.then((_) => syncEngine.untilCreateTried(localChatId)),
-    ]);
+    final create = await db.outboxDao.liveCreateForChat(localChatId);
+    if (create != null && create.attempts == 0) {
+      await db.outboxDao.untilTried(
+        create,
+        orUntil: Future.any<void>([
+          remapped,
+          drained.then((_) => syncEngine.untilCreateTried(localChatId)),
+        ]),
+      );
+    }
     return await remapped.timeout(_voiceChatServerIdWait);
   } on Object {
     return null;

@@ -226,14 +226,11 @@ Uri? _resolve(String src, Uri server, {Uri? base}) {
     return base.resolveUri(reference);
   }
   if (raw.startsWith('/')) {
-    final root = server.path.endsWith('/')
-        ? server.path.substring(0, server.path.length - 1)
-        : server.path;
     return Uri(
       scheme: server.scheme,
       host: server.host,
       port: server.hasPort ? server.port : null,
-      path: '$root${reference.path}',
+      path: '${serverPathPrefix(server)}${reference.path}',
       query: reference.hasQuery ? reference.query : null,
     );
   }

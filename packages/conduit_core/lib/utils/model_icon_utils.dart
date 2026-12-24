@@ -2,6 +2,7 @@ import '../features/direct_connections/services/direct_model_registry.dart';
 import '../features/direct_connections/services/model_logo_catalog.dart';
 import '../features/hermes/models/hermes_model.dart';
 import '../models/model.dart';
+import '../network/server_origin.dart';
 import '../services/api_service.dart';
 import 'model_display_name.dart' show isApplePrivateCloudComputeModel;
 
@@ -100,77 +101,12 @@ String? deriveModelIcon(Model? model) {
 /// - Decodes base64 data URIs
 /// - Provides a fallback favicon.png
 String? buildModelAvatarUrl(ApiService? api, String? modelId) {
-  if (api == null || modelId == null || modelId.isEmpty) {
-    return null;
-  }
-
-  final baseUrl = api.baseUrl.trim();
-  if (baseUrl.isEmpty) {
-    return null;
-  }
-
-  try {
-    final baseUri = Uri.parse(baseUrl);
-    final path = '/api/v1/models/model/profile/image';
-    final queryParams = {'id': modelId};
-
-    final avatarUri = baseUri.replace(path: path, queryParameters: queryParams);
-
-    return avatarUri.toString();
-  } catch (_) {
-    // Fallback to manual URL construction
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
-    return '$normalizedBase/api/v1/models/model/profile/image?id=${Uri.encodeComponent(modelId)}';
-  }
-}
-
-String? resolveModelIconUrl(ApiService? api, String? rawUrl) {
-  final value = rawUrl?.trim();
-  if (value == null || value.isEmpty) {
-    return null;
-  }
-
-  if (value.startsWith('data:image')) {
-    return value;
-  }
-
-  if (value.startsWith('http://') || value.startsWith('https://')) {
-    return value;
-  }
-
-  if (value.startsWith('//')) {
-    final base = api?.baseUrl;
-    if (base != null && base.isNotEmpty) {
-      try {
-        final baseUri = Uri.parse(base);
-        final scheme = baseUri.scheme.isNotEmpty ? baseUri.scheme : 'https';
-        return '$scheme:$value';
-      } catch (_) {
-        return 'https:$value';
-      }
-    }
-    return 'https:$value';
-  }
-
-  if (api == null || api.baseUrl.isEmpty) {
-    return value.startsWith('/') ? value : '/$value';
-  }
-
-  try {
-    final baseUri = Uri.parse(api.baseUrl);
-    final resolved = baseUri.resolve(value);
-    return resolved.toString();
-  } catch (_) {
-    final normalizedBase = api.baseUrl.endsWith('/')
-        ? api.baseUrl.substring(0, api.baseUrl.length - 1)
-        : api.baseUrl;
-    if (value.startsWith('/')) {
-      return '$normalizedBase$value';
-    }
-    return '$normalizedBase/$value';
-  }
+  if (modelId == null || modelId.isEmpty) return null;
+  return joinServerAddress(
+    api?.baseUrl,
+    '/api/v1/models/model/profile/image'
+    '?id=${Uri.encodeQueryComponent(modelId)}',
+  );
 }
 
 /// Resolves the final model icon URL for a given model.

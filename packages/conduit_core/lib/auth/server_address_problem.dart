@@ -80,6 +80,10 @@ enum ServerAddressProblem {
   /// lacks.
   tailscaleAlwaysNotInBuild,
 
+  /// Not tried: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  tailscaleAlwaysNoRoute,
+
   /// The server does not answer as an Open WebUI server.
   notOpenWebUi,
 

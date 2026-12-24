@@ -124,6 +124,7 @@ import 'chat_comparison_widgets.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
@@ -1507,7 +1508,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 ],
 
                 if (hasStatusTimeline) ...[
-                  StreamingStatusWidget(
+                  AnswerStatusTimeline(
                     updates: displayStatusHistory,
                     isStreaming: _uiTreatsAsStreaming,
                   ),
@@ -1697,10 +1698,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final refused = info.showsFailed
         ? null
         : ref.watch(queuedAlwaysRefusalProvider);
-    final message = info.showsFailed
+    final message = info.settingsUnread
+        ? l10n.settingsUnread
+        : info.showsFailed
         ? l10n.chatQueuedFailedMessage
         : refused == TailscaleRefusalReason.notInBuild
         ? l10n.tailscaleAlwaysNotInBuild
+        : refused == TailscaleRefusalReason.noRoute
+        ? l10n.tailscaleAlwaysNoRoute
         : refused != null
         ? l10n.tailscaleAlwaysNotConnected
         : info.isOffline

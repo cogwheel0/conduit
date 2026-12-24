@@ -71,6 +71,19 @@ sealed class ChannelMessage with _$ChannelMessage {
   /// Whether an external app posted this message.
   bool get isAppMessage => appId != null;
 
+  /// The channel webhook that posted this message (Open WebUI 0.7.0). Its
+  /// [userId] is the user who made the webhook. [user] names the webhook,
+  /// but for the server's read of one message alone, which names its maker
+  /// (routers/channels.py, get_channel_message).
+  String? get webhookId {
+    final webhook = meta?['webhook'];
+    final id = webhook is Map ? webhook['id'] : null;
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
+  /// Whether [user] is the webhook that posted this message.
+  bool get namesItsWebhook => webhookId != null && user?.id == webhookId;
+
   /// The cards of an app message, from `data.app.embeds`. Only an app can
   /// post them, so another author's `data.app` is ignored.
   List<AppEmbed> get appEmbeds => AppEmbed.listFromJson(_appData?['embeds']);

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 
 import '../../../shared/services/navigation_service.dart';
 
@@ -35,8 +36,9 @@ import '../services/notification_tap_router.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 
 import '../../../platform/native_chat_page.dart'
-    show flutterPageCoveredProvider;
-import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
+    show NativeChatPage, flutterPageCoveredProvider;
+import '../../../platform/native_screens.dart'
+    show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import '../services/notification_router.dart';
 import '../services/notification_sound_service.dart';
 
@@ -48,13 +50,13 @@ const _classifier = NotificationEventClassifier();
 /// its dedup memory persists across socket re-binds.
 @Riverpod(keepAlive: true)
 NotificationRouter notificationRouter(Ref ref) {
-  return NotificationRouter(
+  // A native screen pushed over the app hides Flutter's page: a banner there
+  // goes unseen, and the chat under it is not on screen.
+  final screenPushed = ref.read(nativeScreenPushedProvider);
+  final router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
-    // A native screen pushed over the app hides Flutter's page: a banner
-    // there goes unseen, and the chat under it is not on screen.
-    isAppForeground: () =>
-        _isAppForeground() && !ref.read(nativeScreenPushedProvider).value,
+    isAppForeground: () => _isAppForeground() && !screenPushed.value,
     bannerSeen: () => !ref.read(flutterPageCoveredProvider)(),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
@@ -83,6 +85,19 @@ NotificationRouter notificationRouter(Ref ref) {
           ),
     ),
   );
+  // What isAppForeground and bannerSeen go by. The router asks them before
+  // it acts. A native screen counts once the chat it opened is on screen.
+  final uncovered = Listenable.merge([
+    ref.read(nativeScreenFinishedProvider),
+    NativeChatPage.instance.covering,
+  ])..addListener(router.appInFront);
+  ref.onDispose(() => uncovered.removeListener(router.appInFront));
+  final lifecycle = ref
+      .read(appLifecycleProvider)
+      .changes
+      .listen((_) => router.appInFront());
+  ref.onDispose(lifecycle.cancel);
+  return router;
 }
 
 /// Whether a push will report [notification]'s event: push is on for its
@@ -222,6 +237,7 @@ class NotificationSocketListener extends _$NotificationSocketListener {
       _chatSub?.dispose();
       _channelSub?.dispose();
       _reconnectSub?.cancel();
+      _boundSocket?.roomsJoinedHandler = null;
     });
 
     _bindSocket(ref.read(socketServiceProvider));
@@ -232,6 +248,7 @@ class NotificationSocketListener extends _$NotificationSocketListener {
 
   void _bindSocket(SocketService? socket) {
     if (identical(socket, _boundSocket)) return;
+    _boundSocket?.roomsJoinedHandler = null;
     _boundSocket = socket;
     _chatSub?.dispose();
     _chatSub = null;
@@ -251,9 +268,12 @@ class NotificationSocketListener extends _$NotificationSocketListener {
       handler: (event, _) => _onChannelEvent(event),
     );
 
+    socket.roomsJoinedHandler = () =>
+        ref.read(channelsListProvider.notifier).onRoomsJoined();
+
     // Unread counts can drift while disconnected; reconcile from the server.
     _reconnectSub = socket.onReconnect.listen((_) {
-      unawaited(ref.read(channelsListProvider.notifier).refresh());
+      unawaited(ref.read(channelsListProvider.notifier).refresh(quiet: true));
       // Socket.IO does not replay channel history. Drop every keepAlive family
       // instance so an open thread and a channel reopened later both fetch an
       // authoritative page instead of retaining the pre-disconnect snapshot.

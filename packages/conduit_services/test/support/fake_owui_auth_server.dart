@@ -57,6 +57,9 @@ final class FakeOwuiAuthServer {
   /// it.
   Completer<void>? holdSettings;
   int settingsToPass = 0;
+
+  /// Whether that read is refused with a 500.
+  bool settingsBroken = false;
   bool directConnections = false;
   final _settings = <String, Map<String, dynamic>>{};
   Completer<void> settingsAsked = Completer<void>();
@@ -106,6 +109,8 @@ final class FakeOwuiAuthServer {
   Map<String, String> modelNames = const <String, String>{};
 
   List<Map<String, dynamic>> tools = const [];
+
+  /// What the admin set for a model of [models], by id.
   final modelCapabilities = <String, Map<String, bool>>{};
   final modelRecords = <String, Map<String, dynamic>>{};
 
@@ -324,7 +329,10 @@ final class FakeOwuiAuthServer {
           'auth': true,
           'auth_trusted_header': false,
           'enable_ldap': false,
-          if (directConnections) 'enable_direct_connections': true,
+          if (directConnections) ...{
+            'enable_direct_connections': true,
+            'enable_direct_integrations': true,
+          },
           'enable_api_key': true,
           'enable_signup': false,
           'enable_login_form': true,
@@ -523,13 +531,17 @@ final class FakeOwuiAuthServer {
               'id': id,
               'name': modelNames[id] ?? id,
               'object': 'model',
-              'capabilities': ?modelCapabilities[id],
+              if (modelCapabilities[id] case final set?)
+                'info': {
+                  'meta': {'capabilities': set},
+                },
               'owned_by': 'openai',
             },
         ],
       });
     }
     if (path == '/api/v1/users/user/settings' && request.method == 'GET') {
+      if (settingsBroken) return json(<String, dynamic>{}, 500);
       if (holdSettings case final hold?) {
         if (settingsToPass > 0) {
           settingsToPass--;

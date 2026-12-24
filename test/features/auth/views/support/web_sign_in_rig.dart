@@ -6,6 +6,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -79,6 +80,9 @@ final class WebSignInRig {
   /// The cookies put in the window's store, by name, since the last wipe.
   final windowCookies = <String, String>{};
 
+  /// While set, the window's store cannot be cleared.
+  bool storeStays = false;
+
   /// The hosts any were put there for.
   final windowCookiesFor = <String>{};
   final preferences = RefusablePreferences();
@@ -96,6 +100,11 @@ final class WebSignInRig {
     return file.existsSync() ? file.readAsStringSync() : null;
   }
 
+  /// An earlier sign-in's data is still owed a clear, from an earlier run.
+  void oweClear() => File(
+    '${markDirectory.path}/sign_in_store_in_use',
+  ).writeAsStringSync('full');
+
   /// From now on the mark cannot be written: where it would go is a file.
   void refuseMark() {
     final blocked = File('${markDirectory.path}/blocked')
@@ -107,6 +116,9 @@ final class WebSignInRig {
   final markWhenBuilt = <String?>[];
   final storage = _MockStorage();
   final api = _MockApi();
+
+  /// The web view built last: what the page asked of it.
+  PlatformInAppWebViewWidgetCreationParams? lastWebView;
 
   /// How many web views were built.
   int webViewsBuilt = 0;
@@ -152,6 +164,15 @@ final class RefusablePreferences extends InMemoryKeyValueStore {
 
   bool refuseWrites = false;
 
+  /// Whether a sign-out is still owed can't be read: it throws.
+  bool breakFence = false;
+
+  @override
+  bool? getBool(String key) =>
+      breakFence && key == PreferenceKeys.incompleteLogoutFence
+      ? throw StateError('unreadable')
+      : super.getBool(key);
+
   @override
   Future<bool> setBool(String key, bool value) async =>
       !refuseWrites && await super.setBool(key, value);
@@ -194,6 +215,7 @@ final class _FakeWebViews extends InAppWebViewPlatform {
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
     rig.webViewsBuilt++;
+    rig.lastWebView = params;
     rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }
@@ -209,7 +231,9 @@ final class _Cookies extends PlatformCookieManager {
   @override
   Future<bool> deleteAllCookies() async {
     _needsPlugin();
-    _FakeWebViews._live!.rig.windowCookies.clear();
+    final rig = _FakeWebViews._live!.rig;
+    if (rig.storeStays) throw StateError('the store stays');
+    rig.windowCookies.clear();
     return true;
   }
 

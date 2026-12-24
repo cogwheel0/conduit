@@ -373,6 +373,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
           l10n,
           kind: snapshot.errorKind,
           message: snapshot.errorMessage,
+          refusal: snapshot.refusal,
         ) ??
         snapshot.errorMessage;
     // Android asks for the microphone again after a first refusal.

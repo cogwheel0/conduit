@@ -1111,9 +1111,8 @@ final class HermesAdminService {
   /// phone's page polls), so a window watching a run gets the live list.
   Future<HermesJobs> jobs() => _readJobs();
 
-  /// [jobs], or [after] a change, whose answer says when nothing was read
-  /// (`listFailed`). A poll's does not: the window would ask at once again,
-  /// for as long as the reads fail.
+  /// [jobs], or [after] a change, which a refused read does not fail. With
+  /// rows to answer, a read that failed says so (`listFailed`).
   Future<HermesJobs> _readJobs({bool after = false}) => _bound(null, (
     scope,
   ) async {
@@ -1130,8 +1129,7 @@ final class HermesAdminService {
       if (runs.rows != null || read.value != null) {
         list = await refusingAlways(_jobs.refreshQuietly);
       }
-      // With rows to show, a failed read is not waited for: it is tried
-      // again for most of a minute.
+      // With rows to show, a failed read is not asked for a second time.
       if (runs.rows == null) {
         list ??= await readSettled(_container, hermesJobsProvider.future);
       }
@@ -1161,7 +1159,7 @@ final class HermesAdminService {
       writable: runs.writable ?? hermesCapabilitiesFallback(service).jobsAdmin,
       scheduling: scheduling,
       notices: runs.takeNotices(),
-      listFailed: after && list == null,
+      listFailed: list == null,
     );
   });
 

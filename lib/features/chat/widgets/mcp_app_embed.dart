@@ -17,6 +17,7 @@ import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.
         directMcpAppNetworkRequestAllowed,
         directMcpAppWebViewSettings;
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -240,7 +241,9 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           ),
         ),
       );
+      final mayLoad = await TailscaleWebViewGate.embedReady();
       if (!mounted || attempt != _attempt) return;
+      if (!mayLoad) throw StateError('The web view rule is not in force');
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
           ? loaded.height
