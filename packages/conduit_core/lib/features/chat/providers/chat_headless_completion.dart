@@ -975,7 +975,7 @@ Future<void> _deferUnlessServerRefused(
   dynamic ref,
   ChatCompletionHttpException refusal,
 ) async {
-  if (!refusal.mayRejectSession || refusal.relay != null) return;
+  if (!mayBeProxyAnswer(refusal.statusCode) || refusal.relay != null) return;
   final proxy =
       ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
   if (!await proxy.serverAnswers()) throw const RefusalUnconfirmed();

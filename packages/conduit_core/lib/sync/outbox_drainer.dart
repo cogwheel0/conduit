@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart' show Provider;
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -767,7 +768,7 @@ class OutboxDrainer {
     final status =
         terminalStatus ??
         (error is DioException ? error.response?.statusCode : null);
-    final refused = status == 401 || status == 403;
+    final refused = mayBeProxyAnswer(status);
     // A completion's terminal error has settled its answer: never sent again.
     if ((completion ? terminalStatus == null : refused) &&
         !await (_serverAnswers?.call() ?? Future.value(true)) &&

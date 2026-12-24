@@ -124,9 +124,15 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == asksFrom && before-- == 0) proxyAsks = true;
     if (proxyAsks && '${options.method} $path' != letThrough) {
-      return asksWith == 200
-          ? _answer('<html>Sign in</html>', 200, 'text/html')
-          : _answer('{}', asksWith);
+      return switch (asksWith) {
+        200 => _answer('<html>Sign in</html>', 200, 'text/html'),
+        302 => _answer(
+          '',
+          302,
+          'text/html',
+        )..headers['location'] = ['https://idp.example/authorize?state=x'],
+        _ => _answer('{}', asksWith),
+      };
     }
     if (path == refused) return _answer(refusal, 403);
     if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
@@ -499,6 +505,30 @@ void main() {
       _completions,
       'POST $_completions',
     ),
+    'a message met by a redirect': (
+      OutboxKind.requestCompletion,
+      _message(),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message in the open chat met by a redirect': (
+      OutboxKind.requestCompletion,
+      _message(),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message to two models met by a redirect': (
+      OutboxKind.requestCompletion,
+      _message(compared: true),
+      _completions,
+      'POST $_completions',
+    ),
+    'a deleted chat met by a redirect': (
+      OutboxKind.deleteChat,
+      null,
+      '/api/v1/chats/$_chatId',
+      'DELETE /api/v1/chats/$_chatId',
+    ),
     'a message to two models': (
       OutboxKind.requestCompletion,
       _message(compared: true),
@@ -531,6 +561,7 @@ void main() {
         ..asksFrom = from
         ..asksWith = switch (what) {
           'a deleted chat' => 403,
+          _ when what.contains('redirect') => 302,
           'a message met by a page' => 200,
           _ => 401,
         },
@@ -660,6 +691,27 @@ void main() {
     );
   }
 
+  queued(
+    'a message that waits for an answer to whose refusal it is goes by itself '
+    'also when the client is replaced meanwhile',
+    payload: _message(),
+    given: (server) => server
+      ..refused = _completions
+      ..silent = true,
+    (server, op, drain, anotherClient) async {
+      check((await op())!.lastError).equals('offline');
+      server
+        ..refused = null
+        ..silent = false;
+      await anotherClient();
+      check(await op()).isNotNull();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(await op()).isNull();
+      check(server.arrived.where((it) => it == 'POST $_completions')).length
+          .equals(1);
+    },
+  );
+
   test('changes set aside are looked at again only once something can go', () {
     onFakeTime(() async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -690,7 +742,7 @@ void main() {
   // Nobody can sign in there: a message or a change waits for Retry.
   for (final MapEntry(key: what, value: (kind, payload, path, _))
       in changes.entries.where(
-        (it) => !it.key.contains('settings') && !it.key.contains('page'),
+        (it) => !it.key.contains('settings') && !it.key.contains('met by'),
       )) {
     for (final (why, body, shown, cookie) in [
       ('a firewall refuses that one request', '{}', true, true),

@@ -1,3 +1,4 @@
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
@@ -58,7 +59,7 @@ class RefusedChatChanges {
   /// drainer tries again when nothing can be told yet.
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     final chatId = op.chatId!;
-    if ((refused.statusCode == 401 || refused.statusCode == 403) &&
+    if (mayBeProxyAnswer(refused.statusCode) &&
         !await (_serverAnswers?.call() ?? Future.value(true))) {
       throw const RefusalUnconfirmed();
     }
