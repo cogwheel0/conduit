@@ -208,6 +208,7 @@ void main() {
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('delete', (id) => chats.delete(id)),
+    ('unread', (id) => chats.markUnread(MarkUnread(chatId: id, unread: true))),
     ('read tags', (id) => chats.chatTags(id)),
   ]) {
     for (final (label, id) in [

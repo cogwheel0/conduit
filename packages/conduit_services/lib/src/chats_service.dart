@@ -2619,8 +2619,14 @@ final class ChatsService {
       request = request.copyWith(chatId: await moved);
     }
     if (request.unread) {
+      _refuseSignedOut();
       try {
-        await markConversationUnread(_container, request.chatId);
+        await _asSession(
+          'the chat was marked unread',
+          () => markConversationUnread(_container, request.chatId),
+        );
+      } on RpcError {
+        rethrow;
       } on Object catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,

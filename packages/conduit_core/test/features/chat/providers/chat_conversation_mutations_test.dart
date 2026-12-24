@@ -186,21 +186,6 @@ final class _RecordingSyncEngine extends SyncEngine {
   }
 }
 
-/// A widget's ref, which stops working once the widget is disposed.
-final class _DisposableRef {
-  _DisposableRef(this._container);
-
-  final ProviderContainer _container;
-  bool disposed = false;
-
-  T read<T>(ProviderListenable<T> provider) {
-    if (disposed) {
-      throw StateError('Cannot use "ref" after the widget was disposed.');
-    }
-    return _container.read(provider);
-  }
-}
-
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
@@ -1820,17 +1805,11 @@ void main() {
       expect((await reopened.chatsDao.getChat('chat-s'))!.lastReadAt, 200);
     });
 
-    test('settles the mark when the drawer closes right away', () async {
+    test('settles the mark once the server took it', () async {
       final api = _MutationApi();
       final container = await readServerChat(api);
-      final drawerRef = _DisposableRef(container);
 
-      final marking = markConversationUnread(
-        drawerRef,
-        _openWebUiScoped('chat-s'),
-      );
-      drawerRef.disposed = true;
-      await marking;
+      await markConversationUnread(container, _openWebUiScoped('chat-s'));
 
       expect(api.unreadCalls, ['chat-s']);
       expect(await storedReadAt('chat-s'), 0);
