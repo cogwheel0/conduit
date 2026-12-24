@@ -113,6 +113,7 @@ class BackendConfig {
     this.serverId,
     this.enableWebsocket,
     this.enableWebSearch,
+    this.enableImageGeneration,
     this.enableDirectConnections,
     this.enableDirectIntegrations,
     this.enableMessageRating,
@@ -161,6 +162,10 @@ class BackendConfig {
 
   /// Mirrors `features.enable_web_search` from OpenWebUI.
   final bool? enableWebSearch;
+
+  /// Mirrors `features.enable_image_generation`. Null means the server did not
+  /// say, which hides nothing.
+  final bool? enableImageGeneration;
 
   /// Mirrors `features.enable_direct_connections` from OpenWebUI.
   final bool? enableDirectConnections;
@@ -291,6 +296,7 @@ class BackendConfig {
     String? serverId,
     bool? enableWebsocket,
     bool? enableWebSearch,
+    bool? enableImageGeneration,
     bool? enableDirectConnections,
     bool? enableDirectIntegrations,
     bool? enableMessageRating,
@@ -327,6 +333,8 @@ class BackendConfig {
       serverId: serverId ?? this.serverId,
       enableWebsocket: enableWebsocket ?? this.enableWebsocket,
       enableWebSearch: enableWebSearch ?? this.enableWebSearch,
+      enableImageGeneration:
+          enableImageGeneration ?? this.enableImageGeneration,
       enableDirectConnections:
           enableDirectConnections ?? this.enableDirectConnections,
       enableDirectIntegrations:
@@ -390,6 +398,7 @@ class BackendConfig {
       'server_id': serverId,
       'enable_websocket': enableWebsocket,
       'enable_web_search': enableWebSearch,
+      'enable_image_generation': enableImageGeneration,
       'enable_direct_connections': enableDirectConnections,
       'enable_direct_integrations': enableDirectIntegrations,
       'enable_message_rating': enableMessageRating,
@@ -428,6 +437,7 @@ class BackendConfig {
     String? serverId;
     bool? enableWebsocket;
     bool? enableWebSearch;
+    bool? enableImageGeneration;
     bool? enableDirectConnections;
     bool? enableDirectIntegrations;
     bool? enableMessageRating;
@@ -477,6 +487,10 @@ class BackendConfig {
     final webSearchValue = json['enable_web_search'];
     if (webSearchValue is bool) {
       enableWebSearch = webSearchValue;
+    }
+    final imageGenerationValue = json['enable_image_generation'];
+    if (imageGenerationValue is bool) {
+      enableImageGeneration = imageGenerationValue;
     }
     final directConnectionsValue = json['enable_direct_connections'];
     if (directConnectionsValue is bool) {
@@ -612,6 +626,10 @@ class BackendConfig {
       if (nestedWebSearch is bool && enableWebSearch == null) {
         enableWebSearch = nestedWebSearch;
       }
+      final nestedImageGeneration = features['enable_image_generation'];
+      if (nestedImageGeneration is bool && enableImageGeneration == null) {
+        enableImageGeneration = nestedImageGeneration;
+      }
       final nestedDirectConnections = features['enable_direct_connections'];
       if (nestedDirectConnections is bool && enableDirectConnections == null) {
         enableDirectConnections = nestedDirectConnections;
@@ -725,6 +743,7 @@ class BackendConfig {
       serverId: serverId,
       enableWebsocket: enableWebsocket,
       enableWebSearch: enableWebSearch,
+      enableImageGeneration: enableImageGeneration,
       enableDirectConnections: enableDirectConnections,
       enableDirectIntegrations: enableDirectIntegrations,
       enableMessageRating: enableMessageRating,

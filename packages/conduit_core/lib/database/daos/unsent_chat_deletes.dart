@@ -80,6 +80,8 @@ extension UnsentChatDeletes on ChatsDao {
         blobMeta: Value(
           jsonEncode({
             ...jsonDecode(chat.blobMeta) as Map<String, dynamic>,
+            'unmappableMessages': kept.unmappableMessages,
+            'unmappableMessageOrder': kept.unmappableMessageOrder,
             if (rows.blobTitleValue case final String created
                 when named || created == chat.title)
               'blobTitleValue': after(created),

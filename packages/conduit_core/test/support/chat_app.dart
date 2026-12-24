@@ -195,6 +195,24 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     return chat;
   }
 
+  /// Why the server makes no folder, while it does not.
+  Object? folderError;
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    required String name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    String? parentId,
+  }) async => folderError == null
+      ? super.createFolder(
+          name: name,
+          data: data,
+          meta: meta,
+          parentId: parentId,
+        )
+      : throw folderError!;
+
   /// Why the server does not delete messages, while it does not.
   Object? deleteError;
 

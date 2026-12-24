@@ -205,29 +205,72 @@ bool _modelSupportsFeature(Model? model, String featureKey) {
   return true;
 }
 
+/// Reads a provider: `ref.watch` in a build, a container's `read` in a call.
+typedef FeatureAvailabilityReader = T Function<T>(
+  ProviderListenable<T> provider,
+);
+
+/// What the server said to this account and session; null while that is still
+/// loading or could not be read. [AsyncValue.value] keeps the last account's
+/// answer meanwhile, which says nothing of this one.
+T? currentServerAnswer<T>(AsyncValue<T> answer) =>
+    answer.isReloading || answer.hasError ? null : answer.value;
+
 final imageGenerationAvailableProvider = Provider<bool>(
   _imageGenerationAvailable,
 );
 
-bool _imageGenerationAvailable(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
+bool _imageGenerationAvailable(Ref ref) =>
+    imageGenerationAvailableFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// Whether a composer offers image generation with [selectedModel]: a window
+/// has a model of its own, which need not be the app's selection.
+bool imageGenerationAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () =>
+      _modelSupportsFeature(selectedModel, 'image_generation') &&
+      _openWebUiAllowsImageGeneration(read),
+);
+
+/// Whether Regenerate on a generated picture asks for a picture again. Only
+/// the account's permission refuses it here: with its switch off a server may
+/// still edit the question's picture, and it doesn't hold every model to its
+/// capabilities.
+bool imageRetryAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () => _accountMayGenerateImages(read),
+);
+
+bool _imageGenerationFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel, {
+  required bool Function() openWebUi,
+}) {
   // LibreChat turns carry no Open WebUI feature toggles; its own tools are
   // offered by the LibreChat tool selection.
   if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
   final directBinding = selectedModel == null
       ? null
-      : ref.watch(directModelRegistryProvider).resolve(selectedModel);
+      : read(directModelRegistryProvider).resolve(selectedModel);
   if (selectedModel != null && hasReservedDirectIdentity(selectedModel)) {
     return directBinding?.source == DirectModelSource.device &&
         selectedModel.capabilities?['openrouter'] == true &&
         selectedModel.capabilities?['image_generation'] == true;
   }
 
-  return _openWebUiAllowsImageGeneration(ref);
+  return openWebUi();
 }
 
 /// Whether the signed-in Open WebUI account may generate images, whatever
-/// model is selected: the account's `features.image_generation` permission.
+/// model is selected: the server's switch and the account's permission.
 ///
 /// False without a signed-in Open WebUI account (a Direct or Hermes session
 /// has no server to ask), and until the permissions have loaded: unlike the
@@ -238,7 +281,7 @@ final openWebUiImageGenerationAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
       _userPermissionsLoaded(ref) &&
-      _openWebUiAllowsImageGeneration(ref),
+      _openWebUiAllowsImageGeneration(ref.watch),
 );
 
 /// Whether the account's permissions have been read and are settled: not
@@ -251,25 +294,82 @@ bool _userPermissionsLoaded(Ref ref) {
       !permissions.hasError;
 }
 
-bool _openWebUiAllowsImageGeneration(Ref ref) {
-  final perms = ref.watch(userPermissionsProvider);
-  return perms.maybeWhen(
-    data: (data) {
-      final features = data['features'];
-      if (features is Map<String, dynamic>) {
-        final value = features['image_generation'];
-        if (value is bool) return value;
-        if (value is String) return value.toLowerCase() != 'false';
-      }
-      // No explicit permission — default to available. Open WebUI defaults
-      // image_generation to true and the server will ignore the flag if the
-      // feature is not configured.
-      return true;
-    },
-    // Permissions unavailable (loading, error, older server) — assume available.
-    orElse: () => true,
-  );
+/// The Open WebUI server's image generation switch and the account's
+/// permission, whatever model is selected. What the server does not say, or
+/// could not be read, switches nothing off.
+bool _openWebUiAllowsImageGeneration(FeatureAvailabilityReader read) {
+  final config = currentServerAnswer(read(backendConfigProvider));
+  // The configuration kept on the device may be another server's until this
+  // one has answered.
+  if (config?.enableImageGeneration == false &&
+      config?.serverId == read(activeServerProvider).asData?.value?.id) {
+    return false;
+  }
+  return _accountMayGenerateImages(read);
 }
+
+bool _accountMayGenerateImages(FeatureAvailabilityReader read) =>
+    _userCanUseFeature(
+      user: read(currentUserProvider2),
+      permissions:
+          currentServerAnswer(read(userPermissionsProvider)) ?? const {},
+      featureKey: 'image_generation',
+    );
+
+/// Whether Image Generation has a place in the app's settings: not while the
+/// server or the account has it switched off.
+final openWebUiImageGenerationSwitchedOnProvider = Provider<bool>(
+  (ref) => _openWebUiAllowsImageGeneration(ref.watch),
+);
+
+/// Whether the selected model's chat may be dictated to: an Open WebUI account
+/// may have dictation (`chat.stt`) switched off. A server without a speech
+/// engine hides nothing, as the device can listen itself.
+final dictationAllowedProvider = Provider<bool>(_dictationAllowed);
+
+bool _dictationAllowed(Ref ref) =>
+    _openWebUiChatAllows(ref.watch, ref.watch(selectedModelProvider), 'stt');
+
+/// Whether the selected model may be called: an Open WebUI account may have
+/// calls (`chat.call`) switched off.
+final voiceCallAllowedProvider = Provider<bool>(_voiceCallAllowed);
+
+bool _voiceCallAllowed(Ref ref) =>
+    voiceCallAllowedFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [voiceCallAllowedProvider] for a given [model].
+bool voiceCallAllowedFor(FeatureAvailabilityReader read, Model? model) =>
+    _openWebUiChatAllows(read, model, 'call');
+
+/// As Open WebUI's composer reads a `chat` permission: an admin has it, and so
+/// does an account of which the server doesn't say otherwise. Every other
+/// backend's chats have no such permission.
+bool _openWebUiChatAllows(
+  FeatureAvailabilityReader read,
+  Model? model,
+  String permission,
+) {
+  if (model == null || isHermesModel(model) || isLibreChatModel(model)) {
+    return true;
+  }
+  if (hasReservedDirectIdentity(model) &&
+      read(directModelRegistryProvider).resolve(model)?.source !=
+          DirectModelSource.openWebUi) {
+    return true;
+  }
+  return _accountMay(read, permission);
+}
+
+bool _accountMay(FeatureAvailabilityReader read, String permission) {
+  if (read(currentUserProvider2)?.role == 'admin') return true;
+  final chat = currentServerAnswer(read(userPermissionsProvider))?['chat'];
+  return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
+}
+
+/// Whether the Open WebUI account may make calls, whatever model is selected.
+final openWebUiCallsSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'call'),
+);
 
 /// How the selected Direct model would search the web, or `null` when the
 /// selected model is not a Direct model.
@@ -277,22 +377,33 @@ final selectedDirectWebSearchModeProvider = Provider<DirectWebSearchMode?>(
   _selectedDirectWebSearchMode,
 );
 
-DirectWebSearchMode? _selectedDirectWebSearchMode(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
+DirectWebSearchMode? _selectedDirectWebSearchMode(Ref ref) =>
+    _directWebSearchMode(ref.watch, ref.watch(selectedModelProvider));
+
+DirectWebSearchMode? _directWebSearchMode(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) {
   if (selectedModel == null || !hasReservedDirectIdentity(selectedModel)) {
     return null;
   }
-  final binding = ref.watch(directModelRegistryProvider).resolve(selectedModel);
+  final binding = read(directModelRegistryProvider).resolve(selectedModel);
   if (binding == null) return DirectWebSearchMode.unavailable;
   return directWebSearchModeFor(binding: binding, model: selectedModel);
 }
 
 final webSearchAvailableProvider = Provider<bool>(_webSearchAvailable);
 
-bool _webSearchAvailable(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
+bool _webSearchAvailable(Ref ref) =>
+    webSearchAvailableFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [webSearchAvailableProvider] for a given model.
+bool webSearchAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) {
   if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
-  final directMode = ref.watch(selectedDirectWebSearchModeProvider);
+  final directMode = _directWebSearchMode(read, selectedModel);
   if (selectedModel != null && directMode != null) {
     // Direct models never fall through to the Open WebUI model checks below:
     // search runs at the provider or on this device, not on the server.
@@ -302,16 +413,16 @@ bool _webSearchAvailable(Ref ref) {
       // A server-configured connection still answers to that server's web
       // search policy, even though the search itself runs on the device.
       DirectWebSearchMode.onDevice =>
-        ref.watch(directModelRegistryProvider).resolve(selectedModel)?.source ==
+        read(directModelRegistryProvider).resolve(selectedModel)?.source ==
                 DirectModelSource.device ||
-            _openWebUiAllowsWebSearch(ref),
+            _openWebUiAllowsWebSearch(read),
     };
   }
 
   if (!_modelSupportsFeature(selectedModel, 'web_search')) {
     return false;
   }
-  return _openWebUiAllowsWebSearch(ref);
+  return _openWebUiAllowsWebSearch(read);
 }
 
 /// Whether the signed-in Open WebUI account may search the web, whatever
@@ -326,22 +437,20 @@ final openWebUiWebSearchAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
       _userPermissionsLoaded(ref) &&
-      _openWebUiAllowsWebSearch(ref),
+      _openWebUiAllowsWebSearch(ref.watch),
 );
 
 /// The Open WebUI server's web search switch and the user's permission.
-bool _openWebUiAllowsWebSearch(Ref ref) {
-  final backendConfig = ref
-      .watch(backendConfigProvider)
+bool _openWebUiAllowsWebSearch(FeatureAvailabilityReader read) {
+  final backendConfig = read(backendConfigProvider)
       .maybeWhen(data: (config) => config, orElse: () => null);
   if (backendConfig?.enableWebSearch == false) {
     return false;
   }
 
-  final user = ref
-      .watch(currentUserProvider)
+  final user = read(currentUserProvider)
       .maybeWhen(data: (value) => value, orElse: () => null);
-  final perms = ref.watch(userPermissionsProvider);
+  final perms = read(userPermissionsProvider);
   return perms.maybeWhen(
     data: (data) => _userCanUseFeature(
       user: user,

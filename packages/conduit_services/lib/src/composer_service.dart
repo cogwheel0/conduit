@@ -18,7 +18,7 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
-    show voiceCallEligibilityProvider;
+    show voiceCallEligibilityFor;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
@@ -254,8 +254,11 @@ final class ComposerService {
     bool gatewayMoved() => hermes && _hermesConnection() != gateway;
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
-    final webSearch = _container.read(webSearchAvailableProvider);
-    final imageGeneration = _container.read(imageGenerationAvailableProvider);
+    // A window that shows no model is answered for the app's selection, which
+    // a call without a model starts with.
+    final answersFor = model ?? _container.read(selectedModelProvider);
+    final webSearch = webSearchAvailableFor(read, answersFor);
+    final imageGeneration = imageGenerationAvailableFor(read, answersFor);
     // Quick pills are an Open WebUI composer's, as on mobile: chosen in
     // Settings › Chats, drawn when this model can turn them on.
     final quickPills = openWebUi && !directModel
@@ -267,7 +270,7 @@ final class ComposerService {
             filters: model?.filters ?? const [],
           )
         : const <QuickPillCandidate>[];
-    final voiceCall = await _voiceCallAdmitted(model);
+    final voiceCall = await _voiceCallAdmitted(answersFor);
     // A chat a coding agent answers takes only new messages at its end.
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
@@ -607,7 +610,7 @@ final class ComposerService {
       }
     }
     try {
-      return _container.read(voiceCallEligibilityProvider).canStart;
+      return voiceCallEligibilityFor(_container.read, model).canStart;
     } on Object catch (error) {
       DebugLogger.error(
         'voice-call-admission-failed',
