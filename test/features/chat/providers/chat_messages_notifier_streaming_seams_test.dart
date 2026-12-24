@@ -6389,7 +6389,7 @@ void main() {
         );
 
         final recovered = container.read(chatMessagesProvider).single;
-        check(recovered.error?.failure?.code).equals('cutOff');
+        check(recovered.error?.failure?.code).equals('hermesUnsure');
       },
     );
 

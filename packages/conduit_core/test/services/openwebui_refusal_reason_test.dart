@@ -285,6 +285,20 @@ void main() {
     final [words] = shownAnswers([claimed], api);
     check(words.error!.failure!.words).equals('No entry for [REDACTED].');
     check(words.error!.failure!.name).equals('Study [REDACTED]');
+    // Too many values to look for: nothing the server said is shown.
+    final many = ApiService(
+      serverConfig: ServerConfig(
+        id: 'study',
+        name: 'Study',
+        url: 'http://localhost:0',
+        customHeaders: {for (var i = 0; i < 200; i++) 'X-$i': 'value-$i-long'},
+      ),
+      workerManager: WorkerManager(),
+    );
+    final [unsafe] = shownAnswers([claimed], many);
+    check(unsafe.error!.failure!.words).isNull();
+    check(answerErrorText(unsafe.error!)).not((it) => it.contains('No entry'));
+    check(answerErrorText(unsafe.error!)).not((it) => it.contains('Harmless'));
     // One without a reason has its text alone.
     final [text] = shownAnswers([
       answer(const ChatMessageError(content: 'No entry for $_headerKey.')),

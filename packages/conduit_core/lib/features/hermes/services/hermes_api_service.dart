@@ -59,7 +59,6 @@ const Duration kHermesJsonResponseTimeout = Duration(seconds: 60);
 const int kMaxHermesErrorBodyBytes = 8 * 1024;
 const Duration _hermesErrorBodyTimeout = Duration(seconds: 10);
 const int _maxHermesErrorCodeCharacters = 64;
-const int _maxHermesErrorMessageCharacters = 512;
 
 /// Session/run refusal codes the Hermes API server (v0.22.1+) sends in its
 /// `{"error": {"code": ...}}` envelope.
@@ -238,10 +237,9 @@ String? _hermesErrorToken(Object? value) {
 }
 
 String? _hermesErrorMessage(Object? value) {
-  if (value is! String || value.isEmpty) return null;
-  return value.length > _maxHermesErrorMessageCharacters
-      ? value.substring(0, _maxHermesErrorMessageCharacters)
-      : value;
+  // Whole, as its body is bounded: cut before the secrets are out, one could
+  // survive as a fragment.
+  return value is String && value.isNotEmpty ? value : null;
 }
 
 bool _isHermesSuccessStatus(int? status) =>

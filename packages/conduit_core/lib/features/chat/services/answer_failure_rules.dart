@@ -310,7 +310,9 @@ ChatMessageError keptAnswerError(
           (known.failure?.name != null || read.failure?.name == null)) {
     return known;
   }
-  final code = read.failure!.known!;
+  final code = read.failure?.known;
+  // Neither can be read by this version: the copy's is as good.
+  if (code == null) return read;
   return read.copyWith(
     failure: AnswerFailure(
       code,
@@ -356,7 +358,16 @@ String? answerServerWords(
   final words = withoutKeys(
     raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
-  )?.replaceAll(_blank, ' ').trim();
+  )?.split(_lineBreak).map((line) => line.replaceAll(_blank, ' ').trim())
+      .where((line) => line.isNotEmpty)
+      .fold(
+        '',
+        // A header's value is masked to the end of its line, so its line
+        // stays one: filtered again, the words after it would go with it.
+        (text, line) => text.isEmpty
+            ? line
+            : '$text${_maskedHeader.hasMatch(text) ? '\n' : ' '}$line',
+      );
   if (words == null) return null;
   if (words.isEmpty || _html.hasMatch(words) || _holdsJson(words)) return null;
   final scalars = words.runes;
@@ -406,6 +417,14 @@ final RegExp _keyShaped = RegExp(
   r'\b(?:sk|pk|rk|gsk|xai|hf|ghp|gho|key)[-_][A-Za-z0-9_*.-]{6,}'
   r'|\bAIza[A-Za-z0-9_-]{10,}'
   r'|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+',
+);
+
+final RegExp _lineBreak = RegExp(r'[\r\n]+');
+
+/// A line that ends in a header whose value was taken out.
+final RegExp _maskedHeader = RegExp(
+  r'\b(?:authorization|cookie)\b\s*:\s*\[REDACTED\]$',
+  caseSensitive: false,
 );
 
 final RegExp _blank = RegExp(r'[\s\u0000-\u001F\u007F-\u009F\u2028\u2029]+');

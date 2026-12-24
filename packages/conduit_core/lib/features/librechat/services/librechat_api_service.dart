@@ -27,16 +27,12 @@ final class LibreChatApiService {
   LibreChatServer get server => _client.server;
 
   /// What requests carry that an error must not be shown or stored with: the
-  /// custom headers, the access token and the session's cookies. A short
-  /// cookie ("openid") only names a kind of sign-in.
-  Iterable<String> get sentSecrets => {
-    ...headerSecrets(server.customHeaders.values),
-    if (_client.session?.current case final session?) ...[
-      session.accessToken,
-      for (final cookie in session.cookies.all)
-        if (cookie.value.length >= 16) cookie.value,
-    ],
-  };
+  /// custom headers, and the session's values. Read anew each time it is
+  /// gone through: a session renews while a reply runs.
+  Iterable<String> get sentSecrets sync* {
+    yield* headerSecrets(server.customHeaders.values);
+    yield* _client.session?.sentValues ?? const [];
+  }
 
   Dio get _dio => _client.dio;
 

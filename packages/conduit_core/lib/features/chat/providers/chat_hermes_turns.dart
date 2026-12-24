@@ -998,7 +998,7 @@ captureHermesApprovalProjectionStateUpdater(
 
 Iterable<String> _hermesIdentifierSensitiveValues(
   HermesBackendService service,
-) => service.config.sensitiveValues;
+) => hermesSentSecrets(service);
 
 String? _validatedHermesHistoryMessageId(
   Object? value,
@@ -2282,7 +2282,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
       },
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
       recoverResponse: service is HermesApiService
           ? hermesResponseRecoverer(service)
           : null,
@@ -2716,7 +2716,7 @@ Future<void> _followQueuedHermesAnswer(
       final reply = hermesMessagesToChatMessages(
         rows,
         modelId: placeholder?.model,
-        sensitiveValues: service.config.sensitiveValues,
+        sensitiveValues: hermesSentSecrets(service),
       ).lastWhere((message) => message.role == 'assistant');
       update(
         (message) => message.copyWith(

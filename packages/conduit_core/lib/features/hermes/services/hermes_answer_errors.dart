@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
@@ -52,6 +55,9 @@ ChatMessageError? hermesAnswerErrorOf(
     _ => null,
   };
   if (code != null) return answerErrorFor(code, source);
+  if (isHermesDesktopSessionNotFound(error)) {
+    return answerErrorFor(AnswerErrorCode.hermesChatGone, source);
+  }
   if (error is HermesDesktopRpcException) {
     // Without an answer of Hermes' (its errors carry a code), the message is
     // Conduit's own.
@@ -74,6 +80,18 @@ ChatMessageError? hermesAnswerErrorOf(
     );
   }
   if (error is! HermesApiException) return null;
+  // No reason's advice fits: the same message is not to be sent as it is.
+  final own = switch (error.code) {
+    HermesApiErrorCode.admissionConflict ||
+    HermesApiErrorCode.idempotencyKeyConflict =>
+      'Hermes refused this message because it conflicts with another request '
+          'for this chat.',
+    HermesApiErrorCode.staleGeneration ||
+    HermesApiErrorCode.approvalNotPending =>
+      'This Hermes request was already answered or has expired.',
+    _ => null,
+  };
+  if (own != null) return ChatMessageError(content: own);
   final words = answerServerWords(
     error.serverMessage,
     sensitiveValues: sensitiveValues,
@@ -114,31 +132,63 @@ ChatMessageError hermesTurnError(
   );
 }
 
-/// As [hermesTurnError], for a message Hermes may have taken: the failure is
-/// in following it, or its answer got lost, and sending it again could do the
-/// work twice. Only a refusal says that Hermes did not take it.
-ChatMessageError hermesTakenTurnError(
-  Object error,
-  AnswerSource source, {
-  Iterable<String> sensitiveValues = const <String>[],
-}) {
-  final status = error is DioException ? error.response?.statusCode : null;
-  return status != null && status >= 400 && status < 500 && status != 408
-      ? hermesTurnError(error, source, sensitiveValues: sensitiveValues)
-      : answerErrorFor(AnswerErrorCode.hermesUnsure, source);
+/// What is known about a turn's start when something fails.
+enum HermesTurnStart {
+  /// Nothing went to Hermes yet.
+  notSent,
+
+  /// The start was sent, and this failure is what came back for it.
+  sent,
+
+  /// Hermes took it: what fails now is following it, and says nothing about
+  /// the work.
+  accepted,
 }
 
-/// Whether a request that starts a turn and failed with [error] may have
-/// reached Hermes all the same.
-bool hermesMayHaveTaken(Object error) => switch (error) {
-  FormatException() => true,
-  HermesStreamGuardException() => true,
-  DioException(:final type, :final response) =>
-    response?.statusCode == 504 ||
-        type == DioExceptionType.receiveTimeout ||
-        (type == DioExceptionType.unknown && response == null),
-  _ => false,
+/// Whether sending the turn again could do its work twice: the one rule for
+/// every failure of a turn, its error and its card alike.
+///
+/// Once the start was sent, only Hermes' own refusal of that very start, or
+/// proof that nothing arrived, says that it did not run. A later look-up
+/// that fails, or finds nothing, is neither.
+bool hermesMayHaveRun(Object error, HermesTurnStart start) => switch (start) {
+  HermesTurnStart.notSent => false,
+  HermesTurnStart.accepted => true,
+  HermesTurnStart.sent => !_didNotStart(error),
 };
+
+bool _didNotStart(Object error) {
+  if (tailscaleAlwaysRefusalMessage(error) != null) return true;
+  return switch (error) {
+    // Its own, by a code it gives before it runs anything.
+    HermesApiException(
+      code: HermesApiErrorCode.runtimeDraining ||
+          HermesApiErrorCode.gatewayDraining ||
+          HermesApiErrorCode.storageUnavailable ||
+          HermesApiErrorCode.chainMoved ||
+          HermesApiErrorCode.admissionQueued,
+    ) =>
+      true,
+    // A 5xx can be a proxy's, whose Hermes went on; a 4xx took no turn.
+    DioException(response: Response(:final statusCode?)) =>
+      statusCode >= 400 && statusCode < 500 && statusCode != 408,
+    // Dio also calls it a connection error when the server hung up after the
+    // request: only a socket that never opened proves anything.
+    DioException(type: DioExceptionType.connectionTimeout) => true,
+    DioException(
+      type: DioExceptionType.connectionError,
+      error: SocketException(),
+    ) ||
+    DioException(error: HandshakeException()) => true,
+    DioException() ||
+    HermesStreamGuardException() ||
+    FormatException() ||
+    TimeoutException() => false,
+    // The Desktop gateway's prompt has an outcome of its own; what its start
+    // throws came before it. So did every check of Conduit's.
+    _ => true,
+  };
+}
 
 /// The error an answer keeps when its run ended with [event]. A failure
 /// Hermes classified keeps its text, for its card.
@@ -176,16 +226,16 @@ const Map<String, AnswerErrorCode> _ownRunEndings = {
   'The Hermes response was incomplete.': AnswerErrorCode.cutOff,
   'The Hermes response is not complete.': AnswerErrorCode.cutOff,
   'The Hermes response has an unsupported status.': AnswerErrorCode.unreadable,
-  kHermesRunInterruptedMessage: AnswerErrorCode.cutOff,
+  kHermesRunInterruptedMessage: AnswerErrorCode.hermesUnsure,
   kHermesUnknownAdmissionMessage: AnswerErrorCode.hermesUnsure,
   kHermesAdmissionUnansweredMessage: AnswerErrorCode.hermesUnsure,
 };
 
-/// How a recovered run with [status], which is no answer, ended.
+/// How a recovered run with [status], which is no answer, ended. Only a run
+/// that Hermes says failed or was cancelled is over: an interrupted one may
+/// have done part of its work, and any other status says nothing.
 AnswerErrorCode hermesEndedRunCode(String status) => switch (status) {
-  'cancelled' ||
-  'canceled' ||
-  'stopped' ||
-  'interrupted' => AnswerErrorCode.cutOff,
-  _ => AnswerErrorCode.serverProblem,
+  'cancelled' || 'canceled' || 'stopped' => AnswerErrorCode.cutOff,
+  'failed' => AnswerErrorCode.serverProblem,
+  _ => AnswerErrorCode.hermesUnsure,
 };

@@ -11,6 +11,8 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart'
     show ChatStatusPhrase, kHermesRunQueuedAction;
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSentSecrets;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
@@ -265,7 +267,8 @@ Future<bool> dispatchHermesTurn({
     return false;
   }
   // A turn that ends before its prompt reaches Hermes leaves it unsent.
-  if (responseStream.promptAccepted?.call() ?? true) {
+  final taken = responseStream.promptAccepted?.call() ?? true;
+  if (taken) {
     try {
       onTurnAccepted?.call();
     } catch (_) {
@@ -304,7 +307,7 @@ Future<bool> dispatchHermesTurn({
       updateMessage(
         (message) => message.copyWith(
           error: answerErrorFor(
-            AnswerErrorCode.unknown,
+            taken ? AnswerErrorCode.hermesUnsure : AnswerErrorCode.unknown,
             source,
           ),
         ),
@@ -530,7 +533,7 @@ Future<bool> dispatchHermesTurn({
           updateMessage(
             (message) => message.copyWith(
               error: answerErrorFor(
-                AnswerErrorCode.serverProblem,
+                hermesEndedRunCode(recovered.status),
                 source,
               ),
             ),
@@ -551,7 +554,7 @@ Future<bool> dispatchHermesTurn({
             failure,
             source,
             sensitiveProviderValues,
-            taken: true,
+            start: HermesTurnStart.accepted,
           ),
         );
       }
@@ -1016,7 +1019,7 @@ Future<void> dispatchHermesRun({
             error,
             _hermesSource(service),
             sensitiveProviderValues,
-            taken: true,
+            start: HermesTurnStart.accepted,
           ),
         );
       }
@@ -1093,7 +1096,7 @@ void _reportHermesStartFailure(
       error,
       source,
       sensitiveValues,
-      taken: hermesMayHaveTaken(error),
+      start: HermesTurnStart.sent,
     ),
   );
   final code = error is HermesApiException ? error.code : null;
@@ -2264,22 +2267,20 @@ void _handleEvent(
   }
 }
 
-List<String> _hermesSensitiveValues(HermesBackendService service) {
-  return _boundedHermesSensitiveValues(service.config.sensitiveValues);
-}
+Iterable<String> _hermesSensitiveValues(HermesBackendService service) =>
+    _boundedHermesSensitiveValues(hermesSentSecrets(service));
 
-List<String> _boundedHermesSensitiveValues(Iterable<String> source) {
-  final values = <String>[];
+/// Gone through anew each time, as [source] is. An oversized value is passed
+/// on untrimmed: the sanitizer sees its length and fails closed before
+/// hashing or copying it.
+Iterable<String> _boundedHermesSensitiveValues(Iterable<String> source) sync* {
   for (final raw in source) {
     if (raw.isEmpty) continue;
-    // Return the original reference without trimming when it is oversized.
-    // The sanitizer sees the length and fails closed before hashing/copying it.
-    if (raw.length > kMaxProviderErrorSecretCharacters) return [raw];
-    values.add(raw);
+    yield raw;
+    if (raw.length > kMaxProviderErrorSecretCharacters) continue;
     final trimmed = raw.trim();
-    if (trimmed.isNotEmpty && trimmed != raw) values.add(trimmed);
+    if (trimmed.isNotEmpty && trimmed != raw) yield trimmed;
   }
-  return values;
 }
 
 String? _validatedHermesOpaqueIdentifier(
@@ -2423,16 +2424,18 @@ ChatMessage _hermesFailure(
   Object error,
   AnswerSource source,
   Iterable<String> sensitiveValues, {
-  required bool taken,
-}) => hermesFailedMessage(
-  message,
-  (taken ? hermesTakenTurnError : hermesTurnError)(
-    error,
-    source,
-    sensitiveValues: sensitiveValues,
-  ),
-  surface: hermesApiErrorSurface(error),
-);
+  required HermesTurnStart start,
+}) => hermesMayHaveRun(error, start)
+    // No card either: its Retry would send the turn again.
+    ? hermesFailedMessage(
+        message,
+        answerErrorFor(AnswerErrorCode.hermesUnsure, source),
+      )
+    : hermesFailedMessage(
+        message,
+        hermesTurnError(error, source, sensitiveValues: sensitiveValues),
+        surface: hermesApiErrorSurface(error),
+      );
 
 AnswerSource _hermesSource(HermesBackendService service) =>
     AnswerSource('Hermes', name: service.config.name);

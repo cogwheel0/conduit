@@ -136,6 +136,34 @@ void main() {
     }
   });
 
+  test('the secrets of a source are the ones of the moment', () async {
+    final handle = LibreChatSessionHandle(
+      session: LibreChatSession(
+        accessToken: 'tide-access-1',
+        user: const LibreChatUser(id: 'u1'),
+        cookies: LibreChatCookies.of(const [
+          LibreChatCookie(name: 'refreshToken', value: 'q7'),
+          LibreChatCookie(name: 'token_provider', value: 'librechat'),
+        ]),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (session) async => session,
+    );
+    final client = LibreChatHttpClient(
+      server: const LibreChatServer(baseUrl: 'http://localhost:0'),
+      session: handle,
+    );
+    addTearDown(client.close);
+    final source = libreChatSource(LibreChatApiService(client));
+    // Renewed while the reply runs: the answer can quote either.
+    await handle.absorbCookies(['refreshToken=w3; Path=/']);
+    check(source.secrets)
+      ..contains('tide-access-1')
+      ..contains('q7')
+      ..contains('w3')
+      ..not((it) => it.contains('librechat'));
+  });
+
   test('a request that failed is told by what answered it', () {
     AnswerErrorCode of(LibreChatApiException error) =>
         libreChatAnswerError(error, _harbour).failure!.known!;

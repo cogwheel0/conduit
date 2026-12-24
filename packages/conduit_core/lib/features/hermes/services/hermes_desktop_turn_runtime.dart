@@ -294,7 +294,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final surface = failed
               ? HermesErrorSurface.fromCompletion(
                   payload,
-                  sensitiveValues: config.sensitiveValues,
+                  sensitiveValues: hermesSentSecrets(this),
                 )
               : null;
           // A classified failure's text is its error copy, not an answer,
@@ -468,7 +468,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
                   : value('message'),
               surface: HermesErrorSurface.fromCompletion(
                 payload,
-                sensitiveValues: config.sensitiveValues,
+                sensitiveValues: hermesSentSecrets(this),
               ),
             );
           }
@@ -849,8 +849,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         scope: 'hermes/desktop/ws',
         data: {'errorType': error.runtimeType.toString()},
       );
-      // Sent, with no telling whether Hermes has it.
-      var unsure = false;
+      // Sent, with no answer that refuses it: whatever is found out below
+      // without finding the prompt does not say that Hermes hasn't got it.
+      final unsure =
+          submitting &&
+          !(error is HermesDesktopRpcException && !error.deliveryAmbiguous);
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
@@ -896,7 +899,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           }
           return response();
         } catch (reconcileError) {
-          unsure = submitting;
           DebugLogger.error(
             'prompt-submit-reconcile-failed',
             scope: 'hermes/desktop/ws',
@@ -944,7 +946,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             return response();
           }
         } catch (reconcileError) {
-          unsure = submitting;
           DebugLogger.error(
             'prompt-submit-reconcile-failed',
             scope: 'hermes/desktop/ws',
@@ -1084,7 +1085,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     final runtimeId = validateHermesOpaqueIdentifier(event.sessionId);
     final requestId = validateHermesOpaqueIdentifier(
       event.payload['request_id'] ?? event.payload['id'],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
     );
     if (storedId == null || runtimeId == null || requestId == null) return false;
     final kind = switch (event.type) {
@@ -1121,7 +1122,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               redact: _redactClarifyText,
             )
           : const [],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
       profile: _sessionProfiles[storedId],
       approval: hermesApprovalTarget(event.payload),
     );
@@ -1130,7 +1131,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
   /// A clarify question's text, or a locked answer, redacted whole before
   /// the form is parsed, which shortens it.
   String? _redactClarifyText(String text) =>
-      hermesRedactPendingDecisionText(text, config.sensitiveValues);
+      hermesRedactPendingDecisionText(text, hermesSentSecrets(this));
 
   Future<void> _rememberPendingDecision(
     HermesSessionBinding binding, {
@@ -1156,7 +1157,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     choices: choices,
     multiSelect: multiSelect,
     questions: questions,
-    sensitiveValues: config.sensitiveValues,
+    sensitiveValues: hermesSentSecrets(this),
     profile: _sessionProfiles[binding.storedId],
     approval: approval,
   );

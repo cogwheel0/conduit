@@ -1403,7 +1403,7 @@ void main() {
         completeStreamingUi: () {},
       );
 
-      check(message.error?.failure?.code).equals('tooManyRequests');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     });
   });
 
@@ -1617,7 +1617,6 @@ void main() {
     });
 
     for (final (type, code) in [
-      (DioExceptionType.connectionError, 'unreachable'),
       (DioExceptionType.connectionTimeout, 'timedOut'),
       (DioExceptionType.receiveTimeout, 'hermesUnsure'),
     ]) {
@@ -3293,7 +3292,7 @@ void main() {
     for (final answered in ['incomplete', 'completed', kHermesWrappedUpStatus]) {
       check(ended(answered)).isNull();
     }
-    check(ended('interrupted')).equals('cutOff');
+    check(ended('interrupted')).equals('hermesUnsure');
     check(ended('failed')).equals('serverProblem');
   });
 
@@ -3470,7 +3469,7 @@ void main() {
       final (message, _, _) = await recover(fake);
 
       check(fake.resolvedUnknownRuns).deepEquals([('run-1', 'adm_4c1e', 7)]);
-      check(message.error?.failure?.code).equals('cutOff');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     });
 
     test('a resolved unknown run that had finished keeps its answer', () async {
@@ -3547,7 +3546,7 @@ void main() {
         ('run-1', 'adm_e2c4', 6),
         ('run-1', 'adm_e2c4', 6),
       ]);
-      check(message.error?.failure?.code).equals('cutOff');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     });
 
     test('approval waits and server restarts are not malformed', () async {
@@ -3563,7 +3562,7 @@ void main() {
       final (message, _, _) = await recover(fake);
 
       check(fake.getRunCalls).equals(4);
-      check(message.error?.failure?.code).equals('cutOff');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     });
 
     test('a run saved during a restart is not a failure', () async {

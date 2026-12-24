@@ -264,6 +264,7 @@ void main() {
         'Cookie: gate=$own\r\nNo entry.',
         'api_key: $own, then nothing',
         'Bearer $own is wrong',
+        'Cookie: [REDACTED]; csrftoken=$own',
         'x' * 600,
       ]) {
         final once = answerServerWords(said, sensitiveValues: const [own]);
@@ -276,7 +277,11 @@ void main() {
         answerServerWords(
           answerServerWords('Authorization: Bearer $own\nThe key is wrong.'),
         ),
-      ).equals('Authorization: [REDACTED] The key is wrong.');
+      ).equals('Authorization: [REDACTED]\nThe key is wrong.');
+      // A marker of the server's own does not end the masking.
+      check(
+        answerServerWords('Cookie: [REDACTED]; csrftoken=$own'),
+      ).equals('Cookie: [REDACTED]');
     });
 
     test('cannot reorder the line they stand in', () {
@@ -561,6 +566,17 @@ void main() {
       check(
         stored(credit, error(AnswerErrorCode.noCredit)).name,
       ).equals('Study');
+    });
+
+    test('of a newer version is no crash beside a copy that has none', () {
+      ChatMessageError newer(String? name) => ChatMessageError(
+        content: 'No.',
+        failure: AnswerFailure.fromJson({'code': 'tideOut', 'name': ?name}),
+      );
+      check(keptAnswerError(newer('Bay'), newer(null)).failure!.name)
+          .equals('Bay');
+      check(keptAnswerError(newer(null), newer('Bay')).failure!.name)
+          .equals('Bay');
     });
 
     test('is the same without words, whether they are empty or missing', () {

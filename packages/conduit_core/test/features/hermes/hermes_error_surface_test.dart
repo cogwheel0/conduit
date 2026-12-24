@@ -765,6 +765,23 @@ void main() {
       return events.timeout(const Duration(seconds: 5));
     }
 
+    test('is unsure when the prompt got no answer and is not found', () async {
+      final gateway = _Gateway()..unanswered.add('prompt.submit');
+      final service = _service(gateway, requestTimeout: Duration.zero);
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text('Plan a synthetic picnic'),
+        sessionId: 'stored-1',
+        options: const HermesDesktopSessionOptions(),
+      );
+      final error = (await response.events.toList())
+          .whereType<HermesRunError>()
+          .single;
+      check(gateway.calls('prompt.submit')).isNotEmpty();
+      check(hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!)
+          .has((it) => it.known, 'known')
+          .equals(AnswerErrorCode.hermesUnsure);
+    });
+
     test('reports the descriptor and not its copy as the answer', () async {
       final events = await run(
         _Gateway(),
@@ -855,6 +872,7 @@ final class _Gateway {
       final params = Map<String, dynamic>.from(
         (frame['params'] as Map?) ?? const {},
       );
+      if (unanswered.contains(method)) return;
       final refusal = refusals[method];
       scheduleMicrotask(
         () => incoming.add(
@@ -875,6 +893,9 @@ final class _Gateway {
 
   /// JSON-RPC errors answered instead of a result, by method.
   final refusals = <String, Map<String, Object?>>{};
+
+  /// Methods whose answer never comes.
+  final unanswered = <String>{};
   final channel = _MockWebSocketChannel();
   final sink = _MockWebSocketSink();
   final incoming = StreamController<dynamic>.broadcast();
@@ -944,7 +965,10 @@ final class _Rest implements HttpClientAdapter {
   );
 }
 
-HermesDesktopApiService _service(_Gateway gateway) {
+HermesDesktopApiService _service(
+  _Gateway gateway, {
+  Duration requestTimeout = const Duration(minutes: 2),
+}) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
@@ -958,6 +982,7 @@ HermesDesktopApiService _service(_Gateway gateway) {
     dio: Dio()..httpClientAdapter = _Rest(),
     rpc: HermesDesktopRpcClient(
       channelFactory: (_, _, {httpClient}) => gateway.channel,
+      requestTimeout: requestTimeout,
     ),
     gatewayStartRetryDelays: const [Duration.zero],
   );

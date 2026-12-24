@@ -50,13 +50,12 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
     // Authorization values can contain a scheme followed by whitespace-rich
     // credentials (for example Digest parameters), and a Cookie header holds
     // several. Redact the complete header value before applying the narrower
-    // single-token rules below. A value a pass before this one took out ends
-    // at its marker: the line break after it may be gone by now.
+    // single-token rules below.
     (
       RegExp(
         '\\b(authorization|proxy-authorization|cookie|set-cookie)\\b'
         '($space*)[:=]($space*)'
-        r'(?:\[REDACTED\]|[^\r\n]*)',
+        r'[^\r\n]*',
         caseSensitive: false,
       ),
       (match) =>
@@ -277,6 +276,28 @@ String sanitizeProviderErrorMessage(
   if (!iterator.moveNext()) return String.fromCharCodes(prefix);
   if (maxCharacters == 1) return '…';
   return '${String.fromCharCodes(prefix.take(maxCharacters - 1))}…';
+}
+
+/// The values a client sent lately that it renews on its own (tokens,
+/// cookies), the last ones: an error can quote the one before a renewal, or
+/// one that came after its reader was set up.
+final class SentValues {
+  static const int _kept = 24;
+  final Set<String> _values = <String>{};
+
+  void add(Iterable<String?> values) {
+    for (final value in values) {
+      if (value == null || value.isEmpty) continue;
+      _values
+        ..remove(value)
+        ..add(value);
+    }
+    while (_values.length > _kept) {
+      _values.remove(_values.first);
+    }
+  }
+
+  List<String> get values => List.of(_values);
 }
 
 /// What a server must not be quoted with of the custom [headers] it is sent:

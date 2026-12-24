@@ -153,10 +153,14 @@ AnswerSource _openWebUiSource(dynamic ref) {
 /// The Hermes connection in use, as an answer's error names it.
 AnswerSource _hermesSource(dynamic ref) {
   final config = ref.read(hermesConfigProvider) as HermesConfig;
+  final service =
+      ref.read(hermesApiServiceProvider) as HermesBackendService?;
   return AnswerSource(
     'Hermes',
     name: config.name,
-    secrets: config.sensitiveValues,
+    secrets: service == null
+        ? config.sensitiveValues
+        : hermesSentSecrets(service),
   );
 }
 
