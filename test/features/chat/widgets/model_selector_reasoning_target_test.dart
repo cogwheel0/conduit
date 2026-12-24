@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:conduit/features/chat/widgets/model_selector_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -26,10 +25,11 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/temporary_folder.dart';
 
 final _en = AppLocalizationsEn();
 
@@ -83,20 +83,9 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     // Model rows draw an avatar through a cache that asks for a temp folder.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (call) async => Directory.systemTemp.path,
-        );
+    useTemporaryFolder();
   });
-  tearDown(() async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-    await db.close();
-  });
+  tearDown(() => db.close());
 
   Future<void> seed(String id) => db
       .into(db.chats)

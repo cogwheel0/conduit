@@ -127,28 +127,27 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
         });
       }
 
-      // If previous assistant was image-only or had images, regenerate images instead of text
-      if (lastAssistantHadImages) {
-        // This is a request property, not a user preference. Keeping the force
-        // flag local prevents replay from writing settings or racing a user's
-        // toggle change while provider preflight is in flight.
+      try {
+        // Images again if the previous answer had any, without duplicating
+        // the user message. Forcing them is a request property, not a user
+        // preference. Keeping the flag local prevents replay from writing
+        // settings or racing a user's toggle change while provider preflight
+        // is in flight.
         await regenerateMessage(
           ref,
           question.content,
           question.attachmentIds,
-          forceImageGeneration: true,
+          forceImageGeneration: lastAssistantHadImages,
         );
-        return;
+      } finally {
+        if (hidden != null &&
+            ref.mounted &&
+            ref.read(chatMessagesProvider).lastOrNull == hidden) {
+          notifier.updateLastMessageWithFunction(
+            (_) => lastAssistantMessage!.copyWith(isStreaming: false),
+          );
+        }
       }
-
-      // Text regeneration without duplicating user message
-      await regenerateMessage(ref, question.content, question.attachmentIds);
-    }).whenComplete(() {
-      if (hidden == null || !ref.mounted) return;
-      if (ref.read(chatMessagesProvider).lastOrNull != hidden) return;
-      notifier.updateLastMessageWithFunction(
-        (_) => lastAssistantMessage!.copyWith(isStreaming: false),
-      );
     });
   };
 }

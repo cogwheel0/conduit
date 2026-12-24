@@ -1,5 +1,6 @@
 package app.cogwheel.conduit
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -10,7 +11,12 @@ import android.os.SystemClock
 import android.telecom.CallAudioState
 import androidx.annotation.RequiresApi
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
+import com.hiennv.flutter_callkit_incoming.CallkitNotificationService
+import com.hiennv.flutter_callkit_incoming.getDataActiveCalls
+import com.hiennv.flutter_callkit_incoming.getString
+import com.hiennv.flutter_callkit_incoming.removeCall
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -100,9 +106,14 @@ private class PluginCall(private val connection: CallkitConnection) : TelecomCal
  * wait lasts, re-asking while the phone disagrees (issue #716's own round).
  * A route that lands after the request was answered is sent to Dart as
  * `routeLanded`, since the answer said the call was still elsewhere.
+ *
+ * A call is run by the Dart code of the engine it was started in, and that
+ * engine goes with its activity, whatever destroyed it: the user, the system
+ * short of memory, or a configuration change. The plugin's Telecom call and
+ * its notification stay, so the bridge ends them then (issue #2131).
  */
 internal class TelecomCallBridge(
-    context: Context,
+    private val context: Context,
     /** Whether the phone is playing the call through its own loudspeaker now. */
     private val loudspeaker: () -> Boolean = loudspeakerReadBack(context.applicationContext),
     /**
@@ -149,13 +160,25 @@ internal class TelecomCallBridge(
     // that replaced it alone.
     private val pendingAnswers = mutableMapOf<Int, MethodChannel.Result>()
 
-    fun setup(flutterEngine: FlutterEngine) {
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
+    fun setup(flutterEngine: FlutterEngine) = setup(flutterEngine.dartExecutor.binaryMessenger)
+
+    internal fun setup(messenger: BinaryMessenger) {
+        channel = MethodChannel(messenger, METHOD_CHANNEL)
             .also { it.setMethodCallHandler(this) }
+        newest = this
+        // Its engine has started none yet: these are from one that is gone,
+        // or from a process that died.
+        endCalls(context.applicationContext)
     }
 
-    /** Stops a route request still being held, for when the engine goes away. */
+    /** For when the engine goes away: ends its call, and a held route request. */
     fun dispose() {
+        // Destroyed after the next activity was created, the calls are that
+        // one's.
+        if (newest === this) {
+            newest = null
+            endCalls(context.applicationContext)
+        }
         disposed = true
         routeGeneration += 1
         routeHoldRunning = false
@@ -400,6 +423,32 @@ internal class TelecomCallBridge(
         // A request still unanswered after this long was dropped on the way.
         private const val REASSERT_INTERVAL_MS = 400L
         private const val POLL_INTERVAL_MS = 50L
+
+        /** The bridge of the activity created last. */
+        private var newest: TelecomCallBridge? = null
+
+        /** Ends the calls the plugin has now, in Telecom and in its notification. */
+        private fun endCalls(context: Context) {
+            // Every start of the app comes by here: a list the plugin can no
+            // longer read must not stop it, and an empty one costs no parsing.
+            if (getString(context, "ACTIVE_CALLS", "[]") == "[]") return
+            val calls = runCatching { getDataActiveCalls(context) }.getOrDefault(emptyList())
+            if (calls.isEmpty()) return
+            for (call in calls) {
+                // Off the plugin's list, a call Telecom is still creating is
+                // refused once it comes, and a notification still on its way
+                // takes itself down.
+                removeCall(context, call)
+                CallkitConnection.find(call.id)?.markEnded()
+            }
+            CallkitNotificationService.stopService(context)
+            // With its service refused, the plugin posts a connected call's
+            // notification by itself, and the service takes down only its own.
+            val notifications = context.getSystemService(NotificationManager::class.java)
+            for (call in calls) {
+                notifications.cancel((call.callingNotificationId ?: call.id).hashCode())
+            }
+        }
     }
 }
 

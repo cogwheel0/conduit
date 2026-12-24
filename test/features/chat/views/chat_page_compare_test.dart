@@ -72,6 +72,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
 
 part 'chat_page_compare_context.dart';
 part 'chat_page_compare_fakes.dart';
@@ -81,20 +82,7 @@ part 'chat_page_compare_fakes.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => Directory.systemTemp.path,
-        );
-  });
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-  });
+  setUpAll(useTemporaryFolder);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
@@ -321,53 +309,60 @@ void main() {
     );
   });
 
-  testPage(
-    'ordinary admission clears its draft before the network drain completes',
-    (tester) async {
-      final db = AppDatabase(NativeDatabase.memory());
-      await tester.runAsync(
-        () => db
-            .into(db.chats)
-            .insert(
-              ChatsCompanion.insert(
-                id: 'stored-chat',
-                title: 'A chat',
-                createdAt: 1,
-                updatedAt: 1,
-                bodySynced: const Value(true),
+  // The second is stored here, and not made by its server yet.
+  for (final chatId in ['stored-chat', 'local:stored-chat']) {
+    testPage(
+      'ordinary admission clears its draft before the network drain completes, '
+      'in chat $chatId',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(
+          () => db
+              .into(db.chats)
+              .insert(
+                ChatsCompanion.insert(
+                  id: chatId,
+                  title: 'A chat',
+                  createdAt: 1,
+                  updatedAt: 1,
+                  bodySynced: const Value(true),
+                ),
               ),
-            ),
-      );
-      final container = await compareOnPage(
-        tester,
-        db: db,
-        ordinarySend: true,
-        holdDrain: true,
-      );
-      final engine =
-          container.read(syncEngineProvider.notifier) as _NoDrainEngine;
-      try {
-        // Drive both SQLite and widget callbacks while the network remains held.
-        final elapsed = Stopwatch()..start();
-        while (composerText(tester).isNotEmpty &&
-            elapsed.elapsed < const Duration(seconds: 10)) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 1)),
-          );
-          await tester.pump(const Duration(milliseconds: 1));
-        }
-        expect(composerText(tester), isEmpty);
-        expect(engine.gate.isCompleted, isFalse);
-        expect(
-          container.read(chatMessagesProvider).map((message) => message.role),
-          ['user', 'assistant'],
         );
-      } finally {
-        engine.gate.complete();
-        await settle(tester);
-      }
-    },
-  );
+        final container = await compareOnPage(
+          tester,
+          db: db,
+          ordinarySend: true,
+          holdDrain: true,
+          conversation: withChatStorageProvenance(
+            Conversation(
+              id: chatId,
+              title: 'A chat',
+              createdAt: DateTime.utc(2026, 7, 13),
+              updatedAt: DateTime.utc(2026, 7, 13),
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+        final engine =
+            container.read(syncEngineProvider.notifier) as _NoDrainEngine;
+        try {
+          // The drain is asked for once the message is admitted, and is held.
+          await pumpDatabaseOperation(tester, () => engine.asked.future);
+          await tester.pump();
+          expect(composerText(tester), isEmpty);
+          expect(engine.gate.isCompleted, isFalse);
+          expect(
+            container.read(chatMessagesProvider).map((message) => message.role),
+            ['user', 'assistant'],
+          );
+        } finally {
+          engine.gate.complete();
+          await settle(tester);
+        }
+      },
+    );
+  }
 
   // Send waits until every file in the tray is uploaded. A file attached
   // after that, while the send reads the draft's recordings, is not one it
@@ -413,52 +408,46 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(later)]);
   });
 
-  // With no model picked, the send waits for the model list. Another account
-  // signing in meanwhile gets neither the message nor its files.
-  testPage('a send waiting for a model sends nothing once another account '
-      'signs in', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    await tester.runAsync(
-      () => db
-          .into(db.chats)
-          .insert(
-            ChatsCompanion.insert(
-              id: 'stored-chat',
-              title: 'A chat',
-              createdAt: 1,
-              updatedAt: 1,
-              bodySynced: const Value(true),
-            ),
-          ),
-    );
-    final listed = Completer<List<Model>>();
-    final checked = _upload(
-      'checked.txt',
-      status: FileUploadStatus.completed,
-      fileId: 'file-checked',
-    );
-    final container = await compareOnPage(
+  // With no model picked, the send waits for the model list. What it was asked
+  // for is then gone, and nothing takes its place.
+  for (final MapEntry(key: what, value: change)
+      in _changesWhileASendWaits.entries) {
+    testPage('a send waiting for a model sends nothing once $what', (
       tester,
-      db: db,
-      ordinarySend: true,
-      modelPicked: false,
-      modelList: listed.future,
-      overrides: [
-        attachedFilesProvider.overrideWith(() => _Tray([checked])),
-        openWebUiAuthSessionEpochProvider.overrideWith(
-          (ref) => ref.watch(_signIn),
-        ),
-      ],
-    );
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final listed = Completer<List<Model>>();
+      final checked = _upload(
+        'checked.txt',
+        status: FileUploadStatus.completed,
+        fileId: 'file-checked',
+      );
+      final container = await compareOnPage(
+        tester,
+        db: db,
+        newChat: true,
+        ordinarySend: true,
+        modelPicked: false,
+        modelList: listed.future,
+        overrides: [
+          attachedFilesProvider.overrideWith(() => _Tray([checked])),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signIn),
+          ),
+        ],
+      );
 
-    container.read(_signIn.notifier).another();
-    listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
-    await settle(tester);
+      change(container);
+      listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
+      await settle(tester);
 
-    expect(container.read(chatMessagesProvider), isEmpty);
-    expect(await tester.runAsync(() => db.select(db.outboxOps).get()), isEmpty);
-    expect(container.read(attachedFilesProvider), [same(checked)]);
-  });
+      expect(container.read(chatMessagesProvider), isEmpty);
+      final queued = await tester.runAsync(() => db.select(db.outboxOps).get());
+      expect(queued, isEmpty);
+      expect(container.read(attachedFilesProvider), [same(checked)]);
+      expect(composerText(tester), 'compare this');
+    });
+  }
 
   testPage('a tapped follow-up takes the chat\'s tools, not the context tray', (
     tester,
@@ -477,10 +466,13 @@ void main() {
             ),
           ),
     );
+    final listed = Completer<List<Model>>();
     final container = await compareOnPage(
       tester,
       db: db,
       followUp: 'Is the water hot yet?',
+      modelPicked: false,
+      modelList: listed.future,
       transcript: [
         ChatMessage(
           id: 'user-1',
@@ -504,6 +496,10 @@ void main() {
         contextAttachmentsProvider.overrideWith(_PondNote.new),
       ],
     );
+    // It takes none, so one attached while it waits changes nothing.
+    _attachPage(container);
+    listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
+    await settle(tester);
 
     final ops = await tester.runAsync(() => db.select(db.outboxOps).get());
     final completions = [
@@ -517,7 +513,7 @@ void main() {
         .read(chatMessagesProvider)
         .lastWhere((message) => message.role == 'user');
     expect(sent.files, isNull);
-    expect(container.read(contextAttachmentsProvider), hasLength(1));
+    expect(container.read(contextAttachmentsProvider), hasLength(2));
   });
 
   // The user agreed to the chart's words alone: what they attached is for
@@ -1482,15 +1478,3 @@ class _QuietApi extends ApiService {
 }
 
 /// A server drain that sends nothing: the turn stays exactly as admitted.
-class _NoDrainEngine extends SyncEngine {
-  _NoDrainEngine({this.hold = false});
-  final bool hold;
-  final gate = Completer<void>();
-  @override
-  SyncStatus build() => const SyncStatus();
-
-  @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
-    if (hold) await gate.future;
-  }
-}

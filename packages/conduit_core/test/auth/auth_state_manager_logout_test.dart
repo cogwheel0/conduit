@@ -327,7 +327,7 @@ void main() {
   test('one delete failing: every saved sign-in is cleared at once, the '
       'marker kept, as a sign-out that cannot finish always ended', () async {
     await device.twoAccounts();
-    device.secure.refusedDeleteKey = 'auth_token_server_v1:a';
+    device.secure.refusedDeleteKey = 'auth_token_v2';
     final process = await device.start();
 
     final signingOut = process.auth.logout();

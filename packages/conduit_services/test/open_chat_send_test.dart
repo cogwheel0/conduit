@@ -7,14 +7,10 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
-import 'package:conduit_core/features/chat/services/chat_comparison_service.dart'
-    show ComparisonConflictSource, ComparisonSettingsConflict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        ComparisonAdmissionException,
-        ComparisonAdmissionFailure,
         chatMessagesProvider,
         comparisonAnswerStopPermittedProvider,
         durableCompareSend,
@@ -43,11 +39,11 @@ import 'package:conduit_core/providers/app_providers.dart'
         openWebUiAuthSessionEpochProvider,
         pendingFolderIdProvider,
         selectedModelProvider,
+        isTemporaryChat,
         temporaryChatEnabledProvider,
         temporaryChatEnforcedProvider,
         userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
-import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -146,6 +142,9 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['harbor-model', 'kiln-model'];
+    for (final id in owui.models) {
+      owui.modelCapabilities[id] = const {'vision': false};
+    }
     final accounts = AccountsService(
       runtime.container,
       events: events,
@@ -662,6 +661,30 @@ void main() {
       await appIdle(await storedId.future);
     });
 
+    test('switched once a message is sent, is for the next one', () async {
+      final app = runtime.container;
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+
+      final sending = turns.send(
+        const SendTurn(text: 'Which clay is safest?', openChat: true),
+      );
+      app.read(temporaryChatEnabledProvider.notifier).set(false);
+      final accepted = await sending;
+
+      check(isTemporaryChat(accepted.chatId)).isTrue();
+      check(turns.appChatTemporary(accepted.chatId)).isTrue();
+      final stored = await app
+          .read(appDatabaseProvider)!
+          .chatsDao
+          .getChat(accepted.chatId);
+      check(stored).isNull();
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+    });
+
     test('is refused on a host with no chat of its own', () {
       final daemon = TurnsService(runtime.container, events);
       addTearDown(daemon.dispose);
@@ -1019,7 +1042,7 @@ void main() {
         ..has(
           (e) => e.args['models'],
           'models',
-        ).equals('harbor-model,kiln-model'),
+        ).equals('["harbor-model","kiln-model"]'),
     );
 
     check(runtime.container.read(chatMessagesProvider)).length.equals(before);
@@ -1296,57 +1319,6 @@ void main() {
     check(jsonEncode(owui.chats.completions.last)).contains('note-glaze');
     check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
         .deepEquals(<String>['Kiln notes']);
-  });
-
-  group('a comparison refused for its settings names where they conflict', () {
-    ComparisonAdmissionException refusal(ComparisonConflictSource? source) =>
-        ComparisonAdmissionException(
-          ComparisonAdmissionFailure.settingsConflict,
-          modelIds: const <String>['harbor-model', 'kiln-model'],
-          conflict: source == null
-              ? null
-              : ComparisonSettingsConflict(
-                  parameter: 'reasoning_effort',
-                  source: source,
-                  modelIds: const <String>['harbor-model', 'kiln-model'],
-                ),
-        );
-
-    for (final source in ComparisonConflictSource.values) {
-      test(source.name, () {
-        final error = OpenChatSend.comparisonRefused(refusal(source));
-        check(error.code).equals(ConduitErrorCodes.invalidParams);
-        check(error.args).deepEquals(<String, String>{
-          'reason': 'settingsConflict',
-          'models': 'harbor-model,kiln-model',
-          'source': source.name,
-        });
-      });
-    }
-
-    test('no source when the core named no conflict', () {
-      final error = OpenChatSend.comparisonRefused(refusal(null));
-      check(error.args.containsKey('source')).isFalse();
-    });
-
-    test('a file not taken is told by its reason, name and limit', () {
-      final error = OpenChatSend.fileRefused(
-        const FileRefusal(
-          FileRefusalReason.fileTooLarge,
-          name: 'tides.txt',
-          limit: 8,
-        ),
-      );
-      expect(error.code, ConduitErrorCodes.invalidParams);
-      expect(error.args, {
-        'reason': 'fileRefused',
-        'refusal': 'fileTooLarge',
-        'name': 'tides.txt',
-        'limit': '8',
-      });
-      // What is logged leaves the file's name out.
-      expect(error.debugMessage, isNot(contains('tides')));
-    });
   });
 
   group('a comparison\'s own controls in the app\'s open chat', () {

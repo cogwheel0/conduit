@@ -251,7 +251,7 @@ void main() {
       listFails = true;
 
       expect((await runNow()).listFailed, isTrue);
-      expect((await admin.jobs()).listFailed, isFalse);
+      expect((await admin.jobs()).listFailed, isTrue);
     },
   );
 

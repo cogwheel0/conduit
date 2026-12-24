@@ -122,6 +122,24 @@
    "outside": "Mark 0 then "
   },
   {
+   "name": "private-use characters in an autolink",
+   "input": "See <https://example.invalid/0/guide> and $y$",
+   "markdown": "See <https://example.invalid/0/guide> and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "See <https://example.invalid/0/guide> and "
+  },
+  {
+   "name": "private-use characters where a link's address would stand",
+   "input": "Odd ](urloops) and $y$",
+   "markdown": "Odd ](urloops) and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "Odd ](urloops) and "
+  },
+  {
    "name": "an unclosed link destination",
    "input": "Odd ](https://example.invalid/ and $y$ and more",
    "markdown": "Odd ](https://example.invalid/ and $y$ and more",

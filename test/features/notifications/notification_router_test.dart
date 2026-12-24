@@ -102,6 +102,7 @@ void main() {
     now = DateTime(2026, 10, 10, 12);
     var nextId = 0;
     when(() => local.nextNotificationId()).thenAnswer((_) => ++nextId);
+    when(() => local.ready()).thenAnswer((_) async => true);
     when(
       () => local.show(
         any(),

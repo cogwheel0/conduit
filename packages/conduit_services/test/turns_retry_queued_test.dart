@@ -197,7 +197,7 @@ void main() {
     );
     runtime.reportNetwork(online: false);
     await until(() => !runtime.container.read(isOnlineProvider));
-    expect(queued.isQueued(chatId, sent.assistantMessageId), isTrue);
+    await until(() => queued.isQueued(chatId, sent.assistantMessageId));
     return sent.assistantMessageId;
   }
 
@@ -381,7 +381,8 @@ void main() {
     ];
     expect(columns, hasLength(2));
     // As it began to wait, each column ended queued, or a window that was
-    // told of it would show it streaming.
+    // told of it would show it streaming. Told after it counts as queued.
+    await until(() => waiting.length >= columns.length);
     expect(waiting, unorderedEquals(columns));
     started.clear();
     ended.clear();

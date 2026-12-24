@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 
@@ -421,11 +422,14 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final failed =
         event['type'] == 'conversation.item.input_audio_transcription.failed';
     final transcript = event['transcript'];
-    final text = !failed && transcript is String ? transcript.trim() : '';
+    final text =
+        !failed && transcript is String && !isOnlyFillerSounds(transcript)
+        ? transcript.trim()
+        : '';
     if (text.isNotEmpty) _stopSpeaking();
     if (_receivingSpeech.isEmpty) _audio.setPlaybackPaused(false);
     if (text.isEmpty) {
-      // Silence is not a request, and must not get a reply.
+      // Silence or a cough is not a request, and must not get a reply.
       if (failed) {
         _host.notice(ChatVoiceModeNotice.transcriptionFailed);
       }

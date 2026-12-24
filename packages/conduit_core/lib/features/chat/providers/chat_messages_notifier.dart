@@ -156,6 +156,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   @override
   List<ChatMessage> build() {
+    listenSelf((previous, next) {
+      final answers = answersWithoutTool(next);
+      if (answers.isEmpty ||
+          answersWithoutTool(previous).containsAll(answers)) {
+        return;
+      }
+      // Not while this provider is being built.
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
+      });
+    });
     if (!_initialized) {
       _initialized = true;
       final lifecycle = ref.read(appLifecycleProvider);
@@ -685,16 +697,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   int _regenerationsPreparing = 0;
 
+  /// Whether one of them is for the chat on the page: only that page holds
+  /// the answer it marked.
+  bool get _regenerationPreparesHere =>
+      _regenerationsPreparing > 0 &&
+      _messages.any((m) => m.metadata?['archivedVariant'] == true);
+
   /// Runs [prepare], a regeneration that has marked the answer it replaces
   /// as an archived variant, while stored copies of the chat leave that
   /// local marker alone. Once [prepare] ends, by succeeding or giving up,
-  /// stored copies are taken as before.
+  /// stored copies are taken as before, and answers found finished meanwhile
+  /// show it: [prepare] puts back what it took off the page before it ends.
   Future<T> whileRegenerationPrepares<T>(Future<T> Function() prepare) async {
     _regenerationsPreparing += 1;
     try {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
+      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
     }
   }
 

@@ -1,0 +1,14 @@
+{
+  "about": "Shared cases for whether a Hermes schedule shows as written beside its words (the core's hermesScheduleNeedsRawDisplay; the desktop's needs_raw). `read` says whether the core reads it, which is when a job has a cadence.",
+  "cases": [
+    {"name": "a cron expression", "schedule": "0 9 * * 1-5", "read": true, "raw": true},
+    {"name": "no schedule", "schedule": "", "read": true, "raw": false},
+    {"name": "an interval", "schedule": "every 120m", "read": true, "raw": false},
+    {"name": "an interval, more white space", "schedule": "Every  2 hours", "read": true, "raw": false},
+    {"name": "an interval, a tab", "schedule": "every\t2h", "read": true, "raw": false},
+    {"name": "an interval in capitals", "schedule": "  EVERY 1d ", "read": true, "raw": false},
+    {"name": "an interval nobody can read", "schedule": "every soon", "read": false, "raw": false},
+    {"name": "a cron expression nobody words", "schedule": "5,35 * * * *", "read": false, "raw": false},
+    {"name": "the same, more white space", "schedule": "  5,35   * * * *  ", "read": false, "raw": false}
+  ]
+}

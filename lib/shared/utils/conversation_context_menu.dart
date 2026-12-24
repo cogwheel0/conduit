@@ -32,6 +32,7 @@ import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit/features/navigation/widgets/create_folder_dialog.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 
 /// Defines an action for use in Conduit context menus.
@@ -417,12 +418,15 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       )) {
         return;
       }
+      // Read now: the row the menu was on may be gone once the copy is open.
+      final sidebar = ref.read(sidebarOverlayDismissRequestProvider.notifier);
       final result = await ref
           .read(conversationSelectionProvider.notifier)
           .select(copy);
       switch (result.disposition) {
         case ConversationSelectionDisposition.committed:
           NavigationService.router.go(Routes.chat);
+          sidebar.request();
         case ConversationSelectionDisposition.failed:
           // The copy was made but could not be opened.
           if (!context.mounted) return;

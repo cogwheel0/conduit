@@ -4631,7 +4631,7 @@ impl Render for ChatPane {
         self.apply_top_inset(cx);
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
-        let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
+        let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, 0., window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
@@ -5816,6 +5816,16 @@ mod tests {
         use crate::stores::rpc::fake::FakeDaemon;
         use crate::views::approvals::ApprovalsView;
         use crate::views::chat_pane::ChatPane;
+
+        fn turn_started(chat: &str, id: &str, companions: &[&str]) -> conduit_protocol::Event {
+            conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                chat_id: chat.into(),
+                message_id: id.into(),
+                model: "k".into(),
+                companion_ids: companions.iter().map(|c| c.to_string()).collect(),
+                over: vec![],
+            })
+        }
 
         fn bench(
             cx: &mut TestAppContext,
@@ -8324,15 +8334,7 @@ mod tests {
             // is copied and read is the answer as the turn ended.
             let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
             store.update(vcx, |s, cx| {
-                s.on_event(
-                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                        companion_ids: vec![],
-                        chat_id: "chat-a".into(),
-                        message_id: "a1".into(),
-                        model: "k".into(),
-                    }),
-                    cx,
-                );
+                s.on_event(&turn_started("chat-a", "a1", &[]), cx);
                 s.on_event(
                     &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
                         artifacts: vec![],
@@ -8472,15 +8474,7 @@ mod tests {
             vcx: &mut VisualTestContext,
         ) {
             store.update(vcx, |s, cx| {
-                s.on_event(
-                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                        companion_ids: companions.iter().map(|c| c.to_string()).collect(),
-                        chat_id: "chat-a".into(),
-                        message_id: id.into(),
-                        model: "k".into(),
-                    }),
-                    cx,
-                );
+                s.on_event(&turn_started("chat-a", id, companions), cx);
             });
             completes(store, id, text, vcx);
         }
@@ -8697,12 +8691,7 @@ mod tests {
                             vcx: &mut VisualTestContext| {
                 store.update(vcx, |s, cx| {
                     for event in [
-                        conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                            companion_ids: vec![],
-                            chat_id: chat.into(),
-                            message_id: "a1".into(),
-                            model: "k".into(),
-                        }),
+                        turn_started(chat, "a1", &[]),
                         conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
                             chat_id: chat.into(),
                             message_id: "a1".into(),
@@ -8788,15 +8777,7 @@ mod tests {
             store.update(vcx, |s, cx| s.set_current("u1", None, cx).detach());
             vcx.run_until_parked();
             store.update(vcx, |s, cx| {
-                s.on_event(
-                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                        companion_ids: vec![],
-                        chat_id: "chat-a".into(),
-                        message_id: "a2".into(),
-                        model: "k".into(),
-                    }),
-                    cx,
-                );
+                s.on_event(&turn_started("chat-a", "a2", &[]), cx);
             });
             vcx.run_until_parked();
             read.release();
@@ -8843,15 +8824,7 @@ mod tests {
             let read = daemon.hold::<methods::ChatsGet>();
             completes(&store, "b2", "French beans, then peas.", vcx);
             store.update(vcx, |s, cx| {
-                s.on_event(
-                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                        companion_ids: vec![],
-                        chat_id: "chat-a".into(),
-                        message_id: "a3".into(),
-                        model: "k".into(),
-                    }),
-                    cx,
-                );
+                s.on_event(&turn_started("chat-a", "a3", &[]), cx);
             });
             vcx.run_until_parked();
             read.release();
@@ -8879,15 +8852,7 @@ mod tests {
             let read = daemon.hold::<methods::ChatsGet>();
             turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
             store.update(vcx, |s, cx| {
-                s.on_event(
-                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
-                        companion_ids: vec![],
-                        chat_id: "chat-a".into(),
-                        message_id: "a2".into(),
-                        model: "k".into(),
-                    }),
-                    cx,
-                );
+                s.on_event(&turn_started("chat-a", "a2", &[]), cx);
             });
             vcx.run_until_parked();
             read.release();

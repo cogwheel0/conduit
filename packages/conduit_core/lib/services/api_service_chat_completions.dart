@@ -99,6 +99,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     required List<Map<String, dynamic>> messages,
     required String model,
     String? conversationId,
+
+    /// The folder a temporary chat was started in, whose system prompt and
+    /// files its answers use. Open WebUI before 0.9 would pass the field on
+    /// to the model's provider, which may refuse it, so a server whose version
+    /// is older or not known is not told.
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,
@@ -303,6 +309,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         messageId: messageId,
         sessionId: sessionId,
         conversationId: conversationId,
+        folderId: folderId,
         terminalId: terminalId,
         toolIds: toolIds,
         filterIds: filterIds,
@@ -648,6 +655,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     required String messageId,
     required String sessionId,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     bool enableWebSearch = false,
     bool enableImageGeneration = false,
@@ -670,6 +678,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       messageId: messageId,
       sessionId: sessionId,
       conversationId: conversationId,
+      folderId: folderId,
       terminalId: terminalId,
       enableWebSearch: enableWebSearch,
       enableImageGeneration: enableImageGeneration,

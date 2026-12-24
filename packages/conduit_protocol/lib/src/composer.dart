@@ -16,10 +16,56 @@ abstract class ToolSummary with _$ToolSummary {
     /// One of the user's own devices offers it through Tether, so the menu
     /// lists it under Your Devices.
     @Default(false) bool device,
+
+    /// It wants a sign-in of the user's own, and has none: switching it on
+    /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+    /// can name it all the same: the server answers without it, and says in
+    /// the answer that it could not reach it.
+    @Default(false) bool needsSignIn,
   }) = _ToolSummary;
 
   factory ToolSummary.fromJson(Map<String, dynamic> json) =>
       _$ToolSummaryFromJson(json);
+}
+
+/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
+/// sign in to.
+@freezed
+abstract class ToolSignInStart with _$ToolSignInStart {
+  const factory ToolSignInStart({required String toolId}) = _ToolSignInStart;
+
+  factory ToolSignInStart.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInStartFromJson(json);
+}
+
+/// Reply to `composer.beginToolSignIn`.
+@freezed
+abstract class ToolSignInStarted with _$ToolSignInStarted {
+  const factory ToolSignInStarted({
+    /// This sign-in's own name, for `composer.cancelToolSignIn`: another to
+    /// the same tool has the same [callbackPrefix].
+    required String attemptId,
+
+    /// The first page of the tool's own sign-in site.
+    required String approvalUrl,
+
+    /// The address whose navigation the window catches instead of loading
+    /// it, its query aside.
+    required String callbackPrefix,
+  }) = _ToolSignInStarted;
+
+  factory ToolSignInStarted.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInStartedFromJson(json);
+}
+
+/// Params for `composer.cancelToolSignIn`.
+@freezed
+abstract class ToolSignInCancel with _$ToolSignInCancel {
+  const factory ToolSignInCancel({required String attemptId}) =
+      _ToolSignInCancel;
+
+  factory ToolSignInCancel.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInCancelFromJson(json);
 }
 
 /// Params for `composer.setTemporary`: the app composer's temporary chat

@@ -109,6 +109,8 @@ final class FakeOwuiAuthServer {
   Map<String, String> modelNames = const <String, String>{};
 
   List<Map<String, dynamic>> tools = const [];
+
+  /// What the admin set for a model of [models], by id.
   final modelCapabilities = <String, Map<String, bool>>{};
   final modelRecords = <String, Map<String, dynamic>>{};
 
@@ -529,7 +531,10 @@ final class FakeOwuiAuthServer {
               'id': id,
               'name': modelNames[id] ?? id,
               'object': 'model',
-              'capabilities': ?modelCapabilities[id],
+              if (modelCapabilities[id] case final set?)
+                'info': {
+                  'meta': {'capabilities': set},
+                },
               'owned_by': 'openai',
             },
         ],

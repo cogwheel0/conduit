@@ -140,7 +140,7 @@ void main() {
   });
 
   test('selected secondary containers keep their paired text legible', () {
-    // Selected segments and active Mermaid controls draw
+    // The navigation bar's selected tab and active Mermaid controls draw
     // onSecondaryContainer on secondaryContainer.
     for (final definition in TweakcnThemes.all) {
       for (final brightness in Brightness.values) {

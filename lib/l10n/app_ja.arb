@@ -79,13 +79,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "セッションを終了",
   "signOutOptionsDescription": "サインアウトすると、このデバイスのアプリ設定と Direct／Hermes 接続が消去されます。保存済みの会話とサーバー上のデータには影響しません。",
   "keepServerDetails": "サーバー情報を保持",
   "keepServerDetailsDescription": "サーバーアドレスと機密性のない接続設定（トークンと Cookie ヘッダーは削除されます）",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "defaultModel": "既定のモデル",
   "@defaultModel": {
     "description": "Label for choosing a default AI model."
@@ -2595,6 +2591,7 @@
   },
   "openWebUiAppSessionsDisabled": "このサーバーはアプリからのサインインを許可していません。管理者が ENABLE_BEARER_SESSIONS=true で有効にできます。",
   "webSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
+  "earlierSignInNotCleared": "以前のサインインをこのデバイスから消去できませんでした。もう一度試すか、Conduitを再起動してください。",
   "openWebUiPastedTokenRetired": "このサーバーは貼り付けたトークンを受け付けなくなりました。別のサインイン方法を選んでください。",
   "@openWebUiAppSessionsDisabled": {
     "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
@@ -5014,6 +5011,8 @@
   "notificationWaitingTitle": "あなたの対応待ち",
   "notificationWaitingDescription": "チャットがあなたの承認や回答を必要としているときに通知します。Hermes は Conduit を閉じていても通知できます。ほかのバックエンドは Conduit の実行中のみです。",
   "notificationTargetUnavailable": "この通知のアカウントまたは接続は、このデバイスにもうありません。",
+  "notificationDeviceChatGone": "このチャットは、このデバイスにもうありません。",
+  "notificationTemporaryChatGone": "このチャットは一時チャットだったため、もうありません。",
   "notificationsEnabledDescription": "アプリがバックグラウンドにあるときやアプリ内で通知を受け取ります。",
   "notificationsEnabledTitle": "通知を有効にする",
   "notificationsPermissionDenied": "通知はシステム設定でオフになっています。",
@@ -5482,6 +5481,36 @@
   "hermesJobsManageDescription": "スケジュールの作成、編集、実行、削除ができます。",
   "hermesJobsEmptyManageHint": "「管理」からスケジュールされたプロンプトを作成できます。",
   "hermesLastStatus": "前回のステータス：{status}",
+  "hermesCadenceNone": "スケジュールなし",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "毎分",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, other{{count} 分ごと}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "毎時",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "毎時 {minute} 分",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, other{{count} 時間ごと}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, other{{count} 時間ごと、{minute} 分}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "毎日 {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "平日 {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "週末 {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{毎週日曜日 {time}} 1{毎週月曜日 {time}} 2{毎週火曜日 {time}} 3{毎週水曜日 {time}} 4{毎週木曜日 {time}} 5{毎週金曜日 {time}} 6{毎週土曜日 {time}} other{毎週月曜日 {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "毎月 {day} 日 {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "次回の実行：{time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "前回の実行：{time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "次回の実行は不明です",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "無題の会話",
   "hermesSessionFork": "フォーク",
   "hermesSessionRenameTitle": "会話名を変更",
@@ -6361,6 +6390,7 @@
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
   "accountsSwitchAnyway": "それでも切り替える",
   "accountsAddressChangeStopsReply": "使用中のアドレスを変更すると停止します。",
+  "libreChatConnectionChangeStopsReply": "Conduit がこのサーバーに接続する方法を変更すると停止します。",
   "accountsAddressChangeAnyway": "それでも変更する",
   "accountsSignOutAnyway": "それでもサインアウト",
   "accountsServerAddresses": "アドレス",
@@ -6452,6 +6482,14 @@
   "authFieldEmail": "メール",
   "authFieldName": "名前",
   "authFieldRequired": "必須",
+  "formFieldRequired": "この項目は必須です",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "ユーザー名は 3 文字以上で入力してください",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "ユーザー名は 20 文字以内で入力してください",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "ユーザー名に使用できるのは英数字とアンダースコアのみです",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "任意",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "トークン",
@@ -6932,6 +6970,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "新しい通知",
+  "appIntentStartVoiceCallTitle": "音声通話を開始",
+  "appIntentSendTextTitle": "Conduit に送信",
+  "appIntentSendLinkTitle": "リンクを Conduit に送信",
+  "appIntentSendImageTitle": "画像を Conduit に送信",
+  "appIntentAskDescription": "任意のプロンプトで Conduit チャットを開始します。",
+  "appIntentStartVoiceCallDescription": "Conduit とのライブ音声通話を開始します。",
+  "appIntentSendTextDescription": "指定したテキストで Conduit チャットを開始します。",
+  "appIntentSendLinkDescription": "要約または分析のために URL を Conduit に送信します。",
+  "appIntentSendImageDescription": "分析のために画像を Conduit に送信します。",
+  "appIntentPromptField": "プロンプト",
+  "appIntentTextField": "テキスト",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "画像",
+  "appIntentAskPrompt": "Conduit に何を回答させますか？",
+  "appIntentSendTextPrompt": "Conduit に何を処理させますか？",
+  "appIntentSendLinkPrompt": "Conduit にどのリンクを分析させますか？",
+  "appIntentSendImagePrompt": "Conduit 用の画像を選択してください。",
+  "appIntentAppNotReady": "アプリの準備ができていません",
+  "appIntentOnlyImagesSupported": "画像ファイルのみ対応しています。",
+  "appIntentImageTooLarge": "画像が大きすぎます（最大 20 MB）。",
+  "appIntentOpeningChat": "チャットを開いています",
+  "appIntentStartingVoiceCall": "音声通話を開始しています",
+  "appIntentSentText": "Conduit に送信しました",
+  "appIntentSentLink": "リンクを Conduit に送信しました",
+  "appIntentSentImage": "画像を Conduit に送信しました",
+  "appIntentUnableOpenChat": "Conduit チャットを開けません",
+  "appIntentUnableStartVoiceCall": "音声通話を開始できません",
+  "appIntentUnableSendText": "テキストを送信できません",
+  "appIntentUnableSendLink": "リンクを送信できません",
+  "appIntentUnableSendImage": "画像を送信できません",
+  "iosProfileAvatar": "アバター",
+  "iosChooseModel": "モデルを選択",
+  "iosClear": "クリア",
+  "iosProfileCustomGender": "カスタム性別",
+  "iosProfileDateOfBirth": "生年月日",
+  "iosDone": "完了",
+  "iosProfileEdit": "プロフィールを編集",
+  "iosProfileGenderPreferNotToSay": "回答しない",
+  "iosKeepServerDetails": "サーバー情報を保持",
+  "iosMessage": "メッセージ",
+  "iosDropdownNoOptions": "ドロップダウンの選択肢がありません",
+  "iosProfileNoEmail": "メールなし",
+  "iosOk": "OK",
+  "iosProfileSave": "プロフィールを保存",
+  "iosSelect": "選択",
+  "iosSelectDateTitle": "日付を選択",
+  "iosStatusSearches": "検索",
+  "iosStatusSources": "ソース",
+  "iosDropdownUnavailable": "ネイティブのドロップダウンを表示できません",
+  "iosProfileUpload": "アップロード",
+  "iosPushFallbackBody": "新しい通知",
+  "iosWidgetDescription": "チャット、カメラ、写真、音声にすばやくアクセスできます。",
+  "voiceShortcut": "音声",
+  "homeWidgetClipboard": "クリップボード",
+  "iosRecordingAudio": "音声を録音中",
+  "iosRecordingInterrupted": "録音が中断されました",
+  "iosRecordingSecondsSaved": "{seconds} 秒を保存済み",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "録音を停止",
+  "iosRecordingInterruptedDetail": "録音が中断されました。保存された音声を復元するには Conduit を開いてください。",
+  "carPlayUpdateIos": "CarPlay で Conduit を使うには iOS をアップデートしてください",
+  "carPlayRequiresIos": "CarPlay には iOS 26.4 が必要です",
+  "carPlayStarting": "Conduit を開始しています",
+  "carPlayStartingShort": "開始中",
+  "carPlayListening": "Conduit が聞き取っています",
+  "carPlayListeningShort": "聞き取り中",
+  "carPlayPaused": "会話を一時停止中",
+  "carPlayOpenOnPhone": "iPhone で Conduit を開いてください",
+  "carPlayUnavailable": "Conduit は利用できません",
+  "carPlayStart": "開始",
+  "carPlayEnd": "終了",
+  "shareExtensionTimedOut": "すべての添付ファイルを読み込む前に、取り込みがタイムアウトしました。",
+  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "共有された項目のうち、最初の {count} 件のみ処理しました。",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "共有コンテンツの保存領域を確保できませんでした。",
+  "shareExtensionImageOverLimit": "共有された画像がサイズの上限を超えています。",
+  "shareExtensionImageTooLarge": "共有された画像が大きすぎて取り込めません。",
+  "shareExtensionAttachmentFailedReason": "共有された添付ファイルを取り込めませんでした: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "共有されたファイルを取り込めませんでした。",
+  "shareExtensionTextTooLarge": "共有されたテキストが長すぎて取り込めません。",
+  "shareExtensionTextUnreadable": "共有されたテキストを読み取れませんでした。",
+  "shareExtensionUrlTooLarge": "共有された URL が長すぎて取り込めません。",
+  "shareExtensionTotalOverLimit": "共有された添付ファイルが合計サイズの上限を超えています。",
+  "shareExtensionFileOverLimit": "ファイルがサイズの上限を超えています: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "取り込めませんでした: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "新しい返信",
   "pushReplyFailedTitle": "返信に失敗しました",
   "pushReplyFailedBody": "返信を完了できませんでした。",
@@ -7092,6 +7256,16 @@
   },
   "hermesShowScheduledRunsAction": "表示",
   "voiceCallLibreChatUnavailable": "LibreChat のチャットでは音声通話を利用できません。",
+  "voiceCallModelRequired": "音声通話を始める前にモデルを選択してください。",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes を読み込み中です。しばらくしてからもう一度お試しください。",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes を利用できません。サーバ URL と API キーを確認してください。",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "選択したダイレクト接続を利用できません。",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "音声通話を始めるにはサインインしてください。",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "{modelName} に質問",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -7488,5 +7662,7 @@
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
-  "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。"
+  "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。",
+  "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
+  "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。"
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show OpenWebUiWebSignInException;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -307,6 +309,7 @@ final class AccountsService {
             isActive: account.id == registry.activeId,
             hasSession: sessions[index],
             lastUsedMs: account.lastUsedAt?.millisecondsSinceEpoch,
+            tailscaleRouting: account.server.tailscaleRouting.storageValue,
           );
         }(),
     ];
@@ -515,6 +518,12 @@ final class AccountsService {
             canCommit: stillAdding,
             joins: joined == null ? null : joins,
           );
+    } on OpenWebUiWebSignInException catch (error) {
+      giveUp();
+      throw RpcError(
+        code: ConduitErrorCodes.signInFailed,
+        args: <String, String>{'reason': error.failure.name},
+      );
     } on Object catch (error) {
       giveUp();
       throw RpcError(
@@ -863,7 +872,8 @@ final class AccountsService {
       accounts.activeLibreChatAccountId ?? '',
       accounts.libreChatSession.name,
       for (final account in accounts.libreChatAccounts)
-        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}',
+        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
+            ':${account.tailscaleRouting}',
     ].join('|');
     if (signature == _lastAnnounced) return;
     _lastAnnounced = signature;

@@ -49,9 +49,14 @@ final class ChatMutationOwnerToken {
     required this.openWebUiApi,
     required this.openWebUiAuthSnapshot,
     required this.openWebUiAuthSessionEpoch,
+    required this.draft,
   });
 
   final Conversation? conversation;
+
+  /// Which empty draft it is, with no [conversation]: another New Chat's is
+  /// another chat ([ChatPicksSession.conversation]).
+  final Object? draft;
   final String? ownerConversationId;
   final bool usesOpenWebUiContext;
   final AppDatabase? openWebUiDatabase;
@@ -83,31 +88,93 @@ ChatMutationOwnerToken captureChatMutationOwner(
     openWebUiAuthSessionEpoch: isOpenWebUi
         ? _readOpenWebUiAuthSessionEpoch(ref)
         : null,
+    draft: conversation == null ? _readChatDraft(ref) : null,
   );
 }
 
 /// The account, its sign-in session and the chat a send was asked for in,
 /// named before the send waits on anything ([chatSendOwnerIsCurrent]): the
 /// Open WebUI session, and the LibreChat account (while LibreChat owns the
-/// Chats tab) and Hermes connection, which change apart from it.
+/// Chats tab) and Hermes connection, which change apart from it. With them the
+/// notes and pages in the composer's tray then: a send that takes any takes
+/// those or none ([chatSendTrayIsCurrent]).
+///
+/// [temporary] and [folderId] are what the message was sent as: the chat it
+/// goes on in decides, or for a new one the switch and the folder on show. A
+/// send uses these and never asks again: what changes later is the next
+/// message's. Only a server that turns out to keep every chat temporary
+/// ([_chatsAreKeptTemporary]) still makes an unstored one so.
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
   String? libreChatAccountId,
   String? hermesConnectionId,
   ChatMutationOwnerToken chat,
+  List<ChatContextAttachment> tray,
+  bool temporary,
+  String? folderId,
 });
 
-ChatSendOwner captureChatSendOwner(dynamic ref) => (
-  api: _readApiServiceOrNull(ref),
-  authSessionEpoch: _readOpenWebUiAuthSessionEpoch(ref),
-  libreChatAccountId: _readPrimaryLibreChatAccountId(ref),
-  hermesConnectionId: _readHermesConnectionId(ref),
-  chat: captureChatMutationOwner(
-    ref,
-    ref.read(activeConversationProvider) as Conversation?,
-  ),
+ChatSendOwner captureChatSendOwner(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  return (
+    api: _readApiServiceOrNull(ref),
+    authSessionEpoch: _readOpenWebUiAuthSessionEpoch(ref),
+    libreChatAccountId: _readPrimaryLibreChatAccountId(ref),
+    hermesConnectionId: _readHermesConnectionId(ref),
+    chat: captureChatMutationOwner(ref, chat),
+    tray: ref.read(contextAttachmentsProvider),
+    temporary: chat == null
+        ? _newChatIsTemporary(ref.read)
+        : isUnstoredChat(chat),
+    folderId: chat == null
+        ? ref.read(pendingFolderIdProvider) as String?
+        : chat.folderId,
+  );
+}
+
+/// [asked], sent as a temporary message from here on.
+ChatSendOwner _askedAsTemporary(ChatSendOwner asked) => (
+  api: asked.api,
+  authSessionEpoch: asked.authSessionEpoch,
+  libreChatAccountId: asked.libreChatAccountId,
+  hermesConnectionId: asked.hermesConnectionId,
+  chat: asked.chat,
+  tray: asked.tray,
+  temporary: true,
+  folderId: asked.folderId,
 );
+
+/// Whether a new chat sent now is a temporary one: the switch is on, or the
+/// account's server makes every chat temporary, however the switch was left.
+/// LibreChat's chats are not that server's.
+bool _newChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
+  if (read(temporaryChatEnabledProvider)) return true;
+  final model = read(selectedModelProvider);
+  if (model != null && isLibreChatModel(model)) return false;
+  return read(temporaryChatEnforcedProvider);
+}
+
+/// Whether the account's server makes every chat temporary, as its rights say
+/// now: they can arrive while a send waits. Not for a LibreChat send.
+bool _chatsAreKeptTemporary(dynamic ref) =>
+    ref.read(temporaryChatEnforcedProvider) as bool;
+
+/// Refuses a comparison that would start a chat ([active] is null) such a
+/// server does not keep.
+void _refuseComparisonKeptTemporary(dynamic ref, Conversation? active) {
+  if (active != null || !_chatsAreKeptTemporary(ref)) return;
+  throw const ComparisonAdmissionException(
+    ComparisonAdmissionFailure.unavailable,
+  );
+}
+
+/// Whether the composer's tray still holds the notes and pages [owner] named.
+bool chatSendTrayIsCurrent(dynamic ref, ChatSendOwner owner) =>
+    const ListEquality<Object?>().equals(
+      ref.read(contextAttachmentsProvider) as List<Object?>,
+      owner.tray,
+    );
 
 /// Whether the account, session and chat [owner] named still hold. Once
 /// another has taken over, the send goes nowhere and takes none of its files.
@@ -169,7 +236,9 @@ bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
   final current = ref.read(activeConversationProvider) as Conversation?;
   final origin = token.conversation;
   if (origin == null || current == null) {
-    return origin == null && current == null;
+    return origin == null &&
+        current == null &&
+        identical(_readChatDraft(ref), token.draft);
   }
   if (token.ownerConversationId ==
       chatMutationOwnerScopeForConversation(current)) {

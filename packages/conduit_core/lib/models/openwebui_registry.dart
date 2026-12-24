@@ -27,6 +27,12 @@ const _stringMapEquality = MapEquality<String, String>();
 /// user's session), so it lives on the account, never on the shared endpoint.
 bool isCapturedSessionHeader(String name) => name.toLowerCase() == 'cookie';
 
+/// Whether [headers] carry such a session: an empty one is none.
+bool carriesCapturedSession(Map<String, String> headers) => headers.entries.any(
+  (header) =>
+      isCapturedSessionHeader(header.key) && header.value.trim().isNotEmpty,
+);
+
 /// The comparable form of a server URL: lower-case scheme and host, no
 /// trailing slash. Two URLs with the same identity reach the same origin.
 String openWebUiServerIdentityUrl(String value) {

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math';
 
+import 'package:collection/collection.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformInfo;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -53,6 +56,21 @@ final class WebViewProxySync<T> {
   /// The version whose apply last finished; [_installed] is its answer.
   int _answered = -1;
 
+  /// What the last apply was given ([_ruleOf]).
+  Object? _made;
+
+  /// Whether the rule [state] makes now is in force or on its way: a change
+  /// to it may not have asked for its rule yet, or the platform failed.
+  bool isFor(T state) =>
+      (_running || _installed) &&
+      const DeepCollectionEquality().equals(
+        _hasNext ? _ruleOf(_next) : _made,
+        _ruleOf(state),
+      );
+
+  static Object? _ruleOf(Object? state) =>
+      state is TailscaleRouter ? _webViewRule(state) : state;
+
   void request(T state) {
     _version++;
     _next = state;
@@ -80,6 +98,7 @@ final class WebViewProxySync<T> {
         // and tried once more, as nothing else may ask again. Should it
         // finish while still the newest, it says what is in force.
         final version = _version;
+        _made = _ruleOf(state);
         final applying = _apply(state, () => _version == version);
         unawaited(
           applying.then((inForce) {
@@ -162,6 +181,75 @@ final class TailscaleWebViewGate {
     };
   }
 
+  /// Whether an embed may load, once the web views' rule is the one of what is
+  /// saved now, or after [kTailscaleNodeWait]: right after a cold start it
+  /// still refuses every host, or doesn't know the tailnet. With no rule in
+  /// force, [page], as it will be loaded, loads only if it needs none.
+  /// Without one it is a page of the app's own, which may ask for any host:
+  /// it loads only where the system takes no such rule at all, as nothing
+  /// could ever open it there.
+  static Future<bool> embedReady([Uri? page]) async {
+    final proxy = debugEmbedRule?.sync ?? _platformSync;
+    if (proxy == null) return true;
+    final router = debugEmbedRule?.router ?? TailscaleRouter.instance;
+    bool? takesRules;
+    final told = (debugEmbedRule?.takesRules ?? _systemTakesRules()).then(
+      (takes) => takesRules = takes,
+    );
+    final limit = Completer<bool>();
+    final timer = Timer(kTailscaleNodeWait, () => limit.complete(false));
+    // One already in force is not set again: that could stop other embeds.
+    void ask() {
+      if (!proxy.isFor(router)) proxy.request(router);
+    }
+
+    try {
+      ask();
+      await router.waitForWebViewRule();
+      ask();
+      if (await Future.any([proxy.applied, limit.future])) return true;
+      if (page == null) {
+        await Future.any([told, limit.future]);
+        return takesRules == false;
+      }
+    } finally {
+      timer.cancel();
+    }
+    // An address that can't be read is not known to need no rule.
+    if (!page.hasScheme || page.host.isEmpty) return false;
+    return router.decide(
+          page,
+          explicitOverride: ServerTailscaleRouting.auto,
+          waited: router.switchRead,
+        ) is TailscaleDirectRoute &&
+        !_ruleCovers(router, tailscaleHostKey(page.host));
+  }
+
+  @visibleForTesting
+  static ({
+    TailscaleRouter router,
+    WebViewProxySync<TailscaleRouter> sync,
+    Future<bool> takesRules,
+  })?
+  debugEmbedRule;
+
+  /// Whether this system's web views take the rules [_syncWebViewProxy] sets:
+  /// from iOS 17, and on Android with a web view that can proxy only some
+  /// hosts. True when it can't be told.
+  static Future<bool> _systemTakesRules() async {
+    if (Platform.isIOS) return PlatformInfo.iOSVersion >= 17;
+    try {
+      return await WebViewFeature.isFeatureSupported(
+            WebViewFeature.PROXY_OVERRIDE,
+          ) &&
+          await WebViewFeature.isFeatureSupported(
+            WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
+          );
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Web views take a rule only on iOS and Android.
   static WebViewProxySync<TailscaleRouter>? get _platformSync =>
       kIsWeb || (!Platform.isAndroid && !Platform.isIOS)
@@ -240,6 +328,24 @@ webViewRuleDomains(TailscaleRouter router) {
           androidBypassed: excluded,
           excluded: excluded,
         );
+}
+
+/// All that the rule for [router] is made from, to tell one from another.
+Object _webViewRule(TailscaleRouter router) {
+  final status = router.status;
+  final rule = webViewRuleDomains(router);
+  return [
+    if (router.config.enabled && status.hasProxyReady) ...[
+      status.proxyPort,
+      status.proxyUsername,
+      status.proxyPassword,
+    ],
+    router.webViewsHeldBack,
+    rule.match,
+    rule.androidProxied,
+    rule.androidBypassed,
+    rule.excluded,
+  ];
 }
 
 /// Applies the rule for [router]; answers whether it is in force. Each

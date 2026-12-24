@@ -153,7 +153,7 @@ extension OpenChatSend on TurnsService {
     final bar = chatBarActions(
       chat: chat,
       hasMessages: app.read(hasChatMessagesProvider),
-      temporary: app.read(temporaryChatEnabledProvider),
+      temporary: openChatIsTemporary(app.read),
       temporaryChatEnforced: app.read(temporaryChatEnforcedProvider),
       hermes:
           (model != null && isHermesModel(model)) ||
@@ -251,6 +251,8 @@ extension OpenChatSend on TurnsService {
     required List<String> toolIds,
     required void Function(ChatSendPlaceholderHandle) onPlaceholder,
     void Function()? onRefused,
+    String? folderId,
+    ChatSendOwner? askedBy,
   }) async {
     // What the core takes from the context tray, as it takes it.
     var taken = const <ChatContextAttachment>[];
@@ -262,6 +264,7 @@ extension OpenChatSend on TurnsService {
       final facts = chatSendRouteFactsFor(
         scope,
         chat: scope.read(activeConversationProvider),
+        temporary: askedBy?.temporary,
       );
       final takesContext = chatSendTakesContext(facts);
       final signalsTurnStart = chatSendSignalsTurnStart(facts);
@@ -273,6 +276,8 @@ extension OpenChatSend on TurnsService {
         toolIds: toolIds.isEmpty ? null : toolIds,
         attachmentStates: tray.files,
         onAssistantPlaceholderCreated: onPlaceholder,
+        pendingFolderIdOverride: folderId,
+        askedBy: askedBy,
         // The core may wait (a Hermes switch to confirm, a Direct route to
         // load) between the check above and taking the context: what it
         // takes must be what was shown, or nothing is written.
@@ -351,7 +356,8 @@ extension OpenChatSend on TurnsService {
   }
 
   /// A comparison the core refused, told with its reason and the models it
-  /// is about; a settings conflict also says where it comes from (`source`:
+  /// is about (`models`, a JSON array of ids: an id may hold any character);
+  /// a settings conflict also says where it comes from (`source`:
   /// `chatOverride`, the chat's own saved value, or `modelPicker`), which
   /// the windows word differently.
   static RpcError comparisonRefused(ComparisonAdmissionException error) =>
@@ -359,7 +365,7 @@ extension OpenChatSend on TurnsService {
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{
           'reason': error.reason.name,
-          if (error.modelIds.isNotEmpty) 'models': error.modelIds.join(','),
+          if (error.modelIds.isNotEmpty) 'models': jsonEncode(error.modelIds),
           if (error.conflict case final conflict?)
             'source': conflict.source.name,
         },

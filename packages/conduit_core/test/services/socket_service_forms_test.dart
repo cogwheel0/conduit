@@ -243,11 +243,15 @@ void main() {
       final joined = <String>[];
       service.chatJoinedHandler = (chat, accepted) =>
           joined.add('$chat $accepted');
+      var inRooms = 0;
+      service.roomsJoinedHandler = () => inRooms += 1;
       service.joinChat('chat-1');
       connects();
       check(chatMessages()).isEmpty();
+      check(inRooms).equals(0);
 
       answer(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+      check(inRooms).equals(1);
       check(chatMessages()).deepEquals(['join chat-1']);
       answer(true);
       check(joined).deepEquals(['chat-1 true']);

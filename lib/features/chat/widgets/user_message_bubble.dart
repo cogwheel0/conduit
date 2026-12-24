@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show LibreChatReplyRunningException;
+    show LibreChatReplyRunningException, chatMessagesProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
@@ -1216,14 +1216,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     // send skipped its outbox drain and the reply waited for the next
     // five-minute sync. The scope's container outlives the bubble.
     final container = ProviderScope.containerOf(context, listen: false);
-    // A LibreChat reply still running refuses the edit before anything
-    // changes: the editor stays open with it, to send once the reply is done.
-    var keepEditing = false;
+    final messageId = widget.message.id?.toString() ?? '';
+    var failed = messageId.isNotEmpty;
     try {
-      final messageId = widget.message.id?.toString();
-      if (messageId == null || messageId.isEmpty) {
-        return;
-      }
+      if (!failed) return;
       // Core re-sends the edit: Hermes replays it, anything else truncates
       // after the message and sends the new text as a new turn.
       await resendEditedUserMessage(
@@ -1231,18 +1227,12 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         messageId: messageId,
         newText: newText,
       );
+      failed = false;
     } on ChatBackendNotReadyException catch (error) {
-      // Refused before the transcript changed: the editor stays open with
-      // the edit, to send once the backend is signed in or set up.
-      keepEditing = true;
       if (mounted) showChatBackendNotReady(context, error.reason);
     } on HermesFilesRefusedException catch (error) {
-      // Refused before the transcript changed, for the files the edit
-      // would send.
-      keepEditing = true;
       if (mounted) showHermesFilesRefused(context, error.reason);
     } on LibreChatReplyRunningException {
-      keepEditing = true;
       if (mounted) {
         AdaptiveSnackBar.show(
           context,
@@ -1266,7 +1256,14 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         );
       }
     } finally {
-      if (mounted && !keepEditing) {
+      // Whatever failed: while the transcript still shows the message as it
+      // was, nothing went out, and the words stay in its editor.
+      final unsent =
+          failed &&
+          container
+              .read(chatMessagesProvider)
+              .any((it) => it.id == messageId && it.content == oldText);
+      if (mounted && !unsent) {
         setState(() {
           _isEditing = false;
         });

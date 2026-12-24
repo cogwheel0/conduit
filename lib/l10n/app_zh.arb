@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "评价 Conduit",
   "releaseNotesDoneButton": "完成",
   "signOut": "退出登录",
-  "endYourSession": "结束您的会话",
   "signOutOptionsDescription": "退出登录会清除此设备上的应用偏好设置以及 Direct 和 Hermes 连接。已保存的对话和服务器上的数据不会受到影响。",
   "keepServerDetails": "保留服务器详情",
   "keepServerDetailsDescription": "服务器地址和非敏感连接设置；令牌和 Cookie 标头将被删除",
@@ -1082,6 +1081,7 @@
   "ldapNotEnabled": "此服务器未启用 LDAP 验证",
   "openWebUiAppSessionsDisabled": "此服务器不允许从应用登录。管理员可以通过 ENABLE_BEARER_SESSIONS=true 开启。",
   "webSignInNotFinished": "登录未完成。请重试。",
+  "earlierSignInNotCleared": "Conduit 无法清除此设备上先前的登录信息。请重试，或重新启动 Conduit。",
   "openWebUiPastedTokenRetired": "此服务器不再接受粘贴的令牌。请选择其他登录方式。",
   "ssoPlatformNotSupported": "此平台不支持 SSO 验证。请改用凭据或 LDAP 验证。",
   "continueWithProvider": "使用 {provider} 继续",
@@ -3183,6 +3183,8 @@
   "notificationWaitingTitle": "等待你处理",
   "notificationWaitingDescription": "当聊天需要你的批准或回答时通知。Hermes 在 Conduit 关闭时也能通知；其他后端仅在 Conduit 运行时通知。",
   "notificationTargetUnavailable": "此通知所属的账户或连接已不在此设备上。",
+  "notificationDeviceChatGone": "此聊天已不在此设备上。",
+  "notificationTemporaryChatGone": "此聊天是临时聊天，现已不存在。",
   "notificationsEnabledDescription": "当应用在后台时以及在应用内接收提醒。",
   "notificationsEnabledTitle": "启用通知",
   "notificationsPermissionDenied": "通知已在系统设置中关闭。",
@@ -3651,6 +3653,36 @@
   "hermesJobsManageDescription": "创建、编辑、运行或删除计划。",
   "hermesJobsEmptyManageHint": "使用“管理”创建定时提示词。",
   "hermesLastStatus": "最近状态：{status}",
+  "hermesCadenceNone": "无计划",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "每分钟",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, other{每 {count} 分钟}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "每小时",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "每小时的第 {minute} 分",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, other{每 {count} 小时}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, other{每 {count} 小时的第 {minute} 分}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "每天 {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "周一至周五 {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "周末 {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{每周日 {time}} 1{每周一 {time}} 2{每周二 {time}} 3{每周三 {time}} 4{每周四 {time}} 5{每周五 {time}} 6{每周六 {time}} other{每周一 {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "每月 {day} 日 {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "下次运行：{time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "上次运行：{time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "未提供下次运行时间",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "未命名对话",
   "hermesSessionFork": "分叉",
   "hermesSessionRenameTitle": "重命名对话",
@@ -4530,6 +4562,7 @@
   "accountsSignOutStopsReply": "退出登录会停止该回复。",
   "accountsSwitchAnyway": "仍然切换",
   "accountsAddressChangeStopsReply": "更改正在使用的地址会停止该回复。",
+  "libreChatConnectionChangeStopsReply": "更改 Conduit 连接此服务器的方式会停止该回复。",
   "accountsAddressChangeAnyway": "仍然更改",
   "accountsSignOutAnyway": "仍然退出登录",
   "accountsServerAddresses": "地址",
@@ -4621,6 +4654,14 @@
   "authFieldEmail": "电子邮件",
   "authFieldName": "名称",
   "authFieldRequired": "必填",
+  "formFieldRequired": "此字段为必填项",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "用户名至少需要 3 个字符",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "用户名最多 20 个字符",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "用户名只能包含字母、数字和下划线",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "可选",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "令牌",
@@ -5101,6 +5142,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "新通知",
+  "appIntentStartVoiceCallTitle": "开始语音通话",
+  "appIntentSendTextTitle": "发送到 Conduit",
+  "appIntentSendLinkTitle": "发送链接到 Conduit",
+  "appIntentSendImageTitle": "发送图片到 Conduit",
+  "appIntentAskDescription": "使用可选提示词启动 Conduit 聊天。",
+  "appIntentStartVoiceCallDescription": "与 Conduit 开始实时语音通话。",
+  "appIntentSendTextDescription": "使用提供的文本启动 Conduit 聊天。",
+  "appIntentSendLinkDescription": "将 URL 发送到 Conduit 进行总结或分析。",
+  "appIntentSendImageDescription": "将图片发送到 Conduit 进行分析。",
+  "appIntentPromptField": "提示词",
+  "appIntentTextField": "文本",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "图片",
+  "appIntentAskPrompt": "Conduit 应该回答什么？",
+  "appIntentSendTextPrompt": "Conduit 应该处理什么？",
+  "appIntentSendLinkPrompt": "Conduit 应该分析哪个链接？",
+  "appIntentSendImagePrompt": "为 Conduit 选择一张图片。",
+  "appIntentAppNotReady": "应用尚未就绪",
+  "appIntentOnlyImagesSupported": "仅支持图片文件。",
+  "appIntentImageTooLarge": "图片过大（最大 20 MB）。",
+  "appIntentOpeningChat": "正在打开聊天",
+  "appIntentStartingVoiceCall": "正在开始语音通话",
+  "appIntentSentText": "已发送到 Conduit",
+  "appIntentSentLink": "链接已发送到 Conduit",
+  "appIntentSentImage": "图片已发送到 Conduit",
+  "appIntentUnableOpenChat": "无法打开 Conduit 聊天",
+  "appIntentUnableStartVoiceCall": "无法开始语音通话",
+  "appIntentUnableSendText": "无法发送文本",
+  "appIntentUnableSendLink": "无法发送链接",
+  "appIntentUnableSendImage": "无法发送图片",
+  "iosProfileAvatar": "头像",
+  "iosChooseModel": "选择模型",
+  "iosClear": "清除",
+  "iosProfileCustomGender": "自定义性别",
+  "iosProfileDateOfBirth": "出生日期",
+  "iosDone": "完成",
+  "iosProfileEdit": "编辑个人资料",
+  "iosProfileGenderPreferNotToSay": "不愿透露",
+  "iosKeepServerDetails": "保留服务器信息",
+  "iosMessage": "消息",
+  "iosDropdownNoOptions": "缺少下拉选项",
+  "iosProfileNoEmail": "无电子邮件",
+  "iosOk": "OK",
+  "iosProfileSave": "保存个人资料",
+  "iosSelect": "选择",
+  "iosSelectDateTitle": "选择日期",
+  "iosStatusSearches": "搜索",
+  "iosStatusSources": "来源",
+  "iosDropdownUnavailable": "无法显示原生下拉菜单",
+  "iosProfileUpload": "上传",
+  "iosPushFallbackBody": "新通知",
+  "iosWidgetDescription": "快速使用聊天、相机、照片和语音。",
+  "voiceShortcut": "语音",
+  "homeWidgetClipboard": "剪贴板",
+  "iosRecordingAudio": "正在录音",
+  "iosRecordingInterrupted": "录音已中断",
+  "iosRecordingSecondsSaved": "已保存 {seconds} 秒",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "停止录音",
+  "iosRecordingInterruptedDetail": "录音已中断。打开 Conduit 以恢复已保存的音频。",
+  "carPlayUpdateIos": "请更新 iOS 以在 CarPlay 中使用 Conduit",
+  "carPlayRequiresIos": "CarPlay 需要 iOS 26.4",
+  "carPlayStarting": "Conduit 正在启动",
+  "carPlayStartingShort": "正在启动",
+  "carPlayListening": "Conduit 正在聆听",
+  "carPlayListeningShort": "正在聆听",
+  "carPlayPaused": "对话已暂停",
+  "carPlayOpenOnPhone": "请在 iPhone 上打开 Conduit",
+  "carPlayUnavailable": "Conduit 不可用",
+  "carPlayStart": "开始",
+  "carPlayEnd": "结束",
+  "shareExtensionTimedOut": "导入超时，部分附件尚未加载完成。",
+  "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "仅处理了前 {count} 个共享项目。",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "无法为共享内容预留存储空间。",
+  "shareExtensionImageOverLimit": "共享的图片超过大小限制。",
+  "shareExtensionImageTooLarge": "共享的图片过大，无法导入。",
+  "shareExtensionAttachmentFailedReason": "无法导入共享附件：{reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "无法导入共享文件。",
+  "shareExtensionTextTooLarge": "共享的文本过长，无法导入。",
+  "shareExtensionTextUnreadable": "无法读取共享的文本。",
+  "shareExtensionUrlTooLarge": "共享的 URL 过长，无法导入。",
+  "shareExtensionTotalOverLimit": "共享附件超过总大小限制。",
+  "shareExtensionFileOverLimit": "文件超过大小限制：{name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "无法导入：{name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "新回复",
   "pushReplyFailedTitle": "回复失败",
   "pushReplyFailedBody": "回复未能完成。",
@@ -5261,6 +5428,16 @@
   },
   "hermesShowScheduledRunsAction": "显示",
   "voiceCallLibreChatUnavailable": "LibreChat 聊天不支持语音通话。",
+  "voiceCallModelRequired": "开始语音通话前，请先选择模型。",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes 仍在加载。请稍后再试。",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes 不可用。请检查其服务器 URL 和 API 密钥。",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "所选的直接连接不可用。",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "登录后即可开始语音通话。",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "问 {modelName}",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -5657,5 +5834,7 @@
   "tailscaleAlwaysNotConnected": "此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
-  "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。"
+  "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。",
+  "toolSignInNotSetUp": "此工具的登录未在服务器上正确设置。请联系管理员。",
+  "toolSignInMessageSentWithout": "{tool} 需要你登录，因此消息已在不使用该工具的情况下发送。"
 }

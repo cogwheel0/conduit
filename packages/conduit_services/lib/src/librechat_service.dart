@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/address_check_client.dart'
+    show refuseSignInPageOfAlways;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show copyLibreChatConversation;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
@@ -14,6 +16,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
     show LibreChatApiService;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -32,6 +35,7 @@ import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
         LibreChatProbeUnreachable,
         probeLibreChatServer;
 import 'package:conduit_core/features/librechat/services/librechat_sso.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
 import 'package:conduit_core/models/model.dart' as core;
@@ -81,10 +85,10 @@ final class LibreChatService {
   /// lasts five minutes.
   static const Duration twoFactorWindow = LibreChatTwoFactorFlow.window;
 
-  /// Servers the window probed, by base address: signing in there reuses
-  /// what the probe read (the SSO buttons, the server's own address).
-  final Map<String, ({LibreChatServer server, LibreChatServerInfo info})>
-  _probed = {};
+  /// What the servers the window probed answered, by base address: signing
+  /// in there reuses it (the SSO buttons, the server's own address). How a
+  /// sign-in reaches the server is that sign-in's own ([_server]).
+  final Map<String, LibreChatServerInfo> _probed = {};
 
   /// Two-step sign-ins waiting for their code, by flow id.
   final Map<String, _TwoFactorFlow> _flows = {};
@@ -96,9 +100,10 @@ final class LibreChatService {
   /// on in the round of the step that began it.
   int _signInRound = 0;
 
-  /// The single sign-on started last: its id, round and account; only its
-  /// completion goes ahead, in that round, under that account.
-  ({String id, _Begun begun})? _ssoStarted;
+  /// The single sign-on started last: its id, round and account, and the
+  /// routing picked for it; only its completion goes ahead, in that round,
+  /// under that account, by that routing.
+  ({String id, _Begun begun, String? routing})? _ssoStarted;
 
   /// A newer sign-in begins: the ones before it are superseded. Captured
   /// before the step's first wait.
@@ -128,17 +133,13 @@ final class LibreChatService {
         outcome: LibreChatProbeOutcome.invalidAddress,
       );
     }
-    final registry = await readSettled(
-      _container,
-      libreChatRegistryProvider.future,
-    );
     final result = await probeLibreChatServer(
-      registry.serverAt(baseUrl),
+      await _serverToAsk(baseUrl, request.tailscaleRouting),
       adapter: _container.read(libreChatHttpAdapterProvider),
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
-        _probed[server.baseUrl] = (server: server, info: info);
+        _probed[server.baseUrl] = info;
         return LibreChatProbeResult(
           outcome: LibreChatProbeOutcome.found,
           server: LibreChatServerDto(
@@ -170,17 +171,64 @@ final class LibreChatService {
     }
   }
 
-  /// The server at [url] with what its probe read, probing it again when
-  /// this run has not.
-  Future<({LibreChatServer server, LibreChatServerInfo info})?> _server(
-    String url,
+  /// The server at [baseUrl] for a sign-in that picked [routing], as it is
+  /// saved now when it is.
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
+      _asSaved(
+        LibreChatServer(
+          baseUrl: baseUrl,
+          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
+        ),
+      );
+
+  Future<LibreChatServer> _asSaved(LibreChatServer asked) async =>
+      (await readSettled(_container, libreChatRegistryProvider.future))
+          .asSaved(asked);
+
+  /// Changes how a saved account's server is reached
+  /// ([saveLibreChatRouting]). Called again with `force` once the user has
+  /// agreed to stop a reply.
+  Future<LibreChatSetRoutingResult> setRouting(
+    LibreChatSetRouting request,
   ) async {
+    final outcome = await saveLibreChatRouting(
+      _container,
+      accountId: request.accountId,
+      routing: ServerTailscaleRouting.fromStorage(request.tailscaleRouting),
+      stopReplies: request.force,
+    );
+    final wire = switch (outcome) {
+      LibreChatRoutingOutcome.saved => LibreChatSetRoutingOutcome.saved,
+      // Never left: only an editor in this process is.
+      LibreChatRoutingOutcome.replyRunning || LibreChatRoutingOutcome.left =>
+        LibreChatSetRoutingOutcome.blockedByActiveReply,
+      LibreChatRoutingOutcome.unreachable =>
+        LibreChatSetRoutingOutcome.unreachable,
+      LibreChatRoutingOutcome.notLibreChat =>
+        LibreChatSetRoutingOutcome.notLibreChat,
+      LibreChatRoutingOutcome.accountGone => throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        args: <String, String>{'accountId': request.accountId},
+        debugMessage: 'no saved LibreChat account with that id',
+      ),
+    };
+    return LibreChatSetRoutingResult(
+      outcome: wire,
+      accounts: await _accounts.list(),
+    );
+  }
+
+  /// The server at [url] as a sign-in that picked [routing] asks it, with
+  /// what its probe read, probing it again when this run has not.
+  Future<_Target?> _server(String url, String? routing) async {
     final baseUrl = LibreChatServer.normalizeBaseUrl(url);
     if (baseUrl == null) return null;
-    final known = _probed[baseUrl];
-    if (known != null) return known;
-    await probe(LibreChatProbe(url: baseUrl));
-    return _probed[baseUrl];
+    if (!_probed.containsKey(baseUrl)) {
+      await probe(LibreChatProbe(url: baseUrl, tailscaleRouting: routing));
+    }
+    final info = _probed[baseUrl];
+    if (info == null) return null;
+    return (server: await _serverToAsk(baseUrl, routing), info: info);
   }
 
   // -------------------------------------------------------------------------
@@ -189,13 +237,13 @@ final class LibreChatService {
 
   Future<LibreChatSignInResult> signIn(LibreChatSignIn request) async {
     final begun = _beginSignIn();
-    final target = await _server(request.url);
+    final target = await _server(request.url, request.tailscaleRouting);
     if (target == null) {
       return const LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.unreachable,
       );
     }
-    final auth = _auth(target.server);
+    final auth = _auth(target);
     try {
       final result = await auth.signIn(
         email: request.email,
@@ -214,8 +262,7 @@ final class LibreChatService {
           if (!_current(begun)) return _superseded;
           final flowId = _uuid.v4();
           _flows[flowId] = _TwoFactorFlow(
-            server: target.server,
-            info: target.info,
+            target: target,
             challenge: LibreChatTwoFactorFlow(tempToken, _clock()),
             begun: begun,
           );
@@ -236,8 +283,11 @@ final class LibreChatService {
   /// a flow that is gone supersedes nothing, and tries of one flow's code
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
+    final begunAt = _flows[request.flowId]?.target;
+    final server = begunAt == null ? null : await _asSaved(begunAt.server);
     final flow = _flows[request.flowId];
-    if (flow == null ||
+    if (server == null ||
+        flow == null ||
         !flow.challenge.canVerify(_clock(), current: _current(flow.begun))) {
       // Begun under another account than the one in charge now: the flow
       // is no good for this one.
@@ -254,7 +304,8 @@ final class LibreChatService {
         flowId: request.flowId,
       );
     }
-    final auth = _auth(flow.server);
+    final target = (server: server, info: flow.target.info);
+    final auth = _auth(target);
     try {
       final session = await flow.challenge.verify(
         auth,
@@ -264,7 +315,7 @@ final class LibreChatService {
       if (!flow.challenge.consume()) return _superseded;
       _flows.remove(request.flowId);
       return await _finish(
-        (server: flow.server, info: flow.info),
+        target,
         session,
         force: request.force,
         begun: begun,
@@ -296,8 +347,9 @@ final class LibreChatService {
   Future<LibreChatSsoPlan> ssoStart(LibreChatSsoStart request) async {
     final begun = _beginSignIn();
     final startId = _uuid.v4();
-    _ssoStarted = (id: startId, begun: begun);
-    final target = await _server(request.url);
+    final routing = request.tailscaleRouting;
+    _ssoStarted = (id: startId, begun: begun, routing: routing);
+    final target = await _server(request.url, routing);
     if (target == null) {
       throw RpcError(
         code: ConduitErrorCodes.connectionFailed,
@@ -315,6 +367,11 @@ final class LibreChatService {
         debugMessage: 'the server offers no such sign-in',
       );
     }
+    refuseSignInPageOfAlways(
+      _container,
+      target.server.baseUrl,
+      routing: target.server.tailscaleRouting,
+    );
     final base = libreChatSsoBase(
       target.server.baseUrl,
       target.info.serverDomain,
@@ -343,7 +400,7 @@ final class LibreChatService {
     if (started == null || started.id != request.startId) return _superseded;
     final begun = started.begun;
     if (!_current(begun)) return _superseded;
-    final target = await _server(request.url);
+    final target = await _server(request.url, started.routing);
     if (target == null) {
       return const LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.unreachable,
@@ -360,7 +417,7 @@ final class LibreChatService {
         outcome: LibreChatSignInOutcome.ssoUnfinished,
       );
     }
-    final auth = _auth(target.server);
+    final auth = _auth(target);
     try {
       final session = await auth.sessionFromCookies(cookies);
       return await _finish(target, session, force: request.force, begun: begun);
@@ -387,7 +444,7 @@ final class LibreChatService {
   /// One superseded after its save, before its switch, stays saved, not in
   /// charge.
   Future<LibreChatSignInResult> _finish(
-    ({LibreChatServer server, LibreChatServerInfo info}) target,
+    _Target target,
     LibreChatSession session, {
     required bool force,
     required _Begun begun,
@@ -435,8 +492,8 @@ final class LibreChatService {
     outcome: LibreChatSignInOutcome.expired,
   );
 
-  LibreChatAuthService _auth(LibreChatServer server) => LibreChatAuthService(
-    server,
+  LibreChatAuthService _auth(_Target target) => LibreChatAuthService(
+    target.server,
     adapter: _container.read(libreChatHttpAdapterProvider),
   );
 
@@ -659,16 +716,17 @@ final class LibreChatService {
 /// A sign-in's round and the account in charge when it began.
 typedef _Begun = ({int round, AccountScope account});
 
+/// The server a sign-in goes to, as it asks it, and what its probe read.
+typedef _Target = ({LibreChatServer server, LibreChatServerInfo info});
+
 final class _TwoFactorFlow {
   _TwoFactorFlow({
-    required this.server,
-    required this.info,
+    required this.target,
     required this.challenge,
     required this.begun,
   });
 
-  final LibreChatServer server;
-  final LibreChatServerInfo info;
+  final _Target target;
   final LibreChatTwoFactorFlow challenge;
 
   /// The password step's round and account in charge.

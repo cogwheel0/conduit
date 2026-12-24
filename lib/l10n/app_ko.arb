@@ -31,7 +31,6 @@
   "releaseNotesReviewButton": "Conduit 리뷰하기",
   "releaseNotesDoneButton": "완료",
   "signOut": "로그아웃",
-  "endYourSession": "세션 종료",
   "signOutOptionsDescription": "로그아웃하면 이 기기의 앱 환경설정과 Direct 및 Hermes 연결이 삭제됩니다. 저장된 대화와 서버의 데이터에는 영향을 주지 않습니다.",
   "keepServerDetails": "서버 정보 유지",
   "keepServerDetailsDescription": "서버 주소와 민감하지 않은 연결 설정(토큰 및 Cookie 헤더는 삭제됨)",
@@ -860,6 +859,7 @@
   "ldapNotEnabled": "이 서버에서 LDAP 인증이 활성화되어 있지 않습니다",
   "openWebUiAppSessionsDisabled": "이 서버는 앱에서의 로그인을 허용하지 않습니다. 관리자가 ENABLE_BEARER_SESSIONS=true로 켤 수 있습니다.",
   "webSignInNotFinished": "로그인이 완료되지 않았습니다. 다시 시도하세요.",
+  "earlierSignInNotCleared": "이 기기에서 이전 로그인을 지우지 못했습니다. 다시 시도하거나 Conduit을 다시 시작하세요.",
   "openWebUiPastedTokenRetired": "이 서버는 더 이상 붙여 넣은 토큰을 받지 않습니다. 다른 로그인 방법을 선택하세요.",
   "ssoPlatformNotSupported": "이 플랫폼에서는 SSO 인증이 지원되지 않습니다. 대신 자격 증명 또는 LDAP 인증을 사용하세요.",
   "continueWithProvider": "{provider}(으)로 계속",
@@ -2961,6 +2961,8 @@
   "notificationWaitingTitle": "사용자 응답 대기",
   "notificationWaitingDescription": "채팅에 승인이나 답변이 필요하면 알립니다. Hermes는 Conduit가 닫혀 있어도 알릴 수 있고, 다른 백엔드는 Conduit가 실행 중일 때만 알립니다.",
   "notificationTargetUnavailable": "이 알림의 계정 또는 연결이 더 이상 이 기기에 없습니다.",
+  "notificationDeviceChatGone": "이 채팅은 더 이상 이 기기에 없습니다.",
+  "notificationTemporaryChatGone": "이 채팅은 임시 채팅이어서 더 이상 남아 있지 않습니다.",
   "notificationsEnabledDescription": "앱이 백그라운드에 있을 때와 앱 내에서 알림을 받습니다.",
   "notificationsEnabledTitle": "알림 사용",
   "notificationsPermissionDenied": "알림이 시스템 설정에서 꺼져 있습니다.",
@@ -3429,6 +3431,36 @@
   "hermesJobsManageDescription": "일정을 만들고, 편집하고, 실행하거나 삭제하세요.",
   "hermesJobsEmptyManageHint": "관리를 사용하여 예약 프롬프트를 만드세요.",
   "hermesLastStatus": "최근 상태: {status}",
+  "hermesCadenceNone": "일정 없음",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "매분",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, other{{count}분마다}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "매시간",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "매시 {minute}분",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, other{{count}시간마다}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, other{{count}시간마다 {minute}분}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "매일 {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "평일 {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "주말 {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{매주 일요일 {time}} 1{매주 월요일 {time}} 2{매주 화요일 {time}} 3{매주 수요일 {time}} 4{매주 목요일 {time}} 5{매주 금요일 {time}} 6{매주 토요일 {time}} other{매주 월요일 {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "매월 {day}일 {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "다음 실행: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "마지막 실행: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "다음 실행 정보 없음",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "제목 없는 대화",
   "hermesSessionFork": "분기",
   "hermesSessionRenameTitle": "대화 이름 변경",
@@ -4302,6 +4334,7 @@
   "accountsSignOutStopsReply": "로그아웃하면 답변이 중지됩니다.",
   "accountsSwitchAnyway": "그래도 전환",
   "accountsAddressChangeStopsReply": "사용 중인 주소를 변경하면 답변이 중지됩니다.",
+  "libreChatConnectionChangeStopsReply": "Conduit이 이 서버에 연결하는 방식을 변경하면 답변이 중지됩니다.",
   "accountsAddressChangeAnyway": "그래도 변경",
   "accountsSignOutAnyway": "그래도 로그아웃",
   "accountsServerAddresses": "주소",
@@ -4393,6 +4426,14 @@
   "authFieldEmail": "이메일",
   "authFieldName": "이름",
   "authFieldRequired": "필수",
+  "formFieldRequired": "필수 입력 항목입니다",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "사용자 이름은 3자 이상이어야 합니다",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "사용자 이름은 20자 이하여야 합니다",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "사용자 이름에는 영문자, 숫자, 밑줄만 사용할 수 있습니다",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "선택 사항",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "토큰",
@@ -4873,6 +4914,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "새 알림",
+  "appIntentStartVoiceCallTitle": "음성 통화 시작",
+  "appIntentSendTextTitle": "Conduit로 보내기",
+  "appIntentSendLinkTitle": "링크를 Conduit로 보내기",
+  "appIntentSendImageTitle": "이미지를 Conduit로 보내기",
+  "appIntentAskDescription": "선택적 프롬프트로 Conduit 채팅을 시작합니다.",
+  "appIntentStartVoiceCallDescription": "Conduit와 실시간 음성 통화를 시작합니다.",
+  "appIntentSendTextDescription": "제공된 텍스트로 Conduit 채팅을 시작합니다.",
+  "appIntentSendLinkDescription": "요약 또는 분석을 위해 URL을 Conduit로 보냅니다.",
+  "appIntentSendImageDescription": "분석을 위해 이미지를 Conduit로 보냅니다.",
+  "appIntentPromptField": "프롬프트",
+  "appIntentTextField": "텍스트",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "이미지",
+  "appIntentAskPrompt": "Conduit가 무엇에 답해야 하나요?",
+  "appIntentSendTextPrompt": "Conduit가 무엇을 처리해야 하나요?",
+  "appIntentSendLinkPrompt": "Conduit가 어떤 링크를 분석해야 하나요?",
+  "appIntentSendImagePrompt": "Conduit에 사용할 이미지를 선택하세요.",
+  "appIntentAppNotReady": "앱이 준비되지 않았습니다",
+  "appIntentOnlyImagesSupported": "이미지 파일만 지원됩니다.",
+  "appIntentImageTooLarge": "이미지가 너무 큽니다(최대 20MB).",
+  "appIntentOpeningChat": "채팅 여는 중",
+  "appIntentStartingVoiceCall": "음성 통화 시작 중",
+  "appIntentSentText": "Conduit로 보냄",
+  "appIntentSentLink": "링크를 Conduit로 보냄",
+  "appIntentSentImage": "이미지를 Conduit로 보냄",
+  "appIntentUnableOpenChat": "Conduit 채팅을 열 수 없습니다",
+  "appIntentUnableStartVoiceCall": "음성 통화를 시작할 수 없습니다",
+  "appIntentUnableSendText": "텍스트를 보낼 수 없습니다",
+  "appIntentUnableSendLink": "링크를 보낼 수 없습니다",
+  "appIntentUnableSendImage": "이미지를 보낼 수 없습니다",
+  "iosProfileAvatar": "아바타",
+  "iosChooseModel": "모델 선택",
+  "iosClear": "지우기",
+  "iosProfileCustomGender": "사용자 지정 성별",
+  "iosProfileDateOfBirth": "생년월일",
+  "iosDone": "완료",
+  "iosProfileEdit": "프로필 편집",
+  "iosProfileGenderPreferNotToSay": "밝히지 않음",
+  "iosKeepServerDetails": "서버 정보 유지",
+  "iosMessage": "메시지",
+  "iosDropdownNoOptions": "드롭다운 옵션이 없습니다",
+  "iosProfileNoEmail": "이메일 없음",
+  "iosOk": "OK",
+  "iosProfileSave": "프로필 저장",
+  "iosSelect": "선택",
+  "iosSelectDateTitle": "날짜 선택",
+  "iosStatusSearches": "검색",
+  "iosStatusSources": "출처",
+  "iosDropdownUnavailable": "네이티브 드롭다운을 표시할 수 없습니다",
+  "iosProfileUpload": "업로드",
+  "iosPushFallbackBody": "새 알림",
+  "iosWidgetDescription": "채팅, 카메라, 사진, 음성을 빠르게 이용하세요.",
+  "voiceShortcut": "음성",
+  "homeWidgetClipboard": "클립보드",
+  "iosRecordingAudio": "오디오 녹음 중",
+  "iosRecordingInterrupted": "녹음이 중단됨",
+  "iosRecordingSecondsSaved": "{seconds}초 저장됨",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "녹음 중지",
+  "iosRecordingInterruptedDetail": "녹음이 중단되었습니다. 저장된 오디오를 복구하려면 Conduit을 여세요.",
+  "carPlayUpdateIos": "CarPlay에서 Conduit을 사용하려면 iOS를 업데이트하세요",
+  "carPlayRequiresIos": "CarPlay에는 iOS 26.4가 필요합니다",
+  "carPlayStarting": "Conduit 시작 중",
+  "carPlayStartingShort": "시작 중",
+  "carPlayListening": "Conduit이 듣고 있습니다",
+  "carPlayListeningShort": "듣는 중",
+  "carPlayPaused": "대화 일시 정지됨",
+  "carPlayOpenOnPhone": "iPhone에서 Conduit을 여세요",
+  "carPlayUnavailable": "Conduit을 사용할 수 없음",
+  "carPlayStart": "시작",
+  "carPlayEnd": "종료",
+  "shareExtensionTimedOut": "모든 첨부 파일을 불러오기 전에 가져오기 시간이 초과되었습니다.",
+  "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "공유한 항목 중 처음 {count}개만 처리했습니다.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "공유 콘텐츠를 저장할 공간을 확보할 수 없습니다.",
+  "shareExtensionImageOverLimit": "공유한 이미지가 크기 제한을 초과합니다.",
+  "shareExtensionImageTooLarge": "공유한 이미지가 너무 커서 가져올 수 없습니다.",
+  "shareExtensionAttachmentFailedReason": "공유한 첨부 파일을 가져올 수 없음: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "공유한 파일을 가져올 수 없습니다.",
+  "shareExtensionTextTooLarge": "공유한 텍스트가 너무 길어서 가져올 수 없습니다.",
+  "shareExtensionTextUnreadable": "공유한 텍스트를 읽을 수 없습니다.",
+  "shareExtensionUrlTooLarge": "공유한 URL이 너무 길어서 가져올 수 없습니다.",
+  "shareExtensionTotalOverLimit": "공유한 첨부 파일이 전체 크기 제한을 초과합니다.",
+  "shareExtensionFileOverLimit": "파일이 크기 제한을 초과함: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "가져올 수 없음: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "새 응답",
   "pushReplyFailedTitle": "응답 실패",
   "pushReplyFailedBody": "응답을 완료하지 못했습니다.",
@@ -5033,6 +5200,16 @@
   },
   "hermesShowScheduledRunsAction": "표시",
   "voiceCallLibreChatUnavailable": "LibreChat 채팅에서는 음성 통화를 사용할 수 없습니다.",
+  "voiceCallModelRequired": "음성 통화를 시작하기 전에 모델을 선택하세요.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes를 사용할 수 없습니다. 서버 URL과 API 키를 확인하세요.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "선택한 직접 연결을 사용할 수 없습니다.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "음성 통화를 시작하려면 로그인하세요.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "{modelName}에게 물어보기",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -5429,5 +5606,7 @@
   "tailscaleAlwaysNotConnected": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.",
   "tailscaleAlwaysNotInBuild": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.",
   "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
-  "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다."
+  "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다.",
+  "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
+  "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다."
 }

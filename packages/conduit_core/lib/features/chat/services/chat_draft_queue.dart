@@ -159,7 +159,7 @@ bool _canDrainRoute(dynamic read) {
   if (active == null || !_queueableRoute(read)) return false;
   return _chatOf(active) != ChatDraftQueueChat.openWebUi ||
       !isTemporaryChat(active.id) ||
-      read(temporaryChatEnabledProvider) == true;
+      isUnstoredChat(active);
 }
 
 /// Whether [chat], a [kind] chat, is stored nowhere, as its send decides: an
@@ -168,8 +168,7 @@ bool _canDrainRoute(dynamic read) {
 bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
     isTemporaryChat(chat.id) &&
     switch (kind) {
-      ChatDraftQueueChat.openWebUi =>
-        read(temporaryChatEnabledProvider) == true,
+      ChatDraftQueueChat.openWebUi ||
       ChatDraftQueueChat.device => chatStorageKindOf(chat) == null,
       ChatDraftQueueChat.libreChat || ChatDraftQueueChat.hermes => false,
     };

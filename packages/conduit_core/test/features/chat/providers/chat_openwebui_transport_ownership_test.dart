@@ -648,6 +648,7 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     required List<Map<String, dynamic>> messages,
     required String model,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,
@@ -9780,26 +9781,15 @@ void main() {
         check(container.read(webSearchEnabledProvider)).isFalse();
       });
 
-      test('Temporary Chat switched on meanwhile refuses the turn before '
-          'anything is saved', () async {
+      test('Temporary Chat switched on meanwhile is for the next message', () async {
         final (:api, :container, :admitted, :navigated) = await begin();
         container.read(temporaryChatEnabledProvider.notifier).set(true);
 
         api.holdFileInfo!.complete();
-        await check(admitted).throws<ComparisonAdmissionException>(
-          (it) => it
-              .has((e) => e.reason, 'reason')
-              .equals(ComparisonAdmissionFailure.unavailable),
-        );
+        await admitted;
 
-        // Nothing was written, sent or left on screen.
-        check(navigated).isEmpty();
-        check(await db.messagesDao.getForChat(chatId)).isEmpty();
-        check(await db.outboxDao.pendingForChat(chatId)).isEmpty();
-        check(api.requests).isEmpty();
-        check(
-          container.read(chatMessagesProvider).map((m) => m.id),
-        ).deepEquals(['u0']);
+        check(navigated).deepEquals(['chat']);
+        await expectTurnAsSent();
       });
     });
 
@@ -15912,6 +15902,7 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
     required List<Map<String, dynamic>> messages,
     required String model,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,

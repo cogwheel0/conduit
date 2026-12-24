@@ -18,11 +18,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
+import '../../automations/scheduled_task_format.dart';
+import '../../hermes/services/hermes_schedule_text.dart';
 import '../../hermes/widgets/hermes_job_delivery_field.dart'
     show describeHermesJobDelivery, hermesDeliveryOptionLabel;
 import '../../hermes/widgets/hermes_job_editor.dart' show hermesJobCatchUpLabel;
@@ -209,7 +210,7 @@ NativeSheetItemConfig _jobRow(
     id: hermesJobPageId(job.id),
     title: job.displayName,
     subtitle: [
-      describeHermesCronSchedule(job.schedule),
+      hermesScheduleText(l10n, job.schedule),
       if (stopping)
         l10n.hermesJobStopping
       else if (live)
@@ -252,7 +253,7 @@ NativeSheetItemConfig _jobRow(
 }
 
 String _formatTime(AppLocalizations l10n, DateTime value) =>
-    DateFormat.yMMMd(l10n.localeName).add_jm().format(value.toLocal());
+    formatTaskDateTime(taskClockFor(l10n), value.toLocal());
 
 /// A scheduled agent's page: whether it runs, when, where its results go,
 /// how its last run went, Run Now and Stop, its editor, its recent runs
@@ -338,8 +339,8 @@ NativeSheetDetailConfig buildHermesJobPage(
             'schedule',
             l10n.hermesJobScheduleLabel,
             hermesScheduleNeedsRawDisplay(job.schedule)
-                ? '${describeHermesCronSchedule(job.schedule)}\n${job.schedule}'
-                : describeHermesCronSchedule(job.schedule),
+                ? '${hermesScheduleText(l10n, job.schedule)}\n${job.schedule}'
+                : hermesScheduleText(l10n, job.schedule),
             'clock',
           ),
           if (state.desktop) ...[
@@ -745,6 +746,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
   final Map<String, HermesJobDraft> _drafts = {};
   final Map<String, List<HermesSessionSummary>?> _runs = {};
   final Set<String> _runsFailed = {};
+  final Set<String> _runsReading = {};
 
   /// Counts the connections put in use. A request's outcome counts only
   /// while the one it was sent on is still in use: switching away and back
@@ -789,7 +791,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     _listening = true;
     _ref.listen<AsyncValue<List<HermesJob>>>(hermesJobsProvider, (_, next) {
       final jobs = next.value;
-      if (jobs != null) _onJobs(jobs);
+      if (jobs != null) _onJobs(jobs, kept: next.hasError || next.isLoading);
       if (_listShown || _shownJobs.isNotEmpty) unawaited(_applyShown());
     });
     // What the server lets this account change: the pages shown offer no
@@ -835,6 +837,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _l10n = l10n;
     _listen();
+    _ref.read(hermesJobsProvider.notifier).opened();
     if (detailId == hermesJobsPageId) {
       _listShown = true;
       await _apply(l10n, hermesJobsPageId);
@@ -986,7 +989,9 @@ class HermesJobSettingsPages extends SettingsPageModule {
     }
   }
 
-  void _onJobs(List<HermesJob> jobs) {
+  /// The list as it was read or, with [kept], as it stays while it is read
+  /// again or could not be.
+  void _onJobs(List<HermesJob> jobs, {bool kept = false}) {
     final live = {
       for (final job in jobs)
         if (job.runInFlight) job.id,
@@ -1001,7 +1006,17 @@ class HermesJobSettingsPages extends SettingsPageModule {
       if (seen != null && seen != lastRun) ranSince.add(job.id);
       _lastRunSeen[job.id] = lastRun;
     }
-    for (final jobId in {..._liveJobIds.difference(live), ...ranSince}) {
+    // One that could not be read is read with the list: the gateway is there.
+    final again = kept
+        ? const <String>{}
+        : _runsFailed.intersection(_shownJobs).difference(_runsReading);
+    for (final jobId in {
+      ..._liveJobIds.difference(live),
+      ...ranSince,
+      ...again,
+    }) {
+      // Deleted elsewhere: its page says so, and it has no history to read.
+      if (!jobs.any((job) => job.id == jobId)) continue;
       _ref.invalidate(hermesJobRunsProvider(jobId));
       final l10n = _l10n;
       if (l10n != null && _shownJobs.contains(jobId)) {
@@ -1034,6 +1049,8 @@ class HermesJobSettingsPages extends SettingsPageModule {
   /// shown: quickly while there is a run to watch, slowly otherwise.
   void _syncPolling([List<HermesJob>? jobs]) {
     final shown = _listShown || _shownJobs.isNotEmpty;
+    // The app keeps following the list after these pages are left.
+    _ref.read(hermesJobsProvider.notifier).looking(this, shown);
     final current = jobs ?? _ref.read(hermesJobsProvider).value;
     if (!shown || !_desktop || current == null) {
       _stopPolling();
@@ -1059,7 +1076,25 @@ class HermesJobSettingsPages extends SettingsPageModule {
   void _poll() {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
-    unawaited(_ref.read(hermesJobsProvider.notifier).refreshQuietly());
+    unawaited(_readAgain());
+  }
+
+  /// Reads the list again. One that can't be read says nothing of how the
+  /// Stops Hermes took went: Stop is offered again, as on the Mac.
+  Future<void> _readAgain() async {
+    final service = _ref.read(hermesApiServiceProvider);
+    final read = await _ref.read(hermesJobsProvider.notifier).refreshQuietly();
+    // A client replaced meanwhile answers nothing; the new one reads its own.
+    if (read != null ||
+        !_ref.mounted ||
+        !identical(_ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
+    final before = _stopping.length;
+    _stopping.removeWhere((_, run) => run != null);
+    if (_stopping.length == before) return;
+    _syncPolling();
+    await _applyShown();
   }
 
   Future<void> _readDeliveryOptions() async {
@@ -1104,6 +1139,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     final provider = hermesJobRunsProvider(jobId);
     final listening = _ref.listen(provider, (_, _) {});
     final visit = _connectionVisit;
+    _runsReading.add(jobId);
     try {
       final runs = await _ref
           .read(provider.future)
@@ -1117,6 +1153,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
       _runsFailed.add(jobId);
     } finally {
       listening.close();
+      _runsReading.remove(jobId);
     }
     if (_shownJobs.contains(jobId)) {
       await _apply(l10n, hermesJobPageId(jobId));
@@ -1529,7 +1566,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
       if (_stopping.containsKey(jobId)) {
         _stopping[jobId] = result.executionId ?? '';
       }
-      await notifier.refreshQuietly();
+      await _readAgain();
     } on HermesJobStopUnsupportedException {
       if (switched()) return;
       _stopping.remove(jobId);

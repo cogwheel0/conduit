@@ -638,7 +638,7 @@ Widget buildConduitAdaptiveToolbarPillSurface({
     if (onPressed == null) {
       return SizedBox(
         width: width,
-        child: FloatingAppBarPill(child: child),
+        child: FloatingAppBarPill(child: sizedChild),
       );
     }
 
