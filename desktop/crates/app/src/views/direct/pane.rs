@@ -81,6 +81,9 @@ pub struct DirectPane {
     history_confirmed: Option<bool>,
     /// History switches sent and not yet answered.
     history_out: u32,
+    /// Goes up as a history switch is sent and as it is answered: a list
+    /// asked for before the latest may hold the setting from before it.
+    history_writes: u64,
     /// Apple Intelligence on this Mac, once asked; and whether it is being
     /// asked (again) now. An ask that failed reads as unknown, which keeps
     /// Check Again on screen.
@@ -103,18 +106,24 @@ impl DirectPane {
             reloading: false,
             history_confirmed: None,
             history_out: 0,
+            history_writes: 0,
             apple: None,
             apple_checking: false,
             apple_ask: 0,
         };
         this.refresh(window, cx);
         // Signing in or out, or the account's store opening, changes what the
-        // list offers.
+        // list offers; so may what was missed while the daemon was away.
         let connection = this.stores.connection.clone();
         cx.subscribe(&connection, |this: &mut Self, _, event, cx| {
-            if let ConnectionEvent::Daemon(event) = event
-                && matches!(event.as_ref(), Event::CapabilitiesChanged)
-            {
+            let changed = match event {
+                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
+                ConnectionEvent::Daemon(event) => {
+                    matches!(event.as_ref(), Event::CapabilitiesChanged)
+                }
+                _ => false,
+            };
+            if changed {
                 this.refresh_quietly(cx);
             }
         })
@@ -137,12 +146,13 @@ impl DirectPane {
         let apple = cfg!(target_os = "macos").then(|| rpc.call::<methods::AppleStatus>(&NoParams));
         let ask = self.ask_apple(apple.is_some());
         self.reloading = true;
+        let asked = self.history_writes;
         // Each answer lands on its own: a slow one (Apple's, or the models
         // of every connection) holds back none of the others.
-        self.land(list, window, cx, |s, list, _| {
+        self.land(list, window, cx, move |s, list, _| {
             s.reloading = false;
             match list {
-                Ok(l) => s.adopt_list(l),
+                Ok(l) => s.adopt_list(l, asked),
                 Err(e) => {
                     log::warn!("direct.reload: {e}");
                     s.list_failed = true;
@@ -263,20 +273,6 @@ impl DirectPane {
     }
 
     /// [`Self::refresh`] without a window at hand (after a sheet).
-    /// A list the daemon read out: where chats go, as it says, is what a
-    /// refused history switch goes back to; a switch still out keeps
-    /// showing its own setting until it is answered.
-    fn adopt_list(&mut self, mut list: DirectConnectionList) {
-        self.history_confirmed = Some(list.local_history);
-        if self.history_out > 0
-            && let Some(shown) = self.list.as_ref().map(|l| l.local_history)
-        {
-            list.local_history = shown;
-        }
-        self.list = Some(list);
-        self.list_failed = false;
-    }
-
     pub fn refresh_quietly(&mut self, cx: &mut Context<Self>) {
         let rpc = self.rpc(cx);
         let list = rpc.call::<methods::DirectList>(&NoParams);
@@ -301,6 +297,7 @@ impl DirectPane {
             )
             .detach();
         }
+        let asked = self.history_writes;
         // The list lands on its own (Connections waits for it), not behind
         // the MCP servers' read.
         cx.spawn(
@@ -308,7 +305,7 @@ impl DirectPane {
                 let list = list.await;
                 let _ = this.update(cx, |s, cx| {
                     match list {
-                        Ok(l) => s.adopt_list(l),
+                        Ok(l) => s.adopt_list(l, asked),
                         Err(_) => s.list_failed = true,
                     }
                     cx.notify();
@@ -367,6 +364,7 @@ impl DirectPane {
             self.history_confirmed = self.list.as_ref().map(|l| l.local_history);
         }
         self.history_out += 1;
+        self.history_writes += 1;
         if let Some(l) = self.list.as_mut() {
             l.local_history = !sync;
         }
@@ -377,8 +375,9 @@ impl DirectPane {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.history_out = s.history_out.saturating_sub(1);
+                    s.history_writes += 1;
                     match result {
-                        Ok(l) => s.adopt_list(l),
+                        Ok(l) => s.adopt_list(l, s.history_writes),
                         Err(e) => {
                             // Where chats go is what the daemon says: the
                             // setting it last confirmed once no other switch
@@ -412,6 +411,7 @@ impl DirectPane {
         let call = self
             .rpc(cx)
             .call::<methods::DirectSetEnabled>(&DirectEnable { id, enabled: on });
+        let asked = self.history_writes;
         let session = self.stores.session.clone();
         cx.spawn_in(
             window,
@@ -420,7 +420,7 @@ impl DirectPane {
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(l) => s.list = Some(l),
+                        Ok(l) => s.adopt_list(l, asked),
                         Err(e) => log::warn!("direct.setEnabled: {e}"),
                     }
                     cx.notify();

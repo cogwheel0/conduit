@@ -183,6 +183,7 @@ void main() {
       overrides: [
         accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
         tetherDevicesProvider.overrideWith(_Devices.new),
         directChatsReachOpenWebUiProvider.overrideWith(
           (ref) => ref.watch(offered).isOdd,
