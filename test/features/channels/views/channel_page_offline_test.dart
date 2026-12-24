@@ -97,14 +97,26 @@ void main() {
   });
 
   testWidgets('a first read that fails says so while it is tried again, and '
-      'Retry loads the channel', (tester) async {
+      'Retry loads the channel and its thread', (tester) async {
     server.down = true;
-    await open(tester);
+    await open(tester, thread: 'root');
     expect(find.text(_why), findsOneWidget);
     server.down = false;
     await tester.tap(find.text('Retry'));
     await settle(tester);
+    expect(find.text('Low tide at six.'), findsWidgets);
+    expect(find.byType(ThreadPanel), findsOneWidget);
+  });
+
+  testWidgets('a thread no longer asked for does not open once there is a '
+      'connection', (tester) async {
+    connect(false);
+    await open(tester, thread: 'root');
+    await open(tester);
+    connect(true);
+    await settle(tester);
     expect(find.text('Low tide at six.'), findsOneWidget);
+    expect(find.byType(ThreadPanel), findsNothing);
   });
 
   testWidgets("a later read that fails leaves the messages, but not another "
