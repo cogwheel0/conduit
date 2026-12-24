@@ -1048,23 +1048,32 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         outputLevel: 0,
       ),
     );
-    // Ending is started from listeners and timers that drop its future, so
-    // a transport or host port that fails to close is logged here, and the
-    // call still ends.
+    // Neither waits for the other, so the microphone closes whatever the
+    // connection does.
+    await Future.wait([
+      _quietly('audio-stop', _audio.stop).whenComplete(_audioEnded.complete),
+      _quietly('close', _transport.close),
+    ]);
+    await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
+    await _states.close();
+  }
+
+  /// Ending is started from listeners and timers that drop its future, so a
+  /// transport or host port that fails is logged here, and the call still ends.
+  static Future<void> _quietly(
+    String what,
+    Future<void> Function() step,
+  ) async {
     try {
-      await _transport.close();
-      await _audio.stop();
-      _audioEnded.complete();
+      await step();
     } catch (error, stackTrace) {
       DebugLogger.error(
-        'close-failed',
+        '$what-failed',
         scope: 'realtime/bridge',
         error: error,
         stackTrace: stackTrace,
       );
     }
-    await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
-    await _states.close();
   }
 
   static String _string(Object? value) {
