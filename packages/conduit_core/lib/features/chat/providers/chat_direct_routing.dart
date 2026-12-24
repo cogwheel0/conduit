@@ -105,21 +105,6 @@ typedef _DirectStreamMove = ({
   StackTrace? stackTrace,
 });
 
-DirectProviderException _normalizeDirectDispatcherFailure(
-  Object error, {
-  required Iterable<String> sensitiveValues,
-}) {
-  final normalized = normalizeDirectProviderError(error);
-  return DirectProviderException(
-    sanitizeDirectProviderErrorMessage(
-      normalized.message,
-      sensitiveValues: sensitiveValues,
-    ),
-    statusCode: normalized.statusCode,
-    failure: safeDirectFailure(normalized.failure, sensitiveValues),
-  );
-}
-
 Map<String, dynamic> _directContextSummaryParameters(
   DirectConnectionProfile profile,
   int maxTokens,

@@ -221,17 +221,16 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       }
       return models;
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      final safeMessage = sanitizeDirectProviderErrorMessage(
-        normalized.message,
+      final safe = safeDirectProviderError(
+        error,
         sensitiveValues: directProfileSensitiveValues(profile),
       );
       DebugLogger.error(
         'models-failed',
         scope: 'direct-connections/openai',
-        error: safeMessage,
+        error: safe.message,
       );
-      throw normalized;
+      throw safe;
     } finally {
       client.release();
     }
@@ -462,21 +461,20 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           if (!expectedDrainFailure &&
               !cancelToken.isCancelled &&
               !controller.isClosed) {
-            final normalized = await normalizeDirectProviderErrorWithBody(
-              error,
-              sensitiveValues: sensitiveValues,
-            );
-            final safeMessage = sanitizeDirectProviderErrorMessage(
-              normalized.message,
+            final safe = safeDirectProviderError(
+              await normalizeDirectProviderErrorWithBody(
+                error,
+                sensitiveValues: sensitiveValues,
+              ),
               sensitiveValues: sensitiveValues,
             );
             // The run may have been cancelled while the error body was read.
             if (!cancelToken.isCancelled && !controller.isClosed) {
-              emitter.error(safeMessage, failure: normalized.failure);
+              emitter.error(safe);
               DebugLogger.error(
                 'completion-failed',
                 scope: 'direct-connections/openai',
-                error: safeMessage,
+                error: safe.message,
                 data: <String, Object?>{
                   'errorType': error.runtimeType.toString(),
                 },
@@ -3331,19 +3329,16 @@ final class _DirectEmitter {
   }
 
   void protocolError(Object? payload) => error(
-    directErrorMessage(payload, sensitiveValues: _sensitiveValues),
-    failure: directFailureOf(payload),
+    safeDirectProviderError(
+      directReportedError(payload),
+      sensitiveValues: _sensitiveValues,
+    ),
   );
 
-  /// [message] is sanitized already.
-  void error(String message, {DirectFailure? failure}) {
+  /// Ends the run with [safe], a [safeDirectProviderError].
+  void error(DirectProviderException safe) {
     if (terminalSent || controller.isClosed) return;
     terminalSent = true;
-    _add(
-      DirectStreamError(
-        message,
-        failure: safeDirectFailure(failure, _sensitiveValues),
-      ),
-    );
+    _add(DirectStreamError.of(safe));
   }
 }

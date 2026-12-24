@@ -953,7 +953,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     ref,
     _restoreLiveHermesRunState(
       _restoreLiveDirectRunState(
-        _withOwnReasons(ref, messages),
+        shownAnswers(messages, _readApiServiceOrNull(ref)),
         conversation,
         settleOrphaned: settleOrphanedDirect,
       ),

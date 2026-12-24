@@ -135,7 +135,7 @@ String answerErrorText(ChatMessageError error) {
       answerErrorEnglish(
         code,
         kind: failure.name ?? AnswerSource.genericKind,
-        words: failure.words,
+        words: answerServerWords(failure.words),
       );
 }
 
@@ -369,6 +369,13 @@ String? _withoutKeys(
   _urlSecrets,
   (match) => '${match[1]}[REDACTED]',
 ).replaceAll(_keyShaped, '[REDACTED]');
+
+/// [text] without [secrets], else as it is; null, as for none, when they are
+/// too many to look for.
+String? withoutSecrets(String? text, Iterable<String> secrets) =>
+    text == null || !secrets.any(text.contains)
+    ? text
+    : _withoutKeys(text, sensitiveValues: secrets);
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.

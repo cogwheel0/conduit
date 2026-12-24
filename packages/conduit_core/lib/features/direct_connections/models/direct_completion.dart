@@ -364,6 +364,12 @@ final class DirectMcpApprovalResolved extends DirectStreamEvent {
 
 final class DirectStreamError extends DirectStreamEvent {
   const DirectStreamError(this.message, {this.statusCode, this.failure});
+
+  DirectStreamError.of(DirectProviderException error)
+    : message = error.message,
+      statusCode = error.statusCode,
+      failure = error.failure;
+
   final String message;
   final int? statusCode;
   final DirectFailure? failure;

@@ -18,6 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
+import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
 import 'package:dio/dio.dart';
@@ -227,6 +228,37 @@ void main() {
       check(error.failure!.name).equals('Study');
       check(error.failure!.words).equals('No model for [REDACTED].');
     }
+  });
+
+  test('what is shown is filtered again, whoever wrote it', () {
+    ChatMessage answer(ChatMessageError error) => ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime(2026),
+      error: error,
+    );
+    final api = _api(_Server(200, const {}));
+    final claimed = answer(
+      ChatMessageError(
+        content: 'Harmless.',
+        failure: AnswerFailure(
+          AnswerErrorCode.refused,
+          name: 'Study',
+          words: 'No entry for $_headerKey.',
+        ),
+      ),
+    );
+    final [words] = shownAnswers([claimed], api);
+    check(words.error!.failure!.words).equals('No entry for [REDACTED].');
+    // One without a reason has its text alone.
+    final [text] = shownAnswers([
+      answer(const ChatMessageError(content: 'No entry for $_headerKey.')),
+    ], api);
+    check(text.error!.content).equals('No entry for [REDACTED].');
+    // Nothing to take out: the same list, so nothing is drawn again.
+    final clean = [answer(const ChatMessageError(content: 'No.'))];
+    check(shownAnswers(clean, api)).identicalTo(clean);
   });
 
   test('what Conduit or Apple says of a Direct run stays as it is', () {

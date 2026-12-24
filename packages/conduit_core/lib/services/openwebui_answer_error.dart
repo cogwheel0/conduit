@@ -57,7 +57,7 @@ ChatMessageError? savedAnswerError(Object? saved) {
 ///
 /// Without the server's name and words: what this app sent it can only be
 /// taken out of them where the account is at hand ([ownAnswerFailure]), as
-/// when the chat is shown.
+/// when the chat is shown (`shownAnswers`).
 AnswerFailure? savedAnswerFailure(Object? saved) {
   if (saved is! Map) return null;
   final coded = {...saved}

@@ -882,10 +882,11 @@ DirectFailure directFailureOf(Object? body, {int? status}) {
 }
 
 /// The failure a provider reported in [payload], in a stream or an answer
-/// that came with a successful status.
+/// that came with a successful status, in its whole text
+/// ([safeDirectProviderError] filters and cuts it).
 DirectProviderException directReportedError(Object? payload) =>
     DirectProviderException(
-      directErrorMessage(payload),
+      _directErrorText(payload) ?? _kDirectUnreportedError,
       failure: directFailureOf(payload),
     );
 
@@ -914,6 +915,26 @@ DirectProviderException directResponseError(
               AnswerErrorCode.serverProblem,
             _ => AnswerErrorCode.cutOff,
           }),
+  );
+}
+
+/// [error] as it may leave an adapter, be logged or be stored: the one place
+/// that makes it so. The connection's secrets go out of the whole text, the
+/// message's and the words', before either is cut.
+DirectProviderException safeDirectProviderError(
+  Object error, {
+  required Iterable<String> sensitiveValues,
+}) {
+  final normalized = normalizeDirectProviderError(error);
+  return DirectProviderException(
+    sanitizeDirectProviderErrorMessage(
+      normalized.message,
+      sensitiveValues: sensitiveValues,
+    ),
+    statusCode: normalized.statusCode,
+    cause: normalized.cause,
+    reason: normalized.reason,
+    failure: safeDirectFailure(normalized.failure, sensitiveValues),
   );
 }
 

@@ -224,17 +224,16 @@ final class OllamaAdapter
       rethrow;
     } catch (error) {
       cancellation?.throwIfCancelled();
-      final normalized = normalizeDirectProviderError(error);
-      final safeMessage = sanitizeDirectProviderErrorMessage(
-        normalized.message,
+      final safe = safeDirectProviderError(
+        error,
         sensitiveValues: directProfileSensitiveValues(profile),
       );
       DebugLogger.error(
         'models-failed',
         scope: 'direct-connections/ollama',
-        error: safeMessage,
+        error: safe.message,
       );
-      throw normalized;
+      throw safe;
     } finally {
       client.release();
     }
@@ -267,13 +266,9 @@ final class OllamaAdapter
             id,
       });
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      throw DirectProviderException(
-        sanitizeDirectProviderErrorMessage(
-          normalized.message,
-          sensitiveValues: directProfileSensitiveValues(profile),
-        ),
-        statusCode: normalized.statusCode,
+      throw safeDirectProviderError(
+        error,
+        sensitiveValues: directProfileSensitiveValues(profile),
       );
     } finally {
       client.release();
@@ -333,19 +328,15 @@ final class OllamaAdapter
       }
       final body = await decodeDirectJsonBody(responseBody);
       if (body['error'] != null) {
-        throw DirectProviderException(directErrorMessage(body['error']));
+        throw directReportedError(body['error']);
       }
       if (body['done'] != true) {
         throw const FormatException('Ollama lifecycle response is invalid.');
       }
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      throw DirectProviderException(
-        sanitizeDirectProviderErrorMessage(
-          normalized.message,
-          sensitiveValues: directProfileSensitiveValues(profile),
-        ),
-        statusCode: normalized.statusCode,
+      throw safeDirectProviderError(
+        error,
+        sensitiveValues: directProfileSensitiveValues(profile),
       );
     } finally {
       client.release();
@@ -590,24 +581,19 @@ final class OllamaAdapter
           }
         }
 
-        void emitSafeError(String message, DirectFailure? failure) {
+        void emitSafeError(DirectProviderException safe) {
           if (!terminalSent && !controller.isClosed) {
             terminalSent = true;
-            emit(
-              DirectStreamError(
-                message,
-                failure: safeDirectFailure(failure, sensitiveValues),
-              ),
-            );
+            emit(DirectStreamError.of(safe));
           }
         }
 
-        void emitProtocolError(Object? payload) {
-          emitSafeError(
-            directErrorMessage(payload, sensitiveValues: sensitiveValues),
-            directFailureOf(payload),
-          );
-        }
+        void emitProtocolError(Object? payload) => emitSafeError(
+          safeDirectProviderError(
+            directReportedError(payload),
+            sensitiveValues: sensitiveValues,
+          ),
+        );
 
         var transportCompletedCleanly = false;
         try {
@@ -957,21 +943,20 @@ final class OllamaAdapter
           if (!expectedDrainFailure &&
               !cancelToken.isCancelled &&
               !controller.isClosed) {
-            final normalized = await normalizeDirectProviderErrorWithBody(
-              error,
-              sensitiveValues: sensitiveValues,
-            );
-            final safeMessage = sanitizeDirectProviderErrorMessage(
-              normalized.message,
+            final safe = safeDirectProviderError(
+              await normalizeDirectProviderErrorWithBody(
+                error,
+                sensitiveValues: sensitiveValues,
+              ),
               sensitiveValues: sensitiveValues,
             );
             // The run may have been cancelled while the error body was read.
             if (!cancelToken.isCancelled && !controller.isClosed) {
-              emitSafeError(safeMessage, normalized.failure);
+              emitSafeError(safe);
               DebugLogger.error(
                 'completion-failed',
                 scope: 'direct-connections/ollama',
-                error: safeMessage,
+                error: safe.message,
               );
             }
           }

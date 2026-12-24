@@ -156,42 +156,6 @@ ChatMessageError _directAnswerErrorOf(
   );
 }
 
-/// [messages] as they are shown: a reason that was read from a server's copy
-/// without its account ([savedAnswerFailure]) gets the server's name and its
-/// words now.
-List<ChatMessage> _withOwnReasons(dynamic ref, List<ChatMessage> messages) {
-  bool unnamed(ChatMessageError? error) =>
-      error?.failure != null && error!.failure!.name == null;
-  bool any(ChatMessage message) =>
-      unnamed(message.error) ||
-      message.versions.any((version) => unnamed(version.error));
-  if (!messages.any(any)) return messages;
-  final api = _readApiServiceOrNull(ref);
-  if (api is! ApiService) return messages;
-  ChatMessageError? own(ChatMessageError? error) => !unnamed(error)
-      ? error
-      : error!.copyWith(
-          failure: ownAnswerFailure(
-            error.failure!,
-            content: error.content,
-            serverName: api.serverConfig.name,
-            sensitiveValues: api.sentSecrets,
-          ),
-        );
-  return [
-    for (final message in messages)
-      any(message)
-          ? message.copyWith(
-              error: own(message.error),
-              versions: [
-                for (final version in message.versions)
-                  version.copyWith(error: own(version.error)),
-              ],
-            )
-          : message,
-  ];
-}
-
 /// The Open WebUI server in use, as an answer's error names it.
 AnswerSource _openWebUiSource(dynamic ref) {
   String? name;

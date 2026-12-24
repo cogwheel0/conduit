@@ -99,7 +99,7 @@ final class LibreChatSyncEngine {
   final void Function(String chatId)? _onPurged;
 
   /// What the person calls the server, for the errors stored with a chat.
-  final String? Function()? serverTitle;
+  final String? serverTitle;
   final bool Function(String conversationId) _isGenerating;
 
   /// Keeps [db] open until the returned release is called; null when it
@@ -918,7 +918,7 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
         messages,
         source: libreChatSource(
           _engine.api.server,
-          name: _engine.serverTitle?.call(),
+          name: _engine.serverTitle,
         ),
       );
       final meta = existing == null

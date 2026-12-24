@@ -1246,7 +1246,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       imageGeneration.restorePick(imageGenerationPickBefore);
     }
     await closeMcpSessionBestEffort();
-    throw _normalizeDirectDispatcherFailure(
+    throw safeDirectProviderError(
       error,
       sensitiveValues: sensitiveProviderValues,
     );
@@ -1468,13 +1468,15 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectStreamError():
             normalizedBudget.add(event.message);
-            normalizedEvent = DirectStreamError(
-              sanitizeDirectProviderErrorMessage(
-                event.message,
+            normalizedEvent = DirectStreamError.of(
+              safeDirectProviderError(
+                DirectProviderException(
+                  event.message,
+                  statusCode: event.statusCode,
+                  failure: event.failure,
+                ),
                 sensitiveValues: sensitiveProviderValues,
               ),
-              statusCode: event.statusCode,
-              failure: safeDirectFailure(event.failure, sensitiveProviderValues),
             );
             break;
           case DirectUsageUpdate():
@@ -1724,7 +1726,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       // current-generation failure is finalized from the accumulator below and
       // then rethrown so the public send/regenerate contract remains intact.
       if (registry.owns(reservation, run)) {
-        terminalFailure = _normalizeDirectDispatcherFailure(
+        terminalFailure = safeDirectProviderError(
           error,
           sensitiveValues: sensitiveProviderValues,
         );
