@@ -38,6 +38,14 @@ final class _Engine implements VoiceModeSpeech {
     sounding = true;
   }
 
+  Object? startError;
+
+  @override
+  Future<void> startStreamingTts() async {
+    await _tell('start');
+    if (startError case final error?) throw error;
+  }
+
   @override
   Future<void> stop() async {
     told.add('stop');
@@ -53,11 +61,14 @@ void main() {
   late _Engine engine;
   late MicrophoneFacts facts;
   late ChatVoiceSpeech speech;
+  late List<Object> lost;
 
   setUp(() {
     engine = _Engine();
     facts = MicrophoneFacts(() => unawaited(speech.look()));
-    speech = ChatVoiceSpeech(engine, facts)..open();
+    lost = [];
+    speech = ChatVoiceSpeech(engine, facts, (error, _) => lost.add(error))
+      ..open();
   });
 
   Future<void> speaking() async {
@@ -117,17 +128,63 @@ void main() {
     });
   }
 
-  test('speech that only begins once held is paused then, and goes on after',
-      () async {
+  for (final (name, hold, release) in ways) {
+    test('$name before the first sound stops the reply, and it is said whole '
+        'on the way back', () async {
+      await speech.say('The kettle');
+      hold();
+      await pumpEventQueue();
+      check(engine.told).deepEquals(['feed The kettle', 'stop']);
+      // Told late, of what was stopped.
+      await speech.begins();
+      await speech.say('The kettle is ready.', whole: true);
+      check(engine.told).deepEquals(['feed The kettle', 'stop']);
+
+      engine.told.clear();
+      release();
+      await pumpEventQueue();
+      check(engine.told).deepEquals(['start', 'finish The kettle is ready.']);
+      await speech.begins();
+      hold();
+      await pumpEventQueue();
+      release();
+      await pumpEventQueue();
+      check(engine.told.skip(2)).deepEquals(['pause', 'resume']);
+    });
+  }
+
+  test('a reply begun anew is given its words only once the engine is ready, '
+      'also when held again meanwhile', () async {
     await speech.say('The kettle');
     facts.pause();
     await pumpEventQueue();
     engine.told.clear();
-    await speech.begins();
-    check(engine.told).deepEquals(['pause']);
+    final gate = engine.gate = Completer<void>();
     facts.comeBack();
     await pumpEventQueue();
-    check(engine.told.last).equals('resume');
+    await speech.say('The kettle is');
+    check(engine.told).deepEquals(['start']);
+    facts.pause();
+    await pumpEventQueue();
+    engine.gate = null;
+    gate.complete();
+    await pumpEventQueue();
+    check(engine.told.where((told) => told.startsWith('feed'))).isEmpty();
+
+    engine.told.clear();
+    facts.comeBack();
+    await pumpEventQueue();
+    check(engine.told).deepEquals(['start', 'feed The kettle is']);
+  });
+
+  test('an engine that does not begin anew is told of', () async {
+    await speech.say('The kettle');
+    facts.pause();
+    await pumpEventQueue();
+    engine.startError = StateError('no voice');
+    facts.comeBack();
+    await pumpEventQueue();
+    check(lost).single.isA<StateError>();
   });
 
   test('a reply that came whole while held, and never began, is not resumed',

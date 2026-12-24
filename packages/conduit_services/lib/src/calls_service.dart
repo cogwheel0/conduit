@@ -1116,9 +1116,10 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
   void setMicrophoneEnabled(bool enabled) =>
       _send(<String, Object?>{'type': 'mic', 'enabled': enabled});
 
-  /// Never asked for: a call on the Mac is never held.
+  /// For good: a call on the Mac is never held, so only one that ends asks.
   @override
-  Future<void> releaseMicrophone() async {}
+  Future<void> releaseMicrophone() async =>
+      _send(<String, Object?>{'type': 'release'});
 
   /// The window opens it with the offer.
   @override

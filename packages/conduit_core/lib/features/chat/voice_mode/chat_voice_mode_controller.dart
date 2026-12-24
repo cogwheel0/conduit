@@ -607,7 +607,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           final VoiceModeSpeech tts =
               _textToSpeech ?? ref.read(voiceModeSpeechProvider);
           _textToSpeech = tts;
-          _speech = ChatVoiceSpeech(tts, _facts);
+          _speech = ChatVoiceSpeech(
+            tts,
+            _facts,
+            (error, stackTrace) => unawaited(
+              _failWith('speech-failed', error, stackTrace, _token),
+            ),
+          );
           _callKit ??= ref.read(voiceCallKitProvider);
           final settings = ref.read(appSettingsProvider);
 
