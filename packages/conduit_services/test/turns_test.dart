@@ -14,11 +14,14 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueAdmissionWaitProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show terminalDisplayFileProvider;
+import 'package:conduit_core/database/database_provider.dart'
+    show directLocalDatabaseProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show modelsProvider, selectedModelProvider;
+    show activeConversationProvider, modelsProvider, selectedModelProvider;
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -623,6 +626,168 @@ void main() {
       'new question',
       'Answer to: new question',
     ]);
+  });
+
+  // The window keeps an edit's words until the edit is taken.
+  // With the disk full, and with only the turn's own write refused: what it
+  // leaves must not store the question after all.
+  for (final refusing in [
+    'INSERT ON messages',
+    'UPDATE OF updated_at ON chats',
+  ]) {
+    test('an edit the device cannot store is refused, and the chat is as it '
+      'was, on the page and stored (before $refusing)', () async {
+    open('full');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'full', <String>[first.chatId]);
+    Future<void> answered(String messageId) => heard(
+      'full',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnCompleted &&
+          envelope.payload['messageId'] == messageId,
+    );
+    await answered(first.assistantMessageId);
+    await turns.settled(first.chatId);
+    final started = of('full', ConduitEvents.turnStarted).length;
+    // Held: the chat stays open, and is read as its page shows it.
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    await database.customStatement(
+      'CREATE TRIGGER full BEFORE $refusing '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    var full = true;
+    Future<void> makeRoom() async {
+      if (full) await database.customStatement('DROP TRIGGER full');
+      full = false;
+    }
+
+    addTearDown(makeRoom);
+    final edit = EditTurn(
+      chatId: first.chatId,
+      messageId: first.userMessageId,
+      text: 'rook',
+    );
+    await expectLater(turns.edit(edit), throwsA(isA<RpcError>()));
+    for (final shown in [
+      scope.read(chatMessagesProvider),
+      scope.read(activeConversationProvider)!.messages,
+    ]) {
+      expect(shown.map((m) => m.content), <String>['wren', 'Answer to: wren']);
+    }
+    expect(of('full', ConduitEvents.turnStarted), hasLength(started));
+    // Behind any write the refusal left waiting for the chat.
+    final stored = await runtime.container
+        .read(chatLocksProvider)
+        .runExclusive(first.chatId, () => chats.get(first.chatId));
+    expect(
+      stored!.messages.map((m) => m.content),
+      <String>['wren', 'Answer to: wren'],
+    );
+
+    await makeRoom();
+    final taken = await turns.edit(edit);
+    await answered(taken.assistantMessageId);
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', 'Answer to: rook'],
+    );
+  });
+  }
+
+  test('an edit that is stored and fails before it is asked counts as taken',
+      () async {
+    open('unread-file');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'unread-file', <String>[first.chatId]);
+    await heard(
+      'unread-file',
+      (envelope) => envelope.event == ConduitEvents.turnCompleted,
+    );
+    await turns.settled(first.chatId);
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    // A file nobody can read any more: found out once the edit is stored.
+    scope
+        .read(chatMessagesProvider.notifier)
+        .updateMessageById(
+          first.userMessageId,
+          (m) => m.copyWith(attachmentIds: ['gone']),
+        );
+    final taken = await turns.edit(
+      EditTurn(
+        chatId: first.chatId,
+        messageId: first.userMessageId,
+        text: 'rook',
+      ),
+    );
+    await heard(
+      'unread-file',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnFailed &&
+          envelope.payload['messageId'] == taken.assistantMessageId,
+    );
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', ''],
+    );
+  });
+
+  test('Stop ends an edit whose answer shows before the chat has taken it',
+      () async {
+    open('stopped-edit');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'stopped-edit', <String>[first.chatId]);
+    await heard(
+      'stopped-edit',
+      (envelope) => envelope.event == ConduitEvents.turnCompleted,
+    );
+    await turns.settled(first.chatId);
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    // The device's store is busy: the edit waits to be stored.
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    final free = Completer<void>();
+    final held = Completer<void>();
+    final busy = database.transaction(() async {
+      held.complete();
+      await free.future;
+    });
+    addTearDown(() => free.isCompleted ? null : free.complete());
+    await held.future;
+    final shown = Completer<void>();
+    scope.listen(chatMessagesProvider, (_, messages) {
+      if (messages.any((m) => m.content == 'rook') && !shown.isCompleted) {
+        shown.complete();
+      }
+    });
+    final edit = turns.edit(
+      EditTurn(
+        chatId: first.chatId,
+        messageId: first.userMessageId,
+        text: 'rook',
+      ),
+    );
+    unawaited(edit.then((_) {}, onError: (Object _) {}));
+    await shown.future;
+    final stopping = turns.stop(first.chatId);
+    await pumpEventQueue();
+    free.complete();
+    await busy;
+    await stopping;
+    final accepted = await edit;
+    final end = await heard(
+      'stopped-edit',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnCompleted &&
+          envelope.payload['messageId'] == accepted.assistantMessageId,
+    );
+    expect(TurnCompleted.fromJson(end.payload).text, isEmpty);
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', ''],
+    );
   });
 
   test('a refused turn fails with the provider\'s words', () async {

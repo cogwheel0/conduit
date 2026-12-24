@@ -3190,6 +3190,51 @@
   "noteConflictCopySuffix": " (конфликтная копия)",
   "notificationChannelDescription": "Уведомлять, когда кто-то отправляет сообщение в канал или личные сообщения.",
   "notificationChannelMessagesDescription": "Ответы, сообщения канала и завершённые ответы",
+  "homeWidgetDescription": "Быстрый доступ к чату Conduit: камера, фото и буфер обмена под рукой",
+  "homeWidgetClipboard": "Буфер обмена",
+  "voiceShortcut": "Голос",
+  "backgroundServiceActive": "Фоновая служба активна",
+  "backgroundServiceChannelName": "Фоновая служба",
+  "backgroundServiceChannelDescription": "Фоновая служба Conduit",
+  "assistantSummarizePage": "Кратко изложить страницу",
+  "assistantAskAboutPage": "Спросить о странице",
+  "shareImportInterrupted": "Импорт переданного содержимого прерван. Поделитесь файлами ещё раз.",
+  "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Не удалось проверить хранилище переданного содержимого. Повторите попытку.",
+  "shareImportFailed": "Не удалось импортировать: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Изображение превышает лимит 20 МБ: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Файл превышает лимит 100 МБ: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Слишком много переданного содержимого уже ожидает импорта. Завершите импорт более раннего и повторите попытку.",
+  "shareImportNotFinished": "Не удалось завершить и сохранить импорт переданного содержимого.",
+  "shareImportUnnamedFile": "переданный файл",
   "notificationChannelMessagesName": "Сообщения",
   "notificationChannelTitle": "Сообщения канала",
   "notificationChatDescription": "Уведомлять, когда ответ завершается в чате, который вы не просматриваете.",
@@ -3929,6 +3974,7 @@
   "personalToolSettingsOwnerChanged": "Учётная запись изменилась, поэтому ничего не сохранено. Откройте настройки снова, чтобы продолжить.",
   "personalToolSettingsInvalid": "Сервер не принял эти значения.",
   "noteReadOnlyNotice": "Эта заметка доступна только для чтения. Вы можете читать её, но не изменять.",
+  "noteDeleteRefused": "Conduit не удалось удалить «{title}». Удалить заметку могут только те, кто может её редактировать.",
   "notePages": "Страницы",
   "notePagesDescription": "Выберите страницу, чтобы читать или редактировать её. Добавлять, переименовывать и перемещать страницы можно в Open WebUI в браузере.",
   "notePageChipLabel": "Страница {page}. Показывает страницы заметки.",
@@ -5238,8 +5284,6 @@
   "iosProfileUpload": "Загрузить",
   "iosPushFallbackBody": "Новое уведомление",
   "iosWidgetDescription": "Быстрый доступ к чату, камере, фото и голосу.",
-  "voiceShortcut": "Голос",
-  "homeWidgetClipboard": "Буфер обмена",
   "iosRecordingAudio": "Идёт запись аудио",
   "iosRecordingInterrupted": "Запись прервана",
   "iosRecordingSecondsSaved": "Сохранено: {seconds} с",
@@ -5264,14 +5308,6 @@
   "carPlayStart": "Начать",
   "carPlayEnd": "Завершить",
   "shareExtensionTimedOut": "Время импорта истекло до загрузки всех вложений.",
-  "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Обработаны только первые объекты (не более {count}).",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5298,14 +5334,6 @@
   "shareExtensionTotalOverLimit": "Вложения превышают допустимый общий размер.",
   "shareExtensionFileOverLimit": "Файл превышает допустимый размер: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Не удалось импортировать: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
