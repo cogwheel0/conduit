@@ -771,6 +771,14 @@ mixin _AuthApi on _ApiServiceBase {
       '/api/v1/auths/',
       options: extra.isEmpty ? null : Options(extra: extra),
     );
+    // A proxy's page in place of the user is its answer, not a user.
+    if (response.data is! Map) {
+      throw DioException.badResponse(
+        statusCode: response.statusCode ?? 0,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
     DebugLogger.log('user-info', scope: 'api/user');
     return User.fromJson(response.data);
   }

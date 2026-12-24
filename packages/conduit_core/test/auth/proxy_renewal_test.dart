@@ -9,6 +9,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -44,10 +45,18 @@ void main() {
 
   // From 0.14.2 the window's token is its own browser session, which the
   // app cannot renew; before it, the token is the account's session.
-  for (final (version, adopted) in [('0.14.3', false), ('0.14.1', true)]) {
+  // Where the app says in place that the proxy asks, the account stays signed
+  // in throughout.
+  for (final (version, adopted, inPlace) in [
+    ('0.14.3', false, false),
+    ('0.14.1', true, false),
+    ('0.14.3', false, true),
+    ('0.14.1', true, true),
+  ]) {
     test(
       'on $version the captured token '
-      '${adopted ? 'is adopted' : 'is ignored and the kept session goes on'}',
+      '${adopted ? 'is adopted' : 'is ignored and the kept session goes on'}'
+      '${inPlace ? ', and the proxy asks no more' : ''}',
       () async {
         final asked = <String?>[];
         final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -69,8 +78,10 @@ void main() {
         final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
         OpenWebUiServerVersions.heard(local.url, version);
         await device.twoAccounts(a: kept, aServer: local);
-        final process = await device.start();
+        final process = await device.start(proxySignInShownInPlace: inPlace);
         process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+        String? needed() => process.container.read(proxySignInNeededProvider);
+        check(needed()).equals(inPlace ? local.id : null);
 
         await renewProxySessionInPlace(
           process.container,
@@ -83,6 +94,7 @@ void main() {
 
         final after = await process.settled();
         check(after.status).equals(AuthStatus.authenticated);
+        check(needed()).isNull();
         check(after.token).equals(adopted ? captured : kept);
         check(asked).isNotEmpty();
         check(asked.first).equals('Bearer ${adopted ? captured : kept}');
@@ -91,7 +103,9 @@ void main() {
   }
 
   // Before 0.14.2, where the window's own session is adopted.
-  test('an adoption that throws puts the earlier proxy cookie back', () async {
+  for (final inPlace in [false, true]) {
+    test('an adoption that throws puts the earlier proxy cookie back'
+        '${inPlace ? ', and the proxy still asks' : ''}', () async {
     final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => proxied.close(force: true));
     proxied.listen((request) async {
@@ -110,7 +124,7 @@ void main() {
     final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
     OpenWebUiServerVersions.heard(local.url, '0.14.1');
     await device.twoAccounts(a: kept, aServer: local);
-    final process = await device.start();
+    final process = await device.start(proxySignInShownInPlace: inPlace);
     process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
     device.proxyCommitThrows = true;
 
@@ -129,9 +143,14 @@ void main() {
     check(saved.firstWhere((c) => c.id == local.id).customHeaders)
         .deepEquals(local.customHeaders);
     final after = await process.settled();
-    check(after.status).equals(AuthStatus.error);
+    check(after.status).equals(
+      inPlace ? AuthStatus.authenticated : AuthStatus.error,
+    );
+    check(process.container.read(proxySignInNeededProvider))
+        .equals(inPlace ? local.id : null);
     check(after.token).equals(kept);
   });
+  }
 
   // The renewal is the renewed account's alone: a change saved meanwhile to
   // another connection is not written over with the list it read before.

@@ -87,6 +87,8 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         authManager.onAuthIssue(kind);
       };
 
+      _followProxyAnswers(ref, apiService);
+
       ref.listen<String?>(apiAuthTokenMirrorProvider, (_, next) {
         // Another session's token is never this client's: it is replaced.
         if (sameOpenWebUiSession(next, apiService.authToken)) {
@@ -128,3 +130,31 @@ final openWebUiAuthSessionEpochProvider = Provider<Object>((ref) {
   ref.watch(currentUserProvider2.select((user) => user?.id));
   return Object();
 });
+
+/// How long after asking who is signed in another request's answer asks
+/// again: some proxies guard a few addresses only, or let a few through.
+const _proxyAskInterval = Duration(seconds: 30);
+
+/// Keeps [proxySignInNeededProvider] by who answers [api], the client of the
+/// account in use, while the account keeps a proxy's cookie: without one it
+/// can be anybody's page, a hotel's say. Only the answer to who is signed in
+/// counts. Any other request's that says otherwise has the app ask.
+void _followProxyAnswers(Ref ref, ApiService api) {
+  final account = api.serverConfig;
+  if (!serverConfigHasProxyCookie(account)) return;
+  DateTime? asked;
+  api.onAnswered = ({required byProxy, required onSession}) {
+    if (api.isDisposed) return;
+    if (byProxy == (ref.read(proxySignInNeededProvider) != null)) return;
+    if (onSession) {
+      ref
+          .read(proxySignInNeededProvider.notifier)
+          .answered(account.id, byProxy: byProxy);
+      return;
+    }
+    final now = DateTime.now();
+    if (asked != null && now.difference(asked!) < _proxyAskInterval) return;
+    asked = now;
+    api.getCurrentUser(suppressAuthFailureNotification: true).ignore();
+  };
+}

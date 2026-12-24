@@ -142,11 +142,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         stillOwned: () async => _canCommitAuth(canCommit),
       );
     } on DioException catch (error) {
-      // The refresh answered by a sign-in proxy's page: as below. Shown only
-      // while this renewal still owns what the user sees.
-      final response = error.response;
-      if (response == null || !answeredWithWebPage(response.headers)) rethrow;
-      if (_canCommitAuth(canCommit)) _publishAuthIssue();
+      // The refresh answered by a sign-in proxy: as below. Shown only while
+      // this renewal still owns what the user sees.
+      if (!_turnedAwayByProxy(error)) rethrow;
+      if (_canCommitAuth(canCommit)) _noteProxyRefusal();
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
       );
@@ -170,7 +169,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } on BrowserSignInException catch (error) {
         if (error.failure == BrowserSignInFailure.proxySignInRequired &&
             _canCommitAuth(canCommit)) {
-          _publishAuthIssue();
+          _noteProxyRefusal();
         }
         rethrow;
       }
@@ -1400,6 +1399,23 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('session-request-sweep-failed', error);
     }
+  }
+
+  /// A proxy in front of the server turned the account in use away. A host
+  /// that says so where the user is ([proxySignInShownInPlaceProvider]) needs
+  /// no more, while the account keeps a cookie of that proxy to renew.
+  void _noteProxyRefusal() {
+    final server = _ref.read(activeServerProvider).value;
+    if (server == null ||
+        !serverConfigHasProxyCookie(server) ||
+        !_ref.read(proxySignInShownInPlaceProvider)) {
+      _publishAuthIssue();
+      return;
+    }
+    // Through the container: it follows what this notifier publishes.
+    _ref.container
+        .read(proxySignInNeededProvider.notifier)
+        .answered(server.id, byProxy: true);
   }
 
   void _publishAuthIssue() {

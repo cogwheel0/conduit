@@ -9,6 +9,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -357,6 +358,9 @@ Future<bool> renewProxySessionInPlace(
   ref
       .read(openWebUiRouteResolverProvider.notifier)
       .proxySessionRenewed(renewedRoute);
+  ref
+      .read(proxySignInNeededProvider.notifier)
+      .answered(activeServer.id, byProxy: false);
   if (!taken.isFullyAuthenticated) {
     await ref.read(activeServerProvider.future);
     // The kept session is asked about through the renewed cookies before it

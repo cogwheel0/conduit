@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -235,12 +236,16 @@ final class SignOutDevice {
     TailscaleRuntimePort? tailscale,
     HttpClientAdapter? openWebUi,
     bool settle = true,
+    bool proxySignInShownInPlace = false,
   }) async {
     HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
       overrides: [
         if (tailscale != null)
           tailscaleRuntimePortProvider.overrideWithValue(tailscale),
+        proxySignInShownInPlaceProvider.overrideWithValue(
+          proxySignInShownInPlace,
+        ),
         optimizedStorageServiceProvider.overrideWithValue(storage),
         secureStorageProvider.overrideWithValue(secure),
         if (openWebUi == null)
