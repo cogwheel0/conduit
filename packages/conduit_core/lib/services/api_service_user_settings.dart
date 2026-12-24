@@ -9,7 +9,16 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// an older snapshot over another feature's change. A failed operation is
   /// still removed from the tail so it cannot poison later mutations.
   Future<T> serializeUserSettingsMutation<T>(Future<T> Function() operation) {
-    final result = _userSettingsMutationQueue.then<T>((_) => operation());
+    final owner = userSettingsOwner?.call();
+    // One runs at a time, so what it saves is its own owner's.
+    final result = _userSettingsMutationQueue.then<T>((_) async {
+      _userSettingsMutationOwner = owner;
+      try {
+        return await operation();
+      } finally {
+        _userSettingsMutationOwner = null;
+      }
+    });
     _userSettingsMutationQueue = result.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},
@@ -18,21 +27,64 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }
 
   // User Settings
+  Future<Response<dynamic>> _postUserSettings(
+    Map<String, dynamic> settings, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final saved = onUserSettingsSave?.call(
+      authSnapshot,
+      _userSettingsMutationOwner,
+    );
+    try {
+      return await _dio.post<dynamic>(
+        '/api/v1/users/user/settings/update',
+        data: settings,
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+    } finally {
+      saved?.call();
+    }
+  }
+
+  /// Told as a read of the account's settings begins, with who asks; what it
+  /// returns is given the settings in effect once they are read.
+  void Function(Map<String, dynamic> settings)? Function(
+    ApiAuthSnapshot? sender,
+  )?
+  onUserSettingsRead;
+
+  /// Whose settings a change asked for now is of, for [onUserSettingsSave].
+  Object? Function()? userSettingsOwner;
+  Object? _userSettingsMutationOwner;
+
+  /// Told as a save of them begins, with who sends it and whose change it is;
+  /// what it returns is called as it ends, however it went.
+  void Function()? Function(ApiAuthSnapshot? sender, Object? owner)?
+  onUserSettingsSave;
+
   @override
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Fetching user settings');
+    final read = onUserSettingsRead?.call(authSnapshot);
     final response = await _dio.get(
       '/api/v1/users/user/settings',
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final data = response.data;
-    if (data is Map<String, dynamic>) {
+    // Only the server's own document: a proxy may give its error with a 200
+    // ([ApiErrorInterceptor]), or an empty 204.
+    final answered =
+        response.statusCode == 200 && response.extra['apiError'] == null;
+    if (answered && data is Map<String, dynamic>) {
+      read?.call(data);
       return data;
     }
     // Open WebUI answers null for an account that has saved nothing yet.
-    if (data == null || (data is String && data.trim().isEmpty)) {
+    if (answered &&
+        (data == null || (data is String && data.trim().isEmpty))) {
+      read?.call(const <String, dynamic>{});
       return <String, dynamic>{};
     }
     // Anything else, such as a proxy's page, is not the account's settings,
@@ -140,23 +192,13 @@ mixin _UserSettingsApi on _ApiServiceBase {
 
   /// Each of these writes returns the settings in effect after it, or null
   /// when it was saved but they could not be read back.
-  ///
-  /// [onStored] is told as soon as the prompt is stored, before it is read
-  /// back, with the account's own one [before]; [onReadBack] is given the
-  /// settings then in effect.
-  Future<ServerUserSettings?> updateUserSystemPrompt(
-    String? systemPrompt, {
-    void Function({required String? before, required String? prompt})?
-    onStored,
-    void Function(Map<String, dynamic> settings)? onReadBack,
-  }) {
+  Future<ServerUserSettings?> updateUserSystemPrompt(String? systemPrompt) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
         await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
-      final before = systemPromptFromSettings(settings);
       final trimmed = normalizeServerSettingText(systemPrompt);
 
       if (trimmed == null || trimmed.isEmpty) {
@@ -172,10 +214,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
       settings['ui'] = ui;
       _traceApi('Updating user system prompt');
       await _postUserSettings(settings, authSnapshot: authSnapshot);
-      onStored?.call(before: before, prompt: trimmed);
-      final inEffect = await _settingsInEffectAfterWrite(authSnapshot);
-      if (inEffect != null) onReadBack?.call(inEffect);
-      return _serverUserSettingsOrNull(inEffect);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
+      );
     });
   }
 
