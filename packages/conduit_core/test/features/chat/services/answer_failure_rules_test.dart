@@ -88,10 +88,35 @@ void main() {
             providerCode: providerErrorCodeIn(body).code,
             words: words as String?,
             ownKey: true,
+            limitsImages: true,
           ),
         ).equals(code);
       });
     }
+
+    test('by its code whatever its words mention', () {
+      for (final words in [
+        'At most 4 images per request.',
+        'demo does not support tools',
+      ]) {
+        check(
+          answerErrorCodeOf(
+            providerCode: 'server_error',
+            words: words,
+            limitsImages: true,
+          ),
+        ).equals(AnswerErrorCode.serverProblem);
+        check(
+          answerErrorCodeOf(status: 503, words: words, limitsImages: true),
+        ).equals(AnswerErrorCode.serverProblem);
+      }
+    });
+
+    test('names no setting that has no say in what was sent', () {
+      check(
+        answerErrorCodeOf(status: 400, words: 'At most 4 images per request.'),
+      ).equals(AnswerErrorCode.refused);
+    });
 
     test('without an answer is a connection or a timeout', () {
       AnswerErrorCode of(DioExceptionType type) => answerErrorCodeOfException(
@@ -285,17 +310,13 @@ void main() {
   });
 
   group('an error Open WebUI relays', () {
-    ChatMessageError read(
-      String? content, {
-      Object? raw,
-      ChatMessageError? known,
-    }) => openWebUiAnswerError(
-      content,
-      viaTether: false,
-      serverName: 'Study',
-      raw: raw,
-      known: known,
-    );
+    ChatMessageError read(String? content, {Object? raw}) =>
+        openWebUiAnswerError(
+          content,
+          viaTether: false,
+          serverName: 'Study',
+          raw: raw,
+        );
 
     test('keeps its text and gets a code', () {
       final error = read(
@@ -306,7 +327,33 @@ void main() {
       check(error.failure!.known).equals(AnswerErrorCode.noCredit);
       check(error.failure!.name).equals('Study');
       // The saved copy has the text alone.
-      check(read('You are out of quota.', known: error)).equals(error);
+      check(keptAnswerError(read('You are out of quota.'), error))
+          .equals(error);
+      // A copy that has the code says more than a text read before it.
+      check(keptAnswerError(error, read('You are out of quota.')))
+          .equals(error);
+      check(keptAnswerError(read('Other.'), error).content).equals('Other.');
+    });
+
+    test('that came with a code alone keeps it, and says its sentence', () {
+      final error = read(null, raw: {'code': 'model_not_found'});
+      check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
+      check(keptAnswerError(read(null), error)).equals(error);
+      check(answerErrorText(error)).startsWith("This model isn't available");
+      final served = withStoredTetherRecord({
+        'error': <String, dynamic>{},
+      }, jsonEncode({'error': error.toJson()}));
+      check((served['error'] as Map)[kAnswerFailureKey]).isNotNull();
+    });
+
+    test('is read from the saved copy when that has the code', () {
+      check(savedAnswerFailure({'content': 'No.'})).isNull();
+      final failure = savedAnswerFailure({
+        'content': 'No such model.',
+        'code': 'model_not_found',
+      })!;
+      check(failure.known).equals(AnswerErrorCode.modelUnavailable);
+      check(failure.words).equals('No such model.');
     });
 
     test('without a code shows its words, and nothing without words', () {

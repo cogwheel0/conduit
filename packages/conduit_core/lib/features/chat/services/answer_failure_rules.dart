@@ -101,6 +101,19 @@ String answerErrorEnglish(
       : '$sentence ${capitalized(en.answerErrorServerSays(kind, words))}';
 }
 
+/// What [error]'s banner says in English: its text or, for one that came with
+/// a code alone, the sentence for that.
+String answerErrorText(ChatMessageError error) {
+  final content = error.content ?? '';
+  final code = error.failure?.known;
+  return content.trim().isNotEmpty || code == null
+      ? content
+      : answerErrorEnglish(
+          code,
+          kind: error.failure?.name ?? AnswerSource.genericKind,
+        );
+}
+
 /// What [error] says without the server's words, for a voice call: they can
 /// hold prompts or keys, and are never said there.
 String? answerErrorWithoutWords(ChatMessageError error) {
@@ -116,23 +129,20 @@ String? answerErrorWithoutWords(ChatMessageError error) {
 
 /// What a provider's failure means, from its HTTP [status], the `code` or
 /// `type` it gave ([providerCode]) and, for the two refusals no provider has
-/// a code for, its [words]. A code outranks the status, which can stand for
-/// several things; nothing is read from numbers in the words.
+/// a code for, its [words]. A code outranks the rest: the status can stand for
+/// several things, and the words can mention anything. Nothing is read from
+/// numbers in the words.
 ///
-/// [ownKey] says the refused key is the person's own, saved in the app.
+/// [ownKey] says the refused key is the person's own, saved in the app, and
+/// [limitsImages] that Images per Request in the app's settings has a say in
+/// what was sent.
 AnswerErrorCode answerErrorCodeOf({
   int? status,
   String? providerCode,
   String? words,
   bool ownKey = false,
+  bool limitsImages = false,
 }) {
-  final refusal = status == null || (status >= 400 && status < 500);
-  if (words != null) {
-    if (refusal && refusesToolDefinitions(words)) {
-      return AnswerErrorCode.toolsUnsupported;
-    }
-    if (refusesImageCount(words)) return AnswerErrorCode.tooManyImages;
-  }
   switch (providerCode?.trim().toLowerCase()) {
     case 'insufficient_quota' || 'token_balance':
       return AnswerErrorCode.noCredit;
@@ -166,6 +176,13 @@ AnswerErrorCode answerErrorCodeOf({
       return AnswerErrorCode.accountBlocked;
     case 'server_error' || 'internal_server_error' || 'api_error':
       return AnswerErrorCode.serverProblem;
+  }
+  final refusal = status == null || (status >= 400 && status < 500);
+  if (words != null && refusal) {
+    if (refusesToolDefinitions(words)) return AnswerErrorCode.toolsUnsupported;
+    if (limitsImages && refusesImageCount(words)) {
+      return AnswerErrorCode.tooManyImages;
+    }
   }
   return switch (status) {
     401 when ownKey => AnswerErrorCode.keyRejected,

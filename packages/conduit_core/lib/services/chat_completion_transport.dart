@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 
 /// The transport mode chosen by the server for a chat completion request.
 enum ChatCompletionTransport { httpStream, taskSocket, jsonCompletion }
@@ -12,10 +13,14 @@ final class ChatCompletionHttpException implements Exception {
     this.statusCode,
     this.detail, {
     this.viaTether = false,
+    this.failure,
   });
 
   final int statusCode;
   final String detail;
+
+  /// Why, read from the whole answer for the server that gave it.
+  final AnswerFailure? failure;
 
   /// Whether the request went to a model one of the user's devices offers,
   /// as it recorded when it was sent.

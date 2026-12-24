@@ -388,11 +388,7 @@ typedef _ServerMessageSnapshot = ({
   List<Map<String, dynamic>>? output,
   List<String> followUps,
   bool isDone,
-  String? errorContent,
-
-  /// The failed relay to one of the user's devices the saved error records,
-  /// or else its code or words name.
-  TetherRelayFailure? errorRelay,
+  ChatMessageError? error,
 
   /// How many errors the stream had written when the read began.
   int errorRevision,
@@ -446,8 +442,7 @@ Future<void> _handleReconnectRecovery({
     required bool isDone,
     required String source,
     List<Map<String, dynamic>>? output,
-    String? errorContent,
-    TetherRelayFailure? errorRelay,
+    ChatMessageError? error,
     required int errorRevisionAtRead,
   })
   applyServerContent,
@@ -480,8 +475,7 @@ Future<void> _handleReconnectRecovery({
         isDone: result.isDone,
         source: 'Reconnect recovery',
         output: result.output,
-        errorContent: result.errorContent,
-        errorRelay: result.errorRelay,
+        error: result.error,
         errorRevisionAtRead: result.errorRevision,
       );
       if (applied) {
@@ -608,15 +602,14 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   ChatMessageError answerError(
     String? content, {
     TetherRelayFailure? recorded,
-    ChatMessageError? known,
     Object? raw,
   }) => openWebUiAnswerError(
     content,
     viaTether: viaTether,
     serverName: api.serverConfig.name,
     recorded: recorded,
-    known: known,
     raw: raw,
+    sensitiveValues: api.sentSecrets,
   );
 
   // Counts the errors this stream wrote. A read of the server's copy notes it
@@ -2097,17 +2090,15 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final followUps = _parseFollowUpsField(followUpsRaw);
       final errorContent = extractServerErrorContent(serverMsg['error']);
       final rawError = serverMsg['error'];
-      // Read here, from the whole of the saved error: what reaches the
-      // answer is its words.
-      final errorRelay = errorContent == null
+      final error = errorContent == null
           ? null
           : answerError(
-              errorContent,
+              errorContent.isEmpty ? null : errorContent,
               recorded: rawError is Map
                   ? tetherRelayFailureFromJson(rawError[kTetherRelayErrorKey])
                   : null,
               raw: rawError,
-            ).relay;
+            );
 
       // Check completion status
       final isDone =
@@ -2122,8 +2113,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         output: rawOutput is List ? _normalizeJsonMapList(rawOutput) : null,
         followUps: followUps,
         isDone: isDone,
-        errorContent: errorContent,
-        errorRelay: errorRelay,
+        error: error,
         errorRevision: errorRevisionAtRead,
       );
     } catch (e) {
@@ -2185,8 +2175,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         output: null,
         followUps: const <String>[],
         isDone: true,
-        errorContent: TemporaryChatUnavailable.userMessage,
-        errorRelay: null,
+        error: const ChatMessageError(
+          content: TemporaryChatUnavailable.userMessage,
+        ),
         errorRevision: errorRevisionAtRead,
       );
     } catch (e) {
@@ -2234,8 +2225,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       output: output,
       followUps: const <String>[],
       isDone: lost,
-      errorContent: lost ? TemporaryChatResume.connectionLostMessage : null,
-      errorRelay: null,
+      error: lost ? TemporaryChatResume.connectionLost : null,
       errorRevision: errorRevisionAtRead,
     );
   }
@@ -2329,8 +2319,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     required bool isDone,
     required String source,
     List<Map<String, dynamic>>? output,
-    String? errorContent,
-    TetherRelayFailure? errorRelay,
+    ChatMessageError? error,
     required int errorRevisionAtRead,
   }) {
     if (isObsoleteStream) {
@@ -2353,7 +2342,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
     // An error that arrived while the copy was read is newer than it.
     final adoptsError =
-        errorContent != null && errorRevision == errorRevisionAtRead;
+        error != null && errorRevision == errorRevisionAtRead;
     if (adoptsError) {
       DebugLogger.log(
         '$source: adopting server error',
@@ -2440,15 +2429,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                 ? {'openwebuiRecoverableError': !isDone}
                 : null,
             mergeMetadata: true,
-            // The server saves an error's words, not its code: the same words
-            // keep the relay already recorded here.
-            error: adoptsError
-                ? answerError(
-                    errorContent.isNotEmpty ? errorContent : null,
-                    recorded: errorRelay,
-                    known: current.error,
-                  )
-                : null,
+            error: adoptsError ? keptAnswerError(error, current.error) : null,
           ),
         ) ||
         applied;
@@ -2608,6 +2589,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           // An error that arrived while the copy was read is newer than it.
           final adoptsError =
               recoverAuthoritativeState && errorRevision == errorRevisionAtRead;
+          final savedError = switch (assistant.error) {
+            null => null,
+            ChatMessageError(:final failure?) && final saved => saved.copyWith(
+              failure: failure.named(api.serverConfig.name),
+            ),
+            final saved => answerError(saved.content, recorded: saved.relay),
+          };
           return _AssistantServerPatch(
             content: recoverAuthoritativeState && !keepLocalContent
                 ? assistant.content
@@ -2628,14 +2616,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             isStreaming: recoverAuthoritativeState
                 ? recoveredStreamingState
                 : null,
-            // The saved copy carries no relay: its error is read here, and
-            // the same words keep the relay already recorded.
-            error: adoptsError && assistant.error != null
-                ? answerError(
-                    assistant.error!.content,
-                    recorded: assistant.error!.relay,
-                    known: current.error ?? assistant.error,
-                  )
+            error: adoptsError && savedError != null
+                ? keptAnswerError(savedError, current.error)
                 : null,
             clearError: adoptsError && assistant.error == null,
           );
@@ -2745,8 +2727,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         isDone: result.isDone,
         source: source,
         output: result.output,
-        errorContent: result.errorContent,
-        errorRelay: result.errorRelay,
+        error: result.error,
         errorRevisionAtRead: result.errorRevision,
       );
       if (applied) {
@@ -2759,7 +2740,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         stabilitySignature = [
           result.content,
           result.followUps.join('\u001f'),
-          result.errorContent ?? '',
+          result.error?.content ?? '',
           localRecoverySignature(),
         ].join('\u0001');
       }
@@ -3476,8 +3457,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                 isDone: result.isDone,
                 source: 'done recovery',
                 output: result.output,
-                errorContent: result.errorContent,
-                errorRelay: result.errorRelay,
+                error: result.error,
                 errorRevisionAtRead: result.errorRevision,
               );
             }
@@ -4633,8 +4613,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                     isDone: result.isDone,
                     source: 'httpStream premature-end recovery',
                     output: result.output,
-                    errorContent: result.errorContent,
-                    errorRelay: result.errorRelay,
+                    error: result.error,
                     errorRevisionAtRead: result.errorRevision,
                   );
                   if (applied) {

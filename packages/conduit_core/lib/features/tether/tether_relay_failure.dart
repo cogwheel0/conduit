@@ -152,16 +152,14 @@ ChatMessageVersion withTetherRecordOfVersion(
 }
 
 /// [incoming] with what [local], this device's copy of the same error, was
-/// read as (its relay failure, or why the answer failed), when [incoming]
-/// records none. Another error, though it replaced that one, does not take
-/// it.
+/// read as (its relay failure, or why the answer failed). Another error,
+/// though it replaced that one, does not take it.
 ChatMessageError? _withRelayOf(
   ChatMessageError? incoming,
   ChatMessageError? local,
 ) =>
     incoming != null &&
         incoming.relay == null &&
-        incoming.failure == null &&
         local != null &&
         (local.relay != null || local.failure != null) &&
         local.content == incoming.content
@@ -237,7 +235,7 @@ Map<String, dynamic> withStoredTetherRecord(
   final kept =
       unread &&
           (earlierRelay != null || earlierFailure != null) &&
-          earlierError['content'] == error['content']
+          (earlierError['content'] ?? '') == (error['content'] ?? '')
       ? <String, dynamic>{
           ...incoming,
           'error': <String, dynamic>{

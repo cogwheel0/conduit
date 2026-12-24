@@ -2267,7 +2267,7 @@ abstract class _ApiServiceBase {
   /// A failure that saved nothing, such as an unknown model, still throws.
   Future<ChatCompletionSession> _recoverSavedReplyOrThrow({
     required int status,
-    required String error,
+    required _CompletionRefusal refusal,
     required String messageId,
     String? sessionId,
     String? conversationId,
@@ -2314,10 +2314,10 @@ abstract class _ApiServiceBase {
         sessionId == null &&
         chatId != null &&
         chatId.startsWith('local:') &&
-        error.trim() == TemporaryChatUnavailable.serverDetail) {
+        refusal.detail.trim() == TemporaryChatUnavailable.serverDetail) {
       throw const TemporaryChatNeedsConnectionException();
     }
-    throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+    throw _refusedCompletion(status, refusal, viaTether: viaTether);
   }
 
   /// Classifies a fully-parsed JSON body as taskSocket or jsonCompletion.
@@ -2384,37 +2384,11 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// The words of an error answer to a completion request: its `error`, or
-  /// FastAPI's `detail`. A provider's error that Open WebUI passes through
-  /// keeps its words under `error.message`; any other object is kept as JSON.
-  ///
-  /// The refusal's relay to one of the user's devices is read from what this
-  /// returns ([ChatCompletionHttpException.relay]), so a body whose code
-  /// (`tether_interrupted`) names a relay failure its words do not, or names
-  /// another than its words do, stays whole: the code decides.
-  Future<String> _decodeChatCompletionError(Response<ResponseBody> resp) async {
-    try {
-      final bytes = await _collectBytes(resp.data!.stream);
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final json = _tryParseJsonMap(text);
-      if (json == null) return text;
-      final reason = json['error'] ?? json['detail'];
-      final words = switch (reason) {
-        null => text,
-        String() => reason,
-        {'message': final String message} when message.trim().isNotEmpty =>
-          message,
-        Map() || List() => jsonEncode(reason),
-        _ => reason.toString(),
-      };
-      if (tetherRelayFailureOf(json) != tetherRelayFailureOf(words)) {
-        return text;
-      }
-      return words;
-    } catch (_) {
-      return 'status ${resp.statusCode}';
-    }
-  }
+  /// What requests carry that a refusal must not leave in a saved answer.
+  Iterable<String> get sentSecrets => [
+    ?authToken,
+    ...serverConfig.customHeaders.values,
+  ];
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

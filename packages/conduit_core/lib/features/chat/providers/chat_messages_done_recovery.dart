@@ -725,11 +725,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         content: kept.content,
         output: kept.output,
         error:
-            serverTail.error ??
-            ChatMessageError(
-              content: TemporaryChatResume.connectionLostMessage,
-              failure: AnswerFailure(AnswerErrorCode.cutOff),
-            ),
+            serverTail.error ?? TemporaryChatResume.connectionLost,
         metadata: metadata.isEmpty ? null : metadata,
       );
     }

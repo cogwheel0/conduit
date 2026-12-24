@@ -7,18 +7,28 @@ part of 'chat_providers.dart';
 ChatMessageError chatMessageErrorFor(Object e, [AnswerSource? source]) {
   if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
   if (e is ChatCompletionHttpException) {
-    final words = answerServerWords(e.detail);
     if (e.relay case final relay?) {
-      return ChatMessageError(content: words ?? '', relay: relay);
+      return ChatMessageError(
+        content: answerServerWords(e.detail) ?? '',
+        relay: relay,
+      );
     }
-    return answerErrorFor(
-      answerErrorCodeOf(
-        status: e.statusCode,
-        providerCode: providerErrorCodeIn(e.detail).code,
-        words: words,
+    // Read where the refusal arrived: the server in use may be another now.
+    final failure =
+        e.failure ??
+        openWebUiAnswerError(
+          e.detail,
+          status: e.statusCode,
+          viaTether: false,
+          serverName: source?.name,
+        ).failure!;
+    return ChatMessageError(
+      content: answerErrorEnglish(
+        failure.known!,
+        kind: 'Open WebUI',
+        words: failure.words,
       ),
-      source ?? const AnswerSource(AnswerSource.genericKind),
-      words: words,
+      failure: failure,
     );
   }
   return source == null

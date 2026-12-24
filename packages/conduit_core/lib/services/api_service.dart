@@ -17,6 +17,7 @@ import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
+import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show tetherRelayFailureOf;
@@ -139,6 +140,7 @@ part 'api_service_models.dart';
 part 'api_service_notes.dart';
 part 'api_service_notification_targets.dart';
 part 'api_service_prompts_skills.dart';
+part 'api_service_refusals.dart';
 part 'api_service_resource_grants.dart';
 part 'api_service_tools_functions.dart';
 part 'api_service_user_settings.dart';

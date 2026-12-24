@@ -6173,7 +6173,7 @@ void main() {
           pollResponse: _serverConversationResponse(
             messages: [
               _serverAssistantMessage(
-                error: const {'content': 'Persisted backend error'},
+                error: const {'content': 'Gone.', 'code': 'model_not_found'},
               ),
             ],
           ),
@@ -6196,9 +6196,9 @@ void main() {
           await pumpMicrotasks();
         }
 
-        check(log.messages.last.error).isNotNull();
-        check(log.messages.last.error!.content)
-            .equals('Persisted backend error');
+        final error = log.messages.last.error!;
+        check(error.content).equals('Gone.');
+        check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
         check(log.messages.last.isStreaming).isFalse();
         check(log.finishCount).equals(1);
       },

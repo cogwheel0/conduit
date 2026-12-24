@@ -29,6 +29,7 @@ import '../../../services/structured_output_renderer.dart'
     show renderStructuredOutputBlocks;
 import '../../web_search/services/direct_web_search_mode.dart'
     show isDirectToolsUnsupportedError;
+import '../services/answer_failure_rules.dart' show answerErrorText;
 import '../utils/file_utils.dart'
     show chatFilesWithShown, isImageFile, isVideoFile;
 import 'chat_status_display.dart';
@@ -612,7 +613,7 @@ List<AssistantBlock> _assemble({
   if (error != null) {
     blocks.add(
       AssistantErrorBlock(
-        text: error.content ?? '',
+        text: answerErrorText(error),
         toolsUnsupported:
             error.failure?.known == AnswerErrorCode.toolsUnsupported ||
             (error.failure == null &&
