@@ -412,6 +412,25 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(asked(), before.map { $0 + 1 }, "read: left alone")
   }
 
+  /// Having listed none before is no answer to the read that failed.
+  func testAFailureIsSaidWhereNoneWereListedBefore() async {
+    host.answer(Methods.HermesBotsList.self, HermesBots(connection: "first"))
+    host.answer(Methods.HermesRoomsList.self, HermesRooms(connection: "first"))
+    let model = await opened("a")
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
+
+    host.fail(Methods.HermesBotsList.self, .connectionFailed)
+    host.answer(Methods.HermesRoomsList.self, HermesRooms(failed: true, connection: "first"))
+    let failed = [
+      "header:bots", "botsFailed", "header:rooms", "roomsFailed", "header:conversations", "session:a",
+    ]
+    await model.refresh()
+    XCTAssertEqual(ids(model), failed)
+    host.fail(Methods.HermesRoomsList.self, .connectionFailed)
+    await model.refresh()
+    XCTAssertEqual(ids(model), failed)
+  }
+
   /// Schedules ask on their own timer; once they can be read, the
   /// conversations are read again too.
   func testConversationsAreReadAgainOnceTheSchedulesCanBe() async {
