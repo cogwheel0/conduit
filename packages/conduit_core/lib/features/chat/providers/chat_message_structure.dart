@@ -227,6 +227,13 @@ Map<String, AnswerState>? _outboxAnswersIfRead(dynamic ref) {
 Map<String, AnswerState> _outboxAnswers(dynamic ref) =>
     _outboxAnswersIfRead(ref) ?? const {};
 
+/// Whether chat [chatId] is the one [ref]'s container has open, and its answer
+/// [answerId] has a request out. A stopped answer has none any more, and a fork
+/// keeps the answer's id under a chat id of its own.
+bool openChatAwaitsAnswer(dynamic ref, String chatId, Object? answerId) =>
+    (ref.read(activeConversationProvider) as Conversation?)?.id == chatId &&
+    _outboxAnswers(ref)[answerId] == AnswerState.written;
+
 /// [answerStates] of the open chat; null while the outbox is unread.
 final openChatAnswersProvider = Provider<Map<String, AnswerState>?>(
   _readAnswerStates,

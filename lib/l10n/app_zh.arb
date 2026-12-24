@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "总结页面",
   "assistantAskAboutPage": "询问此页面",
   "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
+  "shareImportTimedOut": "Conduit 已停止等待共享的文件。它们仍可能稍后到达，请先查看聊天，再决定是否重新共享。",
   "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "系统通知设置",
   "proxyAuthSignInAgain": "重新通过代理登录",
+  "proxySignInEnded": "您的代理登录已失效。",
   "readOnly": "只读",
   "readOnlySharedChat": "此对话是分享给你的。只有所有者才能发送消息。",
   "reasoningEffortDeep": "深度",

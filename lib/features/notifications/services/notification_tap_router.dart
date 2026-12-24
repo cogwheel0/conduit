@@ -139,6 +139,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         if (!_ref.mounted) return;
       }
     }
+    // What another tap opened while the chat loaded stays in front.
+    if (!(stillLatest?.call() ?? true)) return;
     await _finishSelection(
       notificationSelectionAction(result.disposition, direct: false),
     );
@@ -190,6 +192,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
 
   @override
   void openChannel(String channelId, {String? threadId}) {
+    // A chat still loading is not opened, and marked read, behind it.
+    _ref.read(conversationSelectionProvider.notifier).cancel();
     NavigationService.navigateToChannel(channelId, threadId: threadId);
     _dismissSidebar();
   }
@@ -304,12 +308,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         );
     if (!_ref.mounted) return;
     await _finishSelection(
-      notificationSelectionAction(
-        result.disposition,
-        direct: true,
-        alreadyOpen:
-            _ref.read(activeConversationProvider)?.id == conversationId,
-      ),
+      notificationSelectionAction(result.disposition, direct: true),
     );
   }
 
