@@ -6026,6 +6026,7 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
   "notePagesDescription": "Vyberte stranu na čítanie alebo úpravy. Strany pridáte, premenujete alebo presuniete v Open WebUI na webe.",
   "notePageChipLabel": "Strana {page}. Zobrazí strany poznámky.",

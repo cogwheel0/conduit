@@ -3892,6 +3892,7 @@
   "personalToolSettingsOwnerChanged": "La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar.",
   "personalToolSettingsInvalid": "El servidor no aceptó estos valores.",
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
+  "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",
   "notePages": "Páginas",
   "notePagesDescription": "Elige una página para leerla o editarla. Añade, renombra o mueve páginas en Open WebUI en la web.",
   "notePageChipLabel": "Página {page}. Muestra las páginas de la nota.",
