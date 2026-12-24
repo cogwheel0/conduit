@@ -14,6 +14,7 @@ import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
 import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
 import 'outbox_sent_creates.dart' show creationWasTried;
+import 'outbox_update_edits.dart';
 
 export '../../sync/chat_update_edits.dart';
 
@@ -244,7 +245,7 @@ List<String> deletedMessageIds(OutboxOp op) => [
 ];
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the
-/// sidebar (see [OutboxDao.folderIdsWithUnsentExpandedEdit]).
+/// sidebar (see [OutboxUpdateEdits.folderIdsWithUnsentExpandedEdit]).
 const String kFolderExpandedKey = 'isExpanded';
 
 class OutboxStatus {
@@ -354,7 +355,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
   /// stream busy. The ops that [leaves] names are left, and hold up what is
-  /// behind them.
+  /// behind them. An update of a chat runs as the refused one before it
+  /// ([OutboxUpdateEdits.refusedUpdatesBefore]).
   Future<OutboxOp?> claimNextRunnable({
     required int nowEpochSeconds,
     required Set<String> busyChatIds,
@@ -379,13 +381,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
         if (candidates.isEmpty) return null;
 
-        for (final op in candidates) {
-          final busyKey = busyKeyFor(op);
-          if (busyChatIds.contains(busyKey) || leaves?.call(op) == true) {
+        for (final candidate in candidates) {
+          final busyKey = busyKeyFor(candidate);
+          if (busyChatIds.contains(busyKey) ||
+              leaves?.call(candidate) == true) {
             continue;
           }
 
-          if (!await _isChatHead(op)) continue;
+          final refused = await refusedUpdatesBefore(candidate);
+          if (!await _isChatHead(refused.firstOrNull ?? candidate)) continue;
+          final op = await takeRefusedAlong(refused, candidate);
 
           await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
             const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
@@ -773,7 +778,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// Whether some op waits to be sent: one pending or under way that heads
   /// its queue ([_isChatHead]), as the drainer would claim it. The ops behind
   /// it follow it; with no such op, every live one is held up for good behind
-  /// a parked op, which only a manual retry moves.
+  /// a parked op, which only a manual retry moves, or a newer update of a
+  /// refused one's chat.
   Stream<bool> watchWaitingToBeSent() {
     return (select(outboxOps)
           ..where(
@@ -785,13 +791,20 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
         .watch()
         .asyncMap((live) async {
-          // Only the first live op of a queue can head it, or one let past it.
+          // Only the first live op of a queue can head it, or one let past it,
+          // or the first update, which runs as a refused one before it.
           final queues = <(String, String?)>{};
           for (final op in live) {
             final queue = (_domainKindNamesForName(op.kind).first, op.chatId);
             final first = queues.add(queue);
-            if (!first && kindsWaitingLetPast(op.kind).isEmpty) continue;
-            if (await _isChatHead(op)) return true;
+            final update =
+                op.kind == OutboxKind.updateChat.name &&
+                queues.add((op.kind, op.chatId));
+            if (!first && !update && kindsWaitingLetPast(op.kind).isEmpty) {
+              continue;
+            }
+            final refused = await refusedUpdatesBefore(op);
+            if (await _isChatHead(refused.firstOrNull ?? op)) return true;
           }
           return false;
         })
@@ -1025,21 +1038,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 t.kind.equals(OutboxKind.updateChat.name),
           ))
           .get();
-
-  /// The folders whose opening or closing in the sidebar the server has not
-  /// confirmed yet: a `folderUpsert` carrying `isExpanded` that is pending, in
-  /// flight or parked. A pull keeps such a folder's local `is_expanded`.
-  Future<Set<String>> folderIdsWithUnsentExpandedEdit() async {
-    final ops = await (select(
-      outboxOps,
-    )..where((t) => t.kind.equals(OutboxKind.folderUpsert.name))).get();
-    return {
-      for (final op in ops)
-        if (op.chatId != null &&
-            _decodePayload(op.payload).containsKey(kFolderExpandedKey))
-          op.chatId!,
-    };
-  }
 
   /// All still-owned ops for [chatId] (pending|inFlight, seq ASC).
   /// Used by merge paths that must not enqueue a duplicate while a drain
