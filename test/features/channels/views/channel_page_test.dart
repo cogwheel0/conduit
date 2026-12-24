@@ -777,8 +777,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  testWidgets('back on a channel opens the chat list, then asks to close '
-      '(#852)', (tester) async {
+  testWidgets('back on a channel opens the chat list, then leaves the '
+      'app (#852)', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -814,17 +814,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final l10n = lookupAppLocalizations(const Locale('en'));
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     check(chatList.currentState!.isOpen).isTrue();
-    expect(find.text(l10n.endYourSession), findsNothing);
+    check(exits).isEmpty();
 
     await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.endYourSession), findsOneWidget);
-    await tester.tap(find.text(l10n.confirm));
     await tester.pumpAndSettle();
     check(exits).deepEquals(['exit']);
 

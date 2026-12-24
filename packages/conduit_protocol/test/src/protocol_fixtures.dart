@@ -9,6 +9,7 @@ import 'protocol_fixtures_notifications.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
 import 'protocol_fixtures_settings_pages.dart';
+import 'protocol_fixtures_tools.dart';
 import 'protocol_fixtures_visualizations.dart';
 export 'protocol_decoders.dart';
 
@@ -674,16 +675,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-7c1f0b2a',
     messageId: 'msg-assistant-2',
   ),
-  'toolSummary': const ToolSummary(
-    id: 'weather',
-    name: 'Weather',
-    description: 'Current conditions for a city',
-  ),
-  'toolSummaryDevice': const ToolSummary(
-    id: 'server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools',
-    name: 'Studio Mac · Garage tools',
-    device: true,
-  ),
+  ...toolFixtures,
   'chatFile': const ChatFileDto(
     id: 'file-1',
     name: 'diagram.png',
@@ -2065,7 +2057,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Morning brief',
     prompt: 'Summarise the news',
     schedule: '0 8 * * *',
-    scheduleText: 'Every day at 8:00 AM',
     cadence: HermesCadenceDto(
       kind: HermesCadenceKind.daily,
       hour: 8,
@@ -5417,7 +5408,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'callStateRefused': const CallState(
     phase: CallPhase.error,
     errorKind: CallErrorKind.message,
-    error: 'Sign in to start a voice call.',
     refusal: CallRefusal.signInRequired,
   ),
   'callStateIdle': const CallState(),
