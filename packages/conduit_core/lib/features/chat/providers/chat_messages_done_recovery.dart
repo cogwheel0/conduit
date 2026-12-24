@@ -833,10 +833,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         content: kept.content,
         output: kept.output,
         error:
-            serverTail.error ??
-            const ChatMessageError(
-              content: TemporaryChatResume.connectionLostMessage,
-            ),
+            serverTail.error ?? TemporaryChatResume.connectionLost,
         metadata: metadata.isEmpty ? null : metadata,
       );
     }

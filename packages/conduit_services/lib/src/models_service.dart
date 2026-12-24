@@ -373,6 +373,16 @@ final class ModelsService {
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),
+      // What the composers offer beside the model: the server's answers may
+      // come after a window has asked for its options.
+      _container.listen<bool>(
+        openWebUiImageGenerationSwitchedOnProvider,
+        (_, _) => _announce(),
+      ),
+      _container.listen<bool>(
+        openWebUiCallsSwitchedOnProvider,
+        (_, _) => _announce(),
+      ),
     ]);
     List<(String, String)>? last;
     var images = false;

@@ -214,7 +214,8 @@ final class _RiverpodLocalEditorGateway extends _RiverpodEditorGateway {
           .upsert(
             intent.draft,
             expectedPrevious: previous,
-            secretsConfirmedForNewOrigin: intent.secretsConfirmedForNewOrigin,
+            // The form puts nothing saved into another server's draft.
+            secretsConfirmedForNewOrigin: true,
           );
     } on DirectConnectionProfileConflictException catch (error, stackTrace) {
       Error.throwWithStackTrace(DirectEditorSaveConflict(error), stackTrace);

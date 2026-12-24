@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -511,8 +513,16 @@ Map<String, dynamic>? _extractErrorData(
           ? tetherRelayFailureFromJson(errorRaw[kTetherRelayErrorKey])
           : null) ??
       tetherRelayFailureByCode(errorRaw);
-  if (data == null || relay == null) return data;
-  return {...data, kTetherRelayErrorKey: relay.name};
+  final failure = errorRaw is Map
+      ? AnswerFailure.fromJson(errorRaw[kAnswerFailureKey]) ??
+            (relay == null ? savedAnswerFailure(errorRaw) : null)
+      : null;
+  if (data == null || (relay == null && failure == null)) return data;
+  return {
+    ...data,
+    kTetherRelayErrorKey: ?relay?.name,
+    kAnswerFailureKey: ?failure?.toJson(),
+  };
 }
 
 Map<String, dynamic>? _extractErrorContent(
@@ -1800,7 +1810,8 @@ Map<String, dynamic> _decodeConversationMapBytes(Uint8List bytes) {
   try {
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is Map) {
-      return _coerceJsonMap(decoded);
+      // Bytes are a server's answer: what it says there is not this device's.
+      return _coerceJsonMap(withoutAnswerFailures(decoded));
     }
   } catch (_) {}
   return <String, dynamic>{};

@@ -95,8 +95,12 @@ WebToolBudget webToolBudgetFor({
 /// OpenAI-style gateways, and only for rejected (4xx) requests.
 bool isDirectToolsUnsupportedError(String? message) {
   if (message == null || !_rejectedRequest.hasMatch(message)) return false;
-  return _toolsUnsupported.hasMatch(message);
+  return refusesToolDefinitions(message);
 }
+
+/// Whether [words], a provider's reason for a refusal, are that the model
+/// takes no tool definitions. No provider has a code for it.
+bool refusesToolDefinitions(String words) => _toolsUnsupported.hasMatch(words);
 
 final RegExp _rejectedRequest = RegExp(r'\bHTTP 4\d\d\b');
 

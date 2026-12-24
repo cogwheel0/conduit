@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "Pozastavené";
 "carplay.openOnPhone" = "Otvorte Conduit na iPhone";
 "carplay.unavailable" = "Conduit nie je k dispozícii";
+"carplay.callNotAllowed" = "Váš účet nemôže na tomto serveri začínať hlasové hovory.";
 "carplay.start" = "Spustiť";
 "carplay.pause" = "Pozastaviť";
 "carplay.resume" = "Pokračovať";

@@ -153,6 +153,43 @@ void main() {
     );
 
     test(
+      'End while a start waits for the permissions starts no call',
+      () async {
+        final asked = Completer<void>();
+        final permissions = Completer<Map<String, dynamic>>();
+        final voice = _FakeVoiceCallController();
+        final container = _buildContainer(
+          bridge: bridge,
+          voice: voice,
+          permissions: () {
+            if (!asked.isCompleted) asked.complete();
+            return permissions.future;
+          },
+        );
+        addTearDown(container.dispose);
+
+        final start = bridge.call('startVoiceConversation');
+        await asked.future;
+        final end = await bridge.call('endVoiceConversation');
+        expect(end['success'], isTrue);
+        final ended = await start;
+        expect(ended['success'], isTrue);
+        expect((ended['state']! as Map)['isActive'], isFalse);
+
+        permissions.complete(const {});
+        await _flushMicrotasks(5);
+        expect(voice.startCalls, 0);
+
+        // The next one starts.
+        expect(
+          (await bridge.call('startVoiceConversation'))['success'],
+          isTrue,
+        );
+        expect(voice.startCalls, 1);
+      },
+    );
+
+    test(
       'overlapping starts preserve CarPlay ownership through disconnect',
       () async {
         final firstStart = Completer<void>();
@@ -322,6 +359,7 @@ ProviderContainer _buildContainer({
   Model? selectedModel = _model,
   HermesConfig? hermesConfig,
   void Function()? onAuthRead,
+  Future<Map<String, dynamic>> Function()? permissions,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -331,6 +369,8 @@ ProviderContainer _buildContainer({
         onAuthRead?.call();
         return authState;
       }),
+      if (permissions != null)
+        userPermissionsProvider.overrideWith((ref) => permissions()),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWithValue(selectedModel),
       defaultModelProvider.overrideWith((ref) => selectedModel),

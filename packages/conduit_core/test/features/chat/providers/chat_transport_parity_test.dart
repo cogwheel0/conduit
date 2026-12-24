@@ -1123,9 +1123,7 @@ void main() {
 
       final reply = result.log.messages.single;
       check(reply.isStreaming).isFalse();
-      check(
-        reply.error?.content,
-      ).equals(TemporaryChatResume.connectionLostMessage);
+      check(reply.error).equals(TemporaryChatResume.connectionLost);
       check(reply.content).equals('Hel');
     });
 
