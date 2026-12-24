@@ -1197,6 +1197,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// dictation, so this field is not focused.
   void _startDictationForNativePage() {
     if (!mounted || _isDeactivated || _isRecording || _startingVoice) return;
+    if (!ref.read(dictationAllowedProvider)) {
+      _showComposerNotice(AppLocalizations.of(context)!.voiceInputUnavailable);
+      return;
+    }
     unawaited(_startVoice(focus: false));
   }
 
@@ -5656,9 +5660,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       );
     }
 
-    // VOICE CALL variant when no text is present and voice is available.
+    // VOICE CALL variant when no text is present and the account may call.
     // Otherwise fall back to a muted send button.
-    if (widget.onVoiceCall != null) {
+    if (widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider)) {
       // Not while a reply runs: in a shared chat that is another person's,
       // which leaves no Stop in its place.
       final bool enabledVoiceCall =
