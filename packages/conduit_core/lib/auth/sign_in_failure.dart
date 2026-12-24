@@ -80,6 +80,7 @@ enum SignInFailure {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
   /// Not sent: a list of saved servers could not be read, so this may be a
   /// server set to Always use Tailscale (#1864).
   savedServersUnread,
@@ -357,8 +358,8 @@ bool isOpenWebUiError(Response<dynamic>? response) {
 /// WebUI: a redirect to somewhere else, a web page in place of the answer, or
 /// a refusal without the `detail` Open WebUI gives with each of its own. A
 /// page that says the server is broken or the address is wrong (404, 5xx) is
-/// not, nor is a redirect to the same path of the same host, a trailing slash
-/// aside: that address is written another way (http to https).
+/// not, nor is a redirect to the same path, a trailing slash aside: that
+/// address is written another way (http to https).
 bool turnedAwayByProxy(Object error) {
   final response = error is DioException ? error.response : null;
   final status = response?.statusCode;
@@ -373,9 +374,9 @@ bool turnedAwayByProxy(Object error) {
 bool _redirectsElsewhere(Response<dynamic> redirect) {
   final asked = redirect.requestOptions.uri;
   final location = Uri.tryParse(redirect.headers.value('location') ?? '');
-  if (location == null || location.toString().isEmpty) return false;
-  final to = asked.resolveUri(location);
-  return to.host != asked.host || !sameUrlPath(asked, to);
+  return location != null &&
+      location.toString().isNotEmpty &&
+      !sameUrlPath(asked, asked.resolveUri(location));
 }
 
 /// Whether [error] is the server refusing a session or a sign-in (401 or

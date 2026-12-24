@@ -253,12 +253,13 @@ void main() {
     });
   }
 
-  test('a redirect to the same path of another host is a proxy asking, one to '
-      'HTTPS is not', () {
+  test('an address that moved is no proxy asking, one to a page of its own '
+      'is', () {
     onFakeTime(() async {
       for (final (to, expected) in [
         ('https://a.example/api/v1/auths/', null),
-        ('https://login.example/api/v1/auths/', 'a'),
+        ('https://www.a.example/api/v1/auths/', null),
+        ('https://login.example/sign-in', 'a'),
       ]) {
         final process = await signedIn(
           first: account.copyWith(url: 'http://a.example'),
