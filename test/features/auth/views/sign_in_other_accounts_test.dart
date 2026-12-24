@@ -83,6 +83,7 @@ void main() {
         backendConfig: null,
         serverSays: const BackendConfig(),
         savedAccounts: [server, other],
+        activeServer: given ? other : null,
       )..routeExtraLost.value = !given;
       addTearDown(harness.dispose);
       await tester.pumpWidget(
@@ -94,9 +95,12 @@ void main() {
       await tester.enterText(fields.at(1), 'invented-password');
       await tester.pumpAndSettle();
 
-      harness.switchTo(tester, server);
-      await tester.pumpAndSettle();
-      expect(find.text('ada@example.test'), findsOneWidget);
+      // A server added is saved, and in use, with its first sign-in.
+      if (given) {
+        harness.switchTo(tester, server);
+        await tester.pumpAndSettle();
+        expect(find.text('ada@example.test'), findsOneWidget);
+      }
 
       harness.switchTo(tester, other);
       await tester.pumpAndSettle();

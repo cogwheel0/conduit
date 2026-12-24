@@ -6,7 +6,6 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| The saved accounts from Open WebUI's sign-in, when the account in use is signed out | #2352 | `sign_in.rs` has no way to another account; Settings, Accounts from the menu is the only one. Add Manage Accounts under the form, as `librechat_sign_in.rs` has it. |
 | A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The daemon tells it by a check of `/health` of its own (`_noteProxySession`), which puts the connection issue in place of the chats. Carry the core's state to the window, offer Sign In to Proxy Again beside the chat, and keep stored chats and notes open. |
 | Image generation model setting | `models.list` | Use `showImageGenerationModel` instead of repeating the capability test. |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |

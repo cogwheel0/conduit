@@ -30,21 +30,38 @@ class AuthenticationRoute extends ConsumerStatefulWidget {
 }
 
 class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
-  late String? _account =
-      widget.serverConfig?.id ?? ref.read(settledActiveAccountIdProvider);
+  /// The account in use, the last one known.
+  String? _inUse;
+
+  /// The account the page is for.
+  String? _account;
 
   /// How often another account took the page over.
   int _taken = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _inUse = ref.read(settledActiveAccountIdProvider);
+    _account = widget.serverConfig?.id ?? _inUse;
+  }
+
+  @override
   Widget build(BuildContext context) {
     ref.listen(settledActiveAccountIdProvider, (_, now) {
-      // A server added becomes the account in use with its first sign-in.
-      if (now == null || now == _account) return;
-      setState(() {
-        if (_account != null) _taken++;
-        _account = now;
-      });
+      if (now == null) return;
+      // Read for the first time, it is no other account; and a server added
+      // becomes the account in use with its first sign-in.
+      final another = _inUse != null && now != _inUse && now != _account;
+      _inUse = now;
+      if (another) {
+        setState(() {
+          _taken++;
+          _account = now;
+        });
+      } else {
+        _account ??= now;
+      }
     });
     final asOpened = _taken == 0;
     return AuthenticationPage(
