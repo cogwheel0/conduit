@@ -35,6 +35,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -213,6 +215,12 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     ref.listen<AsyncValue<ServerConfig?>>(
       activeServerProvider,
       (_, next) => _onActiveServer(next),
+    );
+    // The kept settings go with the session, at once and not as the next read
+    // replaces them: they hold the keys of the account's own tool servers.
+    ref.listen(
+      openWebUiAuthSessionEpochProvider,
+      (_, _) => ref.read(openWebUiUserSettingsCacheProvider).clear(),
     );
   }
 
