@@ -803,9 +803,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     return NoteAdapter(pull: notePull, push: notePush);
   }
 
-  /// Engine-internal: the entity adapters that partition the outbox kinds
-  /// (CDT-RFC-001 Phase 5 seam). `[ChatAdapter, NoteAdapter]` — the drainer
-  /// routes each op to its owning adapter's `pushOp`. Returns null when any
+  /// Engine-internal: the entity adapters that partition the outbox kinds: the
+  /// drainer routes each op to its owning adapter's `pushOp`. Null when any
   /// dependency is missing.
   List<SyncEntityAdapter>? _buildAdapters() {
     final (db, locks) = (_boundDb, _boundChatLocks);
@@ -824,7 +823,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db!,
           locks: locks!,
           pull: pull,
-          session: () => ref.mounted && identical(_boundDb, db)
+          session: () =>
+              ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
               : null,
           tell: (refusal, title) {

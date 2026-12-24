@@ -1,4 +1,6 @@
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -73,31 +75,41 @@ class RefusedChatChanges {
     });
   }
 
-  /// Tells of a move the server refused by a 404, put back already.
-  Future<void> moveRefused(String chatId) async {
-    final chat = await _db.chatsDao.getChat(chatId);
-    if (chat != null) _tell?.call(ChatRefusal.moved, chat.title);
+  /// What tells of a move refused by a 404 and put back, to the session in use
+  /// now and no other ([PushSync.onMoveRefused]).
+  void Function(String title) moveTeller() {
+    final session = _session();
+    return (title) {
+      if (session == null || !identical(_session(), session)) return;
+      _tell?.call(ChatRefusal.moved, title);
+    };
   }
 
   Future<bool> _isGone(String chatId, SyncTerminalException refused) async {
+    Object? cause;
     try {
       // Open WebUI has no 404 (null) for a chat: this is somebody else's.
       if (await _pull.fetchChatRaw(chatId) != null) return false;
     } on DioException catch (error) {
       if (saysChatIsGone(error.response)) return true;
+      cause = error;
     } on SyncTerminalException {
       // Refused as the change was.
     }
-    throw _Waits(refused);
+    throw _Waits(refused, cause);
   }
 }
 
 /// The server refused a change, and nothing tells yet what that means: it is
 /// tried again after the usual pause.
-final class _Waits implements Exception {
-  const _Waits(this.refused);
+final class _Waits implements KeepsCause, Exception {
+  const _Waits(this.refused, [this.cause]);
 
   final SyncTerminalException refused;
+
+  /// Why the chat could not be read.
+  @override
+  final Object? cause;
 
   @override
   String toString() => 'Waits, refused: $refused';

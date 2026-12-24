@@ -39,7 +39,7 @@ class ChatAdapter
   }) : _pull = pull,
        _push = push,
        _refused = refused {
-    push.onMoveRefused = refused?.moveRefused;
+    push.onMoveRefused = refused?.moveTeller;
   }
 
   final PullSync _pull;

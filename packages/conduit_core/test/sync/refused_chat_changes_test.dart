@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -39,6 +40,23 @@ class _Client extends FakeSyncApiClient {
 
   final readRefusals = <String, String>{};
 
+  /// Run while the server is asked to move a chat.
+  void Function()? onMove;
+
+  @override
+  Future<Map<String, dynamic>?> moveChatToFolder(String id, String? folderId) {
+    onMove?.call();
+    return moveRefused.contains(id)
+        ? throw _refusal
+        : super.moveChatToFolder(id, folderId);
+  }
+
+  /// Chats whose move is refused, and nothing else.
+  final moveRefused = <String>{};
+
+  /// Thrown by a read while set.
+  Object? readError;
+
   /// Chats whose pin is refused, and nothing else.
   final pinRefused = <String>{};
 
@@ -57,6 +75,7 @@ class _Client extends FakeSyncApiClient {
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    if (readError case final error?) throw error;
     if (holdRead case final hold?) {
       if (!reading.isCompleted) reading.complete();
       await hold.future;
@@ -346,6 +365,67 @@ void main() {
     check((await chat())!.pinned).isFalse();
     check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
     check(await queued()).isEmpty();
+  });
+
+  for (final piece in ['pin', 'move']) {
+    test('a refused $piece keeps no other part of the update from the server, '
+        'and what the server took is no longer unsent', () async {
+      (piece == 'pin' ? client.pinRefused : client.moveRefused).add('heron');
+      await change(
+        pinned: const Value(true),
+        archived: const Value(true),
+        folderId: const Value('marsh'),
+      );
+      await writes('And in spring?');
+
+      await drainer.drain();
+
+      final sent = server.getChatById('heron')!;
+      check(sent['archived']).equals(true);
+      check(sent['pinned']).equals(piece != 'pin');
+      check(sent['folder_id']).equals(piece == 'pin' ? 'marsh' : null);
+      check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+      check((await db.messagesDao.getForChat('heron')).any((m) => m.dirty))
+          .isFalse();
+
+      await pulls();
+      check(await chat()).isNotNull()
+        ..has((c) => c.pinned, 'pinned').equals(piece != 'pin')
+        ..has(
+          (c) => c.folderId,
+          'folderId',
+        ).equals(piece == 'pin' ? 'marsh' : null)
+        ..has((c) => c.archived, 'archived').isTrue();
+      check(await queued()).isEmpty();
+    });
+  }
+
+  test('a change that waits because Tailscale is not there goes once it '
+      'is', () async {
+    client.terminalWriteIds.add('heron');
+    client.readError = DioException(
+      requestOptions: RequestOptions(path: '/api/v1/chats/heron'),
+      error: const TailscaleRouteRefused(TailscaleRefusalReason.needsLogin),
+    );
+    await change(title: const Value('Nests'));
+    await drainer.drain();
+    check(await queued()).deepEquals(['updateChat pending']);
+
+    client
+      ..terminalWriteIds.clear()
+      ..readError = null;
+    await drainer.onTailscaleReady();
+    check(server.getChatById('heron')!['title']).equals('Nests');
+  });
+
+  test('a refused move is not told once another session is in use', () async {
+    await change(folderId: const Value('drained'));
+    client.onMove = () => session = Object();
+
+    await drainer.drain();
+
+    check((await chat())!.folderId).isNull();
+    check(told).isEmpty();
   });
 
   test('a move into a folder that takes none is put back and told', () async {
