@@ -10711,7 +10711,7 @@
   "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
   "answerErrorUnknown": "Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.",
   "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
-  "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej model i głos w Ustawieniach.",
+  "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",

@@ -156,6 +156,7 @@ final class LibreChatTurnRefusedException extends LibreChatApiException {
     super.code,
     super.said,
     super.reason,
+    super.sent,
   });
 }
 
@@ -168,6 +169,7 @@ final class LibreChatTurnDeferredException extends LibreChatApiException {
     super.statusCode,
     super.code,
     super.said,
+    super.sent,
     this.retryAfter,
   });
 
@@ -220,7 +222,7 @@ final class LibreChatStreamClient {
       throw _startError(error);
     }
     final data = response.data;
-    _throwIfDenied(data);
+    _throwIfDenied(response);
     if (data is! Map) {
       throw const LibreChatApiException(
         message: 'The LibreChat server sent an unexpected reply.',
@@ -455,14 +457,15 @@ final class LibreChatStreamClient {
     } on DioException catch (error) {
       throw libreChatErrorOf(error);
     }
-    _throwIfDenied(response.data);
+    _throwIfDenied(response);
   }
 
   /// A middleware refused the request and answered in the stream's own
   /// format (LibreChat's denyRequest): moderation, a ban, a limit.
-  static void _throwIfDenied(Object? data) {
+  static void _throwIfDenied(Response<dynamic> response) {
+    final data = response.data;
     if (data is String && data.contains('event:')) {
-      throw _denied(data);
+      throw _denied(data, libreChatSentWith(response.requestOptions));
     }
   }
 
@@ -476,6 +479,7 @@ final class LibreChatStreamClient {
         statusCode: status,
         code: base.code,
         said: base.said,
+        sent: base.sent,
         retryAfter: _retryAfter(response?.headers.value('retry-after')),
       );
     }
@@ -491,6 +495,7 @@ final class LibreChatStreamClient {
         statusCode: status,
         code: base.code,
         said: base.said,
+        sent: base.sent,
       );
     }
     return base;
@@ -503,7 +508,7 @@ final class LibreChatStreamClient {
 
   /// The refusal in a denyRequest stream: its reason, a violation's JSON or
   /// plain words (moderation and other refusals explain themselves).
-  static LibreChatApiException _denied(String body) {
+  static LibreChatApiException _denied(String body, Iterable<String> sent) {
     final scanner = SseFrameScanner();
     String? text;
     for (final frame in scanner.addChunk('$body\n\n')) {
@@ -539,6 +544,7 @@ final class LibreChatStreamClient {
       },
       code: type is String ? type : null,
       said: said is String,
+      sent: sent,
       reason: said is String || type is String
           ? null
           : AnswerErrorCode.refused,

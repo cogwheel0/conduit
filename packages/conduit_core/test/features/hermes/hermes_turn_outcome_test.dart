@@ -317,12 +317,14 @@ void main() {
     const source = AnswerSource('Hermes');
 
     test('as unreachable when there was no handshake', () {
-      final error = _failed(
-        DioExceptionType.unknown,
-        const HandshakeException('no'),
-      );
-      check(hermesTurnError(error, source).failure!.known)
-          .equals(AnswerErrorCode.unreachable);
+      for (final cause in const [
+        HandshakeException('no'),
+        TlsException('no'),
+      ]) {
+        final error = _failed(DioExceptionType.unknown, cause);
+        check(hermesTurnError(error, source).failure!.known)
+            .equals(AnswerErrorCode.unreachable);
+      }
     });
 
     test('in words of its own where no advice fits', () {

@@ -13591,9 +13591,9 @@
   "@answerErrorCallCutOff": {
     "description": "Shown on a voice call that ended. The connection was lost or the call reached its time limit."
   },
-  "answerErrorCallRefused": "The voice service didn't take the call. Check its model and voice in Settings.",
+  "answerErrorCallRefused": "The voice service didn't take the call. Check its models and voice in Settings.",
   "@answerErrorCallRefused": {
-    "description": "Shown on a voice call that ended. The voice service refused to set the call up."
+    "description": "Shown on a voice call that ended. The voice service refused to set the call up. Its models are the Realtime Model and the Transcription Model of the Voice settings."
   },
   "answerErrorServerSays": "{name} says: \"{words}\"",
   "@answerErrorServerSays": {

@@ -7610,7 +7610,7 @@
   "answerErrorHermesSavedMessage": "Hermes はメッセージを保存しました。復帰後に実行します。もう一度送信しないでください。",
   "answerErrorUnknown": "この回答で問題が発生しました。もう一度お試しください。",
   "answerErrorCallCutOff": "通話が切れました。続けるには新しい通話を始めてください。",
-  "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定でモデルと音声を確認してください。",
+  "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定で各モデルと音声を確認してください。",
   "answerErrorServerSays": "{name} からのメッセージ：「{words}」",
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",

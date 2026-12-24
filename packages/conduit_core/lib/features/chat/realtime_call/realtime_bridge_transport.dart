@@ -135,13 +135,13 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
     final channel = _channel = _connect(uri, headers, httpClient: httpClient);
     _subscription = channel.stream.listen(
       _frame,
-      onError: (Object _) => finish('Voice connection failed.'),
+      onError: _failed,
       onDone: () => finish('Voice connection closed.'),
     );
     try {
       await channel.ready;
-    } on Object {
-      finish('Voice connection failed.');
+    } on Object catch (error) {
+      _failed(error);
     }
     if (!_closed.isCompleted) onOpen();
     return _ready.future.timeout(
@@ -155,6 +155,22 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
       },
     );
   }
+
+  void _failed(Object error) {
+    final cause = error is WebSocketChannelException ? error.inner : error;
+    final status = cause is WebSocketException ? cause.httpStatusCode : null;
+    finish(
+      'Voice connection failed.',
+      cause is TimeoutException
+          ? ChatVoiceModeError.timeout
+          : status != null && status >= 400 && status < 500
+          ? refusedKind
+          : ChatVoiceModeError.callCutOff,
+    );
+  }
+
+  /// Why a call that the server refused before its socket opened ended.
+  ChatVoiceModeError get refusedKind => ChatVoiceModeError.callCutOff;
 
   void _frame(Object? data) {
     if (data is! String || data.length > _maxFrameCharacters) {
@@ -323,6 +339,9 @@ final class DirectRealtimeBridge extends _SocketBridge {
 
   @override
   Duration get readyTimeout => const Duration(seconds: 30);
+
+  @override
+  ChatVoiceModeError get refusedKind => ChatVoiceModeError.callRefused;
 
   @override
   void onOpen() {}

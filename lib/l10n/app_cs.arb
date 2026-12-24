@@ -7916,7 +7916,7 @@
   "answerErrorHermesSavedMessage": "Hermes vaši zprávu uložil a zpracuje ji, až bude zpět. Neposílejte ji znovu.",
   "answerErrorUnknown": "U této odpovědi se něco pokazilo. Zkuste to znovu.",
   "answerErrorCallCutOff": "Hovor byl přerušen. Chcete-li pokračovat, začněte nový.",
-  "answerErrorCallRefused": "Hlasová služba hovor nepřijala. Zkontrolujte její model a hlas v nastavení.",
+  "answerErrorCallRefused": "Hlasová služba hovor nepřijala. Zkontrolujte její modely a hlas v nastavení.",
   "answerErrorServerSays": "{name} hlásí: „{words}“",
   "labsTitle": "Laboratoř",
   "labsArchivedChats": "Nativní archivované chaty",

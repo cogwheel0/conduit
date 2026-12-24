@@ -1098,7 +1098,9 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
       case 'failure':
         _failed(
           decoded['reason'] == 'microphone'
-              ? StateError('The microphone could not be opened.')
+              ? const VoiceInputUnavailableException(
+                  'The microphone could not be opened.',
+                )
               : _PeerFailed('${decoded['message'] ?? 'the peer failed'}'),
         );
     }

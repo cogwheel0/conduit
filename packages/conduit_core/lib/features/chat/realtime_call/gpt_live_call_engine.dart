@@ -3,6 +3,10 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerErrorCode, answerErrorCodeOfException;
+import 'package:conduit_core/voice/voice_events.dart'
+    show VoiceInputUnavailableException;
 import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -152,7 +156,13 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   @override
   Future<void> connect(Future<void> audio) async {
     try {
-      await audio;
+      try {
+        await audio;
+      } on Object {
+        throw const VoiceInputUnavailableException(
+          'Could not start the microphone.',
+        );
+      }
       if (_ended) return;
       final offer = await _media.createOffer();
       // Hung up while the microphone opened: no session is opened for it.
@@ -186,21 +196,22 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (_ended) return;
       _update(_state.copyWith(phase: RealtimeCallPhase.live));
       if (_state.held) _hush();
-    } on TimeoutException {
-      if (_ended) return;
-      await _fail('Voice connection timed out.', ChatVoiceModeError.timeout);
-      throw const RealtimeBridgeException(
-        'Voice connection timed out.',
-        kind: ChatVoiceModeError.timeout,
-      );
     } on Object catch (error) {
       // An ending call's own teardown is not a failure to start.
       if (_ended) return;
-      final message = error is StateError
-          ? error.message
-          : 'Could not start the voice call.';
-      await _fail(message, ChatVoiceModeError.other);
-      throw RealtimeBridgeException(message, kind: ChatVoiceModeError.other);
+      final (message, kind) = switch (error) {
+        // The gateway's own request can run out of time too.
+        _ when answerErrorCodeOfException(error) == AnswerErrorCode.timedOut =>
+          ('Voice connection timed out.', ChatVoiceModeError.timeout),
+        StateError(:final message) => (message, ChatVoiceModeError.other),
+        VoiceInputUnavailableException(:final message) => (
+          message,
+          ChatVoiceModeError.inputUnavailable,
+        ),
+        _ => ('Could not start the voice call.', ChatVoiceModeError.other),
+      };
+      await _fail(message, kind);
+      throw RealtimeBridgeException(message, kind: kind);
     }
   }
 

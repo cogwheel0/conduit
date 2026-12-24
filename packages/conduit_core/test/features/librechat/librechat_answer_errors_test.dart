@@ -15,7 +15,9 @@ import 'package:conduit_core/features/librechat/services/librechat_http_client.d
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -218,6 +220,87 @@ void main() {
           {'type': 'error', 'error': filtered},
         ],
       });
+    },
+  );
+
+  test(
+    'a refusal says nothing its request carried, whoever reads it',
+    () async {
+      const header = 'tide-table-9f3k2';
+      const cookie = 'tide-refresh-5m2w9r6t';
+      const said = 'No entry for $header or $cookie.';
+      final denied = 'event: error\ndata: ${jsonEncode({'text': said})}\n\n';
+      final fake = FakeLibreChatServer()
+        ..on(
+          'POST',
+          '/api/agents/chat/refused',
+          (_, _) =>
+              FakeLibreChatResponse.json({'message': said}, statusCode: 403),
+        )
+        ..on(
+          'POST',
+          '/api/agents/chat/later',
+          (_, _) =>
+              FakeLibreChatResponse.json({'message': said}, statusCode: 503),
+        )
+        ..on(
+          'POST',
+          '/api/agents/chat/(denied|resume)',
+          (_, _) => FakeLibreChatResponse(
+            200,
+            body: denied,
+            contentType: 'text/event-stream',
+          ),
+        );
+      final client = LibreChatHttpClient(
+        server: const LibreChatServer(
+          baseUrl: 'http://localhost:0',
+          customHeaders: {'X-Gate': header},
+        ),
+        session: LibreChatSessionHandle(
+          session: LibreChatSession(
+            accessToken: 'tide-access-1',
+            user: const LibreChatUser(id: 'u1'),
+            cookies: LibreChatCookies.of(const [
+              LibreChatCookie(name: 'refreshToken', value: cookie),
+            ]),
+          ),
+          store: InMemoryLibreChatSessionStore(),
+          renew: (session) async => session,
+        ),
+        adapter: fake,
+      );
+      addTearDown(client.close);
+      final streams = LibreChatStreamClient(client);
+      LibreChatTurnRequest to(String endpoint) => LibreChatTurnRequest(
+        text: 'Hi',
+        endpoint: endpoint,
+        clientRequestId: 'turn-1',
+      );
+      for (final (name, ask) in <(String, Future<Object?> Function())>[
+        ('refused', () => streams.start(to('refused'))),
+        ('later', () => streams.start(to('later'))),
+        ('denied', () => streams.start(to('denied'))),
+        ('resumed', () => streams.resumeAfterAction(const {})),
+      ]) {
+        final error = await ask().then<Object?>(
+          (_) => null,
+          onError: (Object error) => error,
+        );
+        final refusal = error! as LibreChatApiException;
+        check(because: name, refusal.message).equals(said);
+        check(
+          because: name,
+          libreChatRefusalText(refusal),
+        ).equals('No entry for [REDACTED] or [REDACTED].');
+        // As the chat keeps it once another account is in charge.
+        final kept = libreChatAnswerError(refusal, _harbour);
+        check(because: name, kept.content!).not((it) => it.contains('tide'));
+        check(
+          because: name,
+          kept.failure!.words ?? '',
+        ).not((it) => it.contains('tide'));
+      }
     },
   );
 

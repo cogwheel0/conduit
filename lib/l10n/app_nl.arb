@@ -5778,7 +5778,7 @@
   "answerErrorHermesSavedMessage": "Hermes heeft je bericht bewaard en voert het uit zodra het terug is. Verstuur het niet opnieuw.",
   "answerErrorUnknown": "Er ging iets mis met dit antwoord. Probeer het opnieuw.",
   "answerErrorCallCutOff": "Het gesprek werd verbroken. Begin een nieuw gesprek om verder te gaan.",
-  "answerErrorCallRefused": "De spraakdienst nam het gesprek niet aan. Controleer het model en de stem in Instellingen.",
+  "answerErrorCallRefused": "De spraakdienst nam het gesprek niet aan. Controleer de modellen en de stem in Instellingen.",
   "answerErrorServerSays": "{name} meldt: ‘{words}’",
   "labsTitle": "Lab",
   "labsArchivedChats": "Native gearchiveerde chats",

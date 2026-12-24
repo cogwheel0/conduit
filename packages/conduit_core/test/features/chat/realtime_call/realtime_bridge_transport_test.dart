@@ -36,8 +36,13 @@ final class _Socket implements WebSocketChannel {
   @override
   late final WebSocketSink sink = _Sink(this);
 
+  Object? refused;
+
   @override
-  Future<void> get ready => Future.value();
+  Future<void> get ready => switch (refused) {
+    final error? => Future.error(error),
+    null => Future.value(),
+  };
 
   @override
   String? get protocol => null;
@@ -272,6 +277,29 @@ void main() {
           .isNotNull()
           .not((it) => it.contains('secret'));
       check(transport.endKind).equals(ChatVoiceModeError.callRefused);
+    });
+
+    test('a socket that does not open says why', () async {
+      for (final (error, kind) in [
+        (
+          WebSocketException('no', HttpStatus.unauthorized),
+          ChatVoiceModeError.callRefused,
+        ),
+        (
+          WebSocketException('no', HttpStatus.badGateway),
+          ChatVoiceModeError.callCutOff,
+        ),
+        (TimeoutException('no'), ChatVoiceModeError.timeout),
+        (const SocketException('no'), ChatVoiceModeError.callCutOff),
+      ]) {
+        final transport = bridge(
+          _Socket()..refused = WebSocketChannelException.from(error),
+        );
+        await check(transport.open()).throws<RealtimeBridgeException>(
+          (it) => it.has((e) => e.kind, 'kind').equals(kind),
+        );
+        check(transport.endKind).equals(kind);
+      }
     });
 
     test('passes only call events, and answers pings itself', () async {
