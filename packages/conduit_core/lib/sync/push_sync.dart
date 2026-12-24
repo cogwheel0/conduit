@@ -286,6 +286,9 @@ class PushSync {
           scope: 'sync/push',
           data: {'chatId': chatId, 'folderId': chat.folderId},
         );
+        // The server may never take the folder. A chat that is gone waits for
+        // none: this read says so ([saysChatIsGone]).
+        await client.getChatRaw(chatId);
         throw _OutboxDeferred(
           'updateChat deferred until folder remap completes: $chatId',
         );
@@ -619,7 +622,12 @@ class PushSync {
     var livePinned = await client.getChatPinned(chatId);
     if (livePinned != desired) {
       await client.togglePin(chatId);
-      livePinned = await client.getChatPinned(chatId);
+      try {
+        livePinned = await client.getChatPinned(chatId);
+      } on SyncTerminalException {
+        // The server took the pin: only this look at it is refused.
+        return;
+      }
     }
     if (livePinned != desired) {
       DebugLogger.warning(

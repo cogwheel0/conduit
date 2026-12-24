@@ -874,27 +874,31 @@ void main() {
   }
 
   late AppDatabase stored;
-  queued(
-    'a Stop while the last try asks whose refusal it was ends the message, '
-    'and leaves nothing to retry',
-    queue: (db) async {
-      stored = db;
-      await db.outboxDao.enqueue(
-        kind: OutboxKind.requestCompletion,
-        chatId: _chatId,
-        payload: _message(),
-      );
-      await db
-          .update(db.outboxOps)
-          .write(const OutboxOpsCompanion(attempts: Value(4)));
-    },
-    given: (server) => server
-      ..refused = '/api/v1/users/user/settings'
-      ..onWho = () => stored.chatsDao.cancelPendingCompletion(_chatId),
-    (server, op, drain, _) async {
-      check(await op()).isNull();
-    },
-  );
+  for (final proxyAsks in [false, true]) {
+    queued(
+      'a Stop while the last try asks whose refusal it was ends the message, '
+      'and leaves nothing to retry${proxyAsks ? ', also when a proxy asks' : ''}',
+      queue: (db) async {
+        stored = db;
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: _chatId,
+          payload: _message(),
+        );
+        await db
+            .update(db.outboxOps)
+            .write(const OutboxOpsCompanion(attempts: Value(4)));
+      },
+      given: (server) {
+        const settings = '/api/v1/users/user/settings';
+        proxyAsks ? server.asksFrom = settings : server.refused = settings;
+        server.onWho = () => stored.chatsDao.cancelPendingCompletion(_chatId);
+      },
+      (server, op, drain, _) async {
+        check(await op()).isNull();
+      },
+    );
+  }
 
   queued(
     'a refusal told as the server\'s is not asked about again, whatever comes '

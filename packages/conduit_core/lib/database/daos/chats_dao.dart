@@ -451,19 +451,20 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     };
   }
 
-  /// Adopt the reported fields unless the outbox still owes that edit.
+  /// Adopt the reported fields no update but [settledSeq] still owes.
   Future<bool> applyServerPinAndArchive(
     String chatId, {
     bool? pinned,
     bool? archived,
     Value<String?> folderId = const Value.absent(),
     String? ownerId,
+    int? settledSeq,
   }) {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null || existing.deleted) return false;
       final edits = existing.dirty
-          ? await _outboxDao.pendingChatEdits(chatId)
+          ? await _outboxDao.pendingChatEdits(chatId, exceptSeq: settledSeq)
           : ChatUpdateEdits.none;
       final pin = !edits.pin && pinned != null && pinned != existing.pinned;
       final archive =
