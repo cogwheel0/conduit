@@ -49,8 +49,8 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'changed_elsewhere.dart';
 import 'event_bus.dart';
-import 'filled_with.dart';
 import 'hermes_connection.dart';
 import 'hermes_dashboard_cookies.dart';
 import 'hermes_job_runs.dart';
@@ -296,7 +296,7 @@ final class HermesAdminService {
     await _config.waitForSecretsHydration();
     if (id == null) return const HermesConfig();
     try {
-      return await _config.savedConnectionConfig(id);
+      return await _config.settledConnectionConfig(id);
     } on StateError {
       throw RpcError(
         code: ConduitErrorCodes.notFound,
@@ -306,13 +306,40 @@ final class HermesAdminService {
     }
   }
 
+  /// Refuses [edit] once what its form can edit is not as it was filled with.
+  /// Whether a key is set, it is in use or signed in to is no edit of a form.
+  static void _refuseIfChanged(HermesConnectionEdit edit, HermesConfig saved) {
+    final filled = edit.filledWith?.copyWith(
+      active: false,
+      plainHttp: false,
+      hasApiKey: false,
+      hasLegacyToken: false,
+      desktopSignedIn: false,
+      hasMemoryKey: false,
+      dashboardSignedIn: false,
+    );
+    if (filled == null) return;
+    final now = HermesConnectionDto(
+      id: filled.id,
+      name: saved.name ?? '',
+      baseUrl: saved.baseUrl,
+      mode: _modeName(saved.mode),
+      desktopAuthKind: saved.desktopAuthKind.name,
+      desktopProfile: saved.desktopProfile,
+      allowSelfSignedCertificates: saved.allowSelfSignedCertificates,
+      tailscaleRouting: saved.tailscaleRouting.storageValue,
+      accessHeaderNames: saved.accessHeaders.keys.toList(),
+    );
+    if (filled != now) throw connectionChangedElsewhere;
+  }
+
   /// [edit] as core's connection form: a secret left out keeps the one
   /// saved for the same server.
   static HermesConnectionForm _form(
     HermesConnectionEdit edit,
     HermesConfig saved,
   ) {
-    edit = hermesEditOver(edit, saved, mode: _modeName(saved.mode));
+    _refuseIfChanged(edit, saved);
     final name = edit.name;
     final headers = edit.accessHeaders == null
         ? saved.accessHeaders
@@ -467,8 +494,7 @@ final class HermesAdminService {
           ? await _container
                 .read(hermesConnectionGatewayProvider)
                 .persist(_draft(edit, saved))
-          // Over what is saved once the saves before this one are done.
-          : await _config.saveConnectionMerged(
+          : await _config.saveConnectionOver(
               existing,
               (saved) => _draft(edit, saved),
             );

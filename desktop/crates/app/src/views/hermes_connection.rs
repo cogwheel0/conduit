@@ -34,8 +34,8 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription,
-    WeakEntity, Window, div, px, relative,
+    AnyElement, App, AsyncApp, Context, Entity, EntityId, FontWeight, Role, SharedString,
+    Subscription, WeakEntity, Window, div, px, relative,
 };
 
 use crate::actions::SettingsChoice;
@@ -50,8 +50,7 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
 
-mod form;
-use form::Form;
+mod signed_out;
 
 /// The sheet's width: room for the three ways a Desktop Gateway signs in.
 pub const WIDTH: f32 = 580.;
@@ -133,6 +132,57 @@ impl Auth {
     }
 }
 
+/// What the form holds, to tell an edited form from an untouched one.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Form {
+    name: String,
+    url: String,
+    desktop: bool,
+    auth: Auth,
+    api_key: String,
+    memory_key: String,
+    memory_cleared: bool,
+    token: String,
+    profile: String,
+    headers: Vec<(String, String)>,
+    self_signed: bool,
+    tailscale_routing: String,
+}
+
+impl Form {
+    /// What counts as saved once a Save of `sent` answered: a field as it
+    /// shows now (`now`) where it was not touched while the Save was out
+    /// (`before` still equals `sent`), else what was sent, so words typed
+    /// meanwhile stay to save.
+    fn saved(sent: &Form, before: &Form, now: Form) -> Form {
+        fn pick<T: PartialEq + Clone>(sent: &T, before: &T, now: T) -> T {
+            if before == sent { now } else { sent.clone() }
+        }
+        Form {
+            name: pick(&sent.name, &before.name, now.name),
+            url: pick(&sent.url, &before.url, now.url),
+            desktop: pick(&sent.desktop, &before.desktop, now.desktop),
+            auth: pick(&sent.auth, &before.auth, now.auth),
+            api_key: pick(&sent.api_key, &before.api_key, now.api_key),
+            memory_key: pick(&sent.memory_key, &before.memory_key, now.memory_key),
+            memory_cleared: pick(
+                &sent.memory_cleared,
+                &before.memory_cleared,
+                now.memory_cleared,
+            ),
+            token: pick(&sent.token, &before.token, now.token),
+            profile: pick(&sent.profile, &before.profile, now.profile),
+            headers: pick(&sent.headers, &before.headers, now.headers),
+            self_signed: pick(&sent.self_signed, &before.self_signed, now.self_signed),
+            tailscale_routing: pick(
+                &sent.tailscale_routing,
+                &before.tailscale_routing,
+                now.tailscale_routing,
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Note {
     Tested { ok: bool, text: String },
@@ -185,11 +235,6 @@ pub struct HermesConnectionSheet {
     plain_http_ok: Option<String>,
     initial: Form,
     pub busy: bool,
-    /// A Save is out: the fields wait for its answer.
-    saving: bool,
-    /// The connection is another server's now. What is typed here was meant
-    /// for the one before, so the form can only be closed.
-    moved: bool,
     pub note: Option<Note>,
     pub error: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -210,7 +255,7 @@ impl HermesConnectionSheet {
         let token = forms::input(l.hermes_legacy_session_token_hint(), true, window, cx);
         let mut this = Self {
             stores,
-            existing: None,
+            existing: existing.clone(),
             name,
             url,
             api_key,
@@ -233,8 +278,6 @@ impl HermesConnectionSheet {
             plain_http_ok: None,
             initial: Form::default(),
             busy: false,
-            saving: false,
-            moved: false,
             note: None,
             error: None,
             _subscriptions: vec![],
@@ -251,14 +294,45 @@ impl HermesConnectionSheet {
             this.watch(&input, window, cx);
         }
         if let Some(c) = existing {
-            this.fill(c, window, cx);
+            this.desktop = c.mode == "desktop";
+            this.auth = Auth::from_kind(&c.desktop_auth_kind);
+            this.self_signed = c.allow_self_signed_certificates;
+            this.tailscale_routing = c.tailscale_routing.clone();
+            this.profile = c.desktop_profile.clone();
+            let (n, u) = (c.name.clone(), c.base_url.clone());
+            this.name.update(cx, |i, cx| i.set_value(n, window, cx));
+            this.url.update(cx, |i, cx| i.set_value(u, window, cx));
+            if c.has_api_key {
+                forms::set_hint(&this.api_key, l.hermes_configured_replace_placeholder(), cx);
+            }
+            if c.has_memory_key {
+                forms::set_hint(
+                    &this.memory_key,
+                    l.hermes_configured_replace_placeholder(),
+                    cx,
+                );
+            }
+            if c.has_legacy_token {
+                forms::set_hint(&this.token, l.hermes_configured_replace_placeholder(), cx);
+            }
+            // A saved header shows its name; its value stays in the daemon
+            // and is kept while the field is left blank.
+            for saved in &c.access_header_names {
+                let row = this.header_row(window, cx);
+                let saved_name = saved.clone();
+                row.name
+                    .update(cx, |i, cx| i.set_value(saved_name, window, cx));
+                forms::set_hint(&row.value, l.hermes_configured_replace_placeholder(), cx);
+                this.headers.push(row);
+                this.header_saved.push(Some(saved.clone()));
+            }
         } else {
             // A new connection: a Desktop Gateway signing in with its token
             // is what a gateway on this Mac asks for.
             this.desktop = true;
             this.auth = Auth::Token;
-            this.initial = this.form(cx);
         }
+        this.initial = this.form(cx);
         let focus = this.url.clone();
         focus.update(cx, |i, cx| i.focus(window, cx));
         // As the phone's section, the profiles are read when it opens.
@@ -325,24 +399,7 @@ impl HermesConnectionSheet {
     }
 
     pub fn can_save(&self, cx: &App) -> bool {
-        !self.held() && forms::filled(&[&self.url], cx)
-    }
-
-    /// The fields take nothing: the form is the Save's that is out, or a
-    /// server's no longer there.
-    fn locked(&self) -> bool {
-        self.saving || self.moved
-    }
-
-    /// The buttons take nothing.
-    fn held(&self) -> bool {
-        self.busy || self.moved
-    }
-
-    /// The connection was moved to another server in another window.
-    fn moved_elsewhere(&mut self, l: &L10n) {
-        self.moved = true;
-        self.error = Some(l.direct_connection_save_conflict());
+        !self.busy && forms::filled(&[&self.url], cx)
     }
 
     /// The header rows as the daemon takes them, or `Ok(None)` when they
@@ -545,9 +602,6 @@ impl HermesConnectionSheet {
     /// phone's section: a profile no longer listed gives way to `default`,
     /// else the first; none listed keeps it and says why.
     pub fn load_profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.moved {
-            return;
-        }
         self.profiles_turn += 1;
         let turn = self.profiles_turn;
         let picks = self.profile_picks;
@@ -591,17 +645,16 @@ impl HermesConnectionSheet {
                                 issue: r.issue,
                             }
                         }
-                        Err(e) if is_moved(&e) => {
-                            let l = cx.l10n().clone();
-                            s.moved_elsewhere(&l);
-                            Profiles::default()
-                        }
                         Err(e) => {
                             log::info!("hermes profiles: {e}");
+                            let changed = e.code == ErrorCode::Conflict;
+                            if changed {
+                                s.error = Some(words::connection_error(&e, cx.l10n()));
+                            }
                             Profiles {
                                 names: vec![],
                                 loading: false,
-                                issue: Some("signInFirst".into()),
+                                issue: (!changed).then(|| "signInFirst".into()),
                             }
                         }
                     };
@@ -675,7 +728,7 @@ impl HermesConnectionSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.held() {
+        if self.busy {
             return;
         }
         self.tailscale_routing = mode;
@@ -766,9 +819,6 @@ impl HermesConnectionSheet {
             }
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
-                    if s.moved {
-                        return;
-                    }
                     s.plain_http_ok = Some(url);
                     then(s, window, cx);
                 });
@@ -778,9 +828,6 @@ impl HermesConnectionSheet {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.moved {
-            return;
-        }
         let Some(edit) = self.edit(cx) else {
             forms::focus_invalid(&self.invalid_field(), window, cx);
             return;
@@ -802,10 +849,6 @@ impl HermesConnectionSheet {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
-                    if s.moved {
-                        cx.notify();
-                        return;
-                    }
                     let l = cx.l10n().clone();
                     match result {
                         Ok(r) if r.ok => {
@@ -843,7 +886,6 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) if is_moved(&e) => s.moved_elsewhere(&l),
                         Err(e) => s.error = Some(words::connection_error(&e, &l)),
                     }
                     cx.notify();
@@ -854,18 +896,22 @@ impl HermesConnectionSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_then(window, cx, |s, _, _, cx| {
+        self.save_then(window, cx, |s, list, _, cx| {
             let text = cx.l10n().saved();
             s.stores
                 .toasts
                 .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
-            sheet::dismiss(cx);
+            let _ = list;
+            // Words typed while the Save was out stay, still to save.
+            if !s.dirty(cx) {
+                sheet::dismiss(cx);
+            }
         });
     }
 
-    /// Saves the form, then `done` with the saved list. The fields wait for
-    /// the answer, and are then filled anew from it, as when the form opened;
-    /// refused, they are left as typed.
+    /// Saves the form, then `done` with the saved list (the editor knows
+    /// its connection's id from then on). What was sent is what counts as
+    /// saved: words typed meanwhile are still to save.
     fn save_then(
         &mut self,
         window: &mut Window,
@@ -877,6 +923,8 @@ impl HermesConnectionSheet {
             return;
         };
         let url = edit.base_url.clone();
+        let sent = self.form(cx);
+        let sent_rows = self.sent_rows(cx);
         let call = self
             .stores
             .connection
@@ -885,15 +933,7 @@ impl HermesConnectionSheet {
             .call::<methods::HermesConnectionsSave>(&edit);
         let ticket = self.stores.hermes_admin.update(cx, |a, _| a.ask_list());
         self.busy = true;
-        self.saving = true;
         self.error = None;
-        // A read still out was asked of the form before, and may pick another
-        // profile: refused, the form asks again.
-        self.profiles_turn += 1;
-        if self.profiles.loading {
-            self.profiles = Profiles::default();
-            self.profiles_asked = Some(String::new());
-        }
         cx.notify();
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -901,7 +941,6 @@ impl HermesConnectionSheet {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
-                    s.saving = false;
                     let l = cx.l10n().clone();
                     match result {
                         Ok(list) => {
@@ -910,18 +949,17 @@ impl HermesConnectionSheet {
                                 .as_ref()
                                 .and_then(|id| list.connections.iter().find(|c| &c.id == id))
                                 .cloned();
+                            // Fields untouched since the Save went out show
+                            // the saved state (a kept secret's field
+                            // empties); words typed meanwhile stay to save.
+                            let before = s.form(cx);
+                            if let Some(saved) = saved {
+                                s.adopt_saved(saved, &sent, &sent_rows, window, cx);
+                            }
+                            s.initial = Form::saved(&sent, &before, s.form(cx));
                             let admin = s.stores.hermes_admin.clone();
                             let adopted = list.clone();
                             admin.update(cx, |a, cx| a.answer_list(ticket, adopted, cx));
-                            match saved {
-                                Some(c) if sso::origin_of(&c.base_url) != sso::origin_of(&url) => {
-                                    s.moved_elsewhere(&l);
-                                    cx.notify();
-                                    return;
-                                }
-                                Some(c) => s.fill(c, window, cx),
-                                None => {}
-                            }
                             done(s, list, window, cx);
                         }
                         Err(e) if is_plain_http(&e) => {
@@ -933,10 +971,14 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) if is_moved(&e) => s.moved_elsewhere(&l),
-                        Err(e) => s.error = Some(save_error(&e, &l)),
+                        Err(e) => {
+                            s.error = Some(match e.args.get("reason").map(String::as_str) {
+                                Some("invalidUrl") => l.desktop_invalid_server_address(),
+                                Some("keyRequired") => l.desktop_hermes_test_key_required(),
+                                _ => words::connection_error(&e, &l),
+                            });
+                        }
                     }
-                    s.profiles_changed(window, cx);
                     cx.notify();
                 });
             });
@@ -944,14 +986,98 @@ impl HermesConnectionSheet {
         .detach();
     }
 
+    /// The connection as saved: its secrets now kept, so their fields are
+    /// emptied and say so, and its headers' values too -- each only while
+    /// it still holds what `sent` saved (a value typed since stays).
+    /// Each header row as a Save sends it, by the row (its name field's
+    /// entity, which stays the row's however it is renamed): its name and
+    /// value then.
+    fn sent_rows(&self, cx: &App) -> Vec<(EntityId, String, String)> {
+        self.headers
+            .iter()
+            .map(|r| {
+                (
+                    r.name.entity_id(),
+                    forms::raw(&r.name, cx),
+                    forms::raw(&r.value, cx),
+                )
+            })
+            .collect()
+    }
+
+    fn adopt_saved(
+        &mut self,
+        saved: HermesConnectionDto,
+        sent: &Form,
+        sent_rows: &[(EntityId, String, String)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = cx.l10n().clone();
+        for (input, kept, was) in [
+            (self.api_key.clone(), saved.has_api_key, &sent.api_key),
+            (
+                self.memory_key.clone(),
+                saved.has_memory_key,
+                &sent.memory_key,
+            ),
+            (self.token.clone(), saved.has_legacy_token, &sent.token),
+        ] {
+            let now = forms::raw(&input, cx);
+            if kept && !now.is_empty() && &now == was {
+                input.update(cx, |i, cx| i.set_value("", window, cx));
+                forms::set_hint(&input, l.hermes_configured_replace_placeholder(), cx);
+            }
+        }
+        // The Save carried the clear: the saved key went, or a replacement
+        // typed after Clear took its place. Either way it is done, so a
+        // later Save leaves the key as saved. (Clear can't be pressed while
+        // a Save is out, and a Gateway Save never has one: switching to a
+        // Gateway discards it.)
+        if sent.memory_cleared {
+            self.memory_cleared = false;
+        }
+        // Each row is followed by its identity (the row, not its name): a
+        // row the Save sent now stands for the header saved under the name
+        // it was sent as, however it was renamed before or since. Unchanged
+        // since, it shows the saved state (dropped when the daemon did not
+        // keep it); edited since, it stays as it is, still to save. A row
+        // added since stands for what it did.
+        let rows = std::mem::take(&mut self.headers);
+        let stood_for = std::mem::take(&mut self.header_saved);
+        let mut kept = vec![];
+        for (row, was) in rows.into_iter().zip(stood_for) {
+            let now = (forms::raw(&row.name, cx), forms::raw(&row.value, cx));
+            let Some((_, name, value)) = sent_rows
+                .iter()
+                .find(|(id, _, _)| *id == row.name.entity_id())
+            else {
+                let was = was.filter(|n| saved.access_header_names.contains(n));
+                kept.push((row, was));
+                continue;
+            };
+            let sent_as = name.trim().to_string();
+            let held = saved.access_header_names.contains(&sent_as);
+            let unchanged = &now.0 == name && &now.1 == value;
+            if unchanged && !held {
+                continue;
+            }
+            if unchanged && !now.1.is_empty() {
+                row.value.update(cx, |i, cx| i.set_value("", window, cx));
+                forms::set_hint(&row.value, l.hermes_configured_replace_placeholder(), cx);
+            }
+            kept.push((row, held.then_some(sent_as)));
+        }
+        self.header_saved = kept.iter().map(|(_, n)| n.clone()).collect();
+        self.headers = kept.into_iter().map(|(r, _)| r).collect();
+        self.existing = Some(saved);
+        self.profiles_asked = Some(self.profiles_asker(cx));
+    }
+
     /// Hermes Sign-In needs the live connection, as on a phone: the form
     /// is saved, put in use, then signed in through the browser.
     pub fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_then(window, cx, |s, list, window, cx| {
-            // Another window may have chosen another way meanwhile.
-            if !s.desktop || s.auth != Auth::Native {
-                return;
-            }
             let Some(id) = s.existing.as_ref().map(|c| c.id.clone()) else {
                 return;
             };
@@ -988,7 +1114,7 @@ impl HermesConnectionSheet {
                         s.busy = false;
                         s.note = None;
                         let l = cx.l10n().clone();
-                        if let Some(e) = failed.filter(|_| !s.moved) {
+                        if let Some(e) = failed {
                             s.error = Some(match e.code.as_str() {
                                 "rpc.unauthorized" => l.desktop_hermes_test_unauthorized(),
                                 _ => words::connect_error(&e, &l),
@@ -1013,10 +1139,6 @@ impl HermesConnectionSheet {
     /// the profiles are read again and the connection tested.
     pub fn sign_in_dashboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_then(window, cx, |s, list, window, cx| {
-            // Another window may have chosen another way meanwhile.
-            if !s.desktop || s.auth != Auth::Dashboard {
-                return;
-            }
             let Some(id) = s.existing.as_ref().map(|c| c.id.clone()) else {
                 return;
             };
@@ -1069,7 +1191,6 @@ impl HermesConnectionSheet {
                         s.note = None;
                         let l = cx.l10n().clone();
                         match outcome {
-                            _ if s.moved => {}
                             None => s.error = Some(crate::l10n::dashboard_headers_unsupported(&l)),
                             // The list it answered with is not taken out of
                             // order: the read just below brings it.
@@ -1109,9 +1230,12 @@ impl HermesConnectionSheet {
         let admin = self.stores.hermes_admin.downgrade();
         let failure = cx.l10n().hermes_sign_out_failed();
         let toasts = self.stores.toasts.downgrade();
-        cx.spawn(async move |_, cx: &mut AsyncApp| {
+        let hint = cx.l10n().hermes_legacy_session_token_hint();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if call.await.is_err() {
                 let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+            } else {
+                let _ = this.update(cx, |s, cx| s.signed_out(hint, cx));
             }
             let _ = admin.update(cx, |a, cx| a.refresh_connections(cx));
         })
@@ -1253,7 +1377,7 @@ impl HermesConnectionSheet {
             &l.hermes_profile_label(),
             choices,
             &self.profile,
-            self.held() || self.profiles.loading,
+            self.busy || self.profiles.loading,
             window,
             cx,
         );
@@ -1265,7 +1389,7 @@ impl HermesConnectionSheet {
                 l.hermes_refresh_profiles(),
             )
             .tooltip(l.hermes_refresh_profiles())
-            .disabled(self.held() || self.profiles.loading)
+            .disabled(self.busy || self.profiles.loading)
             .on_click(Rc::new(move |_, window, cx| {
                 cx.stop_propagation();
                 let _ = this.update(cx, |s, cx| s.load_profiles(window, cx));
@@ -1300,21 +1424,6 @@ fn put_in_use(now: HermesConnections, id: &str) -> Result<Option<String>, RpcErr
 /// The daemon refused the headers.
 fn is_header_refusal(e: &RpcError) -> bool {
     e.args.get("reason").map(String::as_str) == Some("accessHeader")
-}
-
-/// The daemon refused what was typed for the server the connection had when
-/// the form was filled.
-fn is_moved(e: &RpcError) -> bool {
-    e.args.get("reason").map(String::as_str) == Some("moved")
-}
-
-/// Why a Save was refused.
-fn save_error(e: &RpcError, l: &L10n) -> String {
-    match e.args.get("reason").map(String::as_str) {
-        Some("invalidUrl") => l.desktop_invalid_server_address(),
-        Some("keyRequired") => l.desktop_hermes_test_key_required(),
-        _ => words::connection_error(e, l),
-    }
 }
 
 /// What a profile list issue says under the profile row.
@@ -1396,14 +1505,14 @@ impl SheetBody for HermesConnectionSheet {
                 .when(self.existing.is_some(), |d| {
                     d.child(
                         Button::new("hermes-connection-delete", l.desktop_delete_ellipsis())
-                            .disabled(self.held())
+                            .disabled(self.busy)
                             .on_click(act(|s, w, cx| s.delete(w, cx))),
                     )
                 })
                 .when(self.existing.is_some() && !active, |d| {
                     d.child(
                         Button::new("hermes-connection-use", l.hermes_use_connection())
-                            .disabled(self.held() || self.dirty(cx))
+                            .disabled(self.busy || self.dirty(cx))
                             .on_click(act(|s, w, cx| s.use_it(w, cx))),
                     )
                 })
@@ -1442,7 +1551,6 @@ impl Render for HermesConnectionSheet {
         let this = cx.entity().downgrade();
         let saved = self.existing.clone();
         let active = self.is_active(cx);
-        let locked = self.locked();
         let title = saved
             .as_ref()
             .map(|c| c.name.clone())
@@ -1453,8 +1561,8 @@ impl Render for HermesConnectionSheet {
                 "hermes-connection-mode",
                 l.desktop_hermes_mode(),
                 vec![
-                    Segment::new(l.desktop_hermes_mode_api()).disabled(locked),
-                    Segment::new(l.hermes_desktop_gateway()).disabled(locked),
+                    Segment::new(l.desktop_hermes_mode_api()),
+                    Segment::new(l.hermes_desktop_gateway()),
                 ],
                 usize::from(self.desktop),
             )
@@ -1469,29 +1577,27 @@ impl Render for HermesConnectionSheet {
             derived
         };
         let mut details = vec![
-            forms::field_hinted_locked(
+            forms::field_hinted(
                 l.name(),
                 &self.name,
                 Some(name_hint.into()),
                 Some(l.hermes_connection_name_hint().into()),
                 None,
-                locked,
                 window,
                 cx,
             )
             .into_any_element(),
-            forms::field_locked(
+            forms::field(
                 l.hermes_server_url_title(),
                 &self.url,
                 None,
                 None,
-                locked,
                 window,
                 cx,
             )
             .into_any_element(),
         ];
-        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar_locked(
+        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
             &self.stores,
             {
                 let url_input = self.url.clone();
@@ -1503,7 +1609,6 @@ impl Render for HermesConnectionSheet {
                     });
                 })
             },
-            locked,
             window,
             cx,
         ) {
@@ -1524,9 +1629,9 @@ impl Render for HermesConnectionSheet {
                 "hermes-connection-auth",
                 l.desktop_hermes_sign_in_with(),
                 vec![
-                    Segment::new(l.desktop_hermes_auth_native()).disabled(locked),
-                    Segment::new(l.desktop_hermes_auth_token()).disabled(locked),
-                    Segment::new(l.hermes_auth_dashboard()).disabled(locked),
+                    Segment::new(l.desktop_hermes_auth_native()),
+                    Segment::new(l.desktop_hermes_auth_token()),
+                    Segment::new(l.hermes_auth_dashboard()),
                 ],
                 self.auth.index(),
             )
@@ -1544,7 +1649,7 @@ impl Render for HermesConnectionSheet {
             );
             match self.auth {
                 Auth::Token => auth.push(
-                    forms::field_locked(
+                    forms::field(
                         l.hermes_legacy_session_token(),
                         &self.token,
                         Some(
@@ -1555,7 +1660,6 @@ impl Render for HermesConnectionSheet {
                             .into(),
                         ),
                         None,
-                        locked,
                         window,
                         cx,
                     )
@@ -1571,7 +1675,7 @@ impl Render for HermesConnectionSheet {
                     let button = if signed_in && active {
                         let this = this.clone();
                         Button::new("hermes-connection-sign-out", l.desktop_sign_out_of_hermes())
-                            .disabled(self.held())
+                            .disabled(self.busy)
                             .on_click(Rc::new(move |_, w, cx| {
                                 let _ = this.update(cx, |s, cx| s.sign_out(w, cx));
                             }))
@@ -1618,24 +1722,22 @@ impl Render for HermesConnectionSheet {
             auth.push(self.profile_row(window, cx));
         } else {
             auth.push(
-                forms::field_locked(
+                forms::field(
                     l.hermes_api_key_title(),
                     &self.api_key,
                     None,
                     None,
-                    locked,
                     window,
                     cx,
                 )
                 .into_any_element(),
             );
             auth.push(
-                forms::field_locked(
+                forms::field(
                     l.hermes_memory_key_field_label(),
                     &self.memory_key,
                     Some(l.hermes_memory_key_description_here().into()),
                     None,
-                    locked,
                     window,
                     cx,
                 )
@@ -1652,7 +1754,7 @@ impl Render for HermesConnectionSheet {
                         .child(
                             Button::new("hermes-memory-key-clear", l.clear())
                                 .ghost()
-                                .disabled(self.held())
+                                .disabled(self.busy)
                                 .on_click(Rc::new(move |_, window, cx| {
                                     let _ = this.update(cx, |s, cx| s.clear_memory_key(window, cx));
                                 })),
@@ -1717,19 +1819,18 @@ impl Render for HermesConnectionSheet {
                     Some(l.desktop_custom_headers_help().into()),
                     Button::new("hermes-connection-add-header", l.desktop_add_header())
                         .icon(IconName::Plus)
-                        .disabled(self.held() || self.headers.len() >= MAX_HEADERS)
+                        .disabled(self.busy || self.headers.len() >= MAX_HEADERS)
                         .on_click(add_header),
                     cx,
                 )
                 .px_0(),
             )
-            .child(forms::header_rows_locked(
+            .child(forms::header_rows(
                 &self.headers,
                 l.desktop_header_name().into(),
                 l.desktop_header_value().into(),
                 l.desktop_remove_header().into(),
                 remove_header,
-                locked,
                 cx,
             ))
             .when_some(self.header_error.clone(), |d, e| {
@@ -1806,7 +1907,6 @@ impl Render for HermesConnectionSheet {
                             l.desktop_allow_unverified_certificate(),
                             self.self_signed,
                         )
-                        .disabled(locked)
                         .on_click(toggle),
                         cx,
                     )
@@ -1814,7 +1914,7 @@ impl Render for HermesConnectionSheet {
                     crate::views::settings::tailscale::server_routing_row(
                         "hermes-tailscale-routing",
                         &self.tailscale_routing,
-                        self.held(),
+                        self.busy,
                         {
                             let this = cx.entity().downgrade();
                             Rc::new(move |mode: String, window: &mut Window, cx: &mut App| {
@@ -2111,10 +2211,43 @@ mod tests {
         );
     }
 
-    /// A Save that keeps the typed token closes the editor: the emptied
-    /// field ("kept, not shown") is the saved state, not an edit.
+    /// Words typed while a Save is out stay in the editor, still to save:
+    /// the Save's answer neither closes it nor counts them as saved.
     #[gpui_kit::test]
-    fn a_saved_token_closes_the_editor(cx: &mut gpui_kit::TestAppContext) {
+    fn words_typed_during_a_save_stay_unsaved(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesConnectionsSave>(list("a", Some("b"), "nativePkce"));
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        let sheet = open_b(&stores, vcx, "nativePkce");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("Cold frame", w, cx));
+            s.save(w, cx);
+            s.name
+                .update(cx, |i, cx| i.set_value("Cold frame east", w, cx));
+        });
+        drop(held);
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::HermesConnectionsSave>();
+        assert_eq!(saves.len(), 1);
+        assert_eq!(saves[0]["name"], json!("Cold frame"));
+        vcx.update(|_, cx| {
+            assert!(
+                sheet::current::<HermesConnectionSheet>(cx).is_some_and(|b| b == sheet),
+                "the editor closed with words not saved"
+            );
+            assert!(
+                sheet.read(cx).dirty(cx),
+                "the words typed later count as saved"
+            );
+            assert!(sheet::has_unsaved(cx), "Quit would not ask about them");
+        });
+    }
+
+    /// A Save that keeps the typed token closes the editor: the emptied
+    /// field ("kept, not shown") is the saved state, not an edit. A token
+    /// typed while the Save was out stays, still to save.
+    #[gpui_kit::test]
+    fn a_saved_token_closes_the_editor_and_a_newer_one_stays(cx: &mut gpui_kit::TestAppContext) {
         let saved = || {
             let mut l = list("a", Some("b"), "legacyToken");
             l.connections[1].has_legacy_token = true;
@@ -2134,6 +2267,28 @@ mod tests {
                 sheet::current::<HermesConnectionSheet>(cx).is_none(),
                 "the editor stayed open over a saved token"
             )
+        });
+
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesConnectionsSave>(saved());
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        let sheet = open_b(&stores, vcx, "legacyToken");
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.token
+                .update(cx, |i, cx| i.set_value("demo-token-one", w, cx));
+            s.save(w, cx);
+            s.token
+                .update(cx, |i, cx| i.set_value("demo-token-two", w, cx));
+        });
+        drop(held);
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            assert!(
+                sheet::current::<HermesConnectionSheet>(cx).is_some_and(|b| b == sheet),
+                "the editor closed over a token not saved"
+            );
+            assert_eq!(forms::raw(&sheet.read(cx).token, cx), "demo-token-two");
+            assert!(sheet.read(cx).dirty(cx), "the newer token counts as saved");
         });
     }
 
@@ -2189,8 +2344,6 @@ mod tests {
                 assert!(s.error.is_some(), "the editor did not say why");
                 assert!(!s.busy);
             });
-            vcx.update(|_, cx| sheet::dismiss(cx));
-            vcx.run_until_parked();
         }
     }
 
@@ -2199,6 +2352,14 @@ mod tests {
         let mut l = list(active, saved, "dashboardCookie");
         l.connections[1].access_header_names = headers.iter().map(|h| h.to_string()).collect();
         l
+    }
+
+    fn header_names(sheet: &HermesConnectionSheet, cx: &App) -> Vec<String> {
+        sheet
+            .headers
+            .iter()
+            .map(|r| forms::raw(&r.name, cx))
+            .collect()
     }
 
     /// A saved header removed stops being sent: the Save names the headers
@@ -2251,6 +2412,138 @@ mod tests {
             .expect("the headers are sent");
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["name"], json!("X-Zone"));
+    }
+
+    /// Header rows added or renamed while a Save is out stay in the editor,
+    /// still to save; only rows that were sent take the saved state.
+    #[gpui_kit::test]
+    fn headers_edited_during_a_save_stay_unsaved(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesConnectionsSave>(with_headers(
+            "a",
+            Some("b"),
+            &["X-Gate", "X-Zone"],
+        ));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(with_headers("a", None, &["X-Gate"]), cx)
+        });
+        let s = stores.clone();
+        vcx.update(|window, cx| open(&s, Some("b".into()), window, cx));
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
+            .expect("the editor opens");
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.add_header(w, cx);
+            s.headers[1]
+                .name
+                .update(cx, |i, cx| i.set_value("X-Zone", w, cx));
+            s.headers[1]
+                .value
+                .update(cx, |i, cx| i.set_value("zone-1", w, cx));
+            s.save(w, cx);
+            // Meanwhile: the saved header renamed, and one more added.
+            s.headers[0]
+                .name
+                .update(cx, |i, cx| i.set_value("X-Gate-2", w, cx));
+            s.add_header(w, cx);
+            s.headers[2]
+                .name
+                .update(cx, |i, cx| i.set_value("X-New", w, cx));
+            s.headers[2]
+                .value
+                .update(cx, |i, cx| i.set_value("new-1", w, cx));
+        });
+        drop(held);
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            assert!(
+                sheet::current::<HermesConnectionSheet>(cx).is_some_and(|b| b == sheet),
+                "the editor closed over headers not saved"
+            );
+            let s = sheet.read(cx);
+            assert_eq!(header_names(s, cx), ["X-Gate-2", "X-Zone", "X-New"]);
+            assert_eq!(
+                forms::raw(&s.headers[1].value, cx),
+                "",
+                "the saved value shows"
+            );
+            assert_eq!(forms::raw(&s.headers[2].value, cx), "new-1");
+            assert!(s.dirty(cx), "the later headers count as saved");
+        });
+        on_sheet(vcx, &sheet, |s, w, cx| s.save(w, cx));
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::HermesConnectionsSave>();
+        assert_eq!(saves.len(), 2);
+        let sent = saves[1]["accessHeaders"]
+            .as_array()
+            .expect("the headers are sent");
+        assert_eq!(sent.len(), 3);
+        assert_eq!(
+            (&sent[0]["name"], &sent[0]["savedName"]),
+            (&json!("X-Gate-2"), &json!("X-Gate")),
+            "the renamed header keeps its saved value"
+        );
+        assert_eq!(sent[2]["value"], json!("new-1"));
+    }
+
+    /// A header renamed by a Save, then renamed again while that Save is
+    /// out, keeps its saved value: the next Save renames the header the
+    /// first one saved, and sends no value.
+    #[gpui_kit::test]
+    fn a_header_renamed_again_during_its_save_keeps_its_value(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesConnectionsSave>(with_headers(
+            "a",
+            Some("b"),
+            &["X-Gate-2"],
+        ));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(with_headers("a", None, &["X-Gate"]), cx)
+        });
+        let s = stores.clone();
+        vcx.update(|window, cx| open(&s, Some("b".into()), window, cx));
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
+            .expect("the editor opens");
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.headers[0]
+                .name
+                .update(cx, |i, cx| i.set_value("X-Gate-2", w, cx));
+            s.save(w, cx);
+            s.headers[0]
+                .name
+                .update(cx, |i, cx| i.set_value("X-Gate-3", w, cx));
+        });
+        drop(held);
+        vcx.run_until_parked();
+        on_sheet(vcx, &sheet, |s, w, cx| s.save(w, cx));
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::HermesConnectionsSave>();
+        assert_eq!(saves.len(), 2);
+        let first = saves[0]["accessHeaders"]
+            .as_array()
+            .expect("the rename is sent");
+        assert_eq!(
+            (&first[0]["name"], &first[0]["savedName"]),
+            (&json!("X-Gate-2"), &json!("X-Gate"))
+        );
+        let next = saves[1]["accessHeaders"]
+            .as_array()
+            .expect("the rename is sent");
+        assert_eq!(next.len(), 1);
+        assert_eq!(
+            (&next[0]["name"], &next[0]["savedName"]),
+            (&json!("X-Gate-3"), &json!("X-Gate-2")),
+            "the saved value is lost"
+        );
+        assert!(
+            next[0].get("value").is_none_or(|v| v.is_null()),
+            "an empty value is sent"
+        );
     }
 
     /// A profile picked while Refresh Profiles is out stays picked.
@@ -2442,6 +2735,54 @@ mod tests {
         }
     }
 
+    /// Clear, then a replacement typed and saved: the Save carried the
+    /// clear (the replacement is what it saved), so a later Save that
+    /// leaves the key alone keeps the replacement instead of clearing it.
+    #[gpui_kit::test]
+    fn a_saved_replacement_ends_the_clear(cx: &mut gpui_kit::TestAppContext) {
+        let api = |saved: Option<&str>| {
+            let mut l = list("a", saved, "nativePkce");
+            l.connections[1].mode = "responses".into();
+            l.connections[1].has_memory_key = true;
+            l
+        };
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesConnectionsSave>(api(Some("b")));
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_connections(api(None), cx));
+        let s = stores.clone();
+        vcx.update(|window, cx| open(&s, Some("b".into()), window, cx));
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
+            .expect("the editor opens");
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.clear_memory_key(w, cx);
+            s.memory_key
+                .update(cx, |i, cx| i.set_value("synthetic-memory-key", w, cx));
+            s.save(w, cx);
+        });
+        // A word typed while the Save is out keeps the editor open.
+        on_sheet(vcx, &sheet, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("Cold frame", w, cx))
+        });
+        drop(held);
+        vcx.run_until_parked();
+        vcx.update(|_, cx| assert!(sheet::current::<HermesConnectionSheet>(cx).is_some()));
+        on_sheet(vcx, &sheet, |s, w, cx| s.save(w, cx));
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::HermesConnectionsSave>();
+        assert_eq!(saves.len(), 2);
+        assert_eq!(saves[0]["memoryKey"], json!("synthetic-memory-key"));
+        assert!(
+            saves[1]["memoryKey"].is_null(),
+            "the second Save cleared the saved replacement: {}",
+            saves[1]["memoryKey"]
+        );
+    }
+
     /// "b" on the API with a memory key saved; `saved` names the connection
     /// a Save answers for.
     fn api_with_memory_key(saved: Option<&str>) -> HermesConnections {
@@ -2451,8 +2792,8 @@ mod tests {
         l
     }
 
-    /// A Gateway Save of the open sheet, kept open by its sign-in, answered
-    /// with "b" as a Gateway that still has its key.
+    /// A Gateway Save of the open sheet, kept open by a word typed while it
+    /// is out, answered with "b" as a Gateway that still has its key.
     fn gateway_save(
         daemon: &FakeDaemon,
         vcx: &mut VisualTestContext,
@@ -2461,9 +2802,12 @@ mod tests {
         let mut gateway = api_with_memory_key(Some("b"));
         gateway.connections[1].mode = "desktop".into();
         daemon.returns::<methods::HermesConnectionsSave>(gateway);
-        daemon.returns::<methods::HermesConnectionsActivate>(list("b", None, "nativePkce"));
-        daemon.on::<methods::HermesSignIn>(|_| Ok(json!({})));
-        on_sheet(vcx, sheet, |s, w, cx| s.sign_in(w, cx));
+        let held = daemon.hold::<methods::HermesConnectionsSave>();
+        on_sheet(vcx, sheet, |s, w, cx| s.save(w, cx));
+        on_sheet(vcx, sheet, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("Cold frame", w, cx))
+        });
+        drop(held);
         vcx.run_until_parked();
         vcx.update(|_, cx| assert!(sheet::current::<HermesConnectionSheet>(cx).is_some()));
     }

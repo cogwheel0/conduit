@@ -102,18 +102,6 @@ pub fn peer_picker_bar(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    peer_picker_bar_locked(stores, on_pick, false, window, cx)
-}
-
-/// [`peer_picker_bar`] that picks nothing while `locked`, as
-/// [`forms::field_locked`].
-pub fn peer_picker_bar_locked(
-    stores: &Stores,
-    on_pick: OnPick,
-    locked: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<AnyElement> {
     let l10n = cx.l10n().clone();
     let t = cx.conduit().clone();
     let snap = stores.tailscale.read(cx).snapshot.clone();
@@ -170,7 +158,6 @@ pub fn peer_picker_bar_locked(
         let on_pick = on_pick.clone();
         chips.push(
             Button::new(format!("ts-peer-chip-{idx}"), label)
-                .disabled(locked)
                 .on_click(Rc::new(move |_, window, cx| {
                     on_pick(url.clone(), window, cx);
                 }))

@@ -1,15 +1,29 @@
 part of 'hermes_providers.dart';
 
-extension HermesConnectionMerge on HermesConfigController {
-  /// Saves what [merge] makes of connection [connectionId] as it is saved when
-  /// the queue reaches this save: one queued before it is in what [merge] is
-  /// given, and none lands in between. What [merge] throws refuses the save.
-  Future<String> saveConnectionMerged(
+extension HermesConnectionSave on HermesConfigController {
+  _HermesConnectionTarget _existing(String id) =>
+      _HermesConnectionTarget.existing(id, active: _isActive(id));
+
+  /// Connection [connectionId] as the changes under way leave it. One of them
+  /// blanks the address for moments, which [savedConnectionConfig] can meet.
+  Future<HermesConfig> settledConnectionConfig(String connectionId) async {
+    while (true) {
+      final changes = _mutationQueue;
+      await changes;
+      final saved = await savedConnectionConfig(connectionId);
+      if (identical(changes, _mutationQueue)) return saved;
+    }
+  }
+
+  /// Saves the draft [draftOver] makes over connection [connectionId] as it is
+  /// saved when the queue reaches this save: none lands in between. What
+  /// [draftOver] throws refuses the save.
+  Future<String> saveConnectionOver(
     String connectionId,
-    HermesConnectionDraft Function(HermesConfig saved) merge,
+    HermesConnectionDraft Function(HermesConfig saved) draftOver,
   ) async {
     await _serializeMutation(() async {
-      final draft = merge(await savedConnectionConfig(connectionId));
+      final draft = draftOver(await savedConnectionConfig(connectionId));
       final config = draft.config;
       final url = config.baseUrl.trim();
       final origin = HermesConfigController.connectionOrigin(url);

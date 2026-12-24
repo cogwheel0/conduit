@@ -71,6 +71,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';
+
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -78,7 +79,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearHermesSessionThread, notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
-part 'hermes_connection_merge.dart';
+part 'hermes_connection_save.dart';
 part 'hermes_session_lists.dart';
 
 final class _HermesCredentialRollbackFailure implements Exception {
@@ -898,8 +899,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     return created!;
   }
 
-  _HermesConnectionTarget _existing(String id) =>
-      _HermesConnectionTarget.existing(id, active: id == state.connectionId);
+  bool _isActive(String id) => id == state.connectionId;
 
   Future<String> _commitConnection(
     _HermesConnectionTarget target, {

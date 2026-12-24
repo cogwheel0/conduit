@@ -8770,8 +8770,8 @@ pub struct DirectConnectionEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
     /// The connection as the window was given it when its form was filled.
-    /// What the edit holds alike was not changed, and stays as saved now:
-    /// another window may have changed it since. Null takes all of the edit.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filled_with: Option<DirectConnectionSummary>,
 }
@@ -10321,8 +10321,7 @@ pub struct HermesConnectionEdit {
     /// saved one, empty clears it (the daemon makes one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_key: Option<String>,
-    /// The connection as the window was given it when its form was filled,
-    /// as `DirectConnectionEdit.filledWith`.
+    /// As `DirectConnectionEdit.filledWith`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filled_with: Option<HermesConnectionDto>,
 }

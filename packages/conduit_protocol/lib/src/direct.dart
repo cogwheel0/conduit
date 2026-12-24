@@ -148,8 +148,8 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     String? privateKeyPassword,
 
     /// The connection as the window was given it when its form was filled.
-    /// What the edit holds alike was not changed, and stays as saved now:
-    /// another window may have changed it since. Null takes all of the edit.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
     DirectConnectionSummary? filledWith,
   }) = _DirectConnectionEdit;
 

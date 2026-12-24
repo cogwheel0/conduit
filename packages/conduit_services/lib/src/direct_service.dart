@@ -17,7 +17,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import 'filled_with.dart';
+import 'changed_elsewhere.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -245,10 +245,7 @@ final class DirectService {
             secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
           );
     } on DirectConnectionProfileConflictException {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'the connection changed elsewhere; reopen it',
-      );
+      throw connectionChangedElsewhere;
     } on FormatException catch (error) {
       // The core's validation: a missing name, a URL that is not http(s).
       throw RpcError(
@@ -512,8 +509,8 @@ final class DirectService {
     return adapter as DirectModelLifecycleAdapter;
   }
 
-  /// An account's connection is known by its settings, so one changed in
-  /// another window is not found again: with [filledWith], that is said.
+  /// An account's connection is known by its settings: one changed elsewhere
+  /// is not found, which is said to a window that showed it ([filledWith]).
   Future<DirectConnectionProfile?> _existing(
     String? id, {
     DirectConnectionSummary? filledWith,
@@ -526,7 +523,7 @@ final class DirectService {
     );
     final found = profiles.where((profile) => profile.id == id).firstOrNull;
     if (found == null) {
-      if (filledWith != null) throw connectionMovedElsewhere;
+      if (filledWith != null) throw connectionChangedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no connection $id',
@@ -563,7 +560,7 @@ final class DirectService {
     DirectConnectionProfile? previous,
   ) {
     if (previous == null) return _apply(edit, null);
-    edit = _unchangedAsSaved(edit, previous);
+    _refuseIfChanged(edit, previous);
     final applied = _apply(edit, previous);
     // Somewhere else, only what was typed again goes along: a header typed
     // again takes no saved key, and a key no saved header.
@@ -580,60 +577,17 @@ final class DirectService {
     );
   }
 
-  /// [edit] with what it holds as its window was filled taken from [saved].
-  static DirectConnectionEdit _unchangedAsSaved(
+  /// Refuses [edit] once what its form can edit is not as it was filled with.
+  static void _refuseIfChanged(
     DirectConnectionEdit edit,
     DirectConnectionProfile saved,
   ) {
+    DirectConnectionSummary editable(DirectConnectionSummary shown) => shown
+        .copyWith(hasApiKey: false, openWebUi: false, compatible: true);
     final filled = edit.filledWith;
-    if (filled == null) return edit;
-    refuseIfMoved(filled.baseUrl, saved.baseUrl);
-    // Moved here: what was set elsewhere was meant for the saved server.
-    if (DirectConnectionProfile.originOf(edit.baseUrl) != saved.origin) {
-      return edit;
+    if (filled != null && editable(filled) != editable(_summarize(saved))) {
+      throw connectionChangedElsewhere;
     }
-    final now = _summarize(saved);
-    return edit.copyWith(
-      name: unlessChanged(edit.name, filled.name, now.name),
-      kind: unlessChanged(edit.kind, filled.kind, now.kind),
-      apiMode: unlessChanged(edit.apiMode, filled.apiMode, now.apiMode),
-      apiVersion: unlessChanged(
-        edit.apiVersion,
-        filled.apiVersion,
-        now.apiVersion,
-      ),
-      apiKeyHeader: unlessChanged(
-        edit.apiKeyHeader,
-        filled.apiKeyHeader,
-        now.apiKeyHeader,
-      ),
-      modelIdPrefix: unlessChanged(
-        edit.modelIdPrefix,
-        filled.modelIdPrefix,
-        now.modelIdPrefix,
-      ),
-      enabled: unlessChanged(edit.enabled, filled.enabled, now.enabled),
-      customHeaders: headerValuesOver(
-        edit.customHeaders,
-        filled.customHeaderNames,
-      ),
-      manualModelIds: unlessChanged(
-        edit.manualModelIds,
-        filled.manualModelIds,
-        now.manualModelIds,
-      ),
-      allowSelfSignedCertificates: unlessChanged(
-        edit.allowSelfSignedCertificates,
-        filled.allowSelfSignedCertificates,
-        now.allowSelfSignedCertificates,
-      ),
-      tailscaleRouting: unlessChanged(
-        edit.tailscaleRouting,
-        filled.tailscaleRouting,
-        now.tailscaleRouting,
-      ),
-      tags: unlessChanged(edit.tags, filled.tags, now.tags),
-    );
   }
 
   static DirectConnectionProfile _apply(

@@ -20510,8 +20510,8 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var privateKeyLabel: String?
   public var privateKeyPassword: String?
   /// The connection as the window was given it when its form was filled.
-  /// What the edit holds alike was not changed, and stays as saved now:
-  /// another window may have changed it since. Null takes all of the edit.
+  /// The edit is refused (`resource.conflict`) once anything the form can
+  /// edit is saved otherwise by now. Null asks nothing.
   public var filledWith: DirectConnectionSummary?
 
   public init(
@@ -24201,8 +24201,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
   /// An API server's memory key (`X-Hermes-Session-Key`): null keeps the
   /// saved one, empty clears it (the daemon makes one).
   public var memoryKey: String?
-  /// The connection as the window was given it when its form was filled,
-  /// as `DirectConnectionEdit.filledWith`.
+  /// As `DirectConnectionEdit.filledWith`.
   public var filledWith: HermesConnectionDto?
 
   public init(

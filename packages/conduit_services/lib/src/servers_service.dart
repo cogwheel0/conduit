@@ -29,7 +29,6 @@ import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
 import 'event_bus.dart';
-import 'filled_with.dart';
 import 'settled.dart';
 import 'tailscale_refusal_error.dart';
 import 'voice_service.dart';
@@ -470,29 +469,41 @@ final class ServersService {
     ServerAddressForm filled,
     OpenWebUiEndpoint saved,
   ) {
+    Set<String> names(Iterable<String> all) => {
+      for (final name in all) name.trim().toLowerCase(),
+    };
+    final before = names(filled.headers.map((h) => h.name));
+    final now = names(form.headers.map((h) => h.name));
+    final stored = names(saved.customHeaders.keys);
     return form.copyWith(
-      url: unlessChanged(form.url, filled.url, saved.url),
-      label: unlessChanged(form.label, filled.label, saved.label ?? ''),
-      allowSelfSignedCertificates: unlessChanged(
+      url: _kept(form.url, filled.url, saved.url),
+      label: _kept(form.label, filled.label, saved.label ?? ''),
+      allowSelfSignedCertificates: _kept(
         form.allowSelfSignedCertificates,
         filled.allowSelfSignedCertificates,
         saved.allowSelfSignedCertificates,
       ),
-      tailscaleRouting: unlessChanged(
+      tailscaleRouting: _kept(
         form.tailscaleRouting,
         filled.tailscaleRouting,
         saved.tailscaleRouting.storageValue,
       ),
-      headers: headersOver(
-        form.headers,
-        filled: filled.headers.map((header) => header.name),
-        saved: saved.customHeaders.keys,
-        name: (header) => header.name,
-        from: (header) => header.value == null ? header.name : null,
-        keep: (name) => ServerAddressHeader(name: name),
-      ),
+      headers: [
+        // Without one removed elsewhere, and with those added there.
+        for (final header in form.headers)
+          if (header.value != null ||
+              !before.contains(header.name.trim().toLowerCase()) ||
+              stored.contains(header.name.trim().toLowerCase()))
+            header,
+        for (final name in saved.customHeaders.keys)
+          if (!before.contains(name.toLowerCase()) &&
+              !now.contains(name.toLowerCase()))
+            ServerAddressHeader(name: name),
+      ],
     );
   }
+
+  static T _kept<T>(T now, T before, T stored) => now == before ? stored : now;
 
   static bool _isSavedOrigin(OpenWebUiEndpoint saved, String? url) =>
       url != null &&
