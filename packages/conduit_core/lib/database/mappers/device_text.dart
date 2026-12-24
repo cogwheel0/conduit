@@ -16,7 +16,8 @@ const Set<String> _fileTextKeys = {
   _hermesDocumentTextKey,
 };
 
-/// Where a file's text was read on this device.
+/// Where a file's text was read on this device. Only the Hermes key needs one
+/// of these beside it: another service could use its name too.
 const Set<String> _deviceSources = {'direct_local', 'hermes_local'};
 
 /// [json], anything sent to an Open WebUI server, without the text this device
@@ -43,7 +44,7 @@ Object? withoutDeviceText(Object? json) {
     if (key == 'files' && kept is List && kept.any(_holdsText)) {
       kept = [
         for (final file in kept)
-          _holdsText(file) ? _withoutKeys(file as Map, _fileTextKeys) : file,
+          _holdsText(file) ? _withoutKeys(file as Map, _textKeysOf(file)) : file,
       ];
     } else if (key == 'metadata' &&
         kept is Map &&
@@ -58,9 +59,12 @@ Object? withoutDeviceText(Object? json) {
 }
 
 bool _holdsText(Object? file) =>
-    file is Map &&
-    _deviceSources.contains(file['source']) &&
-    _fileTextKeys.any(file.containsKey);
+    file is Map && _textKeysOf(file).any(file.containsKey);
+
+Set<String> _textKeysOf(Map<dynamic, dynamic> file) =>
+    _deviceSources.contains(file['source'])
+    ? _fileTextKeys
+    : const {kDirectDocumentTextKey};
 
 Map<String, dynamic> _withoutKeys(Map<dynamic, dynamic> map, Set<String> keys) =>
     {
@@ -141,7 +145,7 @@ Map<String, dynamic> _withTextOf(
 }
 
 Object? _withText(Object? file, List<dynamic> known) {
-  if (file is! Map) return file;
+  if (file is! Map || (file['id'] ?? file['url']) == null) return file;
   for (final other in known) {
     if (other is! Map ||
         other['source'] != file['source'] ||

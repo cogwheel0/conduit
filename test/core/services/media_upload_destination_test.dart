@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -76,6 +77,7 @@ void main() {
       'Gem': ['mica'],
     },
   ).single;
+  final hermes = hermesSyntheticModel();
   const plain = Model(id: 'server-model', name: 'Server model');
 
   setUp(() {
@@ -222,11 +224,15 @@ void main() {
   }
 
   // While its files were staged or handed on, by the user or as the new chat
-  // took its default. Of the two models, the one that keeps the file here.
-  for (final (name, before, while_, after) in <(String, Model Function(), Model? Function(), Model? Function())>[
-    ('handed on', () => onDevice, () => null, () => plain),
-    ('staged', () => onDevice, () => plain, () => null),
-    ('staged, now for this device', () => plain, () => onDevice, () => null),
+  // took its default. Of the two models, the one that keeps the file here; of
+  // two that do, the later, as Hermes and a Direct model take none of the
+  // other's.
+  for (final (name, before, while_, after, kept) in <(String, Model Function(), Model? Function(), Model? Function(), String)>[
+    ('handed on', () => onDevice, () => null, () => plain, 'direct-local:'),
+    ('staged', () => onDevice, () => plain, () => null, 'direct-local:'),
+    ('staged, now for this device', () => plain, () => onDevice, () => null, 'direct-local:'),
+    ('staged, from Hermes to a Direct model', () => hermes, () => onDevice, () => null, 'direct-local:'),
+    ('staged, from a Direct model to Hermes', () => onDevice, () => hermes, () => null, 'hermes-local:'),
   ]) {
     test('a shared file is not uploaded when the model changed while it was '
         '$name', () async {
@@ -265,7 +271,7 @@ void main() {
 
       expect(result, SharedPayloadProcessResult.processed);
       expect(uploaded, isEmpty);
-      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+      expect(ids(container)['tides.txt'], startsWith(kept));
     });
   }
 

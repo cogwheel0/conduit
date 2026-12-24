@@ -527,9 +527,11 @@ final class ShareImport {
         // The model can change while the files are staged, by the user or as
         // the new chat takes its default. Of the two, the one that keeps the
         // files on this device: neither choice uploads what the other would
-        // not. Handed on, as it can change again before each file's turn.
+        // not. If both do, the later, which the files are for. Handed on, as
+        // it can change again before each file's turn.
         final modelNow = ref.read(selectedModelProvider);
-        final selectedModel = _keepsFilesHere(modelAtStart)
+        final selectedModel =
+            _keepsFilesHere(modelAtStart) && !_keepsFilesHere(modelNow)
             ? modelAtStart
             : modelNow;
         final attachedFor = (

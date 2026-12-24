@@ -701,8 +701,9 @@ LIMIT ?
   }
 
   /// The messages of [rows], a server's copy of a chat. In a clone or fork
-  /// each has the text of its documents from the chat it was made of, when
-  /// that is here.
+  /// each that is not stored here yet has the text of its documents from the
+  /// chat it was made of, when that is here. A stored one may have none on
+  /// purpose, or its own.
   Future<List<MessageRowData>> withTextOfOrigin(ChatRows rows) async {
     final origin = rows.chat.rawExtra[kCloneOfKey];
     if (origin is! String || origin == rows.chat.id) return rows.messages;
@@ -710,6 +711,9 @@ LIMIT ?
       for (final row in await getForChat(origin)) row.id: row.payload,
     };
     if (known.isEmpty) return rows.messages;
+    for (final row in await getForChat(rows.chat.id)) {
+      known.remove(row.id);
+    }
     return [
       for (final message in rows.messages)
         MessageRowData(

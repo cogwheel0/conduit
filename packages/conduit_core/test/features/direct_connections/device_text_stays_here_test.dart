@@ -26,7 +26,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -324,6 +324,12 @@ void main() {
           'messages': [payload(withText: true)],
           'files': [
             {'source': 'hermes_local', 'hermes_extracted_text': _text},
+            {'name': 'tides.txt', 'direct_extracted_text': _text},
+            {
+              'source': 'elsewhere',
+              'direct_extracted_text': _text,
+              'hermes_extracted_text': 'kept',
+            },
           ],
         })! as Map,
       ).deepEquals({
@@ -333,12 +339,14 @@ void main() {
         'messages': [payload(withText: false)],
         'files': [
           {'source': 'hermes_local'},
+          {'name': 'tides.txt'},
+          {'source': 'elsewhere', 'hermes_extracted_text': 'kept'},
         ],
       });
       final others = {
         'params': {'direct_extracted_text': 'kept'},
         'files': [
-          {'source': 'elsewhere', 'direct_extracted_text': 'kept'},
+          {'source': 'elsewhere', 'hermes_extracted_text': 'kept'},
         ],
         'history': {
           'messages': {
@@ -379,6 +387,24 @@ void main() {
       check(textOf({..._entry(text: null), 'url': 'direct-local:other'}))
           .isNull();
       check(textOf(_entry(text: 'Low tide.'))).equals('Low tide.');
+
+      // Nothing says which file these are.
+      check(
+        withStoredDeviceText(
+          {
+            'files': [
+              {'name': 'other.txt'},
+            ],
+          },
+          jsonEncode({
+            'files': [
+              {'name': 'tides.txt', 'direct_extracted_text': _text},
+            ],
+          }),
+        )['files'],
+      ).isA<List>().deepEquals([
+        {'name': 'other.txt'},
+      ]);
     });
   });
 
@@ -569,21 +595,18 @@ void main() {
     final container = _Device(server, open: chat).container;
     container.listen(chatMessagesProvider, (_, _) {});
     container.read(chatMessagesProvider.notifier).setMessages(shown);
+    final copy = chat.copyWith(
+      messages: [
+        shown.first.copyWith(
+          files: const [
+            {'source': 'hermes_local', 'id': 'h1'},
+          ],
+        ),
+        shown.last.copyWith(content: 'Noted, elsewhere.', metadata: null),
+      ],
+    );
 
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          chat.copyWith(
-            messages: [
-              shown.first.copyWith(
-                files: const [
-                  {'source': 'hermes_local', 'id': 'h1'},
-                ],
-              ),
-              shown.last.copyWith(content: 'Noted, elsewhere.', metadata: null),
-            ],
-          ),
-        );
+    container.read(activeConversationProvider.notifier).set(copy);
     await pumpEventQueue();
 
     final now = container.read(chatMessagesProvider);
@@ -592,6 +615,21 @@ void main() {
     check(now.last.metadata!['openrouterFileAnnotationsV1'])
         .isA<Map>()
         .deepEquals({'content': _text});
+
+    // Another chat, whose messages have the same ids, gets none of it.
+    container
+        .read(activeConversationProvider.notifier)
+        .set(copy.copyWith(id: 'chat-2'));
+    await pumpEventQueue();
+
+    final other = container.read(chatMessagesProvider);
+    check(other.last.content).equals('Noted, elsewhere.');
+    check(other.first.files!.single).deepEquals({
+      'source': 'hermes_local',
+      'id': 'h1',
+    });
+    check(other.last.metadata ?? const {})
+        .not((it) => it.containsKey('openrouterFileAnnotationsV1'));
   });
 
   // The save keeps no reading of a PDF; the next question was refused for it.
@@ -728,5 +766,65 @@ void main() {
     await device.engine.pullChatNow('chat-2');
 
     check(await device.stored('chat-2')).contains(_text);
+  });
+
+  // Regenerate gives an answer a new reading of its PDF, or none, under the
+  // same id. The chat it was made of still has the old one.
+  test('a branch\'s own reading of a PDF, or none, stays over a pull',
+      () async {
+    final device = _Device(server);
+    Map<String, dynamic> answer(String id, [String? reading]) => {
+      ..._message(id, 'assistant', 'Noted.'),
+      'metadata': {
+        'modelName': 'One',
+        if (reading != null) 'openrouterFileAnnotationsV1': {'content': reading},
+      },
+    };
+    void onServerAt(int at) => server.seedChat(
+      id: 'chat-2',
+      blob: {
+        ..._blob([answer('a0'), answer('a1')]),
+        'title': 'Tides at $at',
+        'originalChatId': 'chat-1',
+      },
+      createdAt: 6000,
+      updatedAt: at,
+    );
+    server.seedChat(
+      id: 'chat-1',
+      blob: _blob([answer('a0', 'old'), answer('a1', 'old')]),
+      createdAt: 6000,
+      updatedAt: 6000,
+    );
+    await device.engine.pullChatNow('chat-1');
+    onServerAt(7000);
+    await device.engine.pullChatNow('chat-2');
+
+    Future<Map<String, Object?>> readings() async => {
+      for (final row in await device.db.messagesDao.getForChat('chat-2'))
+        row.id: ((jsonDecode(row.payload) as Map)['metadata']
+            as Map)['openrouterFileAnnotationsV1'],
+    };
+    check(await readings()).deepEquals({
+      'a0': {'content': 'old'},
+      'a1': {'content': 'old'},
+    });
+    for (final (id, reading) in [('a0', 'new'), ('a1', null)]) {
+      await (device.db.update(device.db.messages)
+            ..where((t) => t.chatId.equals('chat-2') & t.id.equals(id)))
+          .write(
+            MessagesCompanion(payload: Value(jsonEncode(answer(id, reading)))),
+          );
+    }
+
+    onServerAt(8000);
+    await device.engine.pullChatNow('chat-2');
+
+    check((await device.db.chatsDao.getChat('chat-2'))!.title)
+        .equals('Tides at 8000');
+    check(await readings()).deepEquals({
+      'a0': {'content': 'new'},
+      'a1': null,
+    });
   });
 }
