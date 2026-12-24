@@ -2320,6 +2320,7 @@ class OptimizedStorageService {
                 when browserSessionReplacement == null)
               (accountId: targetConfig.id, session: session),
           ];
+          await _forgetClearedPastedTokenUnlocked(targetConfig.id);
           return true;
         } on _StagedAuthAttemptSuperseded catch (commitError) {
           if (persistenceStarted) {
@@ -2698,6 +2699,7 @@ class OptimizedStorageService {
             rethrow;
           }
           dropped = _droppedBrowserSessions(vaultUndo);
+          await _forgetClearedPastedTokenUnlocked(candidate.id);
           return true;
         } on _StagedAuthAttemptSuperseded catch (commitError) {
           if (persistenceStarted) {
@@ -3508,7 +3510,7 @@ class OptimizedStorageService {
       );
 
   /// Records that [accountId] is [userId]'s account, once a sign-in to it
-  /// has been proved; its pasted-token fact goes with it ([_AccountFacts]).
+  /// has been proved ([_AccountFacts]).
   Future<void> bindAccountUser(String accountId, String userId) =>
       _bindAccountUser(accountId, userId);
 
@@ -4293,6 +4295,7 @@ class OptimizedStorageService {
           final merged = target.copyWith(
             isActive: true,
             userId: target.userId ?? source.userId,
+            lastSignedInWithPastedToken: source.lastSignedInWithPastedToken,
             capturedHeaders: {
               ...target.capturedHeaders,
               ...source.capturedHeaders,

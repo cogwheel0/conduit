@@ -6438,9 +6438,10 @@ pub struct QueuedCompletionDto {
     /// `errorType` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Why it stopped retrying, when the apps have their own words for that,
-    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
-    /// does not know reads as a failure without one. Absent otherwise.
+    /// Why it stopped retrying, or why its last try failed while it waits for
+    /// the next, when the apps have their own words for that, as
+    /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
+    /// not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry

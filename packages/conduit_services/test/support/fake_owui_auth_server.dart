@@ -52,11 +52,14 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdSessionCheck;
 
   /// While set, a read of the user's settings
-  /// (`GET /api/v1/users/user/settings`) waits for it, once [settingsToPass]
-  /// more reads have gone through; [settingsAsked] completes as one reaches
-  /// it.
+  /// (`GET /api/v1/users/user/settings`) waits for it, but for those
+  /// [settingsPass] lets through; [settingsAsked] completes as one reaches it.
   Completer<void>? holdSettings;
-  int settingsToPass = 0;
+  bool Function()? settingsPass;
+
+  /// Whether that read is refused with a 500 now, as [settingsBroken] refuses
+  /// every one.
+  bool Function()? settingsRefused;
 
   /// Whether that read is refused with a 500.
   bool settingsBroken = false;
@@ -69,6 +72,9 @@ final class FakeOwuiAuthServer {
   /// completes as one reaches it.
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
+
+  /// While set, a read of `/api/config` waits for it.
+  Completer<void>? holdConfig;
 
   /// While set, a read of the user's permissions waits for it;
   /// [permissionsAsked] completes as one reaches it.
@@ -236,6 +242,8 @@ final class FakeOwuiAuthServer {
     if (settings != null && !settings.isCompleted) settings.complete();
     final models = holdModels;
     if (models != null && !models.isCompleted) models.complete();
+    final config = holdConfig;
+    if (config != null && !config.isCompleted) config.complete();
     final permissionsHold = holdPermissions;
     if (permissionsHold != null && !permissionsHold.isCompleted) {
       permissionsHold.complete();
@@ -340,6 +348,7 @@ final class FakeOwuiAuthServer {
       return json(<String, dynamic>{'version': version});
     }
     if (path == '/api/config') {
+      await holdConfig?.future;
       return json(<String, dynamic>{
         'status': true,
         'name': 'Open WebUI',
@@ -573,11 +582,11 @@ final class FakeOwuiAuthServer {
       });
     }
     if (path == '/api/v1/users/user/settings' && request.method == 'GET') {
-      if (settingsBroken) return json(<String, dynamic>{}, 500);
+      if (settingsBroken || (settingsRefused?.call() ?? false)) {
+        return json(<String, dynamic>{}, 500);
+      }
       if (holdSettings case final hold?) {
-        if (settingsToPass > 0) {
-          settingsToPass--;
-        } else {
+        if (!(settingsPass?.call() ?? false)) {
           if (!settingsAsked.isCompleted) settingsAsked.complete();
           await hold.future;
         }
