@@ -77,8 +77,9 @@ class ReconcileResult {
   /// Candidates confirmed gone (404/401) and hard-deleted this run.
   final int purged;
 
-  /// Candidates that still existed (pagination gap) or whose probe threw
-  /// (transient) — left untouched this run.
+  /// Candidates that still existed (pagination gap), whose probe threw
+  /// (transient), or that hold a message of the user's the server never got —
+  /// left untouched this run.
   final int skipped;
 
   /// A sampled safety-valve probe or the session-liveness guard stopped the
@@ -299,6 +300,13 @@ class DeletionReconcile {
         }
         if (!gone) {
           // Still exists: it was merely absent from pagination (a race/gap).
+          skipped++;
+          return;
+        }
+        // Words of the user's that the server never got are nowhere else. The
+        // chat stays until they are deleted here, or it is.
+        final messages = await _db.messagesDao.getForChat(id);
+        if (messages.any((m) => m.dirty && m.role == 'user')) {
           skipped++;
           return;
         }

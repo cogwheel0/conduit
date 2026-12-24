@@ -141,6 +141,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.changeRefused = false,
     this.answerIds = const <String>{},
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
@@ -159,6 +160,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.changeRefused = false,
     this.answerIds = const <String>{},
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
@@ -200,6 +202,10 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
   @override
   final bool parentGone;
 
+  /// The server refused the change of the chat that goes first, which only a
+  /// Retry sends again.
+  final bool changeRefused;
+
   /// Every answer the request asks for: [assistantMessageId] and, for a
   /// comparison, each column's. Read from the op [seq] names, so it needs no
   /// place in [==].
@@ -207,9 +213,10 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
-  /// Shown as failed: failed itself, or held up behind a request refused
-  /// for its gone parent, which is not sent again (only Remove is offered).
-  bool get showsFailed => isFailed || parentGone;
+  /// Shown as failed: failed itself, held up behind a request refused for its
+  /// gone parent, which is not sent again (only Remove is offered), or behind
+  /// a refused change of the chat ([changeRefused]).
+  bool get showsFailed => isFailed || parentGone || changeRefused;
 
   bool _isCurrent(dynamic ref) {
     final ownership = _ownership;
@@ -238,7 +245,8 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
           frozenReasoningEffort == other.frozenReasoningEffort &&
           frozenPickedReasoningEffort == other.frozenPickedReasoningEffort &&
           blockedBySeq == other.blockedBySeq &&
-          parentGone == other.parentGone;
+          parentGone == other.parentGone &&
+          changeRefused == other.changeRefused;
 
   @override
   int get hashCode => Object.hash(
@@ -256,6 +264,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     frozenPickedReasoningEffort,
     blockedBySeq,
     parentGone,
+    changeRefused,
   );
 }
 
@@ -372,6 +381,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
         frozenReasoningEffort: shown.frozenReasoningEffort,
         frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
         parentGone: shown.parentGone,
+        changeRefused: shown.changeRefused,
         answerIds: requestCompletionAnswerIds(op.payload),
       );
     }
@@ -431,6 +441,9 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
     assistantMessageId: id,
     phase: phase,
     parentGone: parentGone,
+    changeRefused:
+        blockedBy?.status == OutboxStatus.failed &&
+        blockedBy?.kind != OutboxKind.requestCompletion.name,
     isOffline: lastError == 'offline' || !isOnline,
     lastError: lastError,
     frozenReasoningEffort: frozen?.chat ?? frozen?.picked,
@@ -574,6 +587,7 @@ final class QueuedCompletionDisplay implements QueuedCompletionShown {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.parentGone = false,
+    this.changeRefused = false,
   });
 
   final String assistantMessageId;
@@ -596,11 +610,15 @@ final class QueuedCompletionDisplay implements QueuedCompletionShown {
   @override
   final bool parentGone;
 
+  /// As [QueuedCompletionInfo.changeRefused].
+  final bool changeRefused;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
-  /// Shown as failed: failed itself, or held up behind a request refused
-  /// for its gone parent, which is not sent again (only Remove is offered).
-  bool get showsFailed => isFailed || parentGone;
+  /// Shown as failed: failed itself, held up behind a request refused for its
+  /// gone parent, which is not sent again (only Remove is offered), or behind
+  /// a refused change of the chat ([changeRefused]).
+  bool get showsFailed => isFailed || parentGone || changeRefused;
 }
 
 /// A chat session scope's own queued-completion state and actions, so they
