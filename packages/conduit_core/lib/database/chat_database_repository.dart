@@ -747,30 +747,7 @@ class ChatDatabaseRepository {
     required String recordedChatId,
   }) async {
     final database = location.database;
-    return database.transaction(
-      () => _resolveCommittedChatRemapTarget(
-        database,
-        recordedChatId: recordedChatId,
-      ),
-    );
-  }
-
-  Future<String?> _resolveCommittedChatRemapTarget(
-    AppDatabase database, {
-    required String recordedChatId,
-  }) async {
-    final source = await database.chatsDao.getChat(recordedChatId);
-    if (source != null) return null;
-
-    final target = await database.syncMetaDao.getChatRemapTarget(
-      recordedChatId,
-    );
-    if (target == null || target.isEmpty || target == recordedChatId) {
-      return null;
-    }
-
-    final destination = await database.chatsDao.getChat(target);
-    return destination == null || destination.deleted ? null : target;
+    return committedChatRemapTarget(database, recordedChatId);
   }
 
   ChatDatabaseLocation? _locationForOrNull(ChatStorageKind storage) {
@@ -781,6 +758,41 @@ class ChatDatabaseRepository {
     };
   }
 }
+
+/// The id [recordedChatId] has moved to in [database]: a live chat's, under
+/// which its creation was committed. Null when it has not moved.
+Future<String?> committedChatRemapTarget(
+  AppDatabase database,
+  String recordedChatId,
+) => database.transaction(() async {
+  final source = await database.chatsDao.getChat(recordedChatId);
+  if (source != null) return null;
+
+  final target = await database.syncMetaDao.getChatRemapTarget(recordedChatId);
+  if (target == null || target.isEmpty || target == recordedChatId) {
+    return null;
+  }
+
+  final destination = await database.chatsDao.getChat(target);
+  return destination == null || destination.deleted ? null : target;
+});
+
+/// The id live chat [chatId] is stored under in [database] now: its own, or
+/// the one it moved to. Null for one that is not stored, or [deleted] as far
+/// as the store still tells. Read in one transaction, so a move committed
+/// meanwhile hides the chat from neither read.
+Future<({String? id, bool deleted})> storedChatIdNow(
+  AppDatabase database,
+  String chatId,
+) => database.transaction(() async {
+  final row = await database.chatsDao.getChat(chatId);
+  if (row != null) {
+    return (id: row.deleted ? null : chatId, deleted: row.deleted);
+  }
+  final id = await committedChatRemapTarget(database, chatId);
+  final moved = await database.syncMetaDao.getChatRemapTarget(chatId) != null;
+  return (id: id, deleted: id == null && moved);
+});
 
 List<LocatedChatListEntry> _locatedList(
   ChatStorageKind storage,

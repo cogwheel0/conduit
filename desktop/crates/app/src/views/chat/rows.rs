@@ -998,6 +998,9 @@ impl AssistantRow {
             return;
         }
         self.reconcile_hover(&item, cx);
+        if super::embed::switched_version(&self.item, &item) {
+            self.embeds.clear();
+        }
         if self.item.streaming && !item.streaming {
             // Just finished: draw again when the wait for its suggestions
             // is over, if they have not come by then.
@@ -1910,12 +1913,9 @@ impl AssistantRow {
         }
 
         let mut parts: Vec<(bool, AnyElement)> = vec![];
-        let mut ordinals: HashMap<MessageBlockKind, usize> = HashMap::new();
         self.selection_now = None;
-        for (i, block) in item.blocks.iter().enumerate() {
-            let ordinal = ordinals.entry(block.kind).or_default();
-            let n = *ordinal;
-            *ordinal += 1;
+        let numbers = super::blocks::block_numbers(&item.blocks);
+        for (block, (i, n)) in item.blocks.iter().zip(numbers) {
             if let Some(el) = self.render_block(i, n, block, window, cx) {
                 parts.push((is_activity(block.kind), el));
             }
@@ -2358,7 +2358,7 @@ impl AssistantRow {
         let state = crate::stores::chat::QueuedState::of(queued);
         let (title, message) = queued_words(state, &l10n);
         let glyph = match state {
-            crate::stores::chat::QueuedState::Failed
+            crate::stores::chat::QueuedState::Failed { .. }
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
             _ if queued.offline => IconName::CloudOff,
             _ => IconName::Clock,
@@ -3714,12 +3714,9 @@ pub fn queued_words(
     l10n: &crate::l10n::L10n,
 ) -> (String, String) {
     use crate::stores::chat::QueuedState as Q;
-    use crate::views::words::queued_always as always_words;
+    use crate::views::words::{queued_always as always_words, queued_failed};
     match state {
-        Q::Failed => (
-            l10n.chat_queued_failed_title(),
-            l10n.desktop_queued_failed_message(),
-        ),
+        Q::Failed { settings_unread } => queued_failed(settings_unread, l10n),
         // Its message names Retry, which is not offered: the title alone.
         Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
         Q::Offline => (
@@ -3730,10 +3727,7 @@ pub fn queued_words(
             l10n.chat_queued_pending_title(),
             l10n.chat_queued_pending_message(),
         ),
-        Q::Always {
-            offline,
-            not_in_build,
-        } => always_words(offline, not_in_build, l10n),
+        Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
 
@@ -3746,9 +3740,8 @@ pub fn queued_announcement(
     use conduit_components::announce::Priority;
     let (title, message) = queued_words(state, l10n);
     let priority = match state {
-        crate::stores::chat::QueuedState::Failed | crate::stores::chat::QueuedState::ParentGone => {
-            Priority::High
-        }
+        crate::stores::chat::QueuedState::Failed { .. }
+        | crate::stores::chat::QueuedState::ParentGone => Priority::High,
         _ => Priority::Medium,
     };
     (queued_said(&title, &message), priority)
@@ -3895,8 +3888,11 @@ mod activity_tests {
             queued_announcement(Q::ParentGone, &l10n).0,
             format!("{title}.")
         );
+        let failed = Q::Failed {
+            settings_unread: false,
+        };
         assert_eq!(
-            queued_actions(Q::Failed, true),
+            queued_actions(failed, true),
             vec![
                 QueuedAction::Retry,
                 QueuedAction::RetryWithout,

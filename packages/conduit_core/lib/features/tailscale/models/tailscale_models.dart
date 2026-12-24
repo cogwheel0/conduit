@@ -247,6 +247,8 @@ final class TailscaleStatus {
     this.proxyPort = 0,
     this.proxyUsername,
     this.proxyPassword,
+    this.proxyTailnetUsername,
+    this.subnetRoutes = const <String>[],
     this.peers = const <TailscalePeer>[],
     this.errorMessage,
     this.nativeAvailable = true,
@@ -265,6 +267,8 @@ final class TailscaleStatus {
       proxyPort = 0,
       proxyUsername = null,
       proxyPassword = null,
+      proxyTailnetUsername = null,
+      subnetRoutes = const <String>[],
       peers = const <TailscalePeer>[],
       errorMessage = null,
       nativeAvailable = false;
@@ -281,6 +285,13 @@ final class TailscaleStatus {
   final int proxyPort;
   final String? proxyUsername;
   final String? proxyPassword;
+
+  /// With [proxyPassword], the credentials of a request the proxy reaches
+  /// over the tailnet or not at all.
+  final String? proxyTailnetUsername;
+
+  /// The addresses beyond the devices' own that the tailnet reaches.
+  final List<String> subnetRoutes;
   final List<TailscalePeer> peers;
   final String? errorMessage;
   final bool nativeAvailable;
@@ -292,7 +303,8 @@ final class TailscaleStatus {
       isConnected &&
       proxyPort > 0 &&
       (proxyUsername?.isNotEmpty ?? false) &&
-      (proxyPassword?.isNotEmpty ?? false);
+      (proxyPassword?.isNotEmpty ?? false) &&
+      (proxyTailnetUsername?.isNotEmpty ?? false);
 
   List<TailscalePeer> get onlinePeers =>
       peers.where((peer) => peer.online).toList(growable: false);
@@ -320,6 +332,8 @@ final class TailscaleStatus {
           : 0,
       proxyUsername: _nonEmpty(json['proxyUsername']),
       proxyPassword: _nonEmpty(json['proxyPassword']),
+      proxyTailnetUsername: _nonEmpty(json['proxyTailnetUsername']),
+      subnetRoutes: _stringList(json['subnetRoutes']),
       peers: List.unmodifiable(peers),
       errorMessage: _nonEmpty(json['errorMessage']),
       nativeAvailable: true,
@@ -367,6 +381,10 @@ final class TailscaleStatus {
           clearProxyCredentials ? null : proxyUsername ?? this.proxyUsername,
       proxyPassword:
           clearProxyCredentials ? null : proxyPassword ?? this.proxyPassword,
+      proxyTailnetUsername: clearProxyCredentials
+          ? null
+          : proxyTailnetUsername,
+      subnetRoutes: subnetRoutes,
       peers: peers ?? this.peers,
       errorMessage:
           clearErrorMessage ? null : errorMessage ?? this.errorMessage,
@@ -395,6 +413,8 @@ final class TailscaleStatus {
         other.proxyPort == proxyPort &&
         other.proxyUsername == proxyUsername &&
         other.proxyPassword == proxyPassword &&
+        other.proxyTailnetUsername == proxyTailnetUsername &&
+        _listEquals(other.subnetRoutes, subnetRoutes) &&
         _listEquals(other.peers, peers) &&
         other.errorMessage == errorMessage &&
         other.nativeAvailable == nativeAvailable;
@@ -414,6 +434,8 @@ final class TailscaleStatus {
     proxyPort,
     proxyUsername,
     proxyPassword,
+    proxyTailnetUsername,
+    Object.hashAll(subnetRoutes),
     Object.hashAll(peers),
     errorMessage,
     nativeAvailable,

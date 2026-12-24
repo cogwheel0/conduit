@@ -2,7 +2,7 @@
 // list Open WebUI ships (`src/lib/emoji-shortcodes.json` in the
 // openwebui-src submodule).
 //
-//   dart run tool/generate_emoji_shortcodes.dart
+//   dart tool/generate_emoji_shortcodes.dart
 //
 // Writes packages/conduit_core/lib/utils/emoji_shortcode_table.dart: one
 // ASCII string of `CODEPOINTS:name,name;...` entries, which

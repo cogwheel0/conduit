@@ -22,6 +22,15 @@ dynamic _mapValue(dynamic value, String key) {
   return null;
 }
 
+String? _adminDescription(Map<String, dynamic>? metadata, String name) {
+  final meta = _mapValue(metadata?['info'], 'meta') ?? metadata?['meta'];
+  final value = _mapValue(meta, 'description');
+  if (value is! String) return null;
+  // Written in a multi-line box, shown in one-line rows.
+  final text = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return text.isEmpty || text == name.trim() ? null : text;
+}
+
 String? _tagName(dynamic value) {
   final raw = switch (value) {
     String() => value,
@@ -357,7 +366,8 @@ sealed class Model with _$Model {
     return Model(
       id: id,
       name: name,
-      description: json['description'] as String?,
+      description:
+          _adminDescription(mergedMetadata, name) ?? json['description'] as String?,
       isMultimodal: isMultimodal,
       supportsStreaming: supportsStreaming,
       supportsRAG: _safeBool(json['supportsRAG']) ?? false,
@@ -401,6 +411,11 @@ sealed class Model with _$Model {
     data.removeWhere((_, value) => value == null);
     return data;
   }
+
+  /// What an Open WebUI admin wrote about this model, on one line;
+  /// null when it only repeats the name. The top-level description a server
+  /// sends is the provider's.
+  String? get adminDescription => _adminDescription(metadata, name);
 
   String? get workspaceOwnerId => metadata?['user_id']?.toString();
   String? get baseModelId => metadata?['base_model_id']?.toString();

@@ -61,6 +61,11 @@ void main() {
     events = EventBus();
     events.attach('window', (envelope) {
       heard.add(envelope);
+      // One of these tests timed out in CI and was never reproduced (#1794).
+      printOnFailure(
+        'heard ${envelope.event} ${envelope.scope} '
+        '${envelope.payload['messageId'] ?? ''}',
+      );
       waiting.removeWhere((waiter) {
         final (test, done) = waiter;
         if (!test(envelope)) return false;
@@ -631,6 +636,7 @@ void main() {
     await openInApp('chat-cellar', show: false);
     // A window's turn in the chat, in a scope of its own, held running.
     subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    await syncAtRest(runtime);
     final stream = owui.chats.holdStream = Completer<void>();
     final sent = await turns.send(
       const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Sweep?'),
@@ -722,6 +728,7 @@ void main() {
     seed('chat-cellar');
     await openInApp('chat-cellar', show: false);
     subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    await syncAtRest(runtime);
     final stream = owui.chats.holdStream = Completer<void>();
     final sent = await turns.send(
       const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Sweep?'),
@@ -782,6 +789,7 @@ void main() {
     // A window's turn in the chat, in a scope of its own: the tool it calls
     // waits for approval, as the stream tells it and the server saves it.
     subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    await syncAtRest(runtime);
     final stream = owui.chats.holdStream = Completer<void>();
     final sent = await turns.send(
       const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Paint?'),

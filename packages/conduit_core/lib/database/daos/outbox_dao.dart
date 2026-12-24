@@ -345,10 +345,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   ///
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
-  /// stream busy.
+  /// stream busy. The ops that [leaves] names are left, and hold up what is
+  /// behind them.
   Future<OutboxOp?> claimNextRunnable({
     required int nowEpochSeconds,
     required Set<String> busyChatIds,
+    bool Function(OutboxOp op)? leaves,
   }) {
     return transaction(() async {
       var offset = 0;
@@ -371,7 +373,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
         for (final op in candidates) {
           final busyKey = busyKeyFor(op);
-          if (busyChatIds.contains(busyKey)) {
+          if (busyChatIds.contains(busyKey) || leaves?.call(op) == true) {
             continue;
           }
 
@@ -1108,16 +1110,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create whose chat already has its server id: it reached the
-        // server, and run again it sends nothing (`PushSync.pushCreateChat`),
-        // so the edit needs an update of its own, and the create's
-        // fingerprint must stay the snapshot it sent.
+        // Not a create that was tried, or whose chat has its server id: it may
+        // have reached the server, so its fingerprint must stay the snapshot
+        // it sent, and the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
+            create.attempts == 0 &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&

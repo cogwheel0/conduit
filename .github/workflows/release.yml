@@ -24,14 +24,15 @@ jobs:
 
       # Only the third_party/ path dependencies; openwebui-src/ and
       # hermes-src/ are reference sources no build step reads.
-      - parallel:
-          - name: Set Up Flutter
-            uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # Not beside the Flutter action: its pub cache key searches the whole
+      # tree for pubspec.lock, and fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
 
       - name: Install Dependencies
         run: flutter pub get
@@ -104,28 +105,28 @@ jobs:
         #2 Setup Java, Gradle and Flutter side by side
       # Only the third_party/ path dependencies; openwebui-src/ and
       # hermes-src/ are reference sources no build step reads.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
           - name: Set Up Java
             uses: actions/setup-java@v4
             with:
               distribution: 'temurin'
               java-version: '21'
-          - name: Setup Gradle and caching
+          - name: Setup Gradle
             uses: gradle/actions/setup-gradle@v3
             with:
-              cache-read-only: false
+              cache-disabled: true
           - name: Set Up Flutter
             uses: subosito/flutter-action@v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Set Up Go
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
               go-version-file: native/tailscale/go.mod
               cache-dependency-path: native/tailscale/go.sum
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
 
         #4 Install Dependencies
       - name: Install Dependencies
@@ -223,8 +224,6 @@ jobs:
             uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Set Up Go
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
@@ -262,16 +261,6 @@ jobs:
           # The Runner scheme's pre-action runs this too; here its log shows.
           - name: Build the Tailscale library
             run: native/tailscale/ensure_ios.sh
-
-        #5 Cache Xcode DerivedData
-      - name: Cache Xcode DerivedData
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'pubspec.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-xcode-
 
       - name: Build iOS App
         env:

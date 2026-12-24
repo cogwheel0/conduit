@@ -131,87 +131,52 @@ pub(super) fn follow(
 ) {
     let shown = std::cell::RefCell::new(shown);
     let target = target_url.clone();
-    on_change(
-        target_url,
-        routing,
-        refuse,
-        move |webview: &mut gpui_webview::WebView, next| {
-            let before = shown.borrow().seen(commits.0.get());
-            if !before.takes(next.as_ref()) {
-                return true;
-            }
-            // No rule (nothing the page needs goes through the node) lifts
-            // the one it had.
-            match next.as_ref() {
-                Some(cfg) if !apply(webview.raw(), cfg) => return false,
-                Some(_) => {}
-                None => clear(webview.raw()),
-            }
-            let at_start = before.at_start(|| current_url(webview.raw()), &target);
-            let reloaded = before.loads_again(next.as_ref(), at_start, &target);
-            if reloaded {
-                commits.0.set(false);
-                let _ = webview.raw().load_url(&target);
-            }
-            *shown.borrow_mut() = before.after(next, reloaded, &target);
-            true
-        },
-        cx,
-    );
+    let take = move |webview: &mut gpui_webview::WebView,
+                     next: Option<TailscaleWebViewProxyDto>| {
+        let before = shown.borrow().seen(commits.0.get());
+        if !before.takes(next.as_ref()) {
+            return true;
+        }
+        // No rule (nothing the page needs goes through the node) lifts the
+        // one it had.
+        if !attach(webview.raw(), next.as_ref()) {
+            return false;
+        }
+        let at_start = before.at_start(|| current_url(webview.raw()), &target);
+        let reloaded = before.loads_again(next.as_ref(), at_start, &target);
+        if reloaded {
+            commits.0.set(false);
+            let _ = webview.raw().load_url(&target);
+        }
+        *shown.borrow_mut() = before.after(next, reloaded, &target);
+        true
+    };
+    let following = follow_page(target_url, routing, or_refuse(refuse, take), cx);
+    cx.on_release(move |_, _| drop(following)).detach();
 }
 
-/// Asks for the rule again at each Tailscale change and gives it to `take`,
-/// which says whether the window could have it. `refuse` takes why a rule
-/// could not be read, or had. Lookups may be answered out of order: only the
-/// newest one's answer counts, a failed one too.
-fn on_change<T: 'static>(
-    target_url: String,
-    routing: Option<String>,
+/// A window's rule for [`follow_page`]: `take` says whether the window could
+/// have it. `refuse` takes, once, why a rule could not be read, or had.
+fn or_refuse<T>(
     refuse: oneshot::Sender<String>,
-    take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> bool + 'static,
-    cx: &mut gpui_kit::Context<T>,
-) {
-    let Some(store) = cx
-        .try_global::<crate::AppState>()
-        .map(|state| state.stores.tailscale.clone())
-    else {
-        return;
-    };
-    let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
-    let refuse = std::rc::Rc::new(std::cell::Cell::new(Some(refuse)));
-    let take = std::rc::Rc::new(take);
-    cx.observe(&store, move |_, _, cx| {
-        let Some(fetching) = fetch(target_url.clone(), routing.clone(), cx) else {
-            return;
-        };
-        let ticket = asked.get() + 1;
-        asked.set(ticket);
-        let (asked, refuse, take) = (asked.clone(), refuse.clone(), take.clone());
-        cx.spawn(
-            async move |window: gpui_kit::WeakEntity<T>, cx: &mut gpui_kit::AsyncApp| {
-                let next = fetching.await;
-                if asked.get() != ticket {
+    take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> bool,
+) -> impl Fn(&mut T, Result<Option<TailscaleWebViewProxyDto>, String>, &mut gpui_kit::Context<T>) {
+    let refuse = std::cell::Cell::new(Some(refuse));
+    move |window, next, _| {
+        let why = match next {
+            Ok(next) => {
+                if take(window, next) {
                     return;
                 }
-                let why = match next {
-                    Ok(next) => {
-                        // A window gone meanwhile needs no rule.
-                        if window.update(cx, |w, _| take(w, next)).unwrap_or(true) {
-                            return;
-                        }
-                        "the Tailscale rule could not be attached".to_string()
-                    }
-                    Err(why) => why,
-                };
-                if let Some(refuse) = refuse.take() {
-                    log::warn!("sso: the window ends: {why}");
-                    let _ = refuse.send(why);
-                }
-            },
-        )
-        .detach();
-    })
-    .detach();
+                "the Tailscale rule could not be attached".to_string()
+            }
+            Err(why) => why,
+        };
+        if let Some(refuse) = refuse.take() {
+            log::warn!("sso: the window ends: {why}");
+            let _ = refuse.send(why);
+        }
+    }
 }
 
 /// What ends a window that is neither closed nor done: `timed_out` at its
@@ -235,6 +200,68 @@ pub(super) async fn cut_short<T>(
         },
         _ = timeout => timed_out,
     }
+}
+
+/// Keeps the rule of a page (an embed, a port preview, a sign-in window)
+/// current while it is held. Dropping it, as the page goes, also drops the
+/// lookup under way.
+pub struct Following {
+    _changes: gpui_kit::Subscription,
+    /// The newest lookup: starting another drops the one before it.
+    _lookup: std::rc::Rc<std::cell::RefCell<Option<Task<()>>>>,
+}
+
+/// Asks for the rule for `target`, with a `routing` typed for it, again
+/// whenever Tailscale changes, and gives `take` the answer. `take` ends the
+/// page when the lookup failed or the rule can't be attached: under the rule
+/// it had, the page could reach a server set to Always since, on the ordinary
+/// network.
+pub fn follow_page<V: 'static>(
+    target: String,
+    routing: Option<String>,
+    take: impl Fn(&mut V, Result<Option<TailscaleWebViewProxyDto>, String>, &mut gpui_kit::Context<V>)
+    + 'static,
+    cx: &mut gpui_kit::Context<V>,
+) -> Option<Following> {
+    let take = std::rc::Rc::new(take);
+    let store = cx.try_global::<crate::AppState>()?.stores.tailscale.clone();
+    let lookup = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let newest = std::rc::Rc::downgrade(&lookup);
+    let changes = cx.observe(&store, move |_, _, cx| {
+        let Some(newest) = newest.upgrade() else {
+            return;
+        };
+        let Some(asking) = fetch(target.clone(), routing.clone(), cx) else {
+            return;
+        };
+        let take = take.clone();
+        *newest.borrow_mut() = Some(cx.spawn(
+            async move |this: gpui_kit::WeakEntity<V>, cx: &mut gpui_kit::AsyncApp| {
+                let rule = asking.await;
+                let _ = this.update(cx, |page, cx| take(page, rule, cx));
+            },
+        ));
+    });
+    Some(Following {
+        _changes: changes,
+        _lookup: lookup,
+    })
+}
+
+/// Gives `webview` this `rule`, or none. False when it can't be attached.
+#[must_use]
+pub fn attach(webview: &wry::WebView, rule: Option<&TailscaleWebViewProxyDto>) -> bool {
+    let attached = match rule {
+        Some(rule) => apply(webview, rule),
+        None => {
+            clear(webview);
+            true
+        }
+    };
+    if !attached {
+        log::error!("the Tailscale rule could not be attached to a web view");
+    }
+    attached
 }
 
 /// Attaches a window's first `rule` and loads `target` under it, when it
@@ -351,7 +378,7 @@ mod tests {
     };
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    use super::{cut_short, fetch, on_change, with_current_rule};
+    use super::{cut_short, fetch, follow_page, or_refuse, with_current_rule};
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// #1860: the lookup every sign-in window makes asks the daemon whatever
@@ -485,7 +512,9 @@ mod tests {
             match_domains: vec!["ai.internal.lan".into()],
             excluded_domains: vec![],
         };
-        struct Window;
+        struct Window {
+            _following: Option<super::Following>,
+        }
         for (case, first, attaches, changes, refused) in [
             ("the rule is had", Ok(rule.clone()), true, 1, false),
             ("not read", lost(), true, 1, true),
@@ -502,15 +531,13 @@ mod tests {
             let tailscale = stores.tailscale.clone();
             cx.update(|cx| crate::install_state_for_test(stores, cx));
             let (refuse, mut why) = futures::channel::oneshot::channel::<String>();
-            let window = cx.new(|cx| {
-                on_change(
+            let window = cx.new(|cx| Window {
+                _following: follow_page(
                     "https://ai.internal.lan/".into(),
                     None,
-                    refuse,
-                    move |_: &mut Window, _| attaches,
+                    or_refuse(refuse, move |_: &mut Window, _| attaches),
                     cx,
-                );
-                Window
+                ),
             });
             let held = daemon.hold::<methods::TailscaleWebviewProxy>();
             for _ in 0..changes {
@@ -553,5 +580,69 @@ mod tests {
         drop(refuse);
         let (_, refused) = oneshot::channel::<String>();
         assert_eq!(end(refused, true), "timed out");
+    }
+
+    /// A page is given only the newest lookup's answer, a failed one too,
+    /// and none once it stopped following.
+    #[gpui_kit::test]
+    fn a_page_takes_the_newest_answer_until_it_goes(cx: &mut TestAppContext) {
+        #[derive(Default)]
+        struct Page {
+            taken: Vec<Result<bool, ()>>,
+            following: Option<super::Following>,
+        }
+
+        let daemon = FakeDaemon::new();
+        daemon
+            .once::<methods::TailscaleWebviewProxy>(Ok(TailscaleWebViewProxyDto::default()))
+            .once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::DISCONNECTED,
+                "lost",
+            )))
+            .returns::<methods::TailscaleWebviewProxy>(TailscaleWebViewProxyDto::default());
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let tailscale = stores.tailscale.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let page = cx.new(|cx| Page {
+            taken: vec![],
+            following: follow_page(
+                String::new(),
+                None,
+                |page: &mut Page, rule, _| {
+                    page.taken
+                        .push(rule.map(|rule| rule.is_some()).map_err(|_| ()))
+                },
+                cx,
+            ),
+        });
+        let change = |cx: &mut TestAppContext| {
+            tailscale.update(cx, |store, cx| {
+                store.apply_event(
+                    TailscaleSnapshotDto {
+                        config: TailscaleConfigDto::default(),
+                        status: TailscaleStatusDto::default(),
+                    },
+                    cx,
+                )
+            });
+            cx.run_until_parked();
+        };
+
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        change(cx);
+        change(cx);
+        held.release();
+        cx.run_until_parked();
+        page.read_with(cx, |page, _| assert_eq!(page.taken, vec![Err(())]));
+
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        change(cx);
+        page.update(cx, |page, _| page.following = None);
+        held.release();
+        cx.run_until_parked();
+        change(cx);
+        page.read_with(cx, |page, _| assert_eq!(page.taken.len(), 1));
+        assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 3);
     }
 }

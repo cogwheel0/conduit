@@ -5,7 +5,19 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/native.dart' show NativeDatabase;
+import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authTokenProvider3, currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -24,18 +36,26 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConnectionGenerationProvider,
         hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show ToolsList, toolsListProvider;
+import 'package:conduit_core/features/tools/tool_sign_in.dart'
+    show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show PrimaryAccountKind;
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tool_sign_in_watch.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -47,6 +67,181 @@ import 'support/core.dart';
 /// per chat, a message's mentions in Open WebUI's wire format, an upload's
 /// retry advice, and the queue's answers in a chat with nothing running.
 void main() {
+  test('windows hear that a tool sign-in began to count or ended, and no list '
+      'is read for it', () async {
+    var reads = 0;
+    final container = ProviderContainer(
+      overrides: [toolsListProvider.overrideWith(() => _Tools(() => reads++))],
+    );
+    addTearDown(container.dispose);
+    var heard = 0;
+    final watch = watchToolSignIns(container, () => heard++);
+    addTearDown(watch.close);
+    await pumpEventQueue();
+    expect(reads, 0);
+
+    await container.read(toolsListProvider.future);
+    await pumpEventQueue();
+    expect(heard, 0);
+    final tools = container.read(toolsListProvider.notifier) as _Tools;
+    for (final (needed, times) in [(true, 1), (true, 1), (false, 2)]) {
+      tools.read(needed: needed);
+      await pumpEventQueue();
+      expect(heard, times);
+    }
+
+    // A deleted tool: a window lets go of one it had picked.
+    tools.clear();
+    await pumpEventQueue();
+    expect(heard, 3);
+
+    // A window that asked while the list could not be read has no tools.
+    tools.lose();
+    await pumpEventQueue();
+    expect(heard, 3);
+    tools.read(needed: false);
+    await pumpEventQueue();
+    expect(heard, 4);
+  });
+
+  test('windows hear that the tools could be read after all', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        toolsListProvider.overrideWith(
+          () => _Tools(() => throw StateError('unreachable')),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    var heard = 0;
+    final watch = watchToolSignIns(container, () => heard++);
+    addTearDown(watch.close);
+    container.listen(toolsListProvider, (_, _) {}, onError: (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(toolsListProvider).hasError, isTrue);
+    expect(heard, 0);
+
+    (container.read(toolsListProvider.notifier) as _Tools).read(needed: false);
+    await pumpEventQueue();
+    expect(heard, 1);
+  });
+
+  test('the tools kept on this computer are offered when the server is out of '
+      'reach', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'tide',
+        name: 'Tide server',
+        url: 'https://tide.invalid',
+      ),
+      workerManager: WorkerManager(),
+    );
+    // Nothing leaves the test: every request to it is answered as not found.
+    api.dio.interceptors.clear();
+    api.dio.httpClientAdapter = _NotFound();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('token'),
+        optimizedStorageServiceProvider.overrideWithValue(_KeptTools()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    for (var asked = 0; asked < 2; asked++) {
+      final offered = (await composer.options()).tools;
+      expect(offered.map((tool) => tool.name), contains('Ferry desk'));
+      await pumpEventQueue();
+    }
+    expect(container.read(toolsListProvider).hasError, isFalse);
+  });
+
+  test("a tool's sign-in is begun, finished and ended over the protocol, and "
+      'refused with a reason the window can say', () async {
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        toolSignInProvider.overrideWith(_ToolSignIns.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    final started = await composer.beginToolSignIn(
+      const ToolSignInStart(toolId: 'server:mcp:ferry'),
+    );
+    expect(started.approvalUrl, 'https://login.example/authorize');
+    expect(
+      composer
+          .cancelToolSignIn(
+            ToolSignInCancel(attemptId: started.attemptId),
+          )
+          .cancelled,
+      isTrue,
+    );
+    final done = await composer.completeToolSignIn(
+      WebSignInCallback(callbackUrl: '${started.callbackPrefix}?code=c'),
+    );
+    expect((done.id, done.needsSignIn), ('server:mcp:ferry', false));
+
+    for (final failure in ToolSignInFailure.values) {
+      _ToolSignIns.failure = failure;
+      addTearDown(() => _ToolSignIns.failure = null);
+      await expectLater(
+        composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
+        throwsA(
+          isA<RpcError>()
+              .having(
+                (e) => e.code,
+                'code',
+                failure == ToolSignInFailure.superseded
+                    ? ConduitErrorCodes.sessionExpired
+                    : ConduitErrorCodes.signInFailed,
+              )
+              .having((e) => e.args['reason'], 'reason', failure.name),
+        ),
+      );
+    }
+
+    // No answer from the tool's sign-in: the account's session, or the way.
+    _ToolSignIns.failure = null;
+    addTearDown(() => _ToolSignIns.status = null);
+    addTearDown(() => _ToolSignIns.page = false);
+    for (final (status, page, code) in [
+      (401, false, ConduitErrorCodes.sessionExpired),
+      (401, true, ConduitErrorCodes.connectionFailed),
+      (502, false, ConduitErrorCodes.connectionFailed),
+    ]) {
+      _ToolSignIns.status = status;
+      _ToolSignIns.page = page;
+      await expectLater(
+        composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+      );
+    }
+    // The list, read to see how it went, words its failures as its own.
+    addTearDown(() => _ToolSignIns.unread = null);
+    for (final (error, code) in [
+      (const ApiError.network(), ConduitErrorCodes.connectionFailed),
+      (const ApiError.timeout(), ConduitErrorCodes.connectionFailed),
+      (
+        const ApiError.authentication(statusCode: 401),
+        ConduitErrorCodes.sessionExpired,
+      ),
+    ]) {
+      _ToolSignIns.unread = error;
+      await expectLater(
+        composer.completeToolSignIn(const WebSignInCallback(callbackUrl: '')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+      );
+    }
+  });
+
   test(
     'Send Link says what it could not read, and whether it is a video',
     () async {
@@ -81,7 +276,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      final options = await ComposerService(container).options();
+      final options = await ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
       expect(options.attachments.files, isFalse);
       expect(options.attachments.images, isFalse);
       expect(options.attachments.serverFiles, isFalse);
@@ -131,8 +328,11 @@ void main() {
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
       expect(await hint(chat: 'bot'), 'Field Guide');
-      expect(await hint(chat: 'blank'), await hint());
-      expect(await hint(), isNotNull);
+      final agent = await hint(model: hermesSyntheticModel().id);
+      expect(await hint(chat: 'blank'), agent);
+      expect(agent, isNotNull);
+      // A new chat that shows no model is no agent's.
+      expect(await hint(), isNull);
     },
   );
 
@@ -151,7 +351,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      return ComposerService(container).options();
+      return ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
     }
 
     test('is offered files and images where the gateway takes them, and '
@@ -207,7 +409,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      final options = ComposerService(container).options();
+      final options = ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
       // The first gateway is being asked.
       await started.future;
       // A switch to another gateway while the first is asked.
@@ -479,6 +683,84 @@ void main() {
     );
   });
 
+  test('unsent text in a stored chat the server has not made yet is kept, and '
+      'follows the chat once it is made', () async {
+    // Runs once a chat's id was looked up, before what was found is told.
+    Future<void> Function()? onLookedUp;
+    final db = AppDatabase(
+      NativeDatabase.memory().interceptWith(
+        _AfterLookup(() {
+          final run = onLookedUp;
+          onLookedUp = null;
+          return run?.call();
+        }),
+      ),
+    );
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        activeServerProvider.overrideWith((ref) async => null),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        selectedModelProvider.overrideWithValue(null),
+        // Reading one there says nothing of it, and may look like a session
+        // that ended.
+        loadConversationProvider.overrideWith(
+          (ref, id) => fail('asked the server for $id'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    const id = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: id,
+      title: 'Herons',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: const {'title': 'Herons'},
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    final drafts = DraftsService(container, temporary: TemporaryChats());
+
+    final saved = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
+    );
+    expect(saved.stored, isTrue);
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
+
+    // It takes the server's id at any moment, and a window may still name it
+    // by the id it had.
+    late final Future<void> moved;
+    final outside = Zone.current;
+    onLookedUp = () {
+      // Not from the zone of the lookup, whose transaction it would join.
+      moved = outside.run(
+        () => IdRemapper(db).remapChat(
+          localId: id,
+          serverId: 'chat-herons',
+          serverCreatedAt: 1,
+          serverUpdatedAt: 1,
+        ),
+      );
+      return pumpEventQueue();
+    };
+    final during = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
+    );
+    expect(during.stored, isTrue);
+    await moved;
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
+  });
+
   test(
     '# is offered only where the send takes context: not to a Direct '
     'model on this computer, with an Open WebUI account all the same',
@@ -596,10 +878,24 @@ void main() {
             allowHidden: true,
           );
       addTearDown(() => ModelsService(runtime.container).select(modelId));
-      final agent = await ComposerService(runtime.container).options();
+      final agent = await ComposerService(runtime.container).options(
+        const ComposerOptionsQuery(modelId: 'agent:bench:codex:gpt-5.1'),
+      );
       expect(agent.agentChat, isTrue);
       expect(agent.ownEffortControl, isTrue);
       expect(agent.compareModels, isFalse);
+      // A window's chat that shows no model is not that agent's.
+      final none = await ComposerService(
+        runtime.container,
+        readChat: (id) async => Conversation(
+          id: id,
+          title: 'Tide tables',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
+      expect(none.agentChat, isFalse);
+      expect(none.ownEffortControl, isFalse);
 
       // A composer that shows another model (a temporary chat, where no
       // agent answers) is offered that model's options, as its turn goes
@@ -781,4 +1077,101 @@ final class _NotFound implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _ToolSignIns extends ToolSignIns {
+  static ToolSignInFailure? failure;
+  static int? status;
+
+  /// Whether a proxy's web page is the answer.
+  static bool page = false;
+  static ApiError? unread;
+
+  @override
+  String? build() => null;
+
+  @override
+  Future<({String attempt, Uri signInUrl, String callback})> begin(
+    String toolId,
+  ) async {
+    if (failure case final failure?) throw ToolSignInException(failure);
+    if (status case final status?) {
+      final request = RequestOptions();
+      throw DioException(
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: status,
+          headers: Headers.fromMap({
+            if (page) 'content-type': ['text/html; charset=utf-8'],
+          }),
+        ),
+      );
+    }
+    return (
+      attempt: 'attempt-1',
+      signInUrl: Uri.parse('https://login.example/authorize'),
+      callback: 'https://chat.example/callback',
+    );
+  }
+
+  @override
+  Future<Tool> complete(String callbackUrl) async => switch (unread) {
+    final error? => throw error,
+    null => const Tool(id: 'server:mcp:ferry', name: 'Ferry desk'),
+  };
+
+  @override
+  bool cancel(String attempt) => attempt == 'attempt-1';
+}
+
+final class _KeptTools implements OptimizedStorageService {
+  @override
+  Future<List<Tool>> getLocalTools() async => const [
+    Tool(id: 'ferry', name: 'Ferry desk'),
+  ];
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _Tools extends ToolsList {
+  static List<Tool> _list({required bool needed}) => [
+    Tool(id: 'server:mcp:ferry', name: 'Ferry desk', needsSignIn: needed),
+  ];
+
+  _Tools(this._read);
+  final void Function() _read;
+
+  @override
+  Future<List<Tool>> build() async {
+    _read();
+    return _list(needed: false);
+  }
+
+  void read({required bool needed}) => state = AsyncData(_list(needed: needed));
+
+  void clear() => state = const AsyncData([]);
+
+  void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
+}
+
+/// Runs [then] after a read of the ids chats took since, before its result.
+final class _AfterLookup extends QueryInterceptor {
+  _AfterLookup(this.then);
+  final Future<void>? Function() then;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (statement.contains('sync_meta')) await then();
+    return rows;
+  }
 }

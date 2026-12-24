@@ -14,9 +14,8 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
 import 'package:conduit/features/notifications/providers/notification_tap_listener.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
-import 'package:conduit_core/features/notifications/models/notification_scope.dart'
-    show DirectNotificationScope;
 import 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show NotificationSurface;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
@@ -28,18 +27,29 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/notifications/services/removed_connection_notifications.dart';
 import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
-    show nativeScreenPushedProvider;
+    show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind, kChatStorageKindMetadataKey;
+    show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
+import 'package:drift/native.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/push/services/push_coordinator.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show SizedBox;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'support/chat_stubs.dart';
 
 class _CapturedChat {
   _CapturedChat({required this.requireFocus, required this.handler});
@@ -59,6 +69,9 @@ class _MockSocketService implements SocketService {
   final List<_CapturedChat> chat = <_CapturedChat>[];
   final List<_CapturedChannel> channel = <_CapturedChannel>[];
   final _reconnect = StreamController<void>.broadcast();
+
+  @override
+  void Function()? roomsJoinedHandler;
 
   void emitReconnect() => _reconnect.add(null);
   void disposeController() => _reconnect.close();
@@ -134,7 +147,7 @@ class _FakeChannelsList extends ChannelsList {
   Future<List<Channel>> build() async => initial;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool quiet = false}) async {
     refreshCalls += 1;
   }
 }
@@ -174,6 +187,15 @@ class _ShownNotifications extends LocalNotificationService {
   @override
   int nextNotificationId() => ++_nextId;
 
+  /// While set, the platform is ready to post only once it completes.
+  Future<void>? readyHeld;
+
+  @override
+  Future<bool> ready() async {
+    await readyHeld;
+    return true;
+  }
+
   @override
   Future<bool> show(
     AppNotification notification, {
@@ -182,6 +204,31 @@ class _ShownNotifications extends LocalNotificationService {
   }) async {
     shown.add(notification.sourceId);
     return true;
+  }
+}
+
+/// Takes a connection's push off its server once [left] completes.
+class _LeavingPush extends PushCoordinator {
+  _LeavingPush(this.left);
+
+  final Completer<void> left;
+
+  @override
+  PushState build() => const PushState();
+
+  @override
+  Future<void> releaseHermesConnection(String connectionId) => left.future;
+}
+
+/// Counts the sounds played, each over once [playing] completes.
+class _Sounds extends NotificationSoundService {
+  final playing = Completer<void>();
+  int plays = 0;
+
+  @override
+  Future<void> play() async {
+    plays++;
+    await playing.future;
   }
 }
 
@@ -261,6 +308,7 @@ void main() {
     ApiService? api,
     String? accountId = 'acct-1',
     List<Channel> channels = const [Channel(id: 'chan-1', name: 'general')],
+    AppDatabase? chats,
   }) {
     routed = <AppNotification>[];
     unreads = <AppNotification>[];
@@ -279,6 +327,15 @@ void main() {
         notificationRouterProvider.overrideWithValue(captureRouter),
         channelsListProvider.overrideWith(() => _FakeChannelsList(channels)),
         if (api != null) apiServiceProvider.overrideWithValue(api),
+        if (chats != null) ...[
+          activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            ChatDatabaseRepository(
+              openWebUiDatabase: chats,
+              directLocalDatabase: chats,
+            ),
+          ),
+        ],
         settledActiveAccountIdProvider.overrideWith(
           () => _SettledAccount(accountId),
         ),
@@ -406,6 +463,96 @@ void main() {
       check(local.shown).isEmpty();
     });
 
+    AppNotification waiting(String key) => AppNotification(
+      kind: NotificationKind.chatWaiting,
+      scope: const NotificationScope.hermes('conn-1').value,
+      title: 'Tide tables',
+      body: '',
+      sourceId: 'session-9',
+      dedupKey: key,
+      group: 'hermes:session-9',
+      sharesPushDedupKey: false,
+    );
+
+    test('a question held back while the screen came up goes once the screen '
+        'is done, not before the chat it opens shows', () async {
+      final screen = ValueNotifier<bool>(false);
+      addTearDown(screen.dispose);
+      final finished = ValueNotifier<int>(0);
+      addTearDown(finished.dispose);
+      final sounds = _Sounds();
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(
+            settings.copyWith(
+              notificationSystem: false,
+              notificationSound: true,
+              notificationSoundAlways: true,
+            ),
+          ),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          nativeScreenPushedProvider.overrideWithValue(screen),
+          nativeScreenFinishedProvider.overrideWithValue(finished),
+          notificationSoundServiceProvider.overrideWithValue(sounds),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(notificationRouterProvider);
+      final first = router.route(waiting('push'), alreadyClaimed: true);
+      check(
+        await router.route(waiting('own')),
+      ).equals(NotificationSurface.suppressed);
+      screen.value = true;
+      sounds.playing.complete();
+      check(await first).equals(NotificationSurface.silent);
+      await pumpEventQueue();
+      check(sounds.plays).equals(1);
+      screen.value = false;
+      await pumpEventQueue();
+      check(sounds.plays).equals(1);
+      finished.value++;
+      await pumpEventQueue();
+      check(sounds.plays).equals(2);
+    });
+
+    test('an alert on its way for a Hermes connection that is removed is not '
+        'posted', () async {
+      final screen = ValueNotifier<bool>(true);
+      addTearDown(screen.dispose);
+      final getting = Completer<void>();
+      final local = _ShownNotifications()..readyHeld = getting.future;
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({PreferenceKeys.pushEnabled: true}),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final leaving = Completer<void>();
+      final remove = Provider(
+        (ref) =>
+            (String id) => clearRemovedHermesConnection(ref, id),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          localNotificationServiceProvider.overrideWithValue(local),
+          nativeScreenPushedProvider.overrideWithValue(screen),
+          pushCoordinatorProvider.overrideWith(() => _LeavingPush(leaving)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final routing = container
+          .read(notificationRouterProvider)
+          .route(waiting('own'));
+      await pumpEventQueue();
+      // Told at once, not after push has been taken off the server.
+      final removing = container.read(remove)('conn-1');
+      getting.complete();
+      check(await routing).equals(NotificationSurface.suppressed);
+      leaving.complete();
+      await removing;
+      check(local.shown).isEmpty();
+    });
+
     test('under the native chat page, a reply in another chat shows as a '
         'system notification, and one in its chat stays quiet', () async {
       final page = NativeChatPage.instance.covering;
@@ -448,6 +595,35 @@ void main() {
     check(routed.single.kind).equals(NotificationKind.chatCompletion);
     check(routed.single.scope).equals('owui:acct-1');
     check(routed.single.dedupKey).equals('owui:acct-1|chat:chat-1:msg-1');
+  });
+
+  test('a finished reply in a chat with a local id is told under the id the '
+      'chat goes by now, and not at all once a temporary chat is left', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    for (final id in ['local:tides', 'kiln-log']) {
+      await db.chatsDao.upsertServerChat(rows: storedChatRows(id));
+    }
+    await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket, chats: db);
+    container.read(notificationSocketListenerProvider);
+
+    Future<List<(String, String?)>> told(String chatId) async {
+      routed.clear();
+      socket.chat.single.handler(_chatCompletion(chatId: chatId), null);
+      await pumpEventQueue();
+      return [for (final n in routed) (n.sourceId, n.group)];
+    }
+
+    check(await told('local:tides')).deepEquals([
+      ('local:tides', 'chat:local:tides'),
+    ]);
+    check(await told('local:kiln')).deepEquals([
+      ('kiln-log', 'chat:kiln-log'),
+    ]);
+    check(await told('local:s1:harbour')).isEmpty();
   });
 
   test('routes nothing before an account settles', () async {
@@ -624,6 +800,14 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     check(channels.refreshCalls).equals(before + 1);
+
+    // Once the connection is in its rooms, again, to tell what was read; with
+    // no channel shown there is nothing to tell.
+    socket.roomsJoinedHandler!();
+    check(channels.refreshCalls).equals(before + 1);
+    container.read(newestShownInChannelsProvider)['chan-1'] = 1;
+    socket.roomsJoinedHandler!();
+    check(channels.refreshCalls).equals(before + 2);
   });
 
   test('reconnect also reloads cached channel messages', () async {

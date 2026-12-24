@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The Android job alone, when main has no Gradle cache (`gradle-cache-due`).
+  schedule:
+    - cron: '53 1-23/2 * * *'
 
+# A push replaces the run before it; the scheduled run ends whatever is merged.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'schedule' && 'gradle-cache' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -81,7 +85,7 @@ jobs:
             echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
-            echo "localization=$(touches lib/l10n ios/ConduitStrings packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
+            echo "localization=$(touches lib/l10n ios/ConduitStrings 'ios/Runner/*.lproj/Localizable.strings' packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_ios_app_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
             echo "relay=$(touches relay push)"
             echo "swift=$(touches ios/ConduitPushCore push)"
@@ -97,7 +101,7 @@ jobs:
   computer-viewer:
     name: Computer viewer
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.computer_viewer != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.computer_viewer != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -122,7 +126,7 @@ jobs:
   mobile:
     name: Mobile app (analyze + test)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -131,14 +135,17 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       # Building needs only the path dependencies under third_party/;
       # openwebui-src/ and hermes-src/ are reference sources, a few hundred
-      # MB that no step reads. They fetch while Flutter installs.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # MB that no step reads. They come before the Flutter action, not beside
+      # it: its pub cache key searches the whole tree for pubspec.lock, and
+      # fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # The Flutter SDK is cached nowhere: the 1.7 GB copy saved about 10
+      # seconds on Linux, and GitHub keeps 10 GB for the whole repository.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       # One `pub get` at the workspace root resolves every member.
       - run: flutter pub get
       # Before anything runs the build hooks: package:sqlite3's hook
@@ -207,80 +214,131 @@ jobs:
   # The Android build gets a runner of its own: sharing one with the
   # analyzer and the Dart tests slowed all three, and it would also share
   # their build/ and .dart_tool/ files.
+  # Whether main has the Gradle cache for its build files. Only the scheduled
+  # run saves it: the next merge cancels a push's run, and a save cancelled
+  # during its upload keeps its key taken for hours with no entry behind it.
+  gradle-cache-due:
+    name: Gradle cache due
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    timeout-minutes: 10
+    outputs:
+      due: ${{ steps.lookup.outputs.cache-matched-key == '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The key hashes files under third_party/.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        id: flutter
+        with:
+          channel: 'stable'
+          dry-run: true
+      - id: gradle-cache-key
+        env:
+          FLUTTER_VERSION: ${{ steps.flutter.outputs.VERSION }}
+          BUILD_FILES: &gradle-build-files ${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
+        run: echo "entry=gradle-home-$FLUTTER_VERSION-$BUILD_FILES-" >> "$GITHUB_OUTPUT"
+      - name: Look for the Gradle cache
+        id: lookup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: &gradle-cache-path |
+            ~/.gradle/caches/*/*
+            !~/.gradle/caches/*/transforms
+          key: &gradle-cache-run-key ${{ steps.gradle-cache-key.outputs.entry }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.gradle-cache-key.outputs.entry }}
+
   android:
     name: Android native tests
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.android != 'false' || needs.changes.outputs.full == 'true') }}
+    needs: [changes, gradle-cache-due]
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || (needs.gradle-cache-due.result == 'success' && needs.gradle-cache-due.outputs.due == 'true')) && (github.event_name != 'pull_request' || needs.changes.outputs.android != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
+    env:
+      # Maven Central refuses requests from shared runners (429), sometimes
+      # for over a minute. Gradle waits 1, 2, 4... seconds between tries:
+      # 9 tries last 4 minutes, its own 3 last 3 seconds.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-          # `basic` is the action's MIT-licensed cache provider; the default
-          # one is a proprietary component under separate terms of use.
-          # Caches are written from main only, and read everywhere.
+              pub-cache: true
+          # Its own cache holds all of ~/.gradle/caches under a key with no
+          # fallback; the step below keeps a smaller one.
           - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
             with:
-              cache-provider: basic
+              cache-disabled: true
           - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
               go-version-file: native/tailscale/go.mod
               cache-dependency-path: native/tailscale/go.sum
-      # Gradle's build cache lets the builds below (--build-cache) reuse the
-      # plugin and Kotlin compiles, R8 and lint from main. The basic provider
-      # never replaces a saved entry, so the copy it restores would stay as
-      # it was when the build files last changed; this entry carries the
-      # build cache instead. It is keyed on what those tasks read, hashed
-      # before pub get writes local.properties, and saved from main only.
-      - name: Gradle build cache key
-        id: build-cache-key
+      # Gradle's downloads and its build cache, which lets the builds below
+      # (--build-cache) reuse the plugin and Kotlin compiles, R8 and lint from
+      # main. Left out: transforms, 1.4 GB that Gradle unpacks again from the
+      # downloads in about half a minute, and Gradle itself, a 5 second
+      # download. Keyed on the build files and R8's rules, so a change to the
+      # app's sources or to pubspec.lock adds no copy. A change to them
+      # starts from main's last entry. Main itself starts afresh with each
+      # Flutter release, or the entry would only grow. The run's own number
+      # ends the key, so a save that was cut off never blocks the next one.
+      - name: Gradle cache key
+        id: gradle-cache-key
+        env:
+          BUILD_FILES: *gradle-build-files
         run: |
           flutter_version=$(flutter --version --machine | jq -r .frameworkVersion)
-          robolectric_sdks=$(python3 - <<'PY'
-          import hashlib, pathlib, re
-          matches = set()
-          root = pathlib.Path("android/app/src/test")
-          if root.exists():
-              for path in sorted(root.rglob("*")):
-                  if path.suffix in (".kt", ".java") and path.is_file():
-                      text = path.read_text(encoding="utf-8", errors="ignore")
-                      for m in re.finditer(r"@Config\s*\(", text):
-                          depth, i = 1, m.end()
-                          while i < len(text) and depth > 0:
-                              if text[i] == "(":
-                                  depth += 1
-                              elif text[i] == ")":
-                                  depth -= 1
-                              i += 1
-                          if depth == 0:
-                              matches.add(re.sub(r"\s+", " ", text[m.start():i]).strip())
-          print(hashlib.sha256("\n".join(sorted(matches)).encode()).hexdigest()[:12])
-          PY
-          )
-          echo "flutter-version=$flutter_version" >> "$GITHUB_OUTPUT"
-          echo "robolectric-sdks=$robolectric_sdks" >> "$GITHUB_OUTPUT"
-          echo "key=gradle-build-cache-$flutter_version-${{ hashFiles('android/**', 'pubspec.lock', 'third_party/**/android/**') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: build-cache
-        with:
-          path: ~/.gradle/caches/build-cache-1
-          key: ${{ steps.build-cache-key.outputs.key }}
-          restore-keys: gradle-build-cache-
-      - name: Restore Robolectric Maven cache
-        id: robolectric-cache
+          echo "prefix=gradle-home-$flutter_version-" >> "$GITHUB_OUTPUT"
+          echo "entry=gradle-home-$flutter_version-$BUILD_FILES-" >> "$GITHUB_OUTPUT"
+      - name: Restore the Gradle cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ steps.build-cache-key.outputs.flutter-version }}-${{ steps.build-cache-key.outputs.robolectric-sdks }}-${{ hashFiles('android/app/build.gradle.kts') }}
-          restore-keys: robolectric-${{ runner.os }}-
+          path: *gradle-cache-path
+          key: *gradle-cache-run-key
+          restore-keys: |
+            ${{ steps.gradle-cache-key.outputs.entry }}
+            ${{ steps.gradle-cache-key.outputs.prefix }}
+            ${{ github.event_name == 'pull_request' && 'gradle-home-' || '' }}
+      # The Android jars Robolectric runs the tests on, in the local Maven
+      # folder Gradle reads them from. They never change for a given version,
+      # so their entry depends on nothing else. Maven Central can refuse a
+      # shared runner (429) for minutes: each file is tried for 5.
+      - name: Restore the Robolectric jars
+        id: robolectric-jars
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-jars-${{ hashFiles('android/app/robolectric-jars.txt') }}
+      - name: Fetch the Robolectric jars
+        if: steps.robolectric-jars.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: |
+          artifact=android-all-instrumented
+          while read -r version || [ -n "$version" ]; do
+            folder=~/.m2/repository/org/robolectric/$artifact/$version
+            mkdir -p "$folder"
+            cd "$folder"
+            for file in "$artifact-$version.pom" "$artifact-$version.jar"; do
+              curl -fsSL --fail-early --retry 10 --retry-delay 30 --retry-all-errors --remote-name-all \
+                "https://repo.maven.apache.org/maven2/org/robolectric/$artifact/$version/$file"{,.sha512}
+              echo "$(cat "$file.sha512")  $file" | sha512sum -c -
+            done
+          done < "$GITHUB_WORKSPACE/android/app/robolectric-jars.txt"
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.robolectric-jars.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ steps.robolectric-jars.outputs.cache-primary-key }}
       - run: flutter pub get
       - uses: ./.github/actions/build-runner-cache
         with:
@@ -320,16 +378,21 @@ jobs:
           fi
           ./gradlew --build-cache --parallel :app:testDebugUnitTest :app:assembleRelease \
             -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
-      - if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
+      - name: Save the Gradle cache
+        if: github.event_name == 'schedule'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.gradle/caches/build-cache-1
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.robolectric-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          path: *gradle-cache-path
+          key: *gradle-cache-run-key
+      # A save that fails leaves its step green.
+      - name: Check that the Gradle cache was saved
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.m2/repository/org/robolectric
-          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
+          lookup-only: true
+          fail-on-cache-miss: true
+          path: *gradle-cache-path
+          key: *gradle-cache-run-key
 
   # Each workspace member analyzes and tests from its own directory, which
   # is what proves the pub workspace actually works per package. They share
@@ -338,20 +401,19 @@ jobs:
   packages:
     name: Dart packages
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
@@ -460,22 +522,20 @@ jobs:
   daemon-macos:
     name: Desktop daemon (macOS build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon_platform != 'false' && needs.changes.outputs.macos != 'false')) }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon_platform != 'false' && needs.changes.outputs.macos != 'false')) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job: the
-      # workspace resolves the app's path dependencies too. Skip caching the
-      # 2 GB macOS Flutter SDK (keep pub-cache only) so it never crowds out
-      # the desktop Cargo and Gradle caches under GitHub's 10 GB quota.
+      # workspace resolves the app's path dependencies too. Neither the 2 GB
+      # Flutter SDK nor the Dart packages are cached: restoring the packages
+      # takes about as long as downloading them.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -514,20 +574,19 @@ jobs:
   daemon-linux:
     name: Desktop daemon (Linux build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
@@ -557,7 +616,7 @@ jobs:
   daemon-windows:
     name: Desktop daemon (Windows build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon_platform != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon_platform != 'false') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -569,15 +628,12 @@ jobs:
       - name: Make sure unzip is on PATH for the Flutter action
         shell: bash
         run: command -v unzip || choco install unzip -y --no-progress
-      # Only the third_party/ submodules, as in the mobile job. Skip caching
-      # the 1.8 GB Windows Flutter SDK (keep pub-cache only) so PR branches
-      # cannot duplicate it and evict the desktop Cargo caches.
+      # Only the third_party/ submodules, as in the mobile job. Neither the
+      # Flutter SDK nor the Dart packages are cached, as in the macOS job.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -619,20 +675,19 @@ jobs:
   web-safety:
     name: Web-safe packages
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       - name: Check package boundaries
         run: dart tool/check_package_boundaries.dart
@@ -648,7 +703,7 @@ jobs:
   localization:
     name: Localization
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.localization != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.localization != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -657,7 +712,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       # These scripts import only dart:convert and dart:io, so they need no
       # pub get, submodules or build hooks.
       - name: Verify ARB descriptions
@@ -667,13 +722,19 @@ jobs:
       - name: Fail if the iOS strings drifted from the ARBs
         run: |
           dart tool/generate_ios_strings.dart --check || {
-            echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart run tool/generate_ios_strings.dart' and commit what it writes."
+            echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart tool/generate_ios_strings.dart' and commit what it writes."
+            exit 1
+          }
+      - name: Fail if the iPhone's Localizable.strings drifted from the ARBs
+        run: |
+          dart tool/generate_ios_app_strings.dart --check || {
+            echo "::error::ios/Runner/*.lproj/Localizable.strings is stale, was edited by hand, or a listed key is missing: change the ARB files, run 'dart run tool/generate_ios_app_strings.dart' and commit what it writes."
             exit 1
           }
       - name: Fail if the core's strings drifted from the ARBs
         run: |
           dart tool/generate_core_strings.dart --check || {
-            echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart run tool/generate_core_strings.dart' and commit what it writes."
+            echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart tool/generate_core_strings.dart' and commit what it writes."
             exit 1
           }
 
@@ -681,6 +742,7 @@ jobs:
   # whatever it changed. They need the workspace's packages and no codegen.
   source-rules:
     name: Source rules
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -690,7 +752,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       # pub get resolves path dependencies under these two submodules.
       - name: Fetch third_party submodules
         run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
@@ -706,7 +768,7 @@ jobs:
   server-plugins:
     name: Push server plugins
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.server_plugins != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.server_plugins != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -731,7 +793,7 @@ jobs:
   relay:
     name: Push relay
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.relay != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.relay != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     # The tests wait on events and a paused clock, with no per-test
     # timeouts, so a broken relay can hang one: fail the job instead.
@@ -760,7 +822,7 @@ jobs:
     name: iOS Swift packages
     needs: changes
     if: >-
-      ${{ !cancelled() && (
+      ${{ !cancelled() && github.event_name != 'schedule' && (
         github.event_name != 'pull_request' ||
         needs.changes.outputs.full == 'true' ||
         (needs.changes.outputs.macos != 'false' && (
@@ -826,7 +888,7 @@ jobs:
   tailscale-native:
     name: Tailscale native engine (Go tests)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.tailscale_native != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.tailscale_native != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

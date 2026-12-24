@@ -4,11 +4,38 @@ import 'dart:async';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/voice_mode/audio_interruptions.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_audio_session_coordinator.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final class _InterruptedSession implements AudioSession {
+  _InterruptedSession(this.interruptionEventStream);
+
+  @override
+  final Stream<AudioInterruptionEvent> interruptionEventStream;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 void main() {
+  test('an interruption is over only when iOS lets the app go on', () async {
+    final session = _InterruptedSession(
+      Stream.fromIterable([
+        AudioInterruptionEvent(true, AudioInterruptionType.unknown),
+        // Ended, without leave to resume.
+        AudioInterruptionEvent(false, AudioInterruptionType.unknown),
+        AudioInterruptionEvent(true, AudioInterruptionType.unknown),
+        AudioInterruptionEvent(false, AudioInterruptionType.pause),
+      ]),
+    );
+    check(
+      await audioInterruptions(Future.value(session)).toList(),
+    ).deepEquals([true, true, false]);
+  });
+
   group('ChatVoiceAudioSessionCoordinator.isExternalAudioAccessory', () {
     test('treats attached listening hardware as an accessory', () {
       for (final type in const [

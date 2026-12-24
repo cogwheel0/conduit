@@ -353,4 +353,49 @@ void main() {
           .equals(newer);
     },
   );
+
+  // Last: it leaves a third account in charge.
+  test('a proxy that lets a sign-in window through keeps its cookie for the '
+      'password sign-in that follows', () async {
+    final proxyOnly = await FakeOwuiAuthServer.start(
+      users: const {
+        'grace@example.com': (
+          id: 'user-grace',
+          name: 'Grace',
+          password: 'pw-grace',
+        ),
+      },
+      proxyCookie: '_gate=open',
+    );
+    addTearDown(proxyOnly.close);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Gate', url: proxyOnly.url),
+        force: true,
+      ),
+    );
+    // The window's proxy sign-in captured the cookie; Open WebUI still
+    // wants a password.
+    final through = await auth.completeExternal(
+      ExternalAuthCompletion(
+        origin: proxyOnly.url,
+        cookies: const {'_gate': 'open', '_gate_0': 'dropped-later'},
+      ),
+    );
+    expect(through.isAuthenticated, isFalse);
+    // Signed in there once more: what the proxy dropped since goes.
+    await auth.completeExternal(
+      ExternalAuthCompletion(
+        origin: proxyOnly.url,
+        cookies: const {'_gate': 'open'},
+      ),
+    );
+    final kept = await runtime.container.read(activeServerProvider.future);
+    expect(kept!.customHeaders, {'Cookie': '_gate=open'});
+    final signedIn = await auth.loginWithPassword(
+      const PasswordLogin(username: 'grace@example.com', password: 'pw-grace'),
+    );
+    expect(signedIn.isAuthenticated, isTrue, reason: 'through the proxy');
+    expect(signedIn.user?.email, 'grace@example.com');
+  });
 }

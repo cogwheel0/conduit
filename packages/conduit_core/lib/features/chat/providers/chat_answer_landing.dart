@@ -77,7 +77,7 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
       for (final id in missing) id: await _storedAnswer(ref, owner, id, copy),
     };
     bool hasWords(String id) =>
-        stored[id] != null && _headlessAssistantLanded(stored[id]!.answer);
+        stored[id] != null && answerLanded(stored[id]!.answer);
     missing.removeWhere((id) => hasWords(id) && stored[id]!.done == true);
     if (missing.isEmpty) return ended(_LandingEnd.landed);
 
@@ -354,7 +354,7 @@ Future<SentTurn> lookForSentTurn(
         if (given[id] case final Map answer) answer,
     ];
     for (final id in answerIds) {
-      if (given[id] case final Map answer when _savedAnswerLanded(answer)) {
+      if (given[id] case final Map answer when savedAnswerLanded(answer)) {
         landed.add(id);
       }
     }
@@ -403,8 +403,11 @@ Future<SentTurn> lookForSentTurn(
     }
     final last = await read();
     if (last.turn case final turn?) return turn;
-    // A run the looks came too early for.
-    if (!ours.containsAll(runsOf(last.begun))) return SentTurn.taken;
+    // A run the looks came too early for, whether or not its answer names it.
+    if (last.begun.length > first.begun.length ||
+        !ours.containsAll(runsOf(last.begun))) {
+      return SentTurn.taken;
+    }
     return tried.listed ? SentTurn.notTaken : untold(readable: true);
   }
 
@@ -415,23 +418,6 @@ Future<SentTurn> lookForSentTurn(
     waits.note(owner, answerIds, running: null, given: landed);
   }
   return turn;
-}
-
-/// Whether [message], an answer as the server gave it, has ended or holds what
-/// makes an answer ([_headlessAssistantLanded]).
-bool _savedAnswerLanded(Map message) {
-  if (message['done'] == true) return true;
-  final id = '${message['id']}';
-  final alone = <String, dynamic>{...message, 'id': id, 'parentId': null};
-  final read = parseFullConversationModel({
-    'chat': <String, dynamic>{
-      'history': <String, dynamic>{
-        'currentId': id,
-        'messages': <String, dynamic>{id: alone},
-      },
-    },
-  });
-  return read.messages.any(_headlessAssistantLanded);
 }
 
 /// Defers the outbox operation of [owner]'s chat when a look left its answers
@@ -536,24 +522,9 @@ class _AnswerStillWritten implements TimedOutboxDeferral {
   String toString() => 'The server may be writing this answer.';
 }
 
-/// Whether [message] holds an answer, or the reason it has none. An answer
-/// still being written does too: see [_awaitLanding].
-bool _headlessAssistantLanded(ChatMessage message) {
-  if (message.content.trim().isNotEmpty) return true;
-  if (message.output?.isNotEmpty == true) return true;
-  if (message.files?.isNotEmpty == true) return true;
-  if (message.embeds?.isNotEmpty == true) return true;
-  if (message.sources.isNotEmpty) return true;
-  if (message.codeExecutions.isNotEmpty) return true;
-  if (message.followUps.isNotEmpty) return true;
-  if (message.error != null) return true;
-
-  return false;
-}
-
 @visibleForTesting
 bool headlessAssistantLandedForTest(ChatMessage message) =>
-    _headlessAssistantLanded(message);
+    answerLanded(message);
 
 /// Whether the stored alternative holds an answer, or the reason it has none.
 bool _comparisonVersionLanded(ChatMessageVersion version) =>

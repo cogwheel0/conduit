@@ -198,7 +198,7 @@ void main() {
     expect(jobs.savedId, job.id, reason: 'the save names the job it made');
     expect(job.name, 'Morning brief');
     expect(job.enabled, isTrue);
-    expect(job.scheduleText, isNotNull);
+    expect(job.cadence?.kind, HermesCadenceKind.daily);
     expect(job.deliver.single.kind, 'local');
     expect(job.running, isFalse);
 
@@ -438,6 +438,14 @@ void main() {
     expect(jobs.savedId, first.jobs.keys.single, reason: 'its id came back');
     expect(jobs.listFailed, isTrue, reason: 'the list was not read again');
     first.jobs.clear();
+
+    // An empty list, kept, leaves a failed poll without rows to answer.
+    await admin.jobs();
+    first.refuseJobList = true;
+    final poll = await admin.jobs();
+    first.refuseJobList = false;
+    expect(poll.listFailed, isTrue);
+    expect(poll.jobs, isEmpty);
   });
 
   // A read that failed is not answered from what failed before: Retry asks
@@ -531,6 +539,7 @@ void main() {
         state: TailscaleConnectionState.connected,
         proxyPort: proxy.port,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
       ),
     );
@@ -563,6 +572,7 @@ void main() {
       state: TailscaleConnectionState.connected,
       proxyPort: proxy.port,
       proxyUsername: 'u',
+      proxyTailnetUsername: 'u-tailnet',
       proxyPassword: 'p',
     );
     final on = (await admin.connections()).connection;
@@ -617,8 +627,11 @@ void main() {
     await admin.jobs();
     // Home's change is made; the list after it is still out.
     first.holdJobList = Completer<void>();
-    final toggled = admin.setJobEnabled(
-      HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+    final toggled = expectLater(
+      admin.setJobEnabled(
+        HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+      ),
+      throwsA(isA<RpcError>()),
     );
     await first.jobListAsked.future;
 
@@ -631,18 +644,17 @@ void main() {
       'schedule': '0 9 * * *',
       'enabled': true,
     };
-    // Home's read goes on to Studio's first list, which will fail.
+    // A Stop on Studio queues its notice, and waits on a list that will
+    // fail; Home's read ends meanwhile.
     second
       ..holdJobList = Completer<void>()
       ..refuseJobList = true;
-    first.holdJobList!.complete();
-    await second.jobListAsked.future;
-    // A Stop on Studio queues its notice, and waits on that list too.
     final stopped = admin.stopJob('j-studio', connection: studio);
-    await pumpEventQueue();
+    await second.jobListAsked.future;
+    first.holdJobList!.complete();
+    await toggled;
 
     second.holdJobList!.complete();
-    await expectLater(toggled, throwsA(isA<RpcError>()));
     expect((await stopped).notices.map((n) => (n.jobId, n.kind)), [
       ('j-studio', 'stopUnsupported'),
     ]);

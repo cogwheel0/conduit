@@ -2,8 +2,8 @@
 // packages/conduit_core/lib/l10n/core_strings.dart: a class per locale with a
 // getter or a method per key, as Flutter's own localizations have them.
 //
-//   dart run tool/generate_core_strings.dart           # write it
-//   dart run tool/generate_core_strings.dart --check   # exit 1 when stale
+//   dart tool/generate_core_strings.dart           # write it
+//   dart tool/generate_core_strings.dart --check   # exit 1 when stale
 //
 // Only the keys listed in packages/conduit_core/lib/l10n/core_strings_keys.txt
 // are written. The core words only what docs/internals/settings-pages.md
@@ -258,7 +258,7 @@ void main(List<String> args) {
     if (stale) {
       stderr.writeln(
         'The core strings are stale ($_output): run '
-        '`dart run tool/generate_core_strings.dart` and commit what it '
+        '`dart tool/generate_core_strings.dart` and commit what it '
         'writes.',
       );
       exitCode = 1;

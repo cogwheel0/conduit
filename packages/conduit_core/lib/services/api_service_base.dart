@@ -43,7 +43,7 @@ void _reportProxyRefusal(
           status >= 200 &&
           status < 300 &&
           isSameOriginRedirectReplay(options) &&
-          !_samePath(sameOriginRedirectStart(options), options.uri));
+          !sameUrlPath(sameOriginRedirectStart(options), options.uri));
   if (!refused) return;
   options.extra[_proxyRefusalReportedKey] = true;
   ConnectivityService.reportRouteRejected(server, connection: connection);
@@ -71,7 +71,7 @@ const _gatewayErrorStatusCodes = {502, 503, 504};
 const _gatewayFailureReportedKey = 'conduit.gatewayFailureReported';
 
 /// Whether [a] and [b] name one path, a trailing slash aside.
-bool _samePath(Uri a, Uri b) {
+bool sameUrlPath(Uri a, Uri b) {
   String trimmed(String path) =>
       path.endsWith('/') ? path.substring(0, path.length - 1) : path;
   return trimmed(a.path) == trimmed(b.path);
@@ -105,6 +105,9 @@ abstract class _ApiServiceBase {
 
   final Dio _dio;
   final ServerConfig serverConfig;
+
+  /// What routes a client checking an address about to be saved.
+  final TailscaleRouter Function()? routerFor;
   final WorkerManager _workerManager;
   final PublicHealthAddressResolver _publicHealthAddressResolver;
   final PublicHealthSocketConnector _publicHealthSocketConnector;
@@ -182,6 +185,7 @@ abstract class _ApiServiceBase {
     Duration publicHealthPinnedConnectTimeout = const Duration(seconds: 30),
     Duration publicHealthRequestTimeout = const Duration(seconds: 30),
     bool reportsRouteRefusals = false,
+    this.routerFor,
   }) : _dio = Dio(
          BaseOptions(
            baseUrl: serverConfig.url,
@@ -217,11 +221,7 @@ abstract class _ApiServiceBase {
         'must be greater than zero',
       );
     }
-    ServerTlsHttpClientFactory.configureDio(
-      _dio,
-      serverConfig,
-      userAgent: ConduitUserAgent.value,
-    );
+    _configureServerDio(this, _dio, userAgent: ConduitUserAgent.value);
 
     _authInterceptor = ApiAuthInterceptor(
       serverUrl: serverConfig.url,
@@ -425,11 +425,7 @@ abstract class _ApiServiceBase {
         // Server-specific trust and mTLS material must never be reused for an
         // off-origin redirect. A fresh client per hop keeps that boundary
         // explicit and makes connection-pool cleanup deterministic.
-        ServerTlsHttpClientFactory.configureDio(
-          redirectDio,
-          serverConfig,
-          userAgent: ConduitUserAgent.value,
-        );
+        _configureServerDio(this, redirectDio, userAgent: ConduitUserAgent.value);
       } else {
         _configurePinnedPublicHealthDio(
           redirectDio,
@@ -1705,6 +1701,7 @@ abstract class _ApiServiceBase {
     required String messageId,
     String? sessionId,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,
@@ -2051,6 +2048,9 @@ abstract class _ApiServiceBase {
     if (continuedMessageId != null) {
       data['assistant_message_id'] = continuedMessageId;
     }
+
+    // Only a server known to be 0.9 or newer takes the field out again.
+    if (_runsOutletFiltersInline) data.addAll({'folder_id': ?folderId});
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};
 

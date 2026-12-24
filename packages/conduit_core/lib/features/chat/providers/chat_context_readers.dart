@@ -25,6 +25,15 @@ Object? _readApiServiceOrNull(dynamic ref) {
   }
 }
 
+Object? _readChatDraft(dynamic ref) {
+  try {
+    return (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
+        .conversation;
+  } catch (_) {
+    return null;
+  }
+}
+
 Object? _readOpenWebUiAuthSessionEpoch(dynamic ref) {
   try {
     return ref.read(openWebUiAuthSessionEpochProvider);

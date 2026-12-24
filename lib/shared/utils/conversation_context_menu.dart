@@ -32,6 +32,7 @@ import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit/features/navigation/widgets/create_folder_dialog.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 
 /// Defines an action for use in Conduit context menus.
@@ -312,7 +313,12 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> toggleArchive() async {
     final errorMessage = l10n.failedToUpdateArchive;
     try {
-      await chat.archiveConversation(ref, selectionId, !isArchived);
+      // As for the pin, the page can close meanwhile.
+      await chat.archiveConversation(
+        ProviderScope.containerOf(context, listen: false),
+        selectionId,
+        !isArchived,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, errorMessage);
@@ -412,12 +418,15 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       )) {
         return;
       }
+      // Read now: the row the menu was on may be gone once the copy is open.
+      final sidebar = ref.read(sidebarOverlayDismissRequestProvider.notifier);
       final result = await ref
           .read(conversationSelectionProvider.notifier)
           .select(copy);
       switch (result.disposition) {
         case ConversationSelectionDisposition.committed:
           NavigationService.router.go(Routes.chat);
+          sidebar.request();
         case ConversationSelectionDisposition.failed:
           // The copy was made but could not be opened.
           if (!context.mounted) return;
@@ -994,9 +1003,11 @@ Future<void> _confirmAndDeleteConversation(
   }
 
   final deleteError = l10n.failedToDeleteChat;
+  // The page can close while the delete waits for the chat.
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await chat.deleteConversation(
-      ref,
+      container,
       conversationId,
       conversation: conversation,
     );
@@ -1005,12 +1016,12 @@ Future<void> _confirmAndDeleteConversation(
     if (isLibreChat &&
         chat.libreChatActionAccountChanged(
           openedFor: openedFor,
-          active: ref.read(activeLibreChatAccountProvider)?.id,
+          active: container.read(activeLibreChatAccountProvider)?.id,
         )) {
       return;
     }
     ConduitHaptics.mediumImpact();
-    refreshConversationsCache(ref);
+    refreshConversationsCache(container);
   } catch (_) {
     if (!context.mounted) return;
     await _showConversationError(context, deleteError);

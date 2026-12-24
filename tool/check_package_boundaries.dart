@@ -1,6 +1,6 @@
 // Enforces the workspace's import rules.
 //
-//   dart run tool/check_package_boundaries.dart
+//   dart tool/check_package_boundaries.dart
 //
 // The first two rules exist to stop the mobile and desktop front-ends from
 // re-implementing the same logic:
@@ -135,9 +135,12 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/NativeImageViewerBridge.swift',
   'ios/Runner/NativeIosTtsBridge.swift',
   'ios/Runner/NativePlaceholderScreen.swift',
+  'ios/Runner/NativeResponseWaitCapture.swift',
   'ios/Runner/NativeScreenBridge.swift',
+  'ios/Runner/NativeSfSpeechSession.swift',
   'ios/Runner/NativeSheetBridge.swift',
   'ios/Runner/NativeSheetUIFoundation.swift',
+  'ios/Runner/NativeSpeechAnalyzerSession.swift',
   'ios/Runner/NativeSttBridge.swift',
   'ios/Runner/NativeSttRecordingTranscription.swift',
   'ios/Runner/NativeSymbolImageBridge.swift',

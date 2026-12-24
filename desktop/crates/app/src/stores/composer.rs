@@ -1183,7 +1183,9 @@ impl ComposerStore {
     /// The model new turns use: the account's selection, else the first
     /// model offered, which is what the daemon runs a turn with when none
     /// is selected (right after sign-in nothing is, until the first send).
-    /// The composer shows that model rather than "Choose a model".
+    /// The composer shows that model rather than "Choose a model". A chat
+    /// with a model of its own shows none its list does not name
+    /// ([`Self::keeps_own_model`]).
     pub fn selected_model(&self) -> Option<&ModelSummary> {
         let list = self.models.as_ref()?;
         // A new chat in a folder starts on the folder's model.
@@ -1198,17 +1200,32 @@ impl ComposerStore {
         list.selected_id
             .as_deref()
             .and_then(|id| find_model(list, id))
-            .or_else(|| list.models.first())
+            .or_else(|| {
+                (!self.keeps_own_model())
+                    .then(|| list.models.first())
+                    .flatten()
+            })
+    }
+
+    /// Whether the first model offered may not stand in for one the list
+    /// does not name: in an open chat, and in a new one with a pick (its
+    /// `revision`). Theirs may be gone, and that one another service's.
+    fn keeps_own_model(&self) -> bool {
+        self.chat_id().is_some() || self.models.as_ref().is_some_and(|l| l.revision > 0)
     }
 
     /// Whether a turn would name a model: the `@` one, or the model the
     /// open chat's own list shows. Until that list answered (still out, or
-    /// failed), or when it shows none, the composer does not send: a turn
-    /// naming none would go to the account's selection of the moment.
+    /// failed) the composer does not send. A chat that keeps its own model
+    /// and shows none sends naming none: the daemon knows it, or says that it
+    /// is gone. A comparison needs a first model.
     /// A channel's message names no model.
     pub fn can_name_model(&self) -> bool {
         self.channel.is_some()
-            || (self.list_answered() && (self.mention.is_some() || self.selected_model().is_some()))
+            || (self.list_answered()
+                && (self.mention.is_some()
+                    || self.selected_model().is_some()
+                    || (self.keeps_own_model() && self.compare_with.is_empty())))
     }
 
     /// Whether the list shown is the open chat's own, from this daemon
@@ -4186,6 +4203,7 @@ impl ComposerStore {
                     content_type: a.content_type.clone(),
                     data_url: None,
                     library_kind: None,
+                    terminal: None,
                 }),
                 _ => None,
             })
@@ -5372,6 +5390,21 @@ pub fn is_apple_on_device(model: &ModelSummary) -> bool {
     model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_on_device")
 }
 
+/// `model`'s description, in the app's language where the core wrote it: the
+/// Hermes agent the core offers itself (`kHermesDefaultModelId`) and Apple's
+/// models.
+pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
+    if model.id == "hermes:agent:default" {
+        l10n.model_picker_hermes_subtitle()
+    } else if is_apple_on_device(model) {
+        l10n.model_picker_apple_on_device_subtitle()
+    } else if model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_pcc") {
+        l10n.model_picker_apple_pcc_subtitle()
+    } else {
+        model.description.clone().unwrap_or_default()
+    }
+}
+
 /// One row of the model picker's list.
 // A picker holds a few dozen rows for as long as it is open: boxing every
 // model to shrink the heading would buy nothing.
@@ -5651,6 +5684,39 @@ mod tests {
             logo: None,
             agent: None,
             device: None,
+        }
+    }
+
+    /// What the core words itself is said in the app's language; a server's or
+    /// a connection's own words stay.
+    #[test]
+    fn a_model_is_described_in_the_apps_language_where_the_core_wrote_it() {
+        let l10n = crate::l10n::L10n::new("de");
+        let described = |id: &str, capability: &str| {
+            let mut model = summary(id, false);
+            model.description = Some("As sent".into());
+            if !capability.is_empty() {
+                model.connection = Some("Apple".into());
+                model.capabilities = vec![capability.into()];
+            }
+            model_description(&model, &l10n)
+        };
+        for (id, capability, want) in [
+            (
+                "hermes:agent:default",
+                "",
+                l10n.model_picker_hermes_subtitle(),
+            ),
+            ("hermes:agent:tides", "", "As sent".into()),
+            (
+                "a",
+                "apple_on_device",
+                l10n.model_picker_apple_on_device_subtitle(),
+            ),
+            ("a", "apple_pcc", l10n.model_picker_apple_pcc_subtitle()),
+            ("a", "vision", "As sent".into()),
+        ] {
+            assert_eq!(described(id, capability), want, "{id} {capability}");
         }
     }
 
@@ -6000,7 +6066,7 @@ mod tests {
         apple.capabilities = vec!["apple_on_device".into(), "structured_outputs".into()];
         assert_eq!(model_label(&apple), "Apple On-Device");
         assert!(is_apple_on_device(&apple));
-        // A server's model cannot claim to be Apple's: it has no connection.
+        // The daemon names a connection only for a model the app made.
         apple.connection = None;
         assert!(!is_apple_on_device(&apple));
         // A coding agent's row is called by where it runs too: its
@@ -7155,9 +7221,8 @@ mod tests {
         });
     }
 
-    /// The composer sends only once the open chat's own list answered with
-    /// a model to name: not while it is out, not after it failed (until a
-    /// later read answers), and not when it names none.
+    /// The composer sends only once the open chat's own list answered: not
+    /// while it is out, not after it failed (until a later read answers).
     #[gpui_kit::test]
     fn no_send_without_a_model_shown(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -7216,11 +7281,15 @@ mod tests {
         store2.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
         store2.read_with(cx, |s, _| assert!(s.can_name_model()));
-        // A list that names no model.
+        // A list that names no model: the chat sends naming none, and the
+        // daemon says why it cannot go.
         daemon2.returns::<methods::ModelsList>(ModelList::default());
         store2.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
-        store2.read_with(cx, |s, _| assert!(!s.can_name_model()));
+        store2.read_with(cx, |s, _| {
+            assert_eq!(s.selected_model(), None);
+            assert!(s.can_name_model())
+        });
     }
 
     /// A pick in chat A whose answer is held while the models are read again
@@ -7856,6 +7925,58 @@ mod tests {
         });
     }
 
+    /// An open chat whose list shows none (its model is gone): no other model
+    /// is shown or named, and the daemon answers for the turn.
+    #[gpui_kit::test]
+    fn an_open_chat_with_no_model_shown_names_none(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("k", "Kestrel"), model("b", "B")],
+            selected_id: None,
+            ..Default::default()
+        });
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        let store = store(&daemon, Arc::default(), cx);
+        let chat = DraftKey {
+            chat_id: Some("chat-a".into()),
+            folder_id: None,
+        };
+        store.update(cx, |s, cx| s.switch_draft(Some(chat), "", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            assert_eq!(s.selected_model(), None);
+            assert!(s.can_name_model());
+            assert_eq!(s.turn_options(vec![]).model, None);
+            // A comparison would drop its first model.
+            s.toggle_compare_with(model("b", "B"), cx);
+            assert!(!s.can_name_model());
+        });
+    }
+
+    /// A new chat whose picked model is gone (its list has a pick and shows
+    /// none) names no other either; one with no pick shows the first.
+    #[gpui_kit::test]
+    fn a_new_chat_whose_pick_is_gone_names_none(cx: &mut TestAppContext) {
+        for (revision, shown) in [(0, Some("k")), (3, None)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("k", "Kestrel")],
+                selected_id: None,
+                revision,
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.refresh_models(cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.selected_model().map(|m| m.id.as_str()), shown);
+                assert!(s.can_name_model());
+                assert_eq!(s.turn_options(vec![]).model.as_deref(), shown);
+            });
+        }
+    }
+
     /// A new chat in a folder: the folder's model, the user's pick and the
     /// settings a reasoning pick gives it belong to that draft alone.
     #[gpui_kit::test]
@@ -8180,6 +8301,7 @@ mod tests {
                 name: "Calculator".into(),
                 description: None,
                 device: false,
+                needs_sign_in: false,
             }],
             ..Default::default()
         }));
@@ -8353,6 +8475,7 @@ mod tests {
             name: id.to_uppercase(),
             description: None,
             device: false,
+            needs_sign_in: false,
         }
     }
 

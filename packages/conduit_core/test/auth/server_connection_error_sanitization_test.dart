@@ -9,23 +9,25 @@ import 'package:test/test.dart';
 
 void main() {
   test(
-    'captured proxy cookies replace stale names and normalize header casing',
+    'captured proxy cookies replace every kept one, in any header casing; '
+    'with none captured, the kept ones stay',
     () {
-      final merged = mergeCapturedProxyCookiesIntoHeaders(
-        headers: const {
-          'cookie': 'session=stale; theme=dark; token=old=payload',
-          'COOKIE': 'csrf=stale',
-          'X-Proxy': 'preserved',
-        },
-        capturedCookies: const {'session': 'fresh', 'csrf': 'fresh-csrf'},
-      );
+      const kept = {
+        'cookie': 'session=stale; theme=dark; token=old=payload',
+        'COOKIE': 'csrf=stale',
+        'X-Proxy': 'preserved',
+      };
 
-      check(merged['X-Proxy']).equals('preserved');
-      check(merged.keys.where((key) => key.toLowerCase() == 'cookie').toList())
-          .deepEquals(['Cookie']);
       check(
-        merged['Cookie'],
-      ).equals('session=fresh; theme=dark; token=old=payload; csrf=fresh-csrf');
+        withCapturedProxyCookies(kept, const {
+          'session': 'fresh',
+          'csrf': 'fresh=csrf',
+        }),
+      ).deepEquals({
+        'X-Proxy': 'preserved',
+        'Cookie': 'session=fresh; csrf=fresh=csrf',
+      });
+      check(withCapturedProxyCookies(kept, const {})).deepEquals(kept);
     },
   );
 

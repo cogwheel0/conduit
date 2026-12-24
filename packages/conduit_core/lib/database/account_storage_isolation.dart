@@ -218,6 +218,53 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
   /// Completes when the current account-storage isolation operation settles.
   Future<void> get settled => _settled;
 
+  /// Whether the signed-in account's database opens: true once it is open,
+  /// false once opening it has failed, which only a new sign-in tries again.
+  /// Null when neither is so within [atMost], or the session ends first. A
+  /// purge, a check of the owner and an old database still closing are all on
+  /// the way to one of the two.
+  Future<bool?> opened({required Duration atMost}) async {
+    final decided = Completer<bool?>();
+    void decide(bool? opened) {
+      if (!decided.isCompleted) decided.complete(opened);
+    }
+
+    void look() {
+      final bool open;
+      try {
+        open = ref.read(appDatabaseProvider) != null;
+      } catch (_) {
+        return decide(false);
+      }
+      if (open) {
+        decide(true);
+      } else if (ref.read(openWebUiDatabaseAccessProvider) ==
+          OpenWebUiDatabaseAccessPhase.closed) {
+        decide(false);
+      }
+    }
+
+    final watched = [
+      ref.listen(
+        appDatabaseProvider,
+        (_, _) => look(),
+        onError: (_, _) => decide(false),
+      ),
+      ref.listen(openWebUiDatabaseAccessProvider, (_, _) => look()),
+      ref.listen(openWebUiAuthSessionEpochProvider, (_, _) => decide(null)),
+    ];
+    final timer = Timer(atMost, () => decide(null));
+    look();
+    try {
+      return await decided.future;
+    } finally {
+      timer.cancel();
+      for (final subscription in watched) {
+        subscription.close();
+      }
+    }
+  }
+
   _OpenWebUiAccountIdentity? _identityFrom(AsyncValue<AuthState> value) {
     final auth = value.asData?.value;
     final token = auth?.token;

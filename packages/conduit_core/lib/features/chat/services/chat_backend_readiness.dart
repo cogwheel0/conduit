@@ -2,7 +2,13 @@
 /// regenerate or edit writes anything.
 library;
 
+import 'package:collection/collection.dart' show ListEquality;
+import 'package:conduit_core/database/account_storage_isolation.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSendNotSent;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -14,6 +20,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -36,6 +43,10 @@ enum ChatBackendNotReady {
   /// no longer offered: the core would refuse it only after an edit has cut
   /// the transcript.
   modelUnavailable,
+
+  /// The list of the chat's models could not be read, so nobody can say
+  /// whether its model is gone: trying again may do.
+  modelsUnread,
 }
 
 /// A turn refused by [requireChatBackendReady] before anything was written.
@@ -119,7 +130,8 @@ bool openWebUiSignedIn(dynamic ref) =>
 ///
 /// A Hermes turn first waits for the saved Hermes secrets: on a cold start
 /// the config is built before they are read, and looks unconfigured until
-/// then. Only then is a future returned; every other backend is answered
+/// then. One kept in the account's store waits for that ([accountStoreForTurn]).
+/// Only then is a future returned; every other backend is answered
 /// synchronously (the throw included), so a caller that awaits only a
 /// non-null result writes its optimistic rows in the same turn of the loop.
 Future<void>? requireChatBackendReady(
@@ -127,6 +139,7 @@ Future<void>? requireChatBackendReady(
   Model? model, {
   Conversation? conversation,
   bool openChatDecides = false,
+  bool? temporary,
 }) {
   if (model == null) return null;
   void check() {
@@ -152,5 +165,147 @@ Future<void>? requireChatBackendReady(
     });
   }
   check();
-  return null;
+  return accountStoreForTurn(
+    ref,
+    model,
+    conversation: conversation,
+    temporary: temporary,
+    shows: !openChatDecides,
+  );
+}
+
+/// Whether a turn on [model] in [conversation], a new chat when null, belongs
+/// to the Open WebUI account: its chat is kept in the account's store, or is a
+/// [temporary] one of its models. A new Direct chat does when it syncs with
+/// Open WebUI.
+bool _belongsToAccount(
+  dynamic ref,
+  Model model, {
+  required Conversation? conversation,
+  required bool temporary,
+}) {
+  if (ref.read(reviewerModeProvider) == true) return false;
+  if (conversation != null) {
+    return conversationUsesOpenWebUiStorage(conversation);
+  }
+  if (isHermesModel(model) || isLibreChatModel(model)) return false;
+  return !_onDevice(ref, model) ||
+      !temporary &&
+          ref.read(directHistoryPolicyProvider) ==
+              DirectHistoryPolicy.syncWithOpenWebUI &&
+          openWebUiSignedIn(ref);
+}
+
+/// Whether the turn's chat is a temporary one: [conversation], or a new one as
+/// its request says, or else as the app's switch does.
+bool _isTemporary(dynamic ref, Conversation? conversation, bool? temporary) =>
+    conversation != null
+    ? isUnstoredChat(conversation)
+    : temporary ?? ref.read(temporaryChatEnabledProvider) == true;
+
+bool _onDevice(dynamic ref, Model model) =>
+    (ref.read(directModelRegistryProvider) as DirectModelRegistry)
+        .resolve(model)
+        ?.source ==
+    DirectModelSource.device;
+
+/// How long a turn waits for the account's store to open.
+const Duration kAccountStoreOpening = Duration(seconds: 10);
+
+/// Waits until the account a sign-in or a switch just made current is ready for
+/// the turn ([OpenWebUiAccountStorageIsolation.opened]): its store is open, for
+/// a chat kept there; for a temporary one, which needs no store, it is
+/// certified, since until then any chat of the account's is cleared as one that
+/// may be another's. Null when the turn is not the account's
+/// ([_belongsToAccount]) or the account is ready, so that it goes on at once.
+///
+/// Afterwards the turn is still what was asked for: the same account at the
+/// same address, for one in the app's [openChat] that chat and its folder
+/// too, with nothing started or opened in between, and
+/// for one on the model the app [shows] that as well. Throws
+/// [ChatSendNotSent] otherwise, and when the store takes too long; and
+/// [ChatBackendNotReadyException] when it could not be opened. A new Direct
+/// chat is kept on this device then.
+Future<void>? accountStoreForTurn(
+  dynamic ref,
+  Model model, {
+  Conversation? conversation,
+  bool? temporary,
+  bool openChat = true,
+  bool shows = true,
+}) {
+  final isTemporary = _isTemporary(ref, conversation, temporary);
+  if (_accountStore(ref) != null ||
+      !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
+      isTemporary && openWebUiAccountStorageIsCertified(ref) ||
+      !_belongsToAccount(
+        ref,
+        model,
+        conversation: conversation,
+        temporary: isTemporary,
+      )) {
+    return null;
+  }
+  List<Object?> asked() => [
+    ref.read(apiServiceProvider),
+    ref.read(openWebUiAuthSessionEpochProvider),
+    if (openChat) ...[
+      (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
+          .conversation,
+      (ref.read(activeConversationProvider) as Conversation?)?.id,
+      ref.read(pendingFolderIdProvider),
+    ],
+    if (shows) (ref.read(selectedModelProvider) as Model?)?.id,
+  ];
+  final before = asked();
+  final isolation = ref.read(
+    openWebUiAccountStorageIsolationProvider.notifier,
+  ) as OpenWebUiAccountStorageIsolation;
+  return () async {
+    final opened = await isolation.opened(atMost: kAccountStoreOpening);
+    if (opened == null ||
+        !const ListEquality<Object?>().equals(asked(), before)) {
+      throw ChatSendNotSent('Not sent: its account was not ready, or changed.');
+    }
+    if (!opened && !_onDevice(ref, model)) throw _storeClosed;
+  }();
+}
+
+/// Refuses a turn that belongs in the account's store and has none, so that no
+/// chat is made on the server alone. A new Direct chat is kept on this device.
+void requireAccountStore(
+  dynamic ref,
+  Model model, {
+  Conversation? conversation,
+  bool? temporary,
+}) {
+  if (_accountStore(ref) != null ||
+      !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
+      _onDevice(ref, model) ||
+      _isTemporary(ref, conversation, temporary) ||
+      !_belongsToAccount(
+        ref,
+        model,
+        conversation: conversation,
+        temporary: false,
+      )) {
+    return;
+  }
+  throw ref.read(openWebUiDatabaseAccessProvider) ==
+          OpenWebUiDatabaseAccessPhase.closed
+      ? _storeClosed
+      : ChatSendNotSent('Not sent: its account is not ready.');
+}
+
+/// A store that could not be opened, which a new sign-in tries again.
+const _storeClosed = ChatBackendNotReadyException(
+  ChatBackendNotReady.openWebUiSignedOut,
+);
+
+AppDatabase? _accountStore(dynamic ref) {
+  try {
+    return ref.read(appDatabaseProvider) as AppDatabase?;
+  } catch (_) {
+    return null;
+  }
 }

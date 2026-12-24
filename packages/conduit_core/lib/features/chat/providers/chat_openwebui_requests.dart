@@ -104,6 +104,52 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
   );
 }
 
+/// How long [_requireServerHasChat] waits for a chat to be made.
+const Duration _chatCreationWait = Duration(seconds: 10);
+
+/// Has the server make the open chat [owner] names, if it is a stored one the
+/// server does not have yet: under the id it has until then, an answer would be
+/// a temporary chat's, stored nowhere. Throws when the chat could not be made,
+/// or is no longer the open one.
+Future<void> _requireServerHasChat(
+  dynamic ref,
+  ChatMutationOwnerToken owner,
+) async {
+  final chat = owner.conversation;
+  if (chat == null || !isTemporaryChat(chat.id) || isUnstoredChat(chat)) return;
+  final db = _readAppDatabaseOrNull(ref);
+  final create = await db?.outboxDao.liveCreateForChat(chat.id);
+  if (db != null && create != null) {
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    Future<void> make() async {
+      // One tried before may have made the chat, its reply lost. A pull finds
+      // it then, as on a reconnect; sent again first, it would make a second.
+      // What else the pull reads is not waited for once the chat is settled.
+      if (create.attempts > 0) {
+        await db.outboxDao.untilTried(
+          create,
+          orUntil: engine.requestPull(reason: 'chat-needed'),
+        );
+      }
+      // With a drain already running, this one returns at once.
+      final drained = engine
+          .drainNowForDatabase(db)
+          .then((_) => engine.untilCreateTried(chat.id))
+          .catchError((Object _) {});
+      await db.outboxDao.untilTried(create, orUntil: drained);
+    }
+
+    await make().timeout(_chatCreationWait, onTimeout: () {});
+  }
+  // The open chat took its server id as the server made it.
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open == null ||
+      isTemporaryChat(open.id) ||
+      !chatMutationTokenStillActive(ref, owner)) {
+    throw StateError('The server does not have this chat yet.');
+  }
+}
+
 // Pre-seed an assistant skeleton message (with a given id or a new one) and
 // return the id. Persisted chats rely on `/api/chat/completions` to update the
 // server-side history; pushing the local buffer back first can truncate chats
@@ -181,23 +227,35 @@ final class _TurnUserSettings {
   _TurnUserSettings._(this.values);
 
   /// Reads them with [first]. When that fails they are read once more as
-  /// [session], through the client in use by then. This does not wait for that
-  /// read, so the answer does not either; [settled] does.
+  /// [session] (the one signed in now, when none is given), through the client
+  /// in use by then. This does not wait for that read, so the answer does not
+  /// either; [settled] does. Only a turn whose [toolIds] or [terminalId] name a
+  /// personal connection waits for it: the settings hold it.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
-    required Object session,
+    Object? session,
     required Future<Map<String, dynamic>> Function() first,
+    Iterable<String> toolIds = const <String>[],
+    String? terminalId,
   }) async {
+    final Object asked =
+        session ?? ref.read(openWebUiAuthSessionEpochProvider) as Object;
+    final needsPersonalConnection =
+        _namesPersonalConnection(toolIds, terminalId) &&
+        _personalConnectionsAvailable(ref);
     try {
       return _TurnUserSettings._(await first());
     } catch (_) {
       final unread = _TurnUserSettings._(null);
-      unread.settled = unread._readAgain(ref, session);
-      return unread;
+      unread.settled = unread._readAgain(ref, asked);
+      if (!needsPersonalConnection) return unread;
+      await unread.settled;
+      return _TurnUserSettings._(unread._readLater);
     }
   }
 
-  /// What the first read gave; null when it failed.
+  /// What the first read gave, or the second for a turn that waited for it;
+  /// null when it failed.
   final Map<String, dynamic>? values;
   Map<String, dynamic>? _readLater;
 
@@ -549,6 +607,12 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
+/// Whether a turn picked a tool server or a terminal of the account's own. A
+/// terminal of theirs is picked by its address, the server's by an id.
+bool _namesPersonalConnection(Iterable<String> toolIds, String? terminalId) =>
+    toolIds.any((id) => id.startsWith(kDirectServerSelectionPrefix)) ||
+    (terminalId?.contains('://') ?? false);
+
 List<String> _extractToolIdsForApi(Iterable<String> selectedToolIds) {
   return selectedToolIds
       .where(
@@ -648,59 +712,79 @@ void _clearUnresolvedPersonalToolSelections(
 bool _personalConnectionsAvailable(dynamic ref) =>
     ref.read(personalConnectionsOfferedProvider) as bool;
 
-Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest({
+/// The personal tool servers and terminals a request carries; null for none,
+/// and when they could not be put together.
+///
+/// A picked tool server that is gone is switched off, and said so, when the
+/// turn is [inOpenChat]: the picks of [ref] are that chat's.
+///
+/// Throws [ChatSettingsUnread] when [selectedToolIds] or [terminalId] name one
+/// and [userSettings] could not be read: nothing says it was removed, and the
+/// answer would come without it.
+Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
+  dynamic ref, {
   required dynamic api,
   required Map<String, dynamic>? userSettings,
   required List<String> selectedToolIds,
-  required bool personalConnectionsAvailable,
-  void Function(List<String> unresolvedIds)? onUnresolvedSelections,
+  required String? terminalId,
+  required bool inOpenChat,
   List<PersonalToolAdmission>? admitted,
 }) async {
-  // Their specs are not fetched either: an unreachable server would only
-  // hold the request up.
-  if (!personalConnectionsAvailable) return null;
-  final configuredToolServers = _extractConfiguredToolServers(userSettings);
-  final unresolved = resolvePersonalToolSelections(
-    configuredToolServers,
-    selectedToolIds,
-  ).unresolvedIds;
-  if (unresolved.isNotEmpty) {
-    onUnresolvedSelections?.call(unresolved);
-  }
-  final selectedRawToolServers = _filterSelectedConfiguredToolServers(
-    configuredToolServers,
-    selectedToolIds,
-  );
-  final directTerminalServers = _filterEnabledDirectTerminalServers(
-    _extractConfiguredTerminalServers(userSettings),
-  );
+  try {
+    // Their specs are not fetched either: an unreachable server would only
+    // hold the request up.
+    if (!_personalConnectionsAvailable(ref)) return null;
+    if (userSettings == null) {
+      if (!_namesPersonalConnection(selectedToolIds, terminalId)) return null;
+      throw const ChatSettingsUnread();
+    }
+    final configuredToolServers = _extractConfiguredToolServers(userSettings);
+    final unresolved = resolvePersonalToolSelections(
+      configuredToolServers,
+      selectedToolIds,
+    ).unresolvedIds;
+    if (inOpenChat && unresolved.isNotEmpty) {
+      _clearUnresolvedPersonalToolSelections(ref, unresolved);
+    }
+    final selectedRawToolServers = _filterSelectedConfiguredToolServers(
+      configuredToolServers,
+      selectedToolIds,
+    );
+    final directTerminalServers = _filterEnabledDirectTerminalServers(
+      _extractConfiguredTerminalServers(userSettings),
+    );
 
-  if (selectedRawToolServers.isEmpty && directTerminalServers.isEmpty) {
+    if (selectedRawToolServers.isEmpty && directTerminalServers.isEmpty) {
+      return null;
+    }
+
+    final resolved = <Map<String, dynamic>>[];
+    if (selectedRawToolServers.isNotEmpty) {
+      resolved.addAll(
+        await _resolveToolServers(
+          selectedRawToolServers,
+          api,
+          admitted: admitted,
+        ),
+      );
+    }
+    if (directTerminalServers.isNotEmpty) {
+      resolved.addAll(
+        await _resolveToolServers(
+          directTerminalServers,
+          api,
+          terminal: true,
+          admitted: admitted,
+        ),
+      );
+    }
+
+    return resolved.isEmpty ? null : resolved;
+  } on ChatSettingsUnread {
+    rethrow;
+  } catch (_) {
     return null;
   }
-
-  final resolved = <Map<String, dynamic>>[];
-  if (selectedRawToolServers.isNotEmpty) {
-    resolved.addAll(
-      await _resolveToolServers(
-        selectedRawToolServers,
-        api,
-        admitted: admitted,
-      ),
-    );
-  }
-  if (directTerminalServers.isNotEmpty) {
-    resolved.addAll(
-      await _resolveToolServers(
-        directTerminalServers,
-        api,
-        terminal: true,
-        admitted: admitted,
-      ),
-    );
-  }
-
-  return resolved.isEmpty ? null : resolved;
 }
 
 /// Builds the chat-completion request `messages` for both the foreground

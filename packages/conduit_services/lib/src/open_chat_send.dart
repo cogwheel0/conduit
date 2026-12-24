@@ -4,6 +4,26 @@ part of 'turns_service.dart';
 // turns.send in the app's open chat -- the app composer's tray
 // ---------------------------------------------------------------------------
 
+/// What a turn or a call is asked for with, taken together before its first
+/// wait ([OpenChatSend.ask]): the account, and where it is for the app's open
+/// chat, that chat and the model it used then. It may go on in that chat
+/// though the app leaves it, never under another account.
+final class TurnAsked {
+  TurnAsked._(this.account, this._chat, this._modelOnceLeft, this._wanted);
+
+  final AccountScope account;
+  final bool Function()? _wanted;
+  final Conversation? _chat;
+  final FutureOr<Model?> Function()? _modelOnceLeft;
+
+  /// Whether it still is: a call may end while its model is looked up, and
+  /// then changes nothing in the chat.
+  bool get isWanted => _wanted?.call() ?? true;
+
+  /// Whether it is for the app's open chat, whose model the app decides.
+  bool get inAppChat => _chat != null;
+}
+
 /// What a send in the app's open chat (`SendTurn.openChat`) may take from
 /// the app composer's tray, and how it takes it.
 extension OpenChatSend on TurnsService {
@@ -57,37 +77,61 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
-  /// The model [chat], the app's open one, sends with ([chatTurnModel]).
-  Future<Model?> _appChatModel(Conversation chat) async {
+  /// What a turn or a call in [chatId] (null: a new chat) is asked for with,
+  /// and whether it is still [wanted].
+  TurnAsked ask(String? chatId, {bool Function()? wanted}) {
+    final chat = _openIfNamed(chatId);
+    return TurnAsked._(
+      AccountScope.capture(_container),
+      chat,
+      chat == null ? null : chatModelOnceLeft(_container, chat),
+      wanted,
+    );
+  }
+
+  /// The model a turn asked for in the app's open chat runs with
+  /// ([chatTurnModel]). Once the app has left that chat it is refused, or
+  /// where it [mayLeave] runs with what the chat used as it was asked for.
+  Future<Model?> _appChatModel(
+    TurnAsked asked,
+    Conversation chat, {
+    required bool mayLeave,
+  }) async {
     try {
       try {
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       } on ChatBackendNotReadyException {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
         await prepareChatTurnBackend(_container);
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       }
     } on ChatBackendNotReadyException catch (error) {
-      final gone = error.reason == ChatBackendNotReady.modelUnavailable;
-      throw RpcError(
-        code: gone
-            ? ConduitErrorCodes.notFound
-            : ConduitErrorCodes.unauthenticated,
-        args: <String, String>{
-          if (gone)
-            'model': chat.model ?? ''
-          else
-            'backend': isLibreChatConversation(chat) ? 'libreChat' : 'hermes',
-        },
-        debugMessage: 'the chat has no model to send with',
-      );
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
+      if (mayLeave) return _leftChatModel(asked, chat);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},
         debugMessage: 'the app has another chat open',
       );
+    }
+  }
+
+  Future<Model?> _leftChatModel(TurnAsked asked, Conversation chat) async {
+    try {
+      return await asked._modelOnceLeft?.call() ??
+          await currentModel(_container, forChat: (chat.id,));
+    } on ChatBackendNotReadyException catch (error) {
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     }
   }
 
@@ -109,7 +153,7 @@ extension OpenChatSend on TurnsService {
     final bar = chatBarActions(
       chat: chat,
       hasMessages: app.read(hasChatMessagesProvider),
-      temporary: app.read(temporaryChatEnabledProvider),
+      temporary: openChatIsTemporary(app.read),
       temporaryChatEnforced: app.read(temporaryChatEnforcedProvider),
       hermes:
           (model != null && isHermesModel(model)) ||
@@ -207,6 +251,8 @@ extension OpenChatSend on TurnsService {
     required List<String> toolIds,
     required void Function(ChatSendPlaceholderHandle) onPlaceholder,
     void Function()? onRefused,
+    String? folderId,
+    ChatSendOwner? askedBy,
   }) async {
     // What the core takes from the context tray, as it takes it.
     var taken = const <ChatContextAttachment>[];
@@ -218,6 +264,7 @@ extension OpenChatSend on TurnsService {
       final facts = chatSendRouteFactsFor(
         scope,
         chat: scope.read(activeConversationProvider),
+        temporary: askedBy?.temporary,
       );
       final takesContext = chatSendTakesContext(facts);
       final signalsTurnStart = chatSendSignalsTurnStart(facts);
@@ -229,6 +276,8 @@ extension OpenChatSend on TurnsService {
         toolIds: toolIds.isEmpty ? null : toolIds,
         attachmentStates: tray.files,
         onAssistantPlaceholderCreated: onPlaceholder,
+        pendingFolderIdOverride: folderId,
+        askedBy: askedBy,
         // The core may wait (a Hermes switch to confirm, a Direct route to
         // load) between the check above and taking the context: what it
         // takes must be what was shown, or nothing is written.
@@ -307,7 +356,8 @@ extension OpenChatSend on TurnsService {
   }
 
   /// A comparison the core refused, told with its reason and the models it
-  /// is about; a settings conflict also says where it comes from (`source`:
+  /// is about (`models`, a JSON array of ids: an id may hold any character);
+  /// a settings conflict also says where it comes from (`source`:
   /// `chatOverride`, the chat's own saved value, or `modelPicker`), which
   /// the windows word differently.
   static RpcError comparisonRefused(ComparisonAdmissionException error) =>
@@ -315,7 +365,7 @@ extension OpenChatSend on TurnsService {
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{
           'reason': error.reason.name,
-          if (error.modelIds.isNotEmpty) 'models': error.modelIds.join(','),
+          if (error.modelIds.isNotEmpty) 'models': jsonEncode(error.modelIds),
           if (error.conflict case final conflict?)
             'source': conflict.source.name,
         },
@@ -334,6 +384,14 @@ extension OpenChatSend on TurnsService {
       if (refusal.limit case final limit?) 'limit': '$limit',
     },
     debugMessage: '$refusal',
+  );
+
+  /// A turn whose picked tool server or terminal is in settings that could not
+  /// be read: no answer was asked for.
+  static const RpcError settingsUnread = RpcError(
+    code: ConduitErrorCodes.serverError,
+    args: <String, String>{'reason': 'settingsUnread'},
+    debugMessage: 'the account settings could not be read',
   );
 
   /// The tray's files refused as read for Hermes, outside a Hermes chat.

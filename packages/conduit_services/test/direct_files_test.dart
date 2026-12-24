@@ -9,7 +9,11 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show attachmentRouteForChat;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/conversation.dart';
@@ -1036,6 +1040,35 @@ void main() {
     check(after.attachmentRoute).isNull();
   });
 
+  test('a temporary chat goes on with what was said after its scope closed, with '
+      'no Open WebUI account', () async {
+    final started = await turns.send(
+      SendTurn(model: model, text: 'My heron is Gus', temporary: true),
+    );
+    await answered(started.assistantMessageId);
+    await turns.settled(started.chatId);
+    // As its linger does.
+    turns.forgetIdle(started.chatId);
+    check(turns.hasScope(started.chatId)).isFalse();
+
+    final again = await turns.send(
+      SendTurn(
+        model: model,
+        text: 'What is my heron called?',
+        chatId: started.chatId,
+      ),
+    );
+    await answered(again.assistantMessageId);
+
+    check(again.chatId).equals(started.chatId);
+    check(provider.requests.last.map((message) => message['content']))
+        .deepEquals([
+          'My heron is Gus',
+          'Answer to: My heron is Gus',
+          'What is my heron called?',
+        ]);
+  });
+
   test('with no model in the one read of it, where the files go is pending, '
       'whatever is chosen meanwhile', () async {
     final selection = runtime.container.read(selectedModelProvider.notifier);
@@ -1055,6 +1088,26 @@ void main() {
           updatedAt: now,
         );
       },
+    ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
+    check(options.attachmentRoute?.destination).equals('pending');
+    check(options.directLimits).isNull();
+  });
+
+  test('a window\'s chat that shows no model takes no file for the selection\'s '
+      'service', () async {
+    final selection = runtime.container.read(selectedModelProvider.notifier);
+    final previous = runtime.container.read(selectedModelProvider);
+    addTearDown(() => selection.set(previous));
+    selection.set(shown);
+    final now = DateTime.utc(2026, 12, 10);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: (id) async => Conversation(
+        id: id,
+        title: 'Tide tables',
+        createdAt: now,
+        updatedAt: now,
+      ),
     ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
     check(options.attachmentRoute?.destination).equals('pending');
     check(options.directLimits).isNull();
@@ -1091,6 +1144,44 @@ void main() {
     );
     check(options.attachmentRoute?.destination)
         .equals(expected.destination.name);
+  });
+
+  test('a Hermes chat that is not the app\'s, asked for with no model, keeps '
+      'its files\' way to the gateway', () async {
+    final selection = runtime.container.read(selectedModelProvider.notifier);
+    final previous = runtime.container.read(selectedModelProvider);
+    addTearDown(() => selection.set(previous));
+    final agent = hermesSyntheticModel();
+    selection.set(agent);
+    final now = DateTime.utc(2026, 12, 10);
+    final chat = markNativeHermesConversation(
+      Conversation(
+        id: '${kHermesSessionConversationIdPrefix}harbour-2',
+        title: 'Tide tables',
+        createdAt: now,
+        updatedAt: now,
+        metadata: const <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': 'harbour-2',
+        },
+      ),
+    );
+    final options = await ComposerService(
+      runtime.container,
+      readChat: (_) async => chat,
+    ).options(ComposerOptionsQuery(chatId: chat.id));
+    final expected = attachmentRouteForChat(
+      runtime.container,
+      chat: chat,
+      model: agent,
+      // No gateway is set up here.
+      hermesTakesFiles: false,
+    );
+    check(expected.sendRefusal).not((it) => it.equals(ChatSendRefusal.noModel));
+    check(options.attachmentRoute?.destination)
+        .equals(expected.destination.name);
+    check(options.attachmentRoute?.sendRefusal)
+        .equals(expected.sendRefusal?.name);
   });
 
   test(
@@ -1236,8 +1327,11 @@ void main() {
       runtime.container,
       readChat: turns.readChat,
     );
-    final selected = await composer.options(const ComposerOptionsQuery());
-    check(selected.attachmentRoute?.destination).equals('device');
+    // The window shows none (a new chat's pick may be gone): its message would
+    // be refused, and no file goes to the selection's service either.
+    final unnamed = await composer.options(const ComposerOptionsQuery());
+    check(unnamed.attachmentRoute?.destination).equals('pending');
+    check(unnamed.directLimits).isNull();
     final unfound = await composer.options(
       ComposerOptionsQuery(modelId: 'no-such-model'),
     );

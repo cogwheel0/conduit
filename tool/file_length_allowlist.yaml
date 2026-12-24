@@ -53,7 +53,6 @@ files:
   desktop/crates/app/src/views/sidebar_model.rs: 3530
   desktop/crates/app/src/views/tasks/editor.rs: 2169
   desktop/crates/app/src/views/tasks/mod.rs: 1932
-  desktop/crates/app/src/views/terminal/console.rs: 1608
   desktop/crates/app/src/views/workspace/knowledge.rs: 1967
   desktop/crates/app/src/views/workspace/mod.rs: 2192
   desktop/crates/app/src/views/workspace/model.rs: 1997
@@ -65,7 +64,6 @@ files:
   ios/ConduitScreens/Tests/ConduitScreensTests/TranscriptModelTests.swift: 2072
   ios/Runner/NativePasteBridge.swift: 1587
   ios/Runner/NativeSheetBridge.swift: 10909
-  ios/Runner/NativeSttBridge.swift: 3121
   ios/RunnerTests/RunnerTests.swift: 4932
   lib/core/providers/app_startup_providers.dart: 1582
   lib/core/services/native_sheet_bridge.dart: 2214

@@ -19,6 +19,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
     AssistantErrorWording.directToolLoopNoAnswer => l10n.directToolLoopNoAnswer,
     AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
     AssistantErrorWording.channelSendError => l10n.channelSendError,
+    AssistantErrorWording.settingsUnread => l10n.settingsUnread,
     AssistantErrorWording.tetherRelayInterrupted => l10n.tetherRelayInterrupted,
     AssistantErrorWording.tetherRelayUnavailable => l10n.tetherRelayUnavailable,
     AssistantErrorWording.tetherRelayBusy => l10n.tetherRelayBusy,
@@ -28,6 +29,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
       l10n.tailscaleAlwaysNotConnected,
     AssistantErrorWording.tailscaleAlwaysNotInBuild =>
       l10n.tailscaleAlwaysNotInBuild,
+    AssistantErrorWording.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
     AssistantErrorWording.fileRefused => fileRefusalText(
       l10n,
       fileRefusalOfStoredText(error.content)!,

@@ -3,5 +3,6 @@
   "baseUrl": "https://chat.example.org/chat",
   "title": "chat.example.org",
   "isActive": false,
-  "hasSession": false
+  "hasSession": false,
+  "tailscaleRouting": "auto"
 }

@@ -51,6 +51,7 @@ import '../widgets/note_pages_sheet.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../navigation/utils/sidebar_page_back.dart';
@@ -90,10 +91,16 @@ import '../widgets/note_floating_actions.dart';
 FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
   final theme = context.conduitTheme;
   final fallback = FleatherThemeData.fallback(context);
-  final base = AppTypography.bodyLargeStyle.copyWith(
-    color: theme.textPrimary,
-    height: 1.8,
-  );
+  // The editor draws its lines as raw rich text, which Bold Text never
+  // reaches. Fleather's headings are lighter than its body, so under Bold
+  // Text they take a heavier weight than the body rather than a mapped one,
+  // and bold words in them the heaviest.
+  final boldText = MediaQuery.boldTextOf(context);
+  TextStyle heading(TextStyle style) =>
+      boldText ? style.copyWith(fontWeight: FontWeight.w800) : style;
+  final base = AppTypography.bodyLargeStyle
+      .copyWith(color: theme.textPrimary, height: 1.8)
+      .withBoldText(boldText);
 
   TextStyle blockStyle(TextStyle source, {Color? color}) {
     return base
@@ -101,6 +108,7 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
         .copyWith(
           color: color ?? theme.textPrimary,
           fontFamily: AppTypography.fontFamily,
+          fontWeight: boldText ? base.fontWeight : null,
         );
   }
 
@@ -124,17 +132,43 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     );
   }
 
+  // Fleather lays a code style over bold, and its own ones for headings name
+  // light weights: under Bold Text code takes the weight around it.
+  TextStyle headingCodeStyle(TextStyle? source) => inlineCodeStyle(
+    boldText
+        ? fallback.inlineCode.style.copyWith(fontSize: source?.fontSize)
+        : source,
+  );
+
   return fallback.copyWith(
     paragraph: TextBlockTheme(
       style: base,
       spacing: const VerticalSpacing(top: 0, bottom: 6),
     ),
-    heading1: themedBlock(fallback.heading1),
-    heading2: themedBlock(fallback.heading2),
-    heading3: themedBlock(fallback.heading3),
-    heading4: themedBlock(fallback.heading4),
-    heading5: themedBlock(fallback.heading5),
-    heading6: themedBlock(fallback.heading6),
+    heading1: themedBlock(
+      fallback.heading1,
+      style: heading(blockStyle(fallback.heading1.style)),
+    ),
+    heading2: themedBlock(
+      fallback.heading2,
+      style: heading(blockStyle(fallback.heading2.style)),
+    ),
+    heading3: themedBlock(
+      fallback.heading3,
+      style: heading(blockStyle(fallback.heading3.style)),
+    ),
+    heading4: themedBlock(
+      fallback.heading4,
+      style: heading(blockStyle(fallback.heading4.style)),
+    ),
+    heading5: themedBlock(
+      fallback.heading5,
+      style: heading(blockStyle(fallback.heading5.style)),
+    ),
+    heading6: themedBlock(
+      fallback.heading6,
+      style: heading(blockStyle(fallback.heading6.style)),
+    ),
     lists: themedBlock(fallback.lists, style: base),
     quote: themedBlock(
       fallback.quote,
@@ -147,10 +181,12 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     ),
     code: themedBlock(
       fallback.code,
-      style: fallback.code.style.copyWith(
-        color: theme.codeText,
-        fontFamily: AppTypography.monospaceFontFamily,
-      ),
+      style: fallback.code.style
+          .copyWith(
+            color: theme.codeText,
+            fontFamily: AppTypography.monospaceFontFamily,
+          )
+          .withBoldText(boldText),
       decoration: BoxDecoration(
         color: theme.codeBackground,
         border: Border.all(color: theme.codeBorder),
@@ -160,9 +196,9 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     ),
     inlineCode: InlineCodeThemeData(
       style: inlineCodeStyle(fallback.inlineCode.style),
-      heading1: inlineCodeStyle(fallback.inlineCode.heading1),
-      heading2: inlineCodeStyle(fallback.inlineCode.heading2),
-      heading3: inlineCodeStyle(fallback.inlineCode.heading3),
+      heading1: headingCodeStyle(fallback.inlineCode.heading1),
+      heading2: headingCodeStyle(fallback.inlineCode.heading2),
+      heading3: headingCodeStyle(fallback.inlineCode.heading3),
       backgroundColor: theme.codeBackground,
       radius: fallback.inlineCode.radius,
     ),
@@ -171,7 +207,7 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
       thickness: fallback.horizontalRule.thickness,
       color: theme.dividerColor,
     ),
-    bold: const TextStyle(fontWeight: FontWeight.bold),
+    bold: const TextStyle(fontWeight: FontWeight.bold).withBoldText(boldText),
     italic: const TextStyle(fontStyle: FontStyle.italic),
     link: TextStyle(
       color: theme.buttonPrimary,
@@ -245,6 +281,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   // Voice input
   final _dictation = NoteDictationSession();
+
+  /// The last try at dictation: what an earlier one was refused is not said.
+  Object? _dictationTry;
   StreamSubscription<String>? _voiceSub;
   // The in-progress dictation run: each (cumulative) transcript update
   // replaces the previous one without disturbing the rest of the document.
@@ -1120,6 +1159,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   Future<void> _startDictation() async {
     if (_readOnly || _dictationStarting) return;
+    final attempt = _dictationTry = Object();
+    final page = _pageId;
     try {
       final result = await _dictation.begin(
         ref.read(voiceInputServiceProvider),
@@ -1180,9 +1221,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _isRecording = false);
           unawaited(
             _showDictationRefused(
-              otherwise: error is VoiceInputUnavailableException
-                  ? AppLocalizations.of(context)!.voiceInputUnavailable
-                  : null,
+              attempt,
+              page,
+              otherwise: voiceInputFailureText(
+                AppLocalizations.of(context)!,
+                error,
+              ),
             ),
           );
         },
@@ -1192,6 +1236,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       setState(() => _isRecording = false);
       unawaited(
         _showDictationRefused(
+          attempt,
+          page,
           otherwise: AppLocalizations.of(context)!.failedToStartDictation,
         ),
       );
@@ -1199,11 +1245,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   }
 
   /// Says what the person refused that dictation needs, as the chat's does,
-  /// or else [otherwise], if anything.
-  Future<void> _showDictationRefused({String? otherwise}) async {
+  /// or else [otherwise], if anything. Said only while [attempt] is the last
+  /// try and the editor still shows the [page] dictated in.
+  Future<void> _showDictationRefused(
+    Object attempt,
+    String page, {
+    String? otherwise,
+  }) async {
     final voice = ref.read(voiceInputServiceProvider);
     final refusal = await voice.refusal();
-    if (!mounted) return;
+    if (!mounted || attempt != _dictationTry || page != _pageId) return;
     final l10n = AppLocalizations.of(context)!;
     final notice = voiceInputRefusalNotice(l10n, refusal);
     if (notice == null) {

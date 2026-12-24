@@ -25,6 +25,7 @@
 //! follows Tailscale while it is open: a server set to Always is reached
 //! only through the node, and refused while the node is not ready. A page
 //! by its address that the rule refuses is not loaded; the card says why.
+//! One that is open closes, with Retry, when its rule can't be refreshed.
 
 use std::rc::Rc;
 
@@ -127,6 +128,16 @@ replace(navigator.geolocation,'watchPosition',(_,e)=>{{e&&e({{code:1}});return 0
     )
 }
 
+/// Whether `new` shows another version of the answer than `old`: its embeds
+/// start closed, one with the same page too. Not an answer that gains a
+/// version, whose old one keeps its own while it leaves.
+pub(super) fn switched_version(
+    old: &crate::stores::chat::RowItem,
+    new: &crate::stores::chat::RowItem,
+) -> bool {
+    matches!((old.version, new.version), (Some((from, had)), Some((to, has))) if from != to && had == has)
+}
+
 pub struct EmbedView {
     id: String,
     embed: EmbedDto,
@@ -152,12 +163,8 @@ pub struct EmbedView {
     /// The Tailscale rule asked for before the page loads.
     _rule: Option<gpui_kit::Task<()>>,
     /// Keeps the open view's Tailscale rule current.
-    _follow: Option<Subscription>,
-    /// The latest Tailscale rule lookup for the view shown: taken by each
-    /// lookup, and by each view shown or dropped, so an answer that comes
-    /// after a newer lookup, or after its view went, changes nothing.
     #[cfg(target_os = "macos")]
-    rule_turn: u64,
+    _follow: Option<crate::shell::sso::tailscale_proxy::Following>,
     _store: Option<Subscription>,
 }
 
@@ -193,9 +200,8 @@ impl EmbedView {
             deliver: format!("__conduitDeliver{}", uuid_like()),
             _page: None,
             _rule: None,
-            _follow: None,
             #[cfg(target_os = "macos")]
-            rule_turn: 0,
+            _follow: None,
             _store: subscription,
         }
     }
@@ -214,11 +220,10 @@ impl EmbedView {
         #[cfg(target_os = "macos")]
         {
             self.guard = None;
-            self.rule_lookup();
+            self._follow = None;
         }
         self.view = None;
         self._rule = None;
-        self._follow = None;
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -406,8 +411,7 @@ impl EmbedView {
                 .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
         {
             self.stop_app(cx);
-            self.state =
-                State::Failed(crate::views::words::tailscale_always_said(false, cx.l10n()));
+            self.state = State::Failed(cx.l10n().desktop_embed_needs_tailscale());
             cx.notify();
             return;
         }
@@ -416,11 +420,7 @@ impl EmbedView {
             Some(view) => {
                 #[cfg(target_os = "macos")]
                 {
-                    if !rule
-                        .as_ref()
-                        .is_none_or(|rule| tailscale_proxy::apply(view.webview(), rule))
-                    {
-                        log::error!("embed: the Tailscale rule could not be attached");
+                    if !tailscale_proxy::attach(view.webview(), rule.as_ref()) {
                         self.failed(cx);
                         return;
                     }
@@ -428,7 +428,6 @@ impl EmbedView {
                         let _ = tx.unbounded_send(body);
                     });
                     let _ = view.webview().load_html(document);
-                    self.rule_lookup();
                     self.follow_rule(target.to_string(), cx);
                 }
                 #[cfg(not(target_os = "macos"))]
@@ -454,60 +453,33 @@ impl EmbedView {
         cx.notify();
     }
 
-    /// Keeps the open view's Tailscale rule current: a node that connects,
-    /// or restarts on another port with other credentials. A lookup that
-    /// fails, or a rule that cannot be attached, keeps what the view has.
+    /// Keeps the open view's Tailscale rule current.
     #[cfg(target_os = "macos")]
     fn follow_rule(&mut self, target: String, cx: &mut Context<Self>) {
+        self._follow =
+            crate::shell::sso::tailscale_proxy::follow_page(target, None, Self::take_rule, cx);
+    }
+
+    /// Tailscale changed while the view is open: it takes the rule as it is
+    /// now, or ends when there is none to be had.
+    #[cfg(target_os = "macos")]
+    fn take_rule(
+        &mut self,
+        rule: Result<Option<conduit_protocol::TailscaleWebViewProxyDto>, String>,
+        cx: &mut Context<Self>,
+    ) {
         use crate::shell::sso::tailscale_proxy;
-        let Some(store) = cx
-            .try_global::<crate::AppState>()
-            .map(|state| state.stores.tailscale.clone())
-        else {
-            return;
-        };
-        self._follow = Some(cx.observe(&store, move |this, _, cx| {
-            let Some(fetching) = tailscale_proxy::fetch(target.clone(), None, cx) else {
-                return;
-            };
-            let ticket = this.rule_lookup();
-            cx.spawn(
-                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                    let Ok(next) = fetching.await else {
-                        return;
-                    };
-                    let _ = this.update(cx, |s, _| {
-                        let Some(view) = s.view.as_ref().filter(|_| s.rule_is_current(ticket))
-                        else {
-                            return;
-                        };
-                        match &next {
-                            Some(rule) => {
-                                if !tailscale_proxy::apply(view.webview(), rule) {
-                                    log::error!("embed: the Tailscale rule could not be attached");
-                                }
-                            }
-                            None => tailscale_proxy::clear(view.webview()),
-                        }
-                    });
-                },
-            )
-            .detach();
-        }));
-    }
-
-    /// Starts a rule lookup for the view shown (or marks a view shown or
-    /// dropped): the turn its answer must still hold.
-    #[cfg(target_os = "macos")]
-    fn rule_lookup(&mut self) -> u64 {
-        self.rule_turn += 1;
-        self.rule_turn
-    }
-
-    /// Whether the answer to lookup `turn` is for the view shown now.
-    #[cfg(target_os = "macos")]
-    fn rule_is_current(&self, turn: u64) -> bool {
-        self.rule_turn == turn
+        let kept = rule.is_ok_and(|rule| {
+            self.view
+                .as_ref()
+                .is_some_and(|view| tailscale_proxy::attach(view.webview(), rule.as_ref()))
+        });
+        if !kept {
+            log::warn!("embed: no current Tailscale rule, closed");
+            self.drop_view();
+            self._page = None;
+            self.failed(cx);
+        }
     }
 
     /// What the page sent.
@@ -945,7 +917,7 @@ mod tests {
                 url_embed,
                 Ok(refusing),
                 page,
-                crate::views::words::tailscale_always_said(false, &l10n),
+                l10n.desktop_embed_needs_tailscale(),
                 0,
             ),
             (
@@ -990,12 +962,12 @@ mod tests {
         }
     }
 
-    /// #1934 review: a rule lookup for an open embed that is answered after
-    /// the embed closed and opened again, after another embed replaced it,
-    /// or after a newer lookup, is not applied to the view shown then.
+    /// An open embed whose rule can't be asked for again ends, with the app
+    /// the daemon runs for it: under the old rule it could go on to a server
+    /// set to Always since.
     #[cfg(target_os = "macos")]
     #[gpui_kit::test]
-    fn a_late_rule_answer_is_not_applied_to_another_view(cx: &mut gpui_kit::TestAppContext) {
+    fn an_open_embed_ends_when_its_rule_cannot_be_refreshed(cx: &mut gpui_kit::TestAppContext) {
         use std::rc::Rc;
 
         use gpui_kit::AppContext as _;
@@ -1004,42 +976,40 @@ mod tests {
         use crate::stores::rpc::fake::FakeDaemon;
 
         cx.update(crate::views::test_globals);
+        let l10n = cx.update(|cx| cx.l10n().clone());
         let daemon = FakeDaemon::new();
+        daemon.once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::DISCONNECTED,
+            "lost",
+        )));
+        daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"accepted": true})));
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let tailscale = stores.tailscale.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
         let subscribe: Subscribe = Rc::new(|_, _| {});
         let rpc = daemon.rpc();
         let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-        let page = |n: u8| -> EmbedDto {
-            serde_json::from_value(serde_json::json!({
-                "kind": "url",
-                "source": format!("https://board.tailnet-example.test/{n}"),
-            }))
-            .unwrap()
-        };
+        let embed: EmbedDto = serde_json::from_value(serde_json::json!({
+            "kind": "mcpApp",
+            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+        }))
+        .unwrap();
         let weak = store.downgrade();
-        let first = page(1);
         let (view, vcx) =
-            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), first, false, weak, cx));
-        for case in ["closed and opened again", "replaced", "a newer lookup"] {
-            view.update(vcx, |v, cx| {
-                // A view shown (`show_with` takes a turn for it).
-                v.rule_lookup();
-                let late = v.rule_lookup();
-                // The view goes; its replacement may not be shown yet when
-                // the late answer lands.
-                match case {
-                    "closed and opened again" => v.close(cx),
-                    "replaced" => {
-                        let other = page(2);
-                        v.set(&other, cx);
-                    }
-                    _ => {
-                        let newer = v.rule_lookup();
-                        assert!(v.rule_is_current(newer), "{case}");
-                    }
-                }
-                assert!(!v.rule_is_current(late), "{case}");
-            });
-        }
+            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
+        // As `show_with` leaves it; a test window has no web view.
+        view.update(vcx, |v, cx| {
+            v.app_id = Some("app-1".into());
+            v.state = State::Open;
+            v.follow_rule(String::new(), cx);
+        });
+        tailscale.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.failure(), Some(l10n.desktop_embed_load_failed().as_str()));
+        });
+        assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), 1);
     }
 
     #[gpui_kit::test]

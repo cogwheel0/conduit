@@ -1,7 +1,7 @@
 // Prints a class's members as TSV, so a large class can be split along real
 // boundaries instead of hand-counted lines.
 //
-//   dart run tool/list_class_members.dart <file.dart> <ClassName>
+//   dart tool/list_class_members.dart <file.dart> <ClassName>
 //
 // Emits `startLine<TAB>endLine<TAB>kind<TAB>name<TAB>callees`, 1-based and
 // inclusive. Ranges partition the class body exactly: a member starts on the

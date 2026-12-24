@@ -557,7 +557,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   void initState() {
     super.initState();
     // A sign-in window still closing wipes nothing of this page's.
-    WebViewCookieHelper.claimSignInStore();
+    if (!widget.config.storeIsOpeners) WebViewCookieHelper.claimSignInStore();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initializeWebView();
     });
@@ -621,7 +621,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return;
     }
     if (_error != null) setState(() => _error = null);
-
     final serverUrl = widget.config.serverConfig.url;
     final gate = _gate ??= TailscaleWebViewGate(
       serverUrl,
@@ -632,23 +631,24 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       scope: 'auth/proxy',
     );
 
-    // Don't clear cookies - preserve any existing proxy session, unless this
-    // sign-in is for another account. Do wait for a logout purge that was
-    // already requested before this flow so that purge cannot erase
-    // cookies/storage after the new WebView starts loading.
-    var webViewDataReady =
-        await WebViewCookieHelper.ensurePendingLogoutDataCleared();
-    if (webViewDataReady && !_sessionCleared && widget.config.freshSession) {
-      webViewDataReady =
+    // Keeps a proxy session, unless this is for another account.
+    var cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
+    if (cleared && !_sessionCleared && widget.config.freshSession) {
+      cleared =
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
-    if (webViewDataReady) _sessionCleared = true;
-    webViewDataReady = webViewDataReady && await gate.ready();
+    if (cleared) _sessionCleared = true;
+    final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
       setState(() {
-        _error = AppLocalizations.of(context)!.pleaseCheckConnection;
+        final l10n = AppLocalizations.of(context)!;
+        _error = cleared
+            ? l10n.pleaseCheckConnection
+            : widget.config.storeIsOpeners
+            ? l10n.webSignInNotFinished
+            : l10n.earlierSignInNotCleared;
         _isLoading = false;
         _shouldRenderWebView = false;
       });

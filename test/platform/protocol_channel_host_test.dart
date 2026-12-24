@@ -20,6 +20,8 @@ import 'package:hive_ce/hive.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../support/embed_rule.dart';
+
 /// The protocol host's binding over platform channels, with the test's
 /// messenger playing the Swift client.
 void main() {
@@ -101,7 +103,7 @@ void main() {
       await swift.call(
         'phone',
         ConduitMethods.systemHandshake,
-        const HandshakeRequest(
+        HandshakeRequest(
           protocolVersion: kConduitProtocolVersion,
           clientName: 'test',
           clientVersion: '0.0.0',
@@ -126,6 +128,37 @@ void main() {
     check(await heard)
       ..has((it) => it['event'], 'event').isA<String>()
       ..has((it) => it['seq'], 'seq').isA<int>();
+  });
+
+  test('an embed right after a start waits for the Tailscale rule', () async {
+    final read = holdEmbedsAsAtStart();
+    await startHost();
+    await swift.control(<String, Object>{'op': 'open', 'session': 'phone'});
+    await swift.call(
+      'phone',
+      ConduitMethods.systemHandshake,
+      HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0.0.0',
+        windowKind: WindowKind.main,
+        locale: 'en',
+      ).toJson(),
+    );
+    var answered = false;
+    final asking = swift
+        .call(
+          'phone',
+          ConduitMethods.embedsDocument,
+          const EmbedDocumentQuery(
+            embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
+          ).toJson(),
+        )
+        .whenComplete(() => answered = true);
+    await pumpEventQueue();
+    check(answered).isFalse();
+    read();
+    check((await asking)['html']).isA<String>().contains('Tides');
   });
 
   group('while the host is starting', () {
@@ -277,7 +310,7 @@ void main() {
         'jsonrpc': '2.0',
         'id': 1,
         'method': ConduitMethods.systemHandshake,
-        'params': const HandshakeRequest(
+        'params': HandshakeRequest(
           protocolVersion: kConduitProtocolVersion,
           clientName: 'test',
           clientVersion: '0.0.0',

@@ -31,10 +31,17 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isSettingsUnreadError,
         isTailscaleNotConnectedError,
+        isTailscaleNoRouteError,
         isTailscaleNotInBuildError;
 import 'package:conduit_core/services/structured_output.dart'
-    show OutputCompactionStage, displayedChatFiles, outputCompactions;
+    show
+        OutputCompactionStage,
+        ShownTerminalFile,
+        displayedChatFiles,
+        displayedTerminalFiles,
+        outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_core/utils/structured_json.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
@@ -242,9 +249,12 @@ final class MessageBlocks {
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));
 
   static MessageBlockDto _toDto(AssistantBlock block) => switch (block) {
-    AssistantFilesBlock(:final files) => MessageBlockDto(
+    AssistantFilesBlock(:final files, :final terminalFiles) => MessageBlockDto(
       kind: MessageBlockKind.files,
-      files: chatFileDtos(files),
+      files: <ChatFileDto>[
+        ...chatFileDtos(files),
+        ...terminalFiles.map(_terminalFileDto),
+      ],
     ),
     AssistantEmbedsBlock(:final embeds) => MessageBlockDto(
       kind: MessageBlockKind.embeds,
@@ -307,6 +317,8 @@ final class MessageBlocks {
           // A message its send refused while preparing it.
           : isMessageNotSentError(block.text)
           ? 'messageNotSent'
+          : isSettingsUnreadError(block.text)
+          ? 'settingsUnread'
           // A server set to Always that Tailscale could not reach (#1860).
           // A file not taken. Only a reason whose sentence names nothing: a
           // block has no place for a file's name or a limit.
@@ -531,6 +543,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.files),
   _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
+  _deep.hash(displayedTerminalFiles(message.output)),
   _compactionInputsHash(message.output),
   _deep.hash(recordedVisualizations(message.output)),
   _deep.hash(message.attachmentIds),
@@ -554,6 +567,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
   _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
+  _deep.hash(displayedTerminalFiles(version.output)),
   _compactionInputsHash(version.output),
   _deep.hash(recordedVisualizations(version.output)),
   version.error,
@@ -700,6 +714,16 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
       for (final file in files ?? const <Map<String, dynamic>>[])
         ?chatFileDto(file),
     ];
+
+ChatFileDto _terminalFileDto(ShownTerminalFile file) => ChatFileDto(
+  name: file.name,
+  contentType: file.contentType,
+  terminal: ChatFileTerminalDto(
+    serverId: file.serverId,
+    path: file.path,
+    page: file.page,
+  ),
+);
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
 /// A file sent to a Hermes agent, or a Direct model's document kept on the
@@ -850,6 +874,7 @@ List<ChangedFileDto> changedFileDtos(List<HermesDiffFile> files) =>
 String? tailscaleAlwaysErrorType(String? text) {
   if (isTailscaleNotConnectedError(text)) return 'tailscaleAlwaysNotConnected';
   if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
+  if (isTailscaleNoRouteError(text)) return 'tailscaleAlwaysNoRoute';
   return null;
 }
 

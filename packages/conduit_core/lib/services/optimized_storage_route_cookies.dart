@@ -1,8 +1,55 @@
 part of 'optimized_storage_service.dart';
 
+/// [account] with [from]'s session headers in place of its own; as it is
+/// when null.
+ServerConfig _withSessionHeaders(
+  ServerConfig account,
+  Map<String, String>? from,
+) => from == null
+    ? account
+    : account.copyWith(
+        customHeaders: {
+          for (final entry in account.customHeaders.entries)
+            if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+          for (final entry in from.entries)
+            if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+        },
+      );
+
+/// [configs] with account [id] the active one, holding [sessionHeaders] when
+/// given, and whether that differs from what is saved.
+(List<ServerConfig>, {bool needWrite}) _madeActive(
+  List<ServerConfig> configs,
+  String id,
+  Map<String, String>? sessionHeaders,
+) => (
+  [
+    for (final config in configs)
+      config.id == id
+          ? _withSessionHeaders(config, sessionHeaders).copyWith(isActive: true)
+          : config.copyWith(isActive: false),
+  ],
+  needWrite:
+      sessionHeaders != null ||
+      configs.any((config) => config.isActive != (config.id == id)),
+);
+
 /// A route's captured session headers, replaced only by whoever last saw
 /// them: a proxy renewal's every write is one of these.
 extension RouteSessionHeaderSwap on OptimizedStorageService {
+  /// The route [account], a projection of the registry, was read from; null
+  /// once no route carries it.
+  Future<OpenWebUiEndpoint?> routeCarrying(ServerConfig account) async {
+    final registry = await getOpenWebUiRegistryStrict();
+    final saved = registry.account(account.id);
+    final server = saved == null ? null : registry.server(saved.serverId);
+    final route = server?.routeForConnection(
+      account,
+      selectedEndpointId: endpointSelection[server.id],
+    );
+    return route != null && route.carries(account) ? route : null;
+  }
+
   /// Replaces the session headers [accountId] captured on [route] with
   /// those of [headers], and returns true, only while every one of these
   /// still holds when the write runs, under storage's locks:

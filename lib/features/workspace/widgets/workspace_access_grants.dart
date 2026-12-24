@@ -1049,8 +1049,7 @@ class _WorkspaceAccessGrantSheetState
 
 /// The sheet surface, capped between the status bar and the bottom of the
 /// screen so a long access list scrolls instead of overflowing. The handle is
-/// part of the child: the surface's own handle column would hand the content
-/// unbounded height.
+/// part of the child.
 class _BoundedSheetSurface extends StatelessWidget {
   const _BoundedSheetSurface({required this.child});
 
@@ -1128,11 +1127,11 @@ class WorkspacePersonAvatar extends StatelessWidget {
     final trimmed = name.trim();
     final initial = trimmed.isEmpty
         ? null
-        : String.fromCharCode(trimmed.runes.first).toUpperCase();
+        : trimmed.characters.first.toUpperCase();
     Widget fallback(BuildContext context, double size) =>
         BrandService.createBrandAvatar(
           size: size,
-          fallbackText: initial,
+          initials: initial,
           context: context,
         );
     return AvatarImage(
@@ -1472,8 +1471,7 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker> {
     final statusBar = view.padding.top / view.devicePixelRatio;
     // The route does not move the sheet above the keyboard, so the picker lifts
     // itself by the inset and caps its surface between the status bar and the
-    // keyboard. The handle sits in this column rather than in the surface's own
-    // handle column, which would hand the content unbounded height.
+    // keyboard.
     final availableHeight = math.max(
       0.0,
       media.size.height - keyboardInset - statusBar - Spacing.sm,

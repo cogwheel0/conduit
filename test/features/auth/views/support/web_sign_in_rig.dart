@@ -5,7 +5,9 @@ import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -29,7 +31,7 @@ import 'package:mocktail/mocktail.dart';
 /// = rig.webViews`): the shard runner finds that line in a test file and
 /// runs the file in an isolate of its own, as a web view plugin needs.
 final class WebSignInRig {
-  WebSignInRig(this.server, {Object sessionRequest = 'request-1'}) {
+  WebSignInRig(this.server, {this.sessionRequest = 'request-1'}) {
     debugIsWebViewSupportedOverride = true;
     addTearDown(() => debugIsWebViewSupportedOverride = null);
     PreferencesStore.debugOverride(preferences);
@@ -49,9 +51,16 @@ final class WebSignInRig {
     });
     when(storage.getEffectiveActiveServerId).thenAnswer((_) async => server.id);
     when(storage.getServerConfigsStrict).thenAnswer((_) async => [server]);
+    when(storage.getActiveServerId).thenAnswer((_) async => server.id);
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    registerFallbackValue(server);
+    when(
+      () => storage.isUncommittedServerConfigCandidate(any()),
+    ).thenReturn(false);
     when(storage.getLocalBackendConfig).thenAnswer((_) async => null);
     when(api.verifyAndGetConfig).thenAnswer((_) async => null);
     when(_sessionRequest).thenAnswer((_) async {
+      final sessionRequest = this.sessionRequest;
       if (sessionRequest is String) return sessionRequest;
       final request = RequestOptions(path: '/api/v1/auths/sessions/requests');
       throw DioException(
@@ -59,12 +68,41 @@ final class WebSignInRig {
         response: Response<void>(
           requestOptions: request,
           statusCode: sessionRequest as int,
+          headers: Headers.fromMap({
+            'location': ['https://proxy.example/sign-in'],
+          }),
         ),
       );
     });
   }
 
   final ServerConfig server;
+
+  /// What the server answers the next request with.
+  Object sessionRequest;
+
+  /// The `Cookie` header of each client the sign-in made.
+  final clientCookies = <String?>[];
+
+  /// The cookies put in the window's store, by name, since the last wipe.
+  final windowCookies = <String, String>{};
+
+  /// While set, the window's store cannot be cleared.
+  bool storeStays = false;
+
+  /// While set, clearing the window's store waits for it.
+  Future<void>? storeHeld;
+
+  /// How many times clearing the window's store was begun.
+  int storeClears = 0;
+
+  /// The app reads its saved accounts again.
+  void refreshAccounts() => ProviderScope.containerOf(
+    find.byType(SizedBox).evaluate().first,
+  ).invalidate(serverConfigsProvider);
+
+  /// The hosts any were put there for.
+  final windowCookiesFor = <String>{};
   final preferences = RefusablePreferences();
 
   /// The web view plugin for this test, for the test file to install.
@@ -80,6 +118,11 @@ final class WebSignInRig {
     return file.existsSync() ? file.readAsStringSync() : null;
   }
 
+  /// An earlier sign-in's data is still owed a clear, from an earlier run.
+  void oweClear() => File(
+    '${markDirectory.path}/sign_in_store_in_use',
+  ).writeAsStringSync('full');
+
   /// From now on the mark cannot be written: where it would go is a file.
   void refuseMark() {
     final blocked = File('${markDirectory.path}/blocked')
@@ -91,6 +134,9 @@ final class WebSignInRig {
   final markWhenBuilt = <String?>[];
   final storage = _MockStorage();
   final api = _MockApi();
+
+  /// The web view built last: what the page asked of it.
+  PlatformInAppWebViewWidgetCreationParams? lastWebView;
 
   /// How many web views were built.
   int webViewsBuilt = 0;
@@ -105,20 +151,31 @@ final class WebSignInRig {
   /// How many web sign-in requests the server was asked for.
   int get sessionRequests => verify(_sessionRequest).callCount;
 
-  /// The app showing [page] alone, signed out.
-  Widget app(Widget page) => ProviderScope(
+  /// The app showing [page], signed out, with [routes] beside it.
+  Widget app(
+    Widget page, {
+    List<RouteBase> routes = const [],
+    AuthActions? actions,
+  }) => ProviderScope(
     overrides: [
+      if (actions != null) authActionsProvider.overrideWithValue(actions),
       authStateManagerProvider.overrideWith(SignedOut.new),
       optimizedStorageServiceProvider.overrideWithValue(storage),
       savedCredentialAuthApiFactoryProvider.overrideWithValue(
-        ({required serverConfig, required workerManager}) => api,
+        ({required serverConfig, required workerManager}) {
+          clientCookies.add(serverConfig.customHeaders['Cookie']);
+          return api;
+        },
       ),
     ],
     child: AdaptiveApp.router(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       routerConfig: GoRouter(
-        routes: [GoRoute(path: '/', builder: (_, _) => page)],
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => page),
+          ...routes,
+        ],
       ),
     ),
   );
@@ -129,6 +186,15 @@ final class RefusablePreferences extends InMemoryKeyValueStore {
   RefusablePreferences([super.seed]);
 
   bool refuseWrites = false;
+
+  /// Whether a sign-out is still owed can't be read: it throws.
+  bool breakFence = false;
+
+  @override
+  bool? getBool(String key) =>
+      breakFence && key == PreferenceKeys.incompleteLogoutFence
+      ? throw StateError('unreadable')
+      : super.getBool(key);
 
   @override
   Future<bool> setBool(String key, bool value) async =>
@@ -164,10 +230,15 @@ final class _FakeWebViews extends InAppWebViewPlatform {
   ) => _Cookies(params);
 
   @override
+  PlatformInAppWebViewController createPlatformInAppWebViewControllerStatic() =>
+      _Controller();
+
+  @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
     rig.webViewsBuilt++;
+    rig.lastWebView = params;
     rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }
@@ -183,6 +254,33 @@ final class _Cookies extends PlatformCookieManager {
   @override
   Future<bool> deleteAllCookies() async {
     _needsPlugin();
+    final rig = _FakeWebViews._live!.rig;
+    rig.storeClears++;
+    await rig.storeHeld;
+    if (rig.storeStays) throw StateError('the store stays');
+    rig.windowCookies.clear();
+    return true;
+  }
+
+  @override
+  Future<bool> setCookie({
+    required WebUri url,
+    required String name,
+    required String value,
+    String path = '/',
+    String? domain,
+    int? expiresDate,
+    int? maxAge,
+    bool? isSecure,
+    bool? isHttpOnly,
+    HTTPCookieSameSitePolicy? sameSite,
+    PlatformInAppWebViewController? iosBelow11WebViewController,
+    PlatformInAppWebViewController? webViewController,
+  }) async {
+    _needsPlugin();
+    _FakeWebViews._live!.rig
+      ..windowCookies[name] = value
+      ..windowCookiesFor.add(url.host);
     return true;
   }
 
@@ -191,6 +289,16 @@ final class _Cookies extends PlatformCookieManager {
     _needsPlugin();
     return const [];
   }
+}
+
+final class _Controller extends PlatformInAppWebViewController {
+  _Controller()
+    : super.implementation(
+        const PlatformInAppWebViewControllerCreationParams(id: null),
+      );
+
+  @override
+  Future<void> clearAllCache({bool includeDiskFiles = true}) async {}
 }
 
 final class _WebView extends PlatformInAppWebViewWidget {

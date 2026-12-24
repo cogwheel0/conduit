@@ -78,10 +78,24 @@ ChatModel chatModelNow(
   ChatModelRead read,
   Conversation? chat, {
   ({Model? model})? standIn,
+}) => chatModelOf(
+  read,
+  chat,
+  known: _knownIn(read, chat),
+  selected: read(selectedModelProvider),
+  standIn: standIn,
+);
+
+/// [chatModelNow] for a chat that need not be the app's open one: [known] is
+/// the model picked in it.
+ChatModel chatModelOf(
+  ChatModelRead read,
+  Conversation? chat, {
+  required Model? known,
+  required Model? selected,
+  ({Model? model})? standIn,
 }) {
-  final selected = read(selectedModelProvider);
   final savedId = _savedModelId(chat);
-  final known = _knownIn(read, chat);
   if (known == null && savedId.isEmpty) return UsesModel(selected);
   final id = known?.id ?? savedId;
   final service = known == null
@@ -95,7 +109,20 @@ ChatModel chatModelNow(
     known: known,
     shown: selected?.id == id ? selected : null,
   );
-  if (offered != null) return offered;
+  return offered ??
+      _inPlaceOf(read, chat, id, service, selected: selected, standIn: standIn);
+}
+
+/// What [chat] uses where its own model [id] of [service] is not offered: the
+/// default ([standIn], once resolved), if it is of the same service.
+ChatModel _inPlaceOf(
+  ChatModelRead read,
+  Conversation? chat,
+  String id,
+  ModelService service, {
+  required Model? selected,
+  ({Model? model})? standIn,
+}) {
   // Nothing leaves the device in reviewer mode, whose list is a demo's.
   if (read(reviewerModeProvider)) return UsesModel(selected);
   final Model? instead;
@@ -112,7 +139,9 @@ ChatModel chatModelNow(
           instead.id != id &&
           ModelService.of(instead) == service &&
           // Its session is on another gateway, which is another service.
-          !(service.isHermes && _hermesSessionIsElsewhere((read: read)))
+          !(service.isHermes &&
+              chat != null &&
+              _hermesSessionIsElsewhere((read: read), chat))
       ? UsesModel(instead)
       : const NoModel();
 }
@@ -193,6 +222,17 @@ ChatModel? offeredNow(
       .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
       .firstOrNull;
   if (model != null) return UsesModel(model);
+  // LibreChat's catalog could not be read: nobody can say what is gone, and
+  // nobody waits for its next tries.
+  final catalog = service.isLibreChat
+      ? read(libreChatModelCatalogProvider)
+      : null;
+  if (catalog != null && catalog.hasError && !catalog.hasValue) {
+    return FindingModel(
+      () => Future<void>.error(catalog.error!, catalog.stackTrace),
+      shown: shown,
+    );
+  }
   // The list does not wait for the gateway's models or LibreChat's catalog.
   final Future<void> Function()? loading;
   if (service.isHermes) {
@@ -330,6 +370,40 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   );
 }
 
+/// The folder [chat]'s requests name: a temporary one's own. The server reads
+/// a stored chat's from the chat, and has none for a temporary one.
+Future<String?> _temporaryChatFolderId(dynamic ref, Conversation? chat) async =>
+    isUnstoredChat(chat)
+    ? (await folderOfAccount(ref, chat?.folderId)).id
+    : null;
+
+/// [folderId] while the account in charge has that folder, else null. A
+/// temporary chat can outlast its folder, and one on a device's own model the
+/// account it was started under. Not [known] when the account's folders cannot
+/// be read: then nobody can say whose the folder is, or that it is gone.
+Future<({String? id, bool known})> folderOfAccount(
+  dynamic ref,
+  String? folderId,
+) async {
+  if (folderId == null || folderId.isEmpty) return (id: null, known: true);
+  try {
+    final folders = await ref.read(foldersProvider.future) as List<Folder>;
+    if (folders.any((folder) => folder.id == folderId)) {
+      return (id: folderId, known: true);
+    }
+    // The list is empty after a failed read too, and without the account's
+    // store. The store itself says whether the folder is gone.
+    final store = _readAppDatabaseOrNull(ref);
+    if (store == null) return (id: null, known: false);
+    // One deleted here is still in it until the server has deleted it too.
+    final stored = await store.foldersDao.getFolder(folderId);
+    final there = stored != null && !stored.deleted;
+    return (id: there ? folderId : null, known: true);
+  } catch (_) {
+    return (id: null, known: false);
+  }
+}
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws
@@ -337,23 +411,79 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
 /// [ChatBackendNotReadyException] when it may not send, or its model could
 /// not be found out. A future only when there was something to wait for.
 /// [askedAs] is who asked, where that was before a wait of the caller's own.
+/// Once it is no longer [wanted] it throws as for a chat that was left, and
+/// the selection stays as it is.
 FutureOr<Model?> chatTurnModel(
   dynamic ref,
   Conversation? chat, {
   ChatMutationOwnerToken? askedAs,
+  bool Function()? wanted,
 }) {
   final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
-  Model? use(Model? model) {
-    if (!identical(read(selectedModelProvider), model)) {
-      read(selectedModelProvider.notifier).show(model);
-    }
-    return model;
-  }
+  return _askChatModel(
+    ref,
+    chat,
+    () {
+      _requireChatStillOpen(ref, owner);
+      if (!(wanted?.call() ?? true)) {
+        throw ChatSendNotSent('No longer wanted.');
+      }
+      return chatModelNow(read, chat);
+    },
+    (model) {
+      if (!identical(read(selectedModelProvider), model)) {
+        read(selectedModelProvider.notifier).show(model);
+      }
+      return model;
+    },
+  );
+}
 
+/// The model of [chat], the open one, for a turn asked for in it now that
+/// goes on in it should the app leave: [chatModelNow]'s answer as it is now,
+/// whichever chat is open by then. Only what is not known yet is asked for
+/// later, with what is picked, saved or shown there now. Throws as
+/// [chatTurnModel] does, but for the leaving.
+FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
+  final ChatModelRead read = ref.read;
+  final known = _knownIn(read, chat);
+  final selected = read(selectedModelProvider);
+  final savedId = _savedModelId(chat);
+  final now = chatModelNow(read, chat);
+  final ChatModel Function() answer;
+  if (now is! FindingModel) {
+    answer = () => now;
+  } else if (known == null && isTerminalAgentModelId(savedId)) {
+    final service = ModelService.saved(savedId, chat);
+    final shown = selected?.id == savedId ? selected : null;
+    if (offeredNow(read, savedId, service, chat: chat, shown: shown) == null) {
+      // Left or gone: only what takes its place is still looked for.
+      answer = () =>
+          _inPlaceOf(read, chat, savedId, service, selected: selected);
+    } else {
+      // It runs on its own terminal, which only the open chat selects.
+      final agent = Model(
+        id: savedId,
+        name: terminalAgentDisplayName(savedId) ?? savedId,
+      );
+      answer = () => UsesModel(agent);
+    }
+  } else {
+    answer = () => chatModelOf(read, chat, known: known, selected: selected);
+  }
+  return () => _askChatModel(ref, chat, answer, (model) => model);
+}
+
+/// Asks [now] until it says which model [chat] sends with, and has it [use]d.
+FutureOr<Model?> _askChatModel(
+  dynamic ref,
+  Conversation? chat,
+  ChatModel Function() now,
+  Model? Function(Model? model) use,
+) {
   FutureOr<Model?> ask(int left) {
-    _requireChatStillOpen(ref, owner);
-    switch (chatModelNow(read, chat)) {
+    switch (now()) {
       case UsesModel(:final model):
         return use(model);
       case FindingModel(:final shown?) when left == 0:
@@ -370,8 +500,15 @@ FutureOr<Model?> chatTurnModel(
           }
           return await ask(next);
         }();
-      case FindingModel() || NoModel():
-        throw ChatBackendNotReadyException(_whyNoModel(ref, chat));
+      case final none:
+        final reason = _whyNoModel(ref, chat);
+        throw ChatBackendNotReadyException(
+          none is FindingModel &&
+                  reason == ChatBackendNotReady.modelUnavailable &&
+                  isLibreChatConversation(chat)
+              ? ChatBackendNotReady.modelsUnread
+              : reason,
+        );
     }
   }
 
@@ -447,11 +584,12 @@ void showChatModel(
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
 /// and [StateError] when the chat, an account or the model changed while it
-/// waited.
+/// waited. [temporary] is what the message was sent as ([ChatSendOwner]); null
+/// reads the switch.
 ///
 /// Null when nothing had to be waited for, so the caller goes on in the same
 /// turn of the event loop.
-Future<void>? prepareChatTurnBackend(dynamic ref) {
+Future<void>? prepareChatTurnBackend(dynamic ref, {bool? temporary}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
   FutureOr<Model?> ask() => chatTurnModel(ref, chat, askedAs: owner);
@@ -460,7 +598,7 @@ Future<void>? prepareChatTurnBackend(dynamic ref) {
       : null;
   final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
-      ? model.then<void>((_) => _requireAnsweringBackendReady(ref))
-      : _requireAnsweringBackendReady(ref);
+      ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
+      : _requireAnsweringBackendReady(ref, temporary);
   return ready?.then((_) => ask());
 }

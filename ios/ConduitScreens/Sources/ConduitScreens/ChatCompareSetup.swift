@@ -63,20 +63,10 @@ public struct ComparisonSetup: Equatable, Sendable {
 /// (`comparisonAdmissionMessage`), its models named as the picker names
 /// them.
 public enum ComparisonRefusal {
-  /// The refused `models` as the comparison `sent` them: the host joins
-  /// them with commas, which an id may hold, and every model a refusal
-  /// names is one that was sent.
-  public static func ids(_ models: [String], sent: [String]) -> [String] {
-    let known = sent.map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
-      .sorted { $0.count > $1.count }
-    var ids: [String] = []
-    var at = 0
-    while at < models.count {
-      let match = known.first { $0.count > 1 && Array(models[at...].prefix($0.count)) == $0 }
-      ids.append(match?.joined(separator: ",") ?? models[at])
-      at += match?.count ?? 1
-    }
-    return ids
+  /// The refused models' ids, from the refusal's `models` (a JSON array: an
+  /// id may hold any character).
+  static func ids(_ payload: String?) -> [String] {
+    payload.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
   }
 
   /// The core's `ComparisonAdmissionFailure`s, as the host sends them.
@@ -227,12 +217,11 @@ public final class ChatCompareStart {
     }
 
     /// A comparison the core refused, said while its chat shows.
-    func compareRefused(_ reason: NotSent, sent: [String], _ conversation: Int) {
+    func compareRefused(_ reason: NotSent, _ conversation: Int) {
       guard case .comparison(let why, let models, let source) = reason else { return }
-      let ids = ComparisonRefusal.ids(models, sent: sent)
       let listed = compareStart?.listed ?? []
       say(
-        ComparisonRefusal.words(why, models: ids, source: source, listed: listed, strings: strings),
+        ComparisonRefusal.words(why, models: models, source: source, listed: listed, strings: strings),
         conversation: conversation)
     }
   }

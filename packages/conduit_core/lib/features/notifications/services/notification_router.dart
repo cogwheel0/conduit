@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:conduit_core/services/settings_service.dart';
@@ -14,6 +15,11 @@ export 'package:conduit_core/features/notifications/services/notification_policy
 
 abstract interface class NotificationDeliveryPort {
   int nextNotificationId();
+
+  /// Gets ready to post, and answers whether the platform shows this app's
+  /// messages. [show] then posts before anything else can run: a [cancel]
+  /// asked for later can't overtake it.
+  Future<bool> ready();
 
   /// Posts [notification] under [id], and answers whether the platform took
   /// it.
@@ -181,9 +187,20 @@ class NotificationRouter {
   final Map<String, int> _waitingPushRouting = <String, int>{};
   final Map<String, int> _waitingAlertRouting = <String, int>{};
 
+  /// Those held back by one still routing, by `<scope>|<group>`. They go
+  /// again whenever a banner would be seen ([appInFront]), and leave only
+  /// once one of them or the other was seen or heard, their prompt settles,
+  /// or their scope is signed out of.
+  final Map<String, List<({AppNotification notification, bool claimed})>>
+  _waitingHeld = {};
+
   /// Prompts settled so far in each chat: one that settles while a waiting
   /// notification there routes (or is being shown) leaves that one no hold.
   final Map<String, int> _waitingSettles = <String, int>{};
+
+  /// Chats whose prompt settled while the app's alert for it still routes. A
+  /// push that comes now is most likely for that prompt, and isn't held.
+  final Set<String> _waitingSettledRouting = <String>{};
 
   bool _waitingShownByOther(AppNotification notification, bool pushed) {
     final group = _waitingGroupKey(notification);
@@ -208,6 +225,7 @@ class NotificationRouter {
       routing[group] = count;
     } else {
       routing.remove(group);
+      if (!pushed) _waitingSettledRouting.remove(group);
     }
   }
 
@@ -223,11 +241,69 @@ class NotificationRouter {
     }
   }
 
+  /// Holds [notification] back until the chat's other one, still routing,
+  /// shows or doesn't. Held back by one that already showed, it is dropped.
+  void _holdWaiting(AppNotification notification, bool pushed, bool claimed) {
+    final group = _waitingGroupKey(notification)!;
+    final other = pushed ? _waitingAlertRouting : _waitingPushRouting;
+    if (!other.containsKey(group) ||
+        (claimed && _waitingSettledRouting.contains(group))) {
+      return;
+    }
+    (_waitingHeld[group] ??= []).add((
+      notification: notification,
+      claimed: claimed,
+    ));
+  }
+
+  /// Routes what chat [group]'s last one to route held back, once a banner
+  /// would be seen: with system notifications off it would be lost before.
+  void _routeHeld(String group) {
+    if (_waitingPushRouting.containsKey(group) ||
+        _waitingAlertRouting.containsKey(group) ||
+        !_isAppForeground() ||
+        !_bannerSeen()) {
+      return;
+    }
+    for (final held in _waitingHeld.remove(group) ?? const []) {
+      _seen.remove(held.notification.dedupKey);
+      unawaited(
+        _route(
+          held.notification,
+          alreadyClaimed: held.claimed,
+          alert: true,
+          again: true,
+        ).then<void>(
+          (_) {},
+          onError: (Object error) => DebugLogger.warning(
+            'held-waiting-alert-failed',
+            scope: 'notifications/router',
+            data: <String, Object?>{'errorType': error.runtimeType.toString()},
+          ),
+        ),
+      );
+    }
+  }
+
+  /// The app may have come to the front, or its page into view: what was held
+  /// back and had nowhere to show goes if so.
+  void appInFront() => _waitingHeld.keys.toList().forEach(_routeHeld);
+
+  void _dropHeld(
+    bool Function(String group, AppNotification notification, bool claimed) drop,
+  ) => _waitingHeld.removeWhere((group, all) {
+    all.removeWhere((held) => drop(group, held.notification, held.claimed));
+    return all.isEmpty;
+  });
+
   /// A waiting prompt in chat [group] of [scope] settled: a push shown for
-  /// the chat no longer holds back the app's alert for another prompt.
+  /// the chat no longer holds back the app's alert for another prompt, and
+  /// one held back was most likely for this prompt.
   void waitingSettled(String scope, String group) {
     final key = '$scope|$group';
     _waitingPushShown.remove(key);
+    if (_waitingAlertRouting.containsKey(key)) _waitingSettledRouting.add(key);
+    _dropHeld((group, _, claimed) => group == key && claimed);
     _waitingSettles.update(key, (count) => count + 1, ifAbsent: () => 1);
   }
 
@@ -242,6 +318,7 @@ class NotificationRouter {
   /// left to go by itself. A reply's notification in the same chat stays.
   Future<void> withdrawWaiting(String dedupKey) async {
     _waitingAlertShown.removeWhere((_, shown) => shown == dedupKey);
+    _dropHeld((_, notification, _) => notification.dedupKey == dedupKey);
     if (_waitingPosted.containsKey(dedupKey)) {
       _waitingToCancel.add(dedupKey);
     } else {
@@ -280,6 +357,7 @@ class NotificationRouter {
   /// notification for it still being routed (waiting on its sound or its
   /// claim) then shows nothing.
   void signedOut(String? scope) {
+    _dropHeld((_, held, _) => scope == null || held.scope == scope);
     if (scope == null) {
       _allSignOuts++;
     } else {
@@ -304,6 +382,19 @@ class NotificationRouter {
     AppNotification notification, {
     bool alreadyClaimed = false,
     bool alert = true,
+  }) => _route(
+    notification,
+    alreadyClaimed: alreadyClaimed,
+    alert: alert,
+    again: false,
+  );
+
+  /// [route]; [again] for one held back that goes now ([_routeHeld]).
+  Future<NotificationSurface> _route(
+    AppNotification notification, {
+    required bool alreadyClaimed,
+    required bool alert,
+    required bool again,
   }) async {
     final settings = _readSettings();
     final signOuts = _signOutMark(notification.scope);
@@ -358,8 +449,11 @@ class NotificationRouter {
     // and a Hermes reply already shown for the same session.
     final pushed = alreadyClaimed || notification.sharesPushDedupKey;
     if (!_markFresh(notification.dedupKey) ||
-        _hermesGroupShownRecently(notification) ||
-        (foreground && _waitingShownByOther(notification, pushed))) {
+        _hermesGroupShownRecently(notification)) {
+      return NotificationSurface.suppressed;
+    }
+    if (foreground && _waitingShownByOther(notification, pushed)) {
+      _holdWaiting(notification, pushed, alreadyClaimed);
       return NotificationSurface.suppressed;
     }
 
@@ -405,6 +499,23 @@ class NotificationRouter {
     final settles = _waitingSettles[waiting] ?? 0;
     bool holds() =>
         waiting != null && (_waitingSettles[waiting] ?? 0) == settles;
+    // Signed out, answered or opened meanwhile. A push names no prompt: it was
+    // most likely for the one that settled ([waitingSettled]); if not, the
+    // app's own alert for the other still comes.
+    bool isOver() =>
+        signedOutSince() ||
+        _waitingWithdrawn.remove(notification.dedupKey) ||
+        (alreadyClaimed && waiting != null && !holds()) ||
+        (_isAppForeground() && _readActiveView().isViewing(notification));
+    var reached = false;
+    void shown() {
+      reached = true;
+      if (!holds()) return;
+      _recordWaitingShown(waiting!, notification, pushed);
+      _waitingHeld.remove(waiting);
+    }
+
+    var keep = false;
     try {
       // 6. Side effects for everything that passed gating. A muted channel
       // still counts the message as unread.
@@ -420,12 +531,12 @@ class NotificationRouter {
         }
       }
       if (!alert || !alerts) return NotificationSurface.suppressed;
-      if (settings.notificationSound && settings.notificationSoundAlways) {
-        await _sound.play();
-      }
+      final sounds =
+          settings.notificationSound && settings.notificationSoundAlways;
+      if (sounds) await _sound.play();
       // A waiting prompt answered meanwhile, while the sound played or before
       // this was routed, alerts nowhere.
-      if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
+      if (isOver()) {
         return NotificationSurface.suppressed;
       }
 
@@ -440,34 +551,50 @@ class NotificationRouter {
       );
       if (surface == NotificationSurface.banner) {
         _showInAppBanner(notification);
-        if (holds()) _recordWaitingShown(waiting!, notification, pushed);
+        shown();
       } else if (surface == NotificationSurface.system) {
         // Another source (a push) may already have shown this event.
         final id = _localNotifications.nextNotificationId();
         if (!alreadyClaimed && !await _claim(notification.dedupKey, '$id')) {
           return NotificationSurface.suppressed;
         }
-        if (signedOutSince() ||
-            _waitingWithdrawn.remove(notification.dedupKey)) {
+        final ready = await _localNotifications.ready();
+        // Nothing is awaited from here to the post, so what a sign-out or an
+        // answer takes back is either not posted yet, or was posted before.
+        if (isOver()) {
           return NotificationSurface.suppressed;
         }
-        if (notification.kind == NotificationKind.chatWaiting) {
+        if (ready && notification.kind == NotificationKind.chatWaiting) {
           _waitingPosted[notification.dedupKey] = id;
         }
-        final posted = await _localNotifications.show(
-          notification,
-          playSound: settings.notificationSound,
-          id: id,
-        );
+        final posted =
+            ready &&
+            await _localNotifications.show(
+              notification,
+              playSound: settings.notificationSound,
+              id: id,
+            );
         // One the platform refused stands in for nothing.
-        if (posted && holds()) {
-          _recordWaitingShown(waiting!, notification, pushed);
-        }
+        if (posted) shown();
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
+      } else if (sounds && !settings.notificationInAppBanner) {
+        // With banners off, its sound is all the app gives.
+        shown();
       }
+      keep = again && !reached && holds();
       return surface;
     } finally {
-      if (waiting != null) _routingWaiting(waiting, pushed, -1);
+      if (waiting != null) {
+        _routingWaiting(waiting, pushed, -1);
+        _routeHeld(waiting);
+        // After that, or it would go again at once.
+        if (keep) {
+          (_waitingHeld[waiting] ??= []).add((
+            notification: notification,
+            claimed: alreadyClaimed,
+          ));
+        }
+      }
     }
   }
 

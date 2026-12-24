@@ -3,15 +3,23 @@ library;
 
 import 'dart:io';
 
-import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_protocol/src/generated/wire_entries.dart';
+import 'package:conduit_protocol/src/protocol_version.dart';
 import 'package:test/test.dart';
 
+import '../tool/generate_rust.dart' show generateRust;
+import '../tool/generate_swift.dart' show generateSwift;
 import '../tool/src/protocol_source.dart';
-import '../tool/src/protocol_version.dart';
+import '../tool/src/wire_entries.dart';
+
+/// Takes what a generator says it wrote.
+class _Quiet implements Stdout {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 /// A protocol small enough to read, with one of each thing the wire carries.
 const String _schema = r'''
-const String kConduitProtocolVersion = 'wire-000000000000';
 const int kPageSize = 20;
 const int kNotFound = -404;
 
@@ -83,16 +91,107 @@ abstract final class ConduitEventSpecs {
 ''';
 
 void main() {
-  test('kConduitProtocolVersion is what the wire schema gives', () {
+  const dartTable = 'lib/src/generated/wire_entries.dart';
+  const rustTypes = 'desktop/crates/protocol/src/generated.rs';
+  const swiftTypes =
+      'ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift';
+
+  test('the wire entries are what the wire schema gives, in every language', () {
+    final entries = wireEntriesOf(ProtocolSource.read(Directory('lib/src')));
+    for (final (path, table) in [
+      (dartTable, dartWireEntries(entries)),
+      ('../../$rustTypes', rustWireEntries(entries)),
+      ('../../$swiftTypes', swiftWireEntries(entries)),
+    ]) {
+      expect(
+        File(path).readAsStringSync().contains(table),
+        isTrue,
+        reason: '$path is stale: run $regenerateCommands.',
+      );
+    }
+  });
+
+  // A client whose types are old must not have the version of the new ones,
+  // or the handshake would let it in.
+  test('a run that fails or stops half way leaves old types their old '
+      'version', () async {
+    final repo = Directory.systemTemp.createTempSync('protocol_half_run');
+    addTearDown(() => repo.deleteSync(recursive: true));
+    final package = Directory('${repo.path}/packages/conduit_protocol');
+    Directory('${package.path}/lib/src').createSync(recursive: true);
+    for (final file in Directory('lib/src').listSync().whereType<File>()) {
+      file.copySync('${package.path}/${file.path}');
+    }
+    for (final path in [rustTypes, swiftTypes]) {
+      File('${repo.path}/$path').parent.createSync(recursive: true);
+      File('../../$path').copySync('${repo.path}/$path');
+    }
+    final added = File('${package.path}/lib/src/half_run.dart')
+      ..writeAsStringSync(
+        '@freezed\nabstract class HalfRun with _\$HalfRun {\n'
+        '  const factory HalfRun({required String id}) = _HalfRun;\n}\n',
+      );
+    final entries = wireEntriesOf(ProtocolSource.read(added.parent));
+    String of(String path) => File('${repo.path}/$path').readAsStringSync();
+
+    await expectLater(
+      IOOverrides.runZoned(
+        () => generateRust(
+          package,
+          format: (_, _) => throw GeneratorError('no rustfmt'),
+        ),
+        stdout: _Quiet.new,
+      ),
+      throwsA(isA<GeneratorError>()),
+    );
     expect(
-      kConduitProtocolVersion,
-      protocolVersionOf(ProtocolSource.read(Directory('lib/src'))),
-      reason:
-          'lib/src/protocol_version.dart is stale. It is never edited by '
-          'hand, and neither side of a merge conflict on it is right: run '
-          '`dart run tool/dump_goldens.dart`, '
-          '`dart run tool/generate_rust.dart` and '
-          '`dart run tool/generate_swift.dart`, which write it.',
+      of('packages/conduit_protocol/$dartTable') == dartWireEntries(entries),
+      isTrue,
+    );
+    for (final path in [rustTypes, swiftTypes]) {
+      expect(of(path) == File('../../$path').readAsStringSync(), isTrue);
+    }
+
+    IOOverrides.runZoned(() => generateSwift(package), stdout: _Quiet.new);
+    expect(of(swiftTypes), contains('struct HalfRun'));
+    expect(of(swiftTypes).contains(swiftWireEntries(entries)), isTrue);
+    expect(of(rustTypes).contains(rustWireEntries(entries)), isFalse);
+  });
+
+  // The same sums as in Rust's version.rs and Swift's ProtocolVersionTests.
+  test('entries add up to the low 48 bits, as twelve hex digits', () {
+    expect(protocolVersionOf([]), 'wire-000000000000');
+    expect(protocolVersionOf([0xffffffffffff, 0xabc]), 'wire-000000000abb');
+    expect(protocolVersionOf([0x0123456789ab, 1]), 'wire-0123456789ac');
+  });
+
+  test('one changed entry changes the version', () {
+    final entries = wireEntries.values.toList();
+    expect(protocolVersionOf(entries), kConduitProtocolVersion);
+    entries[0] ^= 1;
+    expect(protocolVersionOf(entries), isNot(kConduitProtocolVersion));
+  });
+
+  test('two changes to different entries move the version independently', () {
+    int sum(Map<String, int> entries) => entries.values.fold(0, (a, b) => a + b);
+    Map<String, int> of(String schema) {
+      final dir = Directory.systemTemp.createTempSync('protocol_version');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/schema.dart').writeAsStringSync(schema);
+      return wireEntriesOf(ProtocolSource.read(dir));
+    }
+
+    String one(String s) => s.replaceFirst('String? title', 'int? title');
+    String two(String s) => s.replaceFirst('kPageSize) int', '50) int');
+    final base = of(_schema);
+    final changed = <String>{
+      for (final MapEntry(:key, :value) in of(two(one(_schema))).entries)
+        if (base[key] != value) key,
+    };
+    expect(changed, <String>{'dto Note', 'dto NoteQuery'});
+    expect(
+      sum(of(two(one(_schema)))) - sum(of(one(_schema))),
+      sum(of(two(_schema))) - sum(base),
     );
   });
 
@@ -104,7 +203,9 @@ void main() {
 
     String versionOf(String schema) {
       File('${dir.path}/schema.dart').writeAsStringSync(schema);
-      return protocolVersionOf(ProtocolSource.read(dir));
+      return protocolVersionOf(
+        wireEntriesOf(ProtocolSource.read(dir)).values,
+      );
     }
 
     String edited(String from, String to) {
@@ -193,7 +294,6 @@ void main() {
         r"file(String id) => '/files/$id'",
         r"file(String files) => '/files/$files'",
       ),
-      'the version itself': ('wire-000000000000', 'wire-111111111111'),
     };
     test('moves with a route written as a block', () {
       String block(String path) => edited(
@@ -208,21 +308,5 @@ void main() {
         expect(versionOf(edited(from, to)), versionOf(_schema));
       });
     }
-  });
-
-  test('the version is written over the old one and nothing else', () {
-    const file =
-        '/// Docs.\n'
-        "const String kConduitProtocolVersion = '1.136.0';\n"
-        '\n'
-        "const String kConduitSubprotocol = 'conduit.v1';\n";
-    expect(
-      withProtocolVersion(file, 'wire-0123456789ab'),
-      file.replaceFirst('1.136.0', 'wire-0123456789ab'),
-    );
-    expect(
-      () => withProtocolVersion('const int other = 1;\n', 'wire-0123456789ab'),
-      throwsA(isA<GeneratorError>()),
-    );
   });
 }

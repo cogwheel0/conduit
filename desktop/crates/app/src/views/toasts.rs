@@ -2,16 +2,18 @@
 //! button. VoiceOver hears each as the store shows it
 //! ([`crate::stores::toasts`]), not from here.
 //!
-//! On the main frame they dock in the chat column, 12 pt above the
-//! composer and in the layout, so a toast never covers the transcript (the
-//! latest message moves up to make room); elsewhere (sign-in, onboarding)
-//! they float centred under the toolbar. A toast is as wide as its message
+//! In a chat they dock above the composer, and under any other page of the
+//! main window in a strip of their own: in the layout, so a toast covers no
+//! text and no message box. Two exceptions, where they float over the
+//! bottom edge: a terminal's console, whose rows must not change, above its
+//! ports, and a page with an approval card up, above the card. Elsewhere (sign-in, onboarding) they
+//! float centred under the toolbar. A toast is as wide as its message
 //! (at least [`TOAST_MIN_WIDTH`]) and wraps only past [`TOAST_WIDTH`]. An
 //! error whose change can be sent again offers "Try Again", with
 //! [`TOAST_ACTION_ROOM`] more for it.
 //!
 //! A toast fades in over 200 ms, travelling 8 pt into place (down from the
-//! toolbar, up from the composer), and fades out over 150 ms where it was
+//! toolbar, up from the bottom), and fades out over 150 ms where it was
 //! (`motion::specs::TOAST_*`); its height opens and closes with it, so the
 //! others slide rather than jump. Under Reduce Motion they only crossfade.
 
@@ -41,25 +43,53 @@ pub const TOAST_MIN_WIDTH: f32 = 240.;
 pub const TOAST_ACTION_ROOM: f32 = 100.;
 
 /// How far a toast travels into place: down from the toolbar when it
-/// floats, up from the composer when it docks.
+/// floats there, up from the bottom of the page otherwise.
 const TRAVEL: f32 = 8.;
+
+/// One toast as drawn. Its `slot` keys its motion: the id of the toast that
+/// opened it.
+#[derive(Clone)]
+struct DrawnToast {
+    slot: u64,
+    toast: Toast,
+    leaving: bool,
+}
 
 /// The toasts as last drawn, in order, with the ones on their way out.
 #[derive(Default)]
 struct Drawn {
-    toasts: Vec<(Toast, bool)>,
+    toasts: Vec<DrawnToast>,
 }
 
 impl Drawn {
-    /// Takes in the store's toasts: new ones join at the end, gone ones
-    /// stay in their place, leaving.
-    fn sync(&mut self, live: &[Toast]) {
-        for (toast, leaving) in &mut self.toasts {
-            *leaving = !live.iter().any(|t| t.id == toast.id);
+    /// Takes in the store's toasts: gone ones stay in their place, leaving,
+    /// and new ones join at the end. A new one about the same thing as one
+    /// that is leaving replaced it: it takes its slot, with no fade between,
+    /// unless that one only made room ([`ToastStore::pushed_out`]).
+    fn sync(&mut self, live: &[Toast], pushed_out: &[u64]) {
+        for drawn in &mut self.toasts {
+            drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
         }
         for toast in live {
-            if !self.toasts.iter().any(|(t, _)| t.id == toast.id) {
-                self.toasts.push((toast.clone(), false));
+            if self.toasts.iter().any(|d| d.toast.id == toast.id) {
+                continue;
+            }
+            let replaced = self.toasts.iter_mut().find(|d| {
+                d.leaving
+                    && !pushed_out.contains(&d.toast.id)
+                    && d.toast.about.is_some()
+                    && d.toast.about == toast.about
+            });
+            match replaced {
+                Some(drawn) => {
+                    drawn.toast = toast.clone();
+                    drawn.leaving = false;
+                }
+                None => self.toasts.push(DrawnToast {
+                    slot: toast.id,
+                    toast: toast.clone(),
+                    leaving: false,
+                }),
             }
         }
     }
@@ -81,7 +111,7 @@ pub fn toast_glyph(
 /// Toasts floating centred under the toolbar, for screens without a
 /// composer to dock them over.
 pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App) -> Option<Div> {
-    let cards = toast_column(store, "toasts-floating", -TRAVEL, window, cx)?;
+    let (cards, _) = toast_column(store, "toasts-floating", -TRAVEL, window, cx)?;
     Some(
         div()
             .absolute()
@@ -97,13 +127,21 @@ pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut A
     )
 }
 
-/// Toasts in the layout, centred in the chat column above the composer.
-pub fn toast_dock(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App) -> Option<Div> {
-    let cards = toast_column(store, "toasts-docked", TRAVEL, window, cx)?;
+/// Toasts centred at the bottom of what they are put under: the chat's
+/// column, or another page, with `above` between it and them. The space
+/// around them opens and closes as they do, so what is above never jumps.
+pub fn toast_dock(
+    store: &Entity<ToastStore>,
+    above: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Div> {
+    let (cards, open) = toast_column(store, "toasts-docked", TRAVEL, window, cx)?;
     Some(
         div()
             .w_full()
-            .pb(px(4.))
+            .pt(px(above * open))
+            .pb(px(4. * open))
             .flex()
             .justify_center()
             .child(cards),
@@ -111,158 +149,261 @@ pub fn toast_dock(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App)
 }
 
 /// The toasts, each in a slot that opens and closes with it; `key` keeps
-/// the floating and the docked stacks' state apart.
+/// the floating and the docked stacks' state apart. With how far the stack
+/// is open (0…1).
 fn toast_column(
     store: &Entity<ToastStore>,
     key: &'static str,
     travel: f32,
     window: &mut Window,
     cx: &mut App,
-) -> Option<Div> {
-    let live = store.read(cx).toasts.clone();
+) -> Option<(Div, f32)> {
+    let (live, pushed_out) = {
+        let store = store.read(cx);
+        (store.toasts.clone(), store.pushed_out.clone())
+    };
     let drawn = window.use_keyed_state(key, cx, |_, _| Drawn::default());
-    drawn.update(cx, |d, _| d.sync(&live));
+    drawn.update(cx, |d, _| d.sync(&live, &pushed_out));
     let mut toasts = vec![];
-    for (toast, leaving) in drawn.read(cx).toasts.clone() {
+    for drawn in drawn.read(cx).toasts.clone() {
         let shown = motion::appear(
-            ElementId::NamedInteger("toast-motion".into(), toast.id),
-            !leaving,
+            ElementId::NamedInteger("toast-motion".into(), drawn.slot),
+            !drawn.leaving,
             specs::TOAST_IN,
             specs::TOAST_OUT,
             window,
             cx,
         );
         if shown.visible {
-            toasts.push((toast, shown));
+            toasts.push((drawn, shown));
         }
     }
     // Forget the ones that have faded out.
-    let kept: Vec<u64> = toasts.iter().map(|(t, _)| t.id).collect();
-    drawn.update(cx, |d, _| d.toasts.retain(|(t, _)| kept.contains(&t.id)));
+    let kept: Vec<u64> = toasts.iter().map(|(d, _)| d.slot).collect();
+    drawn.update(cx, |d, _| d.toasts.retain(|d| kept.contains(&d.slot)));
     if toasts.is_empty() {
         return None;
     }
     let reduce = cx.reduce_motion();
+    let open = if reduce {
+        1.
+    } else {
+        toasts.iter().fold(0., |o: f32, (_, s)| o.max(s.progress))
+    };
     let t = cx.conduit().clone();
     let r = t.roles;
     let dismiss_label = cx.l10n().desktop_release_dismiss();
     let try_again = cx.l10n().desktop_try_again();
-    Some(
+    Some((
         div()
             .w_full()
             .max_w(px(TOAST_WIDTH + TOAST_ACTION_ROOM))
             .flex()
             .flex_col()
             .items_center()
-            .children(toasts.into_iter().map(|(toast, shown)| {
-                let (glyph, tone) = toast_glyph(toast.level, &r);
-                // SPEC "Toast": the page with Glass effects.
-                let glass = t.glass();
-                let bg = glass.fill;
-                let tone = legible_text(tone, r.text, bg, 3.0);
-                let id = toast.id;
-                let store = store.clone();
-                let card = div()
-                    .id(ElementId::NamedInteger("toast".into(), id))
-                    .role(if toast.level == NoticeLevel::Error {
-                        Role::Alert
-                    } else {
-                        Role::Status
-                    })
-                    .aria_label(toast.message.clone())
-                    // As wide as the message, wrapping only at the widest.
-                    .min_w(px(TOAST_MIN_WIDTH))
-                    .max_w(px(TOAST_WIDTH
-                        + if toast.retry.is_some() {
-                            TOAST_ACTION_ROOM
+            .children(toasts.into_iter().map(
+                |(
+                    DrawnToast {
+                        slot: key, toast, ..
+                    },
+                    shown,
+                )| {
+                    let (glyph, tone) = toast_glyph(toast.level, &r);
+                    // SPEC "Toast": the page with Glass effects.
+                    let glass = t.glass();
+                    let bg = glass.fill;
+                    let tone = legible_text(tone, r.text, bg, 3.0);
+                    let id = toast.id;
+                    let store = store.clone();
+                    let card = div()
+                        .id(ElementId::NamedInteger("toast".into(), id))
+                        .debug_selector(|| "toast".into())
+                        // Over a terminal there is something under it to
+                        // press. Only the press: a drag from the terminal
+                        // that ends here still has to end there.
+                        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                        .role(if toast.level == NoticeLevel::Error {
+                            Role::Alert
                         } else {
-                            0.
-                        }))
-                    // SPEC: 40 tall, padding [0,6,0,14], gap 10, radius 12;
-                    // a long message wraps and the toast grows.
-                    .min_h(px(40.))
-                    .pl(px(14.))
-                    .pr(px(6.))
-                    .py(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .rounded(px(12.))
-                    .bg(bg)
-                    .border(px(conduit_components::theme::HAIRLINE))
-                    .border_color(glass.border)
-                    .shadow(glass.shadow.clone())
-                    .child(icon(glyph, 15., tone))
-                    .child(
-                        // Sized by its text (not a 0 basis), so the toast
-                        // hugs a short message; min_w_0: a long one wraps
-                        // inside the toast instead of running past its edge.
-                        div()
-                            .flex_grow(1.)
-                            .flex_shrink_1()
-                            .min_w_0()
-                            .text_size(px(13.))
-                            .line_height(relative(1.4))
-                            .text_color(r.text)
-                            .child(toast.message.clone()),
+                            Role::Status
+                        })
+                        .aria_label(toast.message.clone())
+                        // As wide as the message, wrapping only at the widest.
+                        .min_w(px(TOAST_MIN_WIDTH))
+                        .max_w(px(TOAST_WIDTH
+                            + if toast.retry.is_some() {
+                                TOAST_ACTION_ROOM
+                            } else {
+                                0.
+                            }))
+                        // SPEC: 40 tall, padding [0,6,0,14], gap 10, radius 12;
+                        // a long message wraps and the toast grows.
+                        .min_h(px(40.))
+                        .pl(px(14.))
+                        .pr(px(6.))
+                        .py(px(4.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(12.))
+                        .bg(bg)
+                        .border(px(conduit_components::theme::HAIRLINE))
+                        .border_color(glass.border)
+                        .shadow(glass.shadow.clone())
+                        .child(icon(glyph, 15., tone))
+                        .child(
+                            // Sized by its text (not a 0 basis), so the toast
+                            // hugs a short message; min_w_0: a long one wraps
+                            // inside the toast instead of running past its edge.
+                            div()
+                                .flex_grow(1.)
+                                .flex_shrink_1()
+                                .min_w_0()
+                                .text_size(px(13.))
+                                .line_height(relative(1.4))
+                                .text_color(r.text)
+                                .child(toast.message.clone()),
+                        )
+                        .when_some(toast.retry.clone(), |d, retry| {
+                            let store = store.clone();
+                            d.child(
+                                div()
+                                    .debug_selector(|| "toast-action".into())
+                                    .flex_none()
+                                    .child(
+                                        Button::new(
+                                            ElementId::NamedInteger("toast-retry".into(), id),
+                                            toast
+                                                .action_label
+                                                .clone()
+                                                .unwrap_or_else(|| try_again.clone()),
+                                        )
+                                        .on_click(Rc::new(
+                                            move |_, _, cx| {
+                                                store.update(cx, |s, cx| s.dismiss(id, cx));
+                                                (retry.0)(cx);
+                                            },
+                                        )),
+                                    ),
+                            )
+                        })
+                        .child(
+                            IconButton::new(
+                                ElementId::NamedInteger("toast-dismiss".into(), id),
+                                IconName::X,
+                                dismiss_label.clone(),
+                            )
+                            .size(20., 12.)
+                            .on_click(Rc::new(move |_, _, cx| {
+                                store.update(cx, |s, cx| s.dismiss(id, cx));
+                            })),
+                        );
+                    // The gap travels with the toast, so the stack closes up
+                    // evenly as one leaves.
+                    let slot = div()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .pb(px(8.))
+                        .relative()
+                        .top(px(shown.offset(travel)))
+                        .opacity(shown.opacity)
+                        .child(card);
+                    // The toast's shadow (12 pt down, 32 pt blur) is drawn whole,
+                    // not cut off at the slot's edges.
+                    Reveal::new(
+                        ElementId::NamedInteger("toast-slot".into(), key),
+                        if reduce { 1. } else { shown.progress },
+                        slot.into_any_element(),
                     )
-                    .when_some(toast.retry.clone(), |d, retry| {
-                        let store = store.clone();
-                        d.child(
-                            div().flex_none().child(
-                                Button::new(
-                                    ElementId::NamedInteger("toast-retry".into(), id),
-                                    toast
-                                        .action_label
-                                        .clone()
-                                        .unwrap_or_else(|| try_again.clone()),
-                                )
-                                .on_click(Rc::new(
-                                    move |_, _, cx| {
-                                        store.update(cx, |s, cx| s.dismiss(id, cx));
-                                        (retry.0)(cx);
-                                    },
-                                )),
-                            ),
-                        )
-                    })
-                    .child(
-                        IconButton::new(
-                            ElementId::NamedInteger("toast-dismiss".into(), id),
-                            IconName::X,
-                            dismiss_label.clone(),
-                        )
-                        .size(20., 12.)
-                        .on_click(Rc::new(move |_, _, cx| {
-                            store.update(cx, |s, cx| s.dismiss(id, cx));
-                        })),
-                    );
-                // The gap travels with the toast, so the stack closes up
-                // evenly as one leaves.
-                let slot = div()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .pb(px(8.))
-                    .relative()
-                    .top(px(shown.offset(travel)))
-                    .opacity(shown.opacity)
-                    .child(card);
-                // The toast's shadow (12 pt down, 32 pt blur) is drawn whole,
-                // not cut off at the slot's edges.
-                Reveal::new(
-                    ElementId::NamedInteger("toast-slot".into(), id),
-                    if reduce { 1. } else { shown.progress },
-                    slot.into_any_element(),
-                )
-                .bleed(48.)
-            })),
-    )
+                    .bleed(48.)
+                },
+            )),
+        open,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn toast(id: u64, about: Option<&str>) -> Toast {
+        Toast {
+            id,
+            level: NoticeLevel::Error,
+            message: format!("Message {id}"),
+            retry: None,
+            action_label: None,
+            about: about.map(Into::into),
+        }
+    }
+
+    /// A message that replaces one about the same thing is drawn in its
+    /// place, in its motion; any other joins at the end while the gone one
+    /// leaves.
+    #[test]
+    fn a_replaced_toast_is_drawn_once_in_its_place() {
+        let mut drawn = Drawn::default();
+        let shown = |d: &Drawn| -> Vec<(u64, u64, bool)> {
+            d.toasts
+                .iter()
+                .map(|t| (t.slot, t.toast.id, t.leaving))
+                .collect()
+        };
+        drawn.sync(&[toast(1, Some("microphone")), toast(2, None)], &[]);
+        drawn.sync(&[toast(2, None), toast(3, Some("microphone"))], &[]);
+        assert_eq!(shown(&drawn), [(1, 3, false), (2, 2, false)]);
+        // Again, before anything moved.
+        drawn.sync(&[toast(2, None), toast(4, Some("microphone"))], &[]);
+        assert_eq!(shown(&drawn), [(1, 4, false), (2, 2, false)]);
+        // About nothing, or something else: beside the one that leaves.
+        drawn.sync(&[toast(5, None), toast(6, Some("file"))], &[]);
+        assert_eq!(
+            shown(&drawn),
+            [(1, 4, true), (2, 2, true), (5, 5, false), (6, 6, false)]
+        );
+        // Two about one thing at once (two notifications of one chat) are two.
+        drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], &[]);
+        assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));
+    }
+
+    /// One that only made room is not replaced: the new one joins at the
+    /// end, as in the store. One that was replaced is, whatever made room
+    /// before the next frame.
+    #[gpui_kit::test]
+    fn only_a_replaced_toast_gives_its_place(cx: &mut gpui_kit::TestAppContext) {
+        let banner = |t: &mut ToastStore, about: &str, cx: &mut gpui_kit::Context<ToastStore>| {
+            let open = crate::stores::toasts::Retry::new(|_| {});
+            t.show_with_action(NoticeLevel::Info, about, "Open", open, about, cx)
+        };
+        // What comes in one frame, on top of [1 garden, 2 kiln, 3 tides].
+        for (replace_first, shown) in [
+            (false, vec![(1, true), (2, false), (3, false), (4, false)]),
+            (true, vec![(4, false), (2, true), (3, false), (5, false)]),
+        ] {
+            let store = cx.new(|_| ToastStore::new());
+            let mut drawn = Drawn::default();
+            store.update(cx, |t, cx| {
+                for about in ["garden", "kiln", "tides"] {
+                    banner(t, about, cx);
+                }
+                drawn.sync(&t.toasts, &t.pushed_out);
+                if replace_first {
+                    t.show_about(NoticeLevel::Info, "garden", "Newer", cx);
+                    banner(t, "coast", cx);
+                } else {
+                    banner(t, "garden", cx);
+                }
+                drawn.sync(&t.toasts, &t.pushed_out);
+            });
+            let now: Vec<_> = drawn
+                .toasts
+                .iter()
+                .map(|d| (d.toast.id, d.leaving))
+                .collect();
+            assert_eq!(now, shown, "replaced first: {replace_first}");
+        }
+    }
 
     /// Green and red are for connection and sync state (the maintainer's
     /// status colour rule): a success notice's check is in the neutral

@@ -5,6 +5,7 @@ import 'package:conduit_core/auth/openwebui_address_check.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -37,6 +38,14 @@ void main() {
       ('http://[::1', ServerAddressProblem.invalidAddress),
       ('http://', ServerAddressProblem.missingHost),
       ('http://chat.example:0', ServerAddressProblem.portOutOfRange),
+      // Too large for an int, in each form an address is parsed in.
+      for (final host in ['chat.example', 'CHAT.example', '[::1]'])
+        ('http://$host:${'9' * 30}', ServerAddressProblem.portOutOfRange),
+      ('chat.example:${'9' * 30}/', ServerAddressProblem.portOutOfRange),
+      (
+        'http://chat.example:${'9' * 30}/a b',
+        ServerAddressProblem.portOutOfRange,
+      ),
       ('http://10.0.0.256', ServerAddressProblem.invalidIpAddress),
     ]) {
       test('"$input" is refused as ${problem.name}', () {
@@ -1346,6 +1355,7 @@ void main() {
           url: 'https://chat.example',
           customHeaders: {'Cookie': 'proxy=1'},
         ),
+        route: (routing: ServerTailscaleRouting.auto, routerFor: null),
       );
       addTearDown(api.dispose);
       check(api.cookieCustomHeaderSuppressed).isFalse();
