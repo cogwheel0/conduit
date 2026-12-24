@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -279,6 +280,23 @@ void main() {
       });
     }
   }
+
+  test('a file is on no server by where it was sent, or by its id', () {
+    for (final (file, onNone) in [
+      ({'source': 'direct_local', 'url': 'attachment-1'}, true),
+      ({'source': 'direct_openrouter_pdf', 'url': 'attachment-1'}, true),
+      ({'source': 'hermes_desktop_file', 'name': 'tides.pdf'}, true),
+      ({'url': 'direct-local:tides'}, true),
+      ({'url': 'direct-openrouter-pdf:tides'}, true),
+      ({'url': 'hermes-local:tides'}, true),
+      ({'url': 'file-1', 'name': 'tides.txt'}, false),
+      ({'url': '/api/v1/files/file-1/content'}, false),
+      ({'libreChatFileId': 'lc-1', 'name': 'tides.txt'}, false),
+      ({'type': 'image', 'url': _picture}, false),
+    ]) {
+      check(because: '$file', isFileOnNoServer(file)).equals(onNone);
+    }
+  });
 
   test('a file on the server, and a picture\'s own data, still go', () async {
     final rig = await _openWebUi('synthetic-chat');

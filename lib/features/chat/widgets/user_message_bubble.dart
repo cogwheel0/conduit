@@ -36,6 +36,8 @@ import '../../../shared/utils/locale_display_formatters.dart';
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show isFileOnNoServer;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -291,17 +293,6 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     return file['type'] == 'note';
   }
 
-  /// Hermes file descriptors carry metadata only: the file itself went to
-  /// Hermes (or stayed on the device) and has no server URL to load.
-  bool _isHermesLocalFileReference(dynamic file) {
-    return file is Map &&
-        const {
-          'hermes_local',
-          'hermes_desktop_file',
-          'hermes_responses_file',
-        }.contains(file['source']);
-  }
-
   _UserFilePartitions? _currentFilePartitions() {
     final files = widget.message.files;
     if (files is! List || files.isEmpty) {
@@ -339,7 +330,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       // These descriptors intentionally contain metadata only. Classify them
       // before MIME/URL handling so even an image content type or malformed URL
       // can never reach a network-backed attachment widget.
-      if (_isHermesLocalFileReference(file)) {
+      if (isFileOnNoServer(file)) {
         localReferenceFiles.add(file);
         continue;
       }
@@ -662,6 +653,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
               return EnhancedAttachment(
                 key: ValueKey('user_file_attachment_$attachmentId'),
                 attachmentId: attachmentId,
+                file: file,
                 isMarkdownFormat: false,
                 isUserMessage: true,
                 constraints: const BoxConstraints(maxWidth: 280, maxHeight: 80),
@@ -801,7 +793,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
     return Semantics(
       container: true,
-      label: sizeLabel.isEmpty ? filename : '$filename, $sizeLabel',
+      label: [
+        filename,
+        if (!isImageFile(file)) AppLocalizations.of(context)!.document,
+        if (sizeLabel.isNotEmpty) sizeLabel,
+      ].join(', '),
       child: ExcludeSemantics(
         child: Container(
           key: id.isEmpty

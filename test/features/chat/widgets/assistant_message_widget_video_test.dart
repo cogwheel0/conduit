@@ -126,4 +126,12 @@ void main() {
     ).deepEquals(['https://cdn.example.com/out/still.png']);
     check(cache.fetches).isEmpty();
   });
+
+  testWidgets('another file shows the name the answer has, with no server to '
+      'ask', (tester) async {
+    await _pumpMessage(tester, const [
+      {'type': 'file', 'url': 'file-1', 'name': 'tides.txt'},
+    ]);
+    expect(find.text('tides.txt'), findsOneWidget);
+  });
 }

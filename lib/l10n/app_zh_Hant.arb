@@ -44,6 +44,7 @@
   "autoSelect": "伺服器預設",
   "loadingModels": "加載模型中...",
   "failedToLoadModels": "無法加載模型",
+  "attachmentLoadFailed": "無法載入此檔案。",
   "failedToLoadFiles": "無法載入檔案",
   "availableModels": "可用模型",
   "noResults": "無結果",

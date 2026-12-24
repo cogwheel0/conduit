@@ -1,4 +1,6 @@
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show getFileUrl;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
@@ -29,6 +31,20 @@ bool isDeviceDocumentId(String id) =>
     id.startsWith(kDirectLocalDocumentAttachmentPrefix) ||
     id.startsWith(kDirectOpenRouterPdfAttachmentPrefix) ||
     id.startsWith(kHermesLocalDocumentIdPrefix);
+
+/// Whether no server holds [file], one of a message's: it was sent to a Hermes
+/// agent, or kept here for a model's own request. What the message says of it
+/// (name, type, size) is all there is, and there is nothing to open.
+bool isFileOnNoServer(Object? file) =>
+    file is Map &&
+    (const {
+          'hermes_local',
+          'hermes_desktop_file',
+          'hermes_responses_file',
+          'direct_local',
+          'direct_openrouter_pdf',
+        }.contains(file['source']) ||
+        isDeviceDocumentId(getFileUrl(file) ?? ''));
 
 /// Every id [message]'s files go by: its attachments, and the address in
 /// each file it shows (a device document's own `id` is another).
