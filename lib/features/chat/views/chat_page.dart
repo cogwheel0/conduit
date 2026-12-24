@@ -1939,8 +1939,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     dynamic selectedModel = ref.read(selectedModelProvider);
 
-    // Resolve model on-demand if none selected yet
-    if (selectedModel == null) {
+    // Resolve model on-demand if none selected yet. An open chat with a model
+    // of its own has it asked for below, which waits while it is loading and
+    // knows why it can't be had.
+    if (selectedModel == null && !chatOwnsSelection(ref.read)) {
       final fallback = await modelForUnpickedSend(ref.read);
       if (!mounted ||
           !chatSendOwnerIsCurrent(ref, owner) ||

@@ -54,11 +54,15 @@ String _modelBackendForDiagnostics(Model? model) {
 /// charge, its catalog is waited for first. Null when there is none to take,
 /// or it can't be worked out.
 ///
-/// An open Hermes chat goes on with its gateway's model
-/// ([hermesSessionChatModel]) and takes no default.
+/// An open Hermes chat takes no default but goes on with its gateway's model,
+/// also before that is listed: whether Hermes can take the turn is asked of
+/// Hermes itself, which waits for its saved secrets.
 Future<Model?> modelForUnpickedSend(
   T Function<T>(ProviderListenable<T> provider) read,
 ) async {
+  if (isNativeHermesConversation(read(activeConversationProvider))) {
+    return hermesChatModelNow(read);
+  }
   if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     try {
       await read(libreChatModelCatalogProvider.future);
@@ -68,9 +72,6 @@ Future<Model?> modelForUnpickedSend(
     }
   }
   try {
-    if (isNativeHermesConversation(read(activeConversationProvider))) {
-      return hermesSessionChatModel(await read(modelsProvider.future));
-    }
     return await read(defaultModelProvider.future);
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -82,6 +83,15 @@ Future<Model?> modelForUnpickedSend(
     return null;
   }
 }
+
+/// The model a Hermes session's chat goes on with when none is selected: the
+/// first Hermes one listed ([hermesSessionChatModel]), else the connection's
+/// agent, which is not listed until Hermes is ready.
+Model hermesChatModelNow(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    hermesSessionChatModel(read(modelsProvider).value ?? const <Model>[]) ??
+    hermesSyntheticModel(name: read(hermesConfigProvider).name);
 
 /// The one of [models] to use where nobody picked one and no default is set:
 /// the first of the [preferred] backend, or with an Open WebUI account in use
@@ -1424,7 +1434,8 @@ class SelectedModel extends _$SelectedModel {
   /// Clears a model nobody picked for a new chat of the account signed in,
   /// before the default is known, unless it could be that default: another
   /// service's only by the rule ([automaticModel]) or as the Default Model in
-  /// Settings, and the server's own unless [accountChanged].
+  /// Settings, and the server's own, a Direct one it relays included, unless
+  /// [accountChanged].
   void dropUnpicked({bool accountChanged = false}) {
     final current = state;
     if (current == null ||
@@ -1433,13 +1444,15 @@ class SelectedModel extends _$SelectedModel {
         ref.read(activeConversationProvider) != null) {
       return;
     }
-    if (ModelService.of(current).isOpenWebUi) {
+    if (ModelService.of(current).isOpenWebUi ||
+        directBindingOf(current)?.source == DirectModelSource.openWebUi) {
       if (accountChanged) clear();
       return;
     }
+    final listed = ref.read(modelsProvider).value ?? [current];
     if (ref.read(_modelAuthReadinessProvider).authenticated &&
         current.id != ref.read(appSettingsProvider).defaultModel &&
-        automaticModel(ref.read, [current]) == null) {
+        automaticModel(ref.read, listed)?.id != current.id) {
       clear();
     }
   }

@@ -77,7 +77,7 @@ extension _TurnModels on TurnsService {
     if (current != null) return current;
     // A Hermes session's chat goes on with its gateway's model.
     final unpicked = appChat != null && isNativeHermesConversation(appChat)
-        ? hermesSessionChatModel(models)
+        ? hermesChatModelNow(_container.read)
         : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
     throw const RpcError(

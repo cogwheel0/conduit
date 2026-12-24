@@ -15,7 +15,11 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/services/librechat_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -29,6 +33,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -118,6 +123,32 @@ class _Connectivity extends Fake implements ConnectivityService {
   int get lastLatencyMs => 0;
 }
 
+/// Hermes as the app starts: it looks off until its saved secrets are read.
+class _StartingHermes extends HermesConfigController {
+  _StartingHermes(this.secrets);
+
+  final Completer<void> secrets;
+
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example.test/v1',
+  );
+
+  @override
+  Future<void> waitForSecretsHydration() => secrets.future;
+}
+
+/// The Direct connections as the app starts, until they are read.
+class _StartingDiscovery extends DirectModelDiscoveryController {
+  _StartingDiscovery(this.read);
+
+  final Completer<DirectModelDiscoveryState> read;
+
+  @override
+  Future<DirectModelDiscoveryState> build() => read.future;
+}
+
 void main() {
   late List<Map<Object?, Object?>> menus;
   late List<int>? menuReply;
@@ -152,6 +183,7 @@ void main() {
     Conversation? active,
     bool unpicked = false,
     bool signedIn = false,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -180,6 +212,7 @@ void main() {
         liveConnectionDisconnectedProvider.overrideWith(
           (ref) => Stream.value(false),
         ),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -339,36 +372,34 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
-  testWidgets(
-    "a LibreChat chat with none of LibreChat's models says so",
-    (tester) async {
-      final now = DateTime(2026, 11);
-      await pumpChat(
-        tester,
-        pinned: const ['lantern'],
-        active: withChatStorageProvenance(
-          stampLibreChatProvenance(
-            Conversation(
-              id: 'lc-chat',
-              title: 'Tide tables',
-              createdAt: now,
-              updatedAt: now,
-            ),
+  testWidgets("a LibreChat chat with none of LibreChat's models says so", (
+    tester,
+  ) async {
+    final now = DateTime(2026, 11);
+    await pumpChat(
+      tester,
+      pinned: const ['lantern'],
+      active: withChatStorageProvenance(
+        stampLibreChatProvenance(
+          Conversation(
+            id: 'lc-chat',
+            title: 'Tide tables',
+            createdAt: now,
+            updatedAt: now,
           ),
-          ChatStorageKind.libreChat,
         ),
-      );
+        ChatStorageKind.libreChat,
+      ),
+    );
 
-      await tapPill(tester);
+    await tapPill(tester);
 
-      expect(menus, isEmpty);
-      expect(find.byType(ModelSelectorSheet), findsNothing);
-      expect(find.text('No models available'), findsOneWidget);
-      await outlastBanner(tester);
-      await closeChat(tester);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(menus, isEmpty);
+    expect(find.byType(ModelSelectorSheet), findsNothing);
+    expect(find.text('No models available'), findsOneWidget);
+    await outlastBanner(tester);
+    await closeChat(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
     'a model picked while a send waits for the models is the one it takes',
@@ -395,27 +426,20 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
-  testWidgets(
-    'a send with no model to take says so and keeps the draft',
-    (tester) async {
-      useIOS18();
-      await pumpChat(
-        tester,
-        pinned: const [],
-        models: const [],
-        unpicked: true,
-      );
+  testWidgets('a send with no model to take says so and keeps the draft', (
+    tester,
+  ) async {
+    useIOS18();
+    await pumpChat(tester, pinned: const [], models: const [], unpicked: true);
 
-      await send(tester, 'Hello');
-      await tester.pump(const Duration(milliseconds: 500));
+    await send(tester, 'Hello');
+    await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('No models available'), findsOneWidget);
-      expect(draft(tester), 'Hello');
-      await outlastBanner(tester);
-      await closeChat(tester);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(find.text('No models available'), findsOneWidget);
+    expect(draft(tester), 'Hello');
+    await outlastBanner(tester);
+    await closeChat(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
     "a send in an account whose models can't be read asks for a model, with "
@@ -441,6 +465,85 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  // Restored at the app's start: its own backend is not there yet, which is
+  // not the same as having no model.
+  for (final direct in [false, true]) {
+    testWidgets(
+      'a send in a restored ${direct ? 'Direct' : 'Hermes'} chat waits for its '
+      'own backend, and then says what is wrong with that one',
+      (tester) async {
+        useIOS18();
+        final secrets = Completer<void>();
+        final discovery = Completer<DirectModelDiscoveryState>();
+        final now = DateTime(2026, 12);
+        final reef = DirectModelId.encode('rig', 'reef');
+        final chat = Conversation(
+          id: direct ? 'tides' : 'local:hermes_tides',
+          title: 'Tides',
+          createdAt: now,
+          updatedAt: now,
+          model: direct ? reef : null,
+          // Its answers came over the connection, so it is the chat's.
+          messages: [
+            if (direct)
+              ChatMessage(
+                id: 'a1',
+                role: 'assistant',
+                content: 'High at noon.',
+                timestamp: now,
+                model: reef,
+                metadata: const {'transport': kDirectTransport},
+              ),
+          ],
+        );
+        await pumpChat(
+          tester,
+          pinned: const [],
+          models: const [],
+          unpicked: true,
+          signedIn: true,
+          active: direct
+              ? withChatStorageProvenance(chat, ChatStorageKind.openWebUi)
+              : markNativeHermesConversation(chat),
+          overrides: [
+            hermesConfigProvider.overrideWith(() => _StartingHermes(secrets)),
+            hermesSecretsLoadingProvider.overrideWithBuild((_, _) => true),
+            directModelDiscoveryProvider.overrideWith(
+              () => _StartingDiscovery(discovery),
+            ),
+          ],
+        );
+
+        await send(tester, 'Hello');
+        await tester.pump(const Duration(milliseconds: 500));
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(ChatPage)),
+        )!;
+        expect(find.text(l10n.noModelSelected), findsNothing);
+        expect(find.text(l10n.noModelsAvailable), findsNothing);
+        expect(find.text(l10n.failedToLoadModels), findsNothing);
+
+        secrets.complete();
+        discovery.complete(DirectModelDiscoveryState());
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(
+          find.text(
+            direct
+                ? l10n.chatBackendModelUnavailable
+                : l10n.chatBackendHermesNotSetUp,
+          ),
+          findsOneWidget,
+        );
+        expect(draft(tester), 'Hello');
+        await outlastBanner(tester);
+        await closeChat(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
 
   testWidgets('before iOS 26 the pill opens the full list', (tester) async {
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;

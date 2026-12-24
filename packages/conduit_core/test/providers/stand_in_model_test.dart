@@ -409,6 +409,84 @@ void main() {
         .isTrue();
   });
 
+  test('an open Hermes chat goes on with it before Hermes is ready', () async {
+    final c = await app(_List.refused);
+    c
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tide',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+          ),
+        );
+    check(await modelForUnpickedSend(c.read))
+        .isNotNull()
+        .has(isHermesModel, 'is Hermes')
+        .isTrue();
+  });
+
+  test('a default of the server that is a Direct model reached through it '
+      'stays when the list is read again', () async {
+    final relayed = registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'relay',
+            name: 'Relay',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://relay.example.test/v1',
+          ),
+          [DirectRemoteModel(id: 'reef', name: 'Reef')],
+          source: DirectModelSource.openWebUi,
+          openWebUiUrlIndex: 0,
+        )
+        .single;
+    final wireId = directBindingOf(relayed)!.openWebUiModelId!;
+    for (final inSettings in [true, false]) {
+      final c = await app(_List.one, directModels: [relayed]);
+      c.listen(defaultModelProvider, (_, _) {});
+      await c.read(defaultModelProvider.future);
+      if (inSettings) {
+        (c.read(appSettingsProvider.notifier) as _Settings).choose(wireId);
+      } else {
+        c.read(selectedModelProvider.notifier).set(relayed);
+      }
+      await c.read(defaultModelProvider.future);
+      await pumpEventQueue();
+      if (inSettings) {
+        check(c.read(selectedModelProvider)?.id).equals(relayed.id);
+      }
+      final shown = <String?>[];
+      c.listen(selectedModelProvider, (_, model) => shown.add(model?.id));
+      server.heldDefault = Completer<void>();
+      await c.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      check(
+        because: 'in Settings: $inSettings',
+        shown,
+      ).not((it) => it.contains(null));
+      server.heldDefault!.complete();
+    }
+  });
+
+  test('New Chat after a chat on the second Direct connection shows the '
+      'default, the first, when the server has no models', () async {
+    final c = await app(_List.empty, directModels: [reef, cove]);
+    c.listen(defaultModelProvider, (_, _) {});
+    await c.read(defaultModelProvider.future);
+    c.read(selectedModelProvider.notifier).set(cove);
+    c.read(isManualModelSelectionProvider.notifier).set(true);
+    final held = server.heldDefault = Completer<void>();
+    startNewChat(c);
+    await pumpEventQueue();
+    check(c.read(selectedModelProvider)).isNull();
+    held.complete();
+    check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+  });
+
   test('New Chat after a chat on a Direct model does not keep it while the '
       'default is looked up', () async {
     for (final list in [_List.refused, _List.one]) {
