@@ -2,6 +2,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show UsesModel, chatModelNow;
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -62,23 +64,22 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   );
 });
 
-/// Whether the open chat, or a new one with the model chosen for it, is an
-/// Open WebUI account's, signed in yet or not. The open chat's own model says
-/// so: the selected one is still the last chat's while this one's loads. With
-/// neither it is the Chats tab's account that counts, if there is one or may
-/// be.
+/// Whether the next message of the open chat, or of a new one, goes to an Open
+/// WebUI account, signed in yet or not: by the model the send would use, a
+/// pick by hand included ([chatModelNow]). While that is not known, an open
+/// chat's saved model says it, and with no chat the Chats tab's account, if
+/// there is one or may be.
 bool _isAccountChat(FeatureAvailabilityReader read) {
   final chat = read(activeConversationProvider);
-  final model = read(selectedModelProvider);
-  if (chat != null) {
-    final service = ModelService.saved(chat.model?.trim() ?? '', chat);
-    if (service.isOpenWebUi) return conversationUsesOpenWebUiStorage(chat);
-    // The account may have a connection of its own: its model says so.
-    return model != null &&
-        ModelService.of(model) == service &&
-        answeredByOpenWebUi(read, model);
+  // For a watcher: a pick is read from its notifier.
+  read(isManualModelSelectionProvider);
+  if (chatModelNow(read, chat) case UsesModel(:final model?)) {
+    return answeredByOpenWebUi(read, model);
   }
-  if (model != null) return answeredByOpenWebUi(read, model);
+  if (chat != null) {
+    return conversationUsesOpenWebUiStorage(chat) &&
+        ModelService.saved(chat.model?.trim() ?? '', chat).isOpenWebUi;
+  }
   if (read(primaryAccountKindProvider) != PrimaryAccountKind.openWebUi) {
     return false;
   }
