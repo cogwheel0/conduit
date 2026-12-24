@@ -99,19 +99,24 @@ Future<void> showChatShareSheet({
   required Conversation conversation,
 }) async {
   if (isUnsentChat(conversation)) {
-    conversation = await chatUnderItsIdNow(
+    // Its server may have made it since the menu or the list took it.
+    final (:id, :gone) = await openableChatId(
       ProviderScope.containerOf(context, listen: false),
-      conversation,
+      conversation.id,
     );
     if (!context.mounted) return;
-  }
-  if (isUnsentChat(conversation)) {
-    AdaptiveSnackBar.show(
-      context,
-      message: AppLocalizations.of(context)!.chatShareUnavailableUnsent,
-      type: AdaptiveSnackBarType.info,
-    );
-    return;
+    if (id == null || id == conversation.id) {
+      final l10n = AppLocalizations.of(context)!;
+      AdaptiveSnackBar.show(
+        context,
+        message: gone == ChatGone.deleted
+            ? l10n.notificationDeviceChatGone
+            : l10n.chatShareUnavailableUnsent,
+        type: AdaptiveSnackBarType.info,
+      );
+      return;
+    }
+    conversation = conversation.copyWith(id: id);
   }
   if (PlatformUiCapabilities.isIOS) {
     try {

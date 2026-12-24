@@ -263,65 +263,78 @@ void main() {
     });
   }
 
-  testWidgets('a chat the server has made since its menu opened is shared '
-      'under the id it has now', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    await tester.runAsync(() async {
-      await db
-          .into(db.chats)
-          .insert(
-            ChatsCompanion.insert(
-              id: 'tides',
-              title: 'Tides',
-              createdAt: 1,
-              updatedAt: 1,
-            ),
-          );
-      await db.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
-    });
-    final api = _RecordingShareApiService();
-    final asTheMenuHasIt = withChatStorageProvenance(
-      _chat().copyWith(id: 'local:tides'),
-      ChatStorageKind.openWebUi,
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...openWebUiStorageOpenOverrides(database: db),
-          ..._signedInOverrides(api),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showChatShareSheet(
-                  context: context,
-                  conversation: asTheMenuHasIt,
+  for (final (since, deleted) in [
+    ('made on the server is shared under the id it has now', false),
+    ('deleted is said to be gone', true),
+  ]) {
+    testWidgets('a chat whose menu was open while it was $since', (
+      tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await tester.runAsync(() async {
+        if (deleted) return;
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'tides',
+                title: 'Tides',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
+        await db.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
+      });
+      final api = _RecordingShareApiService();
+      final asTheMenuHasIt = withChatStorageProvenance(
+        _chat().copyWith(id: 'local:tides'),
+        ChatStorageKind.openWebUi,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            ..._signedInOverrides(api),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showChatShareSheet(
+                    context: context,
+                    conversation: asTheMenuHasIt,
+                  ),
+                  child: const Text('Share'),
                 ),
-                child: const Text('Share'),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Share'));
-    await tester.runAsync(pumpEventQueue);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+      );
+      await tester.tap(find.text('Share'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
 
-    expect(find.text(l10n.chatShareUnavailableUnsent), findsNothing);
-    check(
-      tester
-          .widget<ChatShareSheet>(find.byType(ChatShareSheet))
-          .conversation
-          .id,
-    ).equals('tides');
-  });
+      expect(find.text(l10n.chatShareUnavailableUnsent), findsNothing);
+      if (deleted) {
+        expect(find.text(l10n.notificationDeviceChatGone), findsOneWidget);
+        expect(find.byType(ChatShareSheet), findsNothing);
+        await _settleToasts(tester);
+        return;
+      }
+      check(
+        tester
+            .widget<ChatShareSheet>(find.byType(ChatShareSheet))
+            .conversation
+            .id,
+      ).equals('tides');
+    });
+  }
 
   group('a LibreChat chat', () {
     final conversation = withChatStorageProvenance(

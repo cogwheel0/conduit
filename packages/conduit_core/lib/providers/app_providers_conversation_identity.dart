@@ -261,14 +261,6 @@ Future<({String? id, ChatGone? gone})> openableChatId(
   }
 }
 
-/// [chat] as it goes by now: under its server's id when a menu or a list held
-/// it from before its server had made it ([isUnsentChat]).
-Future<Conversation> chatUnderItsIdNow(dynamic ref, Conversation chat) async {
-  if (!isUnsentChat(chat)) return chat;
-  final (:id, gone: _) = await openableChatId(ref, chat.id);
-  return id == null || id == chat.id ? chat : chat.copyWith(id: id);
-}
-
 ChatStorageKind? chatStorageKindOf(Conversation? conversation) {
   if (conversation == null) return null;
   return chatStorageFromConversation(conversation);
