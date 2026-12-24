@@ -632,7 +632,7 @@
       editingCancel.setContentHuggingPriority(.required, for: .horizontal)
       editingCancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
       editingCancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-      editingCancel.addAction(UIAction { [weak self] _ in self?.cancelEdit() }, for: .primaryActionTriggered)
+      editingCancel.addAction(UIAction { [weak self] _ in self?.giveEditUp() }, for: .primaryActionTriggered)
       for view in [pencil, editingLabel, editingCancel] as [UIView] { editingBar.addArrangedSubview(view) }
       editingBar.axis = .horizontal
       editingBar.spacing = 6
@@ -1134,7 +1134,7 @@
         return
       }
       edits.begin(messageId, original: text, conversation: model.conversation)
-      composer.text = text
+      composer.text = sentEdits.start(messageId, text: text)
       showTyping()
       editingBar.isHidden = false
       showRecordings()
@@ -1185,15 +1185,19 @@
 
     /// Sends the edited question again through the app's own edit. Its
     /// answer acts only on the session that sent it (`ComposerEditing`).
-    /// Refused, the edit stays open with its words, and the refusal says why.
+    /// Refused, the edit stays open with its words, and the refusal says why;
+    /// with the chat left meanwhile, Edit starts with them (`SentEdits`).
     private func sendEdit() {
       guard let model, let current = editingQuestion, editSendable, let session = edits.send() else { return }
       let words = ComposerRules.trimmed(composer.text)
+      let kept = sentEdits
+      kept.sent(current.messageId, original: current.original, words: words)
       showTyping()
       showButton()
       Task { [weak self] in
         do {
           try await model.edit(current.messageId, text: words)
+          kept.ended(current.messageId)
           guard let self, self.edits.answered(session, accepted: true) == .accepted else { return }
           self.closeEdit()
           self.transcript?.followEnd()
@@ -1206,14 +1210,6 @@
           self.editRefused(NotSent(error))
         }
       }
-    }
-
-    /// Says why an edit did not go; it stays open with its words, which the
-    /// standard page would not get (`TranscriptWords.editRefusal`). Said once
-    /// nothing over the page moves, over a sheet opened meanwhile.
-    private func editRefused(_ reason: NotSent) {
-      guard let message = TranscriptWords(strings).editRefusal(reason) else { return }
-      say(message, conversation: model?.conversation)
     }
 
     /// Puts a refused send's `text` back into the field of the chat

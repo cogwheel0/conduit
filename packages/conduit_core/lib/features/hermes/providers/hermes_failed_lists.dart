@@ -62,8 +62,10 @@ final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
 
 /// Has the roster read anew where the last read of it failed, for opening a
 /// bot by its name: a list that shows it may be older than the failure.
+/// One already read again is waited for.
 void readFailedHermesRosterAgain(ProviderContainer container) {
-  if (container.read(hermesBotsProvider).hasError) {
+  final roster = container.read(hermesBotsProvider);
+  if (roster.hasError && !roster.isLoading) {
     container.invalidate(hermesBotsProvider);
   }
 }
