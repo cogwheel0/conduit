@@ -588,7 +588,8 @@ String _libreChatDraftTitle(String text) {
 /// Sends [message] in the active LibreChat chat, or starts one, with
 /// [model] and the tools in [toolIds] (none when null, as for the other
 /// backends). [replacing] is a message of this chat the server never took,
-/// which this send takes the place of, with its reply.
+/// which this send takes the place of, with its reply. [temporary] refuses to
+/// start one.
 Future<void> _sendLibreChatMessage(
   dynamic ref,
   String message,
@@ -599,6 +600,7 @@ Future<void> _sendLibreChatMessage(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   ChatMessage? replacing,
+  required bool temporary,
 }) async {
   if (voice?.reply != null) {
     throw StateError('LibreChat chats do not keep spoken answers.');
@@ -609,7 +611,7 @@ Future<void> _sendLibreChatMessage(
   }
   // LibreChat keeps every chat it starts, so a new chat meant to stay out of
   // the history is not sent there.
-  if (active == null && ref.read(temporaryChatEnabledProvider) == true) {
+  if (active == null && temporary) {
     throw const LibreChatTemporaryChatException();
   }
   // One turn at a time in a chat: a send that slipped past the composer's
@@ -1496,6 +1498,7 @@ Future<void> _regenerateLibreChatMessage(
       model: model,
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
       replacing: replayed,
+      temporary: ref.read(temporaryChatEnabledProvider) as bool,
     );
     return;
   }

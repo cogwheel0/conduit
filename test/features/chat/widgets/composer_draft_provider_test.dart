@@ -135,12 +135,13 @@ void main() {
   });
 
   test('temporary chats have no durable input store', () {
-    final context = container(
-      chat(),
-      temporary: true,
-    ).read(composerDraftContextProvider);
-    expect(context.temporary, isTrue);
-    expect(context.store, isNull);
+    ComposerDraftContext of(Conversation? chat) =>
+        container(chat, temporary: true).read(composerDraftContextProvider);
+    expect(of(null).temporary, isTrue);
+    expect(of(null).store, isNull);
+    // The switch is the next new chat's: a stored chat keeps its draft.
+    expect(of(chat()).temporary, isFalse);
+    expect(of(chat()).store, isNotNull);
   });
 
   test('native Hermes drafts follow the saved endpoint/principal identity', () {
