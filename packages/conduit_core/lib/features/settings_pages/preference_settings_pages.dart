@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatDataControlsEntryVisibleProvider;
+    show
+        chatDataControlsEntryVisibleProvider,
+        directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -27,12 +29,6 @@ bool isPreferenceSettingsPage(String id) => const {
   settingsAppearancePageId,
   settingsAccessibilityPageId,
 }.contains(id);
-
-final _canSyncHistory = Provider.autoDispose(
-  (ref) =>
-      ref.watch(openWebUiAccountAvailableProvider) &&
-      ref.watch(openWebUiDirectConnectionsAvailableProvider),
-);
 
 /// Both the page and settings.setApp write these device preferences.
 final settingsThemeProvider = Provider.autoDispose((ref) {
@@ -75,7 +71,7 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
       );
     case settingsDataPageId:
     case _connection:
-      final syncHistory = ref.watch(_canSyncHistory)
+      final syncHistory = ref.watch(directChatsReachOpenWebUiProvider)
           ? ref.watch(directHistoryPolicyProvider) ==
                 DirectHistoryPolicy.syncWithOpenWebUI
           : null;
@@ -334,7 +330,7 @@ Future<void> actOnPreferenceSettingsPage(
       'direct.history-sync',
       SettingsFlag(:final on),
     ):
-      if (ref.read(_canSyncHistory)) {
+      if (ref.read(directChatsReachOpenWebUiProvider)) {
         await ref
             .read(directHistoryPolicyProvider.notifier)
             .setPolicy(

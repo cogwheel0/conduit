@@ -23,7 +23,9 @@ Future<Directory> createNoteFileDownloadFolder(
 ) async {
   final downloads = Directory(noteFileDownloadsPath(temporaryDirectory));
   await downloads.create(recursive: true);
-  return downloads.createTemp('${fileId.replaceAll(RegExp(r'[^\w-]'), '_')}-');
+  final id = fileId.replaceAll(RegExp(r'[^\w-]'), '_');
+  // An id can be a whole address, too long to name a folder.
+  return downloads.createTemp('${id.length > 64 ? id.substring(0, 64) : id}-');
 }
 
 /// The name a note's file, named [name], is downloaded under, which the

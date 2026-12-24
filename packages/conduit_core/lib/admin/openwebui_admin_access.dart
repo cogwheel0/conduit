@@ -3,6 +3,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 
@@ -99,14 +100,16 @@ final openWebUiGroupChangesUnassignTasksProvider = Provider<bool?>((ref) {
 /// account in use ([openWebUiPermissionsHidden]).
 final openWebUiPermissionsHiddenProvider = Provider<Set<(String, String)>>(
   (ref) => openWebUiPermissionsHidden(
-    config: ref.watch(backendConfigProvider).asData?.value,
+    config: settledServerAnswer<BackendConfig?>(
+      ref.watch(backendConfigProvider),
+    ),
     activeServerId: ref.watch(activeServerProvider).asData?.value?.id,
   ),
 );
 
 /// [openWebUiAdminGroupsOffered] for the account in use.
 final openWebUiAdminGroupsOfferedProvider = Provider<bool>((ref) {
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   return openWebUiAdminGroupsOffered(
     panel: ref.watch(openWebUiAdminPanelOfferedProvider),
     activeServerId: ref.watch(activeServerProvider).asData?.value?.id,

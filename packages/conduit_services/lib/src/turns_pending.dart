@@ -54,6 +54,105 @@ final class _PendingTurn {
   final bool compare;
 }
 
+extension _StoppedWordless on _ChatSession {
+  /// Notes what a Stop & Send is about to stop: the turn that runs, or the
+  /// send not yet one, which the core may end only once it has started.
+  void noteStopToSend() {
+    final turn = this.turn;
+    stoppedToSend = turn != null && !turn.finished ? turn : pending;
+  }
+
+  /// Whether a Stop (of this answer alone, in a comparison, or on another
+  /// device, too), or the queue's Stop & Send, ended [turn] before its
+  /// [answer] had a word here.
+  bool stoppedWordless(_Turn turn, ChatMessage? answer) {
+    if (turn.text.isNotEmpty || (answer?.content.isNotEmpty ?? false)) {
+      return false;
+    }
+    final pending = turn.pending;
+    return turn.stopped ||
+        (pending?.dropped ?? false) ||
+        identical(stoppedToSend, turn) ||
+        pending != null && identical(stoppedToSend, pending) ||
+        answer?.metadata?['tasksCancelled'] == true ||
+        answer != null && _TurnColumns._stopped(turn, answer);
+  }
+}
+
+extension _StoppedTurns on TurnsService {
+  /// [TurnsService._settle] for [turn], which ended with [answer].
+  Future<void> _settleTurn(
+    _ChatSession session,
+    _Turn turn,
+    ChatMessage? answer, {
+    required bool failed,
+  }) => session.stoppedWordless(turn, answer)
+      ? _settleStopped(session, turn)
+      : _settle(session, turn, failed: failed);
+
+  /// Settles [turn], stopped with no word here. The server may never have one
+  /// either, so none is waited for; but it may have some that did not get
+  /// here, and the chat's next save, sent without them, can wipe them there.
+  /// It has saved them when it answers the stop, or, with several workers, a
+  /// moment later: so the chat is read once the server says the answer is
+  /// finished, or has been given that moment.
+  Future<void> _settleStopped(_ChatSession session, _Turn turn) async {
+    final switches = _container.read(accountSwitchCountProvider);
+    bool over() =>
+        _disposed || _container.read(accountSwitchCountProvider) != switches;
+    // The core notes its stop in the same turn as it ends the answer, after.
+    await Future<void>.value();
+    if (!session.scope.isDisposed) {
+      await _atMost(
+        openChatStopsAnswered(session.scope.container),
+        TurnsService._settleTimeout,
+      );
+    }
+    if (!session.root &&
+        !turn.clientOwned &&
+        !over() &&
+        !await _serverFinished(session, turn)) {
+      await _pause(const Duration(seconds: 1));
+    }
+    if (!_disposed) await _settle(session, turn, failed: true, asOf: switches);
+  }
+
+  /// Whether the server's own copy says [turn]'s answer is finished, or has
+  /// none. One with a finished answer is stored: the next read may fail. The
+  /// row stored here cannot tell: the core finishes a comparison's stopped
+  /// answer there itself.
+  Future<bool> _serverFinished(_ChatSession session, _Turn turn) =>
+      _synced(() async {
+        final chatId = session.scope.isDisposed
+            ? turn.chatId
+            : (session.scope.conversation?.id ?? turn.chatId);
+        if (TemporaryChats.isTemporary(chatId)) return true;
+        var finished = false;
+        try {
+          await _container
+              .read(syncEngineProvider.notifier)
+              .fetchChatNow(
+                chatId,
+                storeIf: (chat) {
+                  Object? answer;
+                  if (chat case {
+                    'chat': {
+                      'history': {'messages': final Map<Object?, Object?> all},
+                    },
+                  }) {
+                    answer = all[turn.messageId];
+                    finished = answer is! Map || answer['done'] == true;
+                  }
+                  return finished && answer is Map;
+                },
+              );
+        } on Object {
+          // Not said: given its moment.
+        }
+        return finished;
+      });
+}
+
 /// Another column's answer of a Compare Models turn, streamed beside the
 /// turn's own.
 final class _Companion {
@@ -80,3 +179,24 @@ final class _Companion {
   /// turn runs on.
   _Ended? end;
 }
+
+extension _FailedSend on TurnsService {
+  /// What a send that failed with [error] tells the window.
+  String _describe(Object error) => switch (error) {
+    ChatCompletionHttpException() => chatErrorContentForException(error),
+    _ when tailscaleAlwaysRefusalMessage(error) != null =>
+      tailscaleAlwaysRefusalMessage(error)!,
+    LibreChatApiException() => libreChatRefusalText(error),
+    RpcError(:final debugMessage?) => debugMessage,
+    StateError(:final message) => message,
+    _ => '$error',
+  };
+}
+
+/// Save Chat for an account that may only have temporary chats: its server
+/// would refuse the chat ([temporaryChatEnforcedProvider]).
+const _keptTemporary = RpcError(
+  code: ConduitErrorCodes.unsupported,
+  args: <String, String>{'reason': 'temporaryChatsOnly'},
+  debugMessage: 'the account may only have temporary chats',
+);

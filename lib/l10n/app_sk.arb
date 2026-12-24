@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "Tento súbor sa nepodarilo načítať.",
   "failedToLoadFiles": "Súbory sa nepodarilo načítať",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -6777,6 +6778,10 @@
   "accountsAddressConfirmTitle": "Overiť túto adresu?",
   "accountsAddressConfirmMessage": "Aby Conduit overil, že {host} je tento server, pošle mu reláciu účtu uloženého v tomto zariadení. Pokračujte, len ak tejto adrese dôverujete.",
   "accountsAddressConfirmAction": "Overiť adresu",
+  "serverHttpsOfferTitle": "Použiť https?",
+  "serverHttpsOfferMessage": "Tento server odpovedá na adrese {address}. Len tam možno odosielať správy a zobrazovať obrázky a vaše prihlásenie sa prenáša šifrovane.",
+  "serverHttpsOfferAccept": "Použiť https",
+  "serverHttpsOfferDecline": "Ponechať http",
   "chatHandoffPromptTitle": "Prepnúť na {model}?",
   "chatHandoffPromptMessage": "Váš server navrhuje pokračovať v novom chate s modelom {model}. Navrhnutá správa počká v poli na písanie, kým ju neodošlete.",
   "chatHandoffStartNewChat": "Začať nový chat",
@@ -7728,6 +7733,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Tento chat zostáva vo vašom zariadení. Vyberte model priameho pripojenia.",
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -7894,6 +7900,8 @@
   "fileRefusalTooMuchText": "Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie.",
   "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.",
+  "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
+  "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
@@ -7919,6 +7927,8 @@
   "answerErrorHermesTooOld": "Tento Hermes je na to príliš starý. Aktualizujte Hermes a skúste to znova.",
   "answerErrorHermesSavedMessage": "Hermes vašu správu uložil a spracuje ju, keď bude späť. Neposielajte ju znova.",
   "answerErrorUnknown": "Pri tejto odpovedi sa niečo pokazilo. Skúste to znova.",
+  "answerErrorCallCutOff": "Hovor sa prerušil. Ak chcete pokračovať, začnite nový.",
+  "answerErrorCallRefused": "Hlasová služba hovor neprijala. Skontrolujte jej modely a hlas v nastaveniach.",
   "answerErrorServerSays": "{name} hlási: „{words}“",
   "labsTitle": "Laboratórium",
   "labsArchivedChats": "Natívne archivované chaty",
@@ -8040,6 +8050,7 @@
   "commandLost": "Spojenie s príkazom stratené",
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
+  "serverTakesHttpsOnly": "Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.",

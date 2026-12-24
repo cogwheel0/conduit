@@ -16,6 +16,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show DioException;
@@ -147,6 +148,7 @@ import 'package:conduit_core/database/database_manager.dart'
     show DatabaseLifetimeLease, DatabaseManager;
 import 'package:conduit_core/database/database_provider.dart';
 
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';

@@ -34,6 +34,8 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -55,6 +57,7 @@ import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
+import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because it used to live in this library and a dozen callers
 // still reach it through here. An imported symbol is not re-exported, so
@@ -130,7 +133,11 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OfflineOutboxDeferral, OutboxDeferralException, TimedOutboxDeferral;
+    show
+        OfflineOutboxDeferral,
+        OutboxDeferralException,
+        RefusalUnconfirmed,
+        TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -143,6 +150,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
         answerStates,
         chatSessionScopedQueuedCompletionOverrides;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'

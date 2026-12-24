@@ -17,6 +17,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
     show LibreChatApiService;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -506,7 +508,7 @@ final class LibreChatService {
     if (error is LibreChatApiException) {
       return LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.rejected,
-        serverMessage: error.message,
+        serverMessage: libreChatRefusalText(error),
       );
     }
     DebugLogger.error(
@@ -666,8 +668,8 @@ final class LibreChatService {
     } on LibreChatApiException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{'detail': error.message},
-        debugMessage: 'LibreChat refused: ${error.message}',
+        args: <String, String>{'detail': libreChatRefusalText(error)},
+        debugMessage: 'LibreChat refused: ${libreChatRefusalText(error)}',
       );
     }
   }
@@ -706,8 +708,9 @@ final class LibreChatService {
     } on LibreChatApiException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{'detail': error.message},
-        debugMessage: 'the chat could not be duplicated: ${error.message}',
+        args: <String, String>{'detail': libreChatRefusalText(error)},
+        debugMessage:
+            'the chat could not be duplicated: ${libreChatRefusalText(error)}',
       );
     }
   }

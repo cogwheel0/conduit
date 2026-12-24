@@ -200,7 +200,10 @@ final class LibreChatAuthService {
           refusal is! LibreChatBannedException) {
         // Not LibreChat's word: a proxy answered, and the server wasn't
         // reached. Without a status, as for any server that can't be.
-        throw LibreChatApiException(message: refusal.message);
+        throw LibreChatApiException(
+          message: refusal.message,
+          sent: refusal.sent,
+        );
       }
       throw refusal;
     }

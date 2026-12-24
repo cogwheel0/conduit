@@ -204,6 +204,7 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
 /// bulk-fetches on cold open + socket reconnect (`setAll`) and registers a
 /// GLOBAL chat handler so generations started by other sessions/devices light
 /// up the sidebar spinner and `chat:title` events update durable list state.
+/// The same handler hears that an administrator changed the account's access.
 @Riverpod(keepAlive: true)
 class ActiveChatsSync extends _$ActiveChatsSync {
   SocketEventSubscription? _globalActiveSub;
@@ -324,6 +325,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         _handleChatActiveEvent(map);
         _handleChatTitleEvent(map);
         _handleChatTasksEvent(map);
+        _handleAccessEvent(map);
       },
     );
 
@@ -341,6 +343,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       }
       _asked = null;
       _refreshListed();
+      unawaited(ref.read(userPermissionsRereadsProvider).changed());
     });
   }
 
@@ -409,6 +412,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           chatId,
           pending: payload is Map && payload['pending_approval'] == true,
         );
+  }
+
+  /// Open WebUI's web client reads what the account may do again on this one.
+  void _handleAccessEvent(Map<String, dynamic> map) {
+    final data = map['data'];
+    if (data is! Map || data['type'] != 'access:updated') return;
+    unawaited(ref.read(userPermissionsRereadsProvider).changed());
   }
 
   void _handleChatTasksEvent(Map<String, dynamic> map) {

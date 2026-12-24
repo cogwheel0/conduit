@@ -32,6 +32,7 @@ import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'push_page_ids.dart';
+import 'server_https_offers.dart';
 import 'tailscale_routing_options.dart';
 
 /// Prefix of the page of one saved Open WebUI server: its accounts and the
@@ -106,6 +107,8 @@ NativeSheetDetailConfig buildServerAddressesPage(
   String? notice,
   Set<String> pushAttention = const {},
   bool browserSignInSupported = false,
+  Map<String, String> httpsOffers = const {},
+  String? changingToHttps,
 }) {
   final pageId = serverAddressesPageId(serverId);
   NativeSheetItemConfig problem(String title) => NativeSheetItemConfig(
@@ -197,6 +200,25 @@ NativeSheetDetailConfig buildServerAddressesPage(
             ),
         ],
       ),
+      for (final MapEntry(key: endpointId, value: address)
+          in httpsOffers.entries)
+        NativeSheetSectionConfig(
+          footer: l10n.serverHttpsOfferMessage(address),
+          items: [
+            NativeSheetItemConfig(
+              id: serverAddressRowId(
+                'use-https',
+                serverAddressEditorKey(serverId, endpointId),
+              ),
+              title: l10n.serverHttpsOfferAccept,
+              sfSymbol: 'lock',
+              accent: true,
+              showsDisclosure: false,
+              disabled: changingToHttps != null,
+              pending: changingToHttps == endpointId,
+            ),
+          ],
+        ),
       NativeSheetSectionConfig(
         items: [
           NativeSheetItemConfig(
@@ -552,6 +574,9 @@ final class _Editor {
   String? advancedNotice;
   bool busy = false;
 
+  /// Whether the editor's page was opened.
+  bool opened = false;
+
   /// Whether the editor page was last drawn as edited.
   bool shownEdited = false;
 
@@ -561,6 +586,20 @@ final class _Editor {
   String? headerNotice;
 
   bool get edited => draft.contents != original;
+}
+
+/// The latest look at a server's page: how it is drawn, with the https
+/// address offered for each address that has one.
+final class _Look {
+  _Look(this.server, this.page);
+
+  /// The server as the offers were made for it.
+  final OpenWebUiServer? server;
+  final NativeSheetDetailConfig Function(_Look look) page;
+  Map<String, String> offers = const {};
+
+  /// The address being changed to its https one.
+  String? changing;
 }
 
 /// The pages of a saved Open WebUI server's accounts and addresses: listing,
@@ -588,6 +627,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
   final Map<String, int> _leaves = {};
   int _closings = 0;
   final Map<String, String> _notices = {};
+  final Map<String, _Look> _looks = {};
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
 
@@ -612,6 +652,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       final key = detailId.substring(serverAddressPagePrefix.length);
       final editor = await _editorFor(l10n, detailId, key);
       if (editor == null) return;
+      editor.opened = true;
       await _applyEditor(l10n, key, editor);
     } else if (detailId.startsWith(serverAddressAdvancedPagePrefix)) {
       final key = detailId.substring(serverAddressAdvancedPagePrefix.length);
@@ -673,6 +714,10 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       final key = detailId.substring(serverAddressPagePrefix.length);
       _editors.remove(key);
       _leaves[key] = (_leaves[key] ?? 0) + 1;
+    } else if (detailId.startsWith(serverAddressesPagePrefix)) {
+      // So is a change to https made from it, whose editor has no page.
+      _looks.removeWhere((id, _) => detailId == serverAddressesPageId(id));
+      _editors.removeWhere((_, editor) => !editor.opened);
     }
   }
 
@@ -680,6 +725,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
   void settingsClosed() {
     _editors.clear();
     _notices.clear();
+    _looks.clear();
     _closings++;
   }
 
@@ -731,17 +777,24 @@ class ServerAddressSettingsPages extends SettingsPageModule {
     }
     final route = _ref.read(openWebUiRouteResolverProvider);
     final pushAttention = readNativePushAttention(_ref.read);
-    await _surface.applyDetail(
-      buildServerAddressesPage(
+    final notice = _notices.remove(serverId);
+    final look = _looks[serverId] = _Look(
+      server,
+      (look) => buildServerAddressesPage(
         l10n,
         serverId: serverId,
         server: server,
         accounts: accounts,
         addressInUse: route.serverId == serverId ? route.endpointId : null,
-        notice: _notices.remove(serverId),
+        notice: notice,
         pushAttention: pushAttention,
         browserSignInSupported: _ref.read(browserAuthPortProvider).isSupported,
+        httpsOffers: look.offers,
+        changingToHttps: look.changing,
       ),
+    );
+    await _surface.applyDetail(
+      look.page(look),
       detailSheets: [
         // The push page of an account whose push needs the user, which its
         // row menu opens.
@@ -776,6 +829,54 @@ class ServerAddressSettingsPages extends SettingsPageModule {
         ],
       ],
     );
+    if (server != null) unawaited(_offerHttps(server, look));
+  }
+
+  /// Shows the https addresses [server] can be reached at instead of its
+  /// http ones, unless [look] is no longer the latest at its page.
+  Future<void> _offerHttps(OpenWebUiServer server, _Look look) async {
+    final offers = await httpsAddressesOf(_ref.container, server);
+    if (offers.isEmpty || !identical(_looks[server.id], look)) return;
+    look.offers = offers;
+    await _surface.applyDetail(look.page(look));
+  }
+
+  /// Changes an address to the https one its server's page offers, checked
+  /// and saved as its editor does; the page says why it could not. Nothing
+  /// changes once the page was left, or for an address changed since.
+  Future<void> _useHttps(
+    AppLocalizations l10n,
+    String key,
+    String serverId,
+    String? endpointId,
+  ) async {
+    final look = _looks[serverId];
+    final address = look?.offers[endpointId];
+    if (look == null || address == null || look.changing != null) return;
+    look.changing = endpointId;
+    _editors.remove(key);
+    try {
+      await _surface.applyDetail(look.page(look));
+      final editor = await _editor(key);
+      if (editor != null &&
+          !editor.busy &&
+          identical(_looks[serverId], look) &&
+          editor.draft.from == look.server?.endpoint(endpointId!)) {
+        editor.draft.url = address;
+        await _save(l10n, key, serverId, endpointId, editor);
+        if (identical(_editors[key], editor)) {
+          if (editor.notice case final notice?) _notices[serverId] = notice;
+        }
+      }
+    } catch (_) {
+      if (_looks.containsKey(serverId)) _notices[serverId] = l10n.errorMessage;
+      rethrow;
+    } finally {
+      if (!(_editors[key]?.opened ?? true)) _editors.remove(key);
+      if (_looks.containsKey(serverId)) {
+        await _hydrateServer(l10n, serverId, keepEditors: true);
+      }
+    }
   }
 
   /// The editor [key] names, opened from the address as stored when it is
@@ -928,6 +1029,23 @@ class ServerAddressSettingsPages extends SettingsPageModule {
     final parsed = _parseEditorKey(key);
     if (parsed == null) return true;
 
+    if (field == 'use-https') {
+      // On its own, as Done in an editor.
+      final changing = _work =
+          _useHttps(l10n, key, parsed.serverId, parsed.endpointId).catchError((
+            Object error,
+            StackTrace stack,
+          ) {
+            DebugLogger.error(
+              'server-address-https-failed',
+              scope: 'settings/addresses',
+              error: error,
+              stackTrace: stack,
+            );
+          });
+      unawaited(changing);
+      return true;
+    }
     if (field == 'remove') {
       await _remove(l10n, parsed.serverId, parsed.endpointId, key);
       return true;
@@ -1109,13 +1227,27 @@ class ServerAddressSettingsPages extends SettingsPageModule {
     var saved = false;
     try {
       final container = _ref.container;
-      final check = await checkServerAddressDraft(
+      final answered = await askForHttps(
         container,
+        _surface,
+        l10n,
         serverId: serverId,
         endpointId: endpointId,
         draft: editor.draft,
+        stillOpen: () => identical(_editors[key], editor),
       );
+      if (!identical(_editors[key], editor)) return;
+      final check = !answered
+          ? null
+          : await checkServerAddressDraft(
+              container,
+              serverId: serverId,
+              endpointId: endpointId,
+              draft: editor.draft,
+            );
       switch (check) {
+        case null:
+          break;
         case ServerAddressUnusable(:final failure):
           notice = serverAddressFailureText(failure, l10n);
         case ServerAddressBehindProxy():

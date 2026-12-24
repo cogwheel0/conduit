@@ -8,8 +8,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
-import 'package:conduit_core/features/tether/tether_relay_failure.dart'
-    show withStoredTetherRecord;
+import 'package:conduit_core/database/mappers/stored_message_record.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -451,19 +450,20 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     };
   }
 
-  /// Adopt the reported fields unless the outbox still owes that edit.
+  /// Adopt the reported fields no update but [settledSeq] still owes.
   Future<bool> applyServerPinAndArchive(
     String chatId, {
     bool? pinned,
     bool? archived,
     Value<String?> folderId = const Value.absent(),
     String? ownerId,
+    int? settledSeq,
   }) {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null || existing.deleted) return false;
       final edits = existing.dirty
-          ? await _outboxDao.pendingChatEdits(chatId)
+          ? await _outboxDao.pendingChatEdits(chatId, exceptSeq: settledSeq)
           : ChatUpdateEdits.none;
       final pin = !edits.pin && pinned != null && pinned != existing.pinned;
       final archive =
@@ -1598,7 +1598,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       );
     }
 
-    await _syncMessages(chat.id, rows.messages, dirtyIds: dirtyMessageIds);
+    final incoming = await attachedDatabase.messagesDao.withTextOfOrigin(rows);
+    await _syncMessages(chat.id, incoming, dirtyIds: dirtyMessageIds);
   }
 
   Future<void> _syncMessages(
@@ -1627,10 +1628,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     for (final row in incoming) {
       incomingIds.add(row.id);
       final existing = existingById[row.id];
-      // Open WebUI's copy records neither that one of the user's devices was
-      // asked nor the relay that failed; the stored row may.
+      // Open WebUI's copy does not have what only this device knows of the
+      // message; the stored row may.
       final payload = jsonEncode(
-        withStoredTetherRecord(row.payload, existing?.payload),
+        withStoredRecord(row.payload, existing?.payload, fromServer: true),
       );
       final dirty = dirtyIds.contains(row.id);
       if (existing == null) {
@@ -2979,7 +2980,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             payload: jsonEncode(
               withGoneFieldsNamed(
                 withStoredContextSummary(
-                  withStoredTetherRecord(
+                  withStoredRecord(
                     withStoredMessageMeta(message.payload, existing?.payload),
                     existing?.payload,
                   ),

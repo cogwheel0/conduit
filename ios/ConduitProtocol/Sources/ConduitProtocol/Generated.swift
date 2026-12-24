@@ -8877,6 +8877,10 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
   case inputUnavailable
   case timeout
   case noSpeech
+  /// The call was cut off: its connection was lost or its time was up.
+  case callCutOff
+  /// The voice provider set up in the app did not take the call.
+  case callRefused
   case message
   case other
   /// A value this build does not know, from a newer core, kept as it came.
@@ -8888,6 +8892,8 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
     case "inputUnavailable": self = .inputUnavailable
     case "timeout": self = .timeout
     case "noSpeech": self = .noSpeech
+    case "callCutOff": self = .callCutOff
+    case "callRefused": self = .callRefused
     case "message": self = .message
     case "other": self = .other
     default: self = .unknown(rawValue)
@@ -8901,6 +8907,8 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
     case .inputUnavailable: return "inputUnavailable"
     case .timeout: return "timeout"
     case .noSpeech: return "noSpeech"
+    case .callCutOff: return "callCutOff"
+    case .callRefused: return "callRefused"
     case .message: return "message"
     case .other: return "other"
     case .unknown(let raw): return raw
@@ -9656,6 +9664,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   public var codeExecution: Bool
   public var imageGeneration: Bool
   public var webSearch: Bool
+  /// The account may only have temporary chats: its Open WebUI server
+  /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+  /// can't be saved, and takes no comparison. A stored one goes on.
+  public var temporaryChatsOnly: Bool
   public var directConnections: Bool
   public var mcp: Bool
   public var serverStt: Bool
@@ -9700,6 +9712,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     codeExecution: Bool = false,
     imageGeneration: Bool = false,
     webSearch: Bool = false,
+    temporaryChatsOnly: Bool = false,
     directConnections: Bool = false,
     mcp: Bool = false,
     serverStt: Bool = false,
@@ -9738,6 +9751,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.codeExecution = codeExecution
     self.imageGeneration = imageGeneration
     self.webSearch = webSearch
+    self.temporaryChatsOnly = temporaryChatsOnly
     self.directConnections = directConnections
     self.mcp = mcp
     self.serverStt = serverStt
@@ -9778,6 +9792,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case codeExecution
     case imageGeneration
     case webSearch
+    case temporaryChatsOnly
     case directConnections
     case mcp
     case serverStt
@@ -9819,6 +9834,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.codeExecution = try container.decodeIfPresent(Bool.self, forKey: .codeExecution) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
+    self.temporaryChatsOnly = try container.decodeIfPresent(Bool.self, forKey: .temporaryChatsOnly) ?? false
     self.directConnections = try container.decodeIfPresent(Bool.self, forKey: .directConnections) ?? false
     self.mcp = try container.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
     self.serverStt = try container.decodeIfPresent(Bool.self, forKey: .serverStt) ?? false
@@ -9860,6 +9876,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.codeExecution, forKey: .codeExecution)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.webSearch, forKey: .webSearch)
+    try container.encode(self.temporaryChatsOnly, forKey: .temporaryChatsOnly)
     try container.encode(self.directConnections, forKey: .directConnections)
     try container.encode(self.mcp, forKey: .mcp)
     try container.encode(self.serverStt, forKey: .serverStt)
@@ -14946,8 +14963,9 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   public var error: String?
   /// Why it stopped retrying, or why its last try failed while it waits for
   /// the next, when the apps have their own words for that, as
-  /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
-  /// not know reads as none. Absent otherwise.
+  /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
+  /// the server takes messages at its https address only. A type a screen
+  /// does not know reads as none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
@@ -20645,6 +20663,10 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   /// Keep direct chats on this computer only, rather than mirroring them
   /// to the Open WebUI server.
   public var localHistory: Bool
+  /// New direct chats could be saved to a signed-in Open WebUI account, so
+  /// the settings offer [localHistory]; [openWebUiAvailable] has no part in
+  /// it.
+  public var historyOffered: Bool
   /// The signed-in server lets its users keep direct connections in their
   /// account, so the settings offer a section for them.
   public var openWebUiAvailable: Bool
@@ -20667,6 +20689,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   public init(
     connections: [DirectConnectionSummary] = [],
     localHistory: Bool = false,
+    historyOffered: Bool = false,
     openWebUiAvailable: Bool = false,
     openWebUiMovedToTether: Bool = false,
     preferred: Bool = false,
@@ -20676,6 +20699,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   ) {
     self.connections = connections
     self.localHistory = localHistory
+    self.historyOffered = historyOffered
     self.openWebUiAvailable = openWebUiAvailable
     self.openWebUiMovedToTether = openWebUiMovedToTether
     self.preferred = preferred
@@ -20687,6 +20711,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case connections
     case localHistory
+    case historyOffered
     case openWebUiAvailable
     case openWebUiMovedToTether
     case preferred
@@ -20699,6 +20724,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.connections = try container.decodeIfPresent([DirectConnectionSummary].self, forKey: .connections) ?? []
     self.localHistory = try container.decodeIfPresent(Bool.self, forKey: .localHistory) ?? false
+    self.historyOffered = try container.decodeIfPresent(Bool.self, forKey: .historyOffered) ?? false
     self.openWebUiAvailable = try container.decodeIfPresent(Bool.self, forKey: .openWebUiAvailable) ?? false
     self.openWebUiMovedToTether = try container.decodeIfPresent(Bool.self, forKey: .openWebUiMovedToTether) ?? false
     self.preferred = try container.decodeIfPresent(Bool.self, forKey: .preferred) ?? false
@@ -20711,6 +20737,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.connections, forKey: .connections)
     try container.encode(self.localHistory, forKey: .localHistory)
+    try container.encode(self.historyOffered, forKey: .historyOffered)
     try container.encode(self.openWebUiAvailable, forKey: .openWebUiAvailable)
     try container.encode(self.openWebUiMovedToTether, forKey: .openWebUiMovedToTether)
     try container.encode(self.preferred, forKey: .preferred)
@@ -58192,7 +58219,7 @@ let wireEntries: [UInt64] = [
   0xd22d71c37945, // dto CallStart
   0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
-  0xbea2af4c5207, // dto Capabilities
+  0x6302af5462a0, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto
@@ -58325,7 +58352,7 @@ let wireEntries: [UInt64] = [
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0xe0e259967dce, // dto DirectConnectionEdit
-  0xe1aa0a07c10e, // dto DirectConnectionList
+  0x0785edf50bce, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
   0xbcb4483052b1, // dto DirectContextModel
@@ -58928,7 +58955,7 @@ let wireEntries: [UInt64] = [
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
   0x663c207125f9, // enum CallCommandKind
-  0xe48be7d9b1f1, // enum CallErrorKind
+  0xef9224decb8f, // enum CallErrorKind
   0x062555aec0f6, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
   0xa863fa3520e9, // enum CallNotice

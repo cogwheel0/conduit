@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show TlsException;
 
 import 'package:dio/dio.dart';
 
@@ -106,6 +107,7 @@ String answerErrorEnglish(
     AnswerErrorCode.tooManyTools => en.answerErrorTooManyTools,
     AnswerErrorCode.optionsConflict => en.answerErrorOptionsConflict,
     AnswerErrorCode.accountBlocked => en.answerErrorAccountBlocked(kind),
+    AnswerErrorCode.httpsOnly => en.serverTakesHttpsOnly,
     AnswerErrorCode.hermesReadOnly => en.answerErrorHermesReadOnly,
     AnswerErrorCode.hermesChatGone => en.answerErrorHermesChatGone,
     AnswerErrorCode.hermesUnsure => en.answerErrorHermesUnsure,
@@ -337,6 +339,7 @@ AnswerErrorCode answerErrorCodeOfException(Object error) {
     DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
     DioExceptionType.connectionError ||
     DioExceptionType.badCertificate => AnswerErrorCode.unreachable,
+    _ when error.error is TlsException => AnswerErrorCode.unreachable,
     _ => AnswerErrorCode.unknown,
   };
 }

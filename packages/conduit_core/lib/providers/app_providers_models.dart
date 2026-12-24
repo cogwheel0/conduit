@@ -49,10 +49,16 @@ String _modelBackendForDiagnostics(Model? model) {
   return 'openwebui';
 }
 
+/// How long a send with no model picked waits for the default once the models
+/// are listed: more than the three seconds the default itself gives the server
+/// before it takes the one last used on this device.
+const _defaultForSendWait = Duration(seconds: 5);
+
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
 /// charge, its catalog is waited for first. Null when there is none to take,
-/// or it can't be worked out.
+/// it can't be worked out, or a server that listed its models doesn't name its
+/// default in time; the header still shows it when it comes.
 ///
 /// An open Hermes chat takes no default but goes on with its gateway's model,
 /// also before that is listed: whether Hermes can take the turn is asked of
@@ -71,8 +77,17 @@ Future<Model?> modelForUnpickedSend(
       // those is taken, when there are any.
     }
   }
+  final answer = read(defaultModelProvider.future);
+  if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
+    try {
+      // Reading an account's first list has limits of its own.
+      await Future.any<Object?>([answer, read(modelsProvider.future)]);
+    } catch (_) {
+      // Without a list the default may still have an answer.
+    }
+  }
   try {
-    return await read(defaultModelProvider.future);
+    return await answer.timeout(_defaultForSendWait);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'default-for-send-failed',
@@ -161,13 +176,18 @@ class Models extends _$Models {
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
-  OpenWebUiCacheOwnershipSnapshot? _saidNone;
+  ({OpenWebUiCacheOwnershipSnapshot owner, bool saidNone})? _answered;
 
   /// Whether the Open WebUI server's last answer in the session in use was a
   /// list with nothing in it. Not one whose models are all hidden, and not a
   /// list kept on the device, still on its way or refused.
-  bool get openWebUiHasNone {
-    final owner = _saidNone;
+  bool get openWebUiHasNone =>
+      openWebUiHasAnswered && (_answered?.saidNone ?? false);
+
+  /// Whether the Open WebUI server gave its list in the session in use, also
+  /// while it is being read again.
+  bool get openWebUiHasAnswered {
+    final owner = _answered?.owner;
     return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
   }
 
@@ -995,14 +1015,16 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
-      _saidNone = models.isEmpty ? ownership : null;
+      _answered = (owner: ownership, saidNone: models.isEmpty);
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
-      _saidNone = null;
+      if (_answered case final last?) {
+        _answered = (owner: last.owner, saidNone: false);
+      }
       final status = e is DioException ? e.response?.statusCode : null;
       if ((status == null || status >= 500) &&
           ErrorRecoveryPolicy().isRetryable(e)) {

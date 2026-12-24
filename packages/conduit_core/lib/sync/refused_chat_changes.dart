@@ -1,7 +1,9 @@
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:dio/dio.dart' show DioException;
@@ -37,11 +39,13 @@ class RefusedChatChanges {
     required ConversationLocks locks,
     required PullSync pull,
     required Object? Function() session,
+    Future<bool> Function()? serverAnswers,
     void Function(ChatRefusal refusal, String title)? tell,
   }) : _db = db,
        _locks = locks,
        _pull = pull,
        _session = session,
+       _serverAnswers = serverAnswers,
        _tell = tell;
 
   final AppDatabase _db;
@@ -53,10 +57,14 @@ class RefusedChatChanges {
   final Object? Function() _session;
   final void Function(ChatRefusal refusal, String title)? _tell;
 
+  /// As the drainer's ([OutboxDrainer]).
+  final Future<bool> Function()? _serverAnswers;
+
   /// Returns once the refused update [op] is done with. Rethrows [refused] for
   /// one to be set aside until the chat is changed again, and throws what the
   /// drainer tries again when nothing can be told yet.
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
+    await _confirm(refused);
     final session = _session();
     final server = await _serverCopy(op.chatId!, refused);
     await _settle(op, refused, server, session);
@@ -70,9 +78,18 @@ class RefusedChatChanges {
       return await read();
     } on SyncTerminalException catch (refused) {
       if (identical(refused, chatIsGone)) {
+        await _confirm(refused);
         await _settle(op, refused, null, session);
       }
       rethrow;
+    }
+  }
+
+  /// Before anything is told or put back: a proxy may have refused it.
+  Future<void> _confirm(SyncTerminalException refused) async {
+    if (mayBeProxyAnswer(refused.statusCode) &&
+        !await (_serverAnswers?.call() ?? Future.value(true))) {
+      throw const RefusalUnconfirmed();
     }
   }
 
@@ -115,7 +132,10 @@ class RefusedChatChanges {
           pinned: server['pinned'] == true,
           archived: server['archived'] == true,
           folderId: Value(server['folder_id'] as String?),
+          settledSeq: op.seq,
         );
+        // Undone: the update waits for the session in use now.
+        if (!identical(_session(), session)) throw _Waits(refused);
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);

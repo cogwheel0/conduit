@@ -23,6 +23,8 @@ import '../../profile/widgets/settings_page_scaffold.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
@@ -196,7 +198,7 @@ class _DirectConnectionsPageState extends ConsumerState<DirectConnectionsPage>
         ),
         openWebUiConnections: openWebUiConnections,
         showOpenWebUi: showOpenWebUi,
-        showHistorySync: showOpenWebUi,
+        showHistorySync: ref.watch(directChatsReachOpenWebUiProvider),
         syncWithOpenWebUi:
             historyPolicy == DirectHistoryPolicy.syncWithOpenWebUI,
         onSyncChanged: (sync) {

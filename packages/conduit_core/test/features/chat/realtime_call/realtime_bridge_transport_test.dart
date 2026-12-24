@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/realtime_call/bridge_commands.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -35,8 +36,13 @@ final class _Socket implements WebSocketChannel {
   @override
   late final WebSocketSink sink = _Sink(this);
 
+  Object? refused;
+
   @override
-  Future<void> get ready => Future.value();
+  Future<void> get ready => switch (refused) {
+    final error? => Future.error(error),
+    null => Future.value(),
+  };
 
   @override
   String? get protocol => null;
@@ -186,6 +192,7 @@ void main() {
 
       await check(ready).throws<RealtimeBridgeException>();
       check(await transport.closed).equals('Call permission denied');
+      check(transport.endKind).equals(ChatVoiceModeError.message);
       check(socket.closed).isTrue();
     });
 
@@ -269,6 +276,33 @@ void main() {
       check(await transport.closed)
           .isNotNull()
           .not((it) => it.contains('secret'));
+      check(transport.endKind).equals(ChatVoiceModeError.callRefused);
+    });
+
+    test('a socket that does not open says why', () async {
+      for (final (error, kind) in [
+        for (final (status, kind) in [
+          (400, ChatVoiceModeError.callRefused),
+          (401, ChatVoiceModeError.callRefused),
+          (402, ChatVoiceModeError.callRefused),
+          (404, ChatVoiceModeError.callRefused),
+          (408, ChatVoiceModeError.timeout),
+          (429, ChatVoiceModeError.callCutOff),
+          (502, ChatVoiceModeError.callCutOff),
+          (504, ChatVoiceModeError.timeout),
+        ])
+          (WebSocketException('no', status), kind),
+        (TimeoutException('no'), ChatVoiceModeError.timeout),
+        (const SocketException('no'), ChatVoiceModeError.callCutOff),
+      ]) {
+        final transport = bridge(
+          _Socket()..refused = WebSocketChannelException.from(error),
+        );
+        await check(transport.open()).throws<RealtimeBridgeException>(
+          (it) => it.has((e) => e.kind, 'kind').equals(kind),
+        );
+        check(because: '$error', transport.endKind).equals(kind);
+      }
     });
 
     test('passes only call events, and answers pings itself', () async {
@@ -353,6 +387,7 @@ void main() {
 
       check(await transport.closed)
           .equals('The voice provider rejected a request.');
+      check(transport.endKind).equals(ChatVoiceModeError.callCutOff);
     });
   });
 }

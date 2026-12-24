@@ -173,6 +173,14 @@ final class FakeEngineIoServer {
     _wakePoll();
   }
 
+  /// Ends the client's session as python-socketio's `disconnect` does: a
+  /// Socket.IO DISCONNECT, then the connection itself.
+  void endSession() {
+    push('41');
+    _sessionClosed = true;
+    _wakePoll();
+  }
+
   void _wakePoll() {
     final ready = _outgoingReady;
     _outgoingReady = null;
@@ -246,7 +254,7 @@ final class FakeEngineIoServer {
       }
       return _reply(request, HttpStatus.ok, _openPacket(_sid!));
     }
-    if (sid != _sid || _sessionClosed) {
+    if (sid != _sid || (_sessionClosed && _outgoing.isEmpty)) {
       return _reply(request, HttpStatus.badRequest, 'Invalid session');
     }
     if (request.method == 'POST') {

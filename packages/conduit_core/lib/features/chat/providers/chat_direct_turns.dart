@@ -21,8 +21,13 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
+  final rights = active == null && !startsTemporary
+      ? accountRightsForNewChat(ref, route.model, openWebUiAuthSessionEpoch)
+      : null;
+  if (rights != null) await rights;
   final isTemporary = active == null
-      ? startsTemporary || _chatsAreKeptTemporary(ref)
+      ? startsTemporary ||
+            _chatsAreKeptTemporary(ref, session: openWebUiAuthSessionEpoch)
       : isTemporaryChat(active.id) && !storedActive;
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   // A turn without words is named by its files. A server image joins the

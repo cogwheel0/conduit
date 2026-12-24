@@ -25,6 +25,9 @@ typedef DirectLocalDocumentError = LocalDocumentExtractionError;
 typedef DirectLocalDocumentException = LocalDocumentExtractionException;
 
 const String _directExtractedDocumentIdPrefix = 'ddoc_';
+
+/// The document's text in its descriptor, for this device to send again.
+const String kDirectDocumentTextKey = 'direct_extracted_text';
 const String _directDocumentSignatureKey = 'direct_signature_v1';
 const String _directDocumentSignatureDomain =
     'conduit-direct-local-document-v1';
@@ -145,7 +148,7 @@ Map<String, dynamic> directLocalDocumentDescriptor(
     'filename': document.name,
     'size': document.size,
     'content_type': document.mimeType,
-    'direct_extracted_text': document.extractedText,
+    kDirectDocumentTextKey: document.extractedText,
     'direct_truncated': document.truncated,
   };
   descriptor[_directDocumentSignatureKey] = _directDocumentSignature(
@@ -166,7 +169,7 @@ DirectPreparedDocument? trustedDirectDocumentFromDescriptor(
   final id = descriptor['id'];
   final name = descriptor['name'] ?? descriptor['filename'];
   final mimeType = descriptor['content_type'];
-  final text = descriptor['direct_extracted_text'];
+  final text = descriptor[kDirectDocumentTextKey];
   final size = descriptor['size'];
   final truncated = descriptor['direct_truncated'];
   final attachmentId = descriptor['url'];

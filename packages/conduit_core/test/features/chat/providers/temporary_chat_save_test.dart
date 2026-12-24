@@ -95,6 +95,9 @@ void main() {
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(realApi ?? api),
           foldersProvider.overrideWith(() => _Folders(listed)),
+          temporaryChatEnforcedProvider.overrideWith(
+            (ref) => ref.watch(_ruledOut),
+          ),
           chatMessagesProvider.overrideWith(_SeededMessages.new),
           activeConversationProvider.overrideWith(
             () => _SeededActive(
@@ -156,6 +159,47 @@ void main() {
       // This device still knows why.
       check(ref.read(activeConversationProvider)!.messages.last.error?.failure)
           .equals(failure);
+    });
+
+    test('the text of a document stays on this device', () async {
+      final wire = _Wire();
+      final realApi = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'save-test',
+          name: 'Harbour home',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'synthetic-token',
+      )..dio.httpClientAdapter = wire;
+      final ref = container(
+        realApi: realApi,
+        messages: [
+          _message('user', 'Read this').copyWith(
+            files: const [
+              {
+                'source': 'direct_local',
+                'name': 'tides.txt',
+                'direct_extracted_text': 'High tide at six.',
+              },
+            ],
+          ),
+          _message('assistant', 'Sure'),
+        ],
+      );
+
+      final outcome = await saveTemporaryChat(ref);
+
+      check(outcome).equals(TemporaryChatSaveOutcome.saved);
+      check(wire.sent.single)
+        ..contains('tides.txt')
+        ..not((it) => it.contains('High tide at six.'));
+      // The chat's first pull finds it here.
+      final kept = await ref
+          .read(appDatabaseProvider)!
+          .messagesDao
+          .getForChat(ref.read(activeConversationProvider)!.id);
+      check(kept.single.payload).contains('High tide at six.');
     });
 
     test('a successful save makes the chat a server conversation', () async {
@@ -271,6 +315,15 @@ void main() {
       check(ref.read(temporaryChatEnabledProvider)).isTrue();
     });
 
+    test('a rule against it that arrives during the save stops it', () async {
+      final ref = container();
+      final saving = saveTemporaryChat(ref);
+      ref.read(_ruledOut.notifier).arrive();
+      check(await saving).equals(TemporaryChatSaveOutcome.failed);
+      check(api.created).isEmpty();
+      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+    });
+
     test('the page can drop the save while it is in flight', () async {
       final gate = Completer<void>();
       final ref = container(withApi: _CreatingApi(gate: gate.future));
@@ -301,6 +354,15 @@ void main() {
       },
     );
   });
+}
+
+final _ruledOut = NotifierProvider<_RuledOut, bool>(_RuledOut.new);
+
+class _RuledOut extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void arrive() => state = true;
 }
 
 class _Folders extends Folders {

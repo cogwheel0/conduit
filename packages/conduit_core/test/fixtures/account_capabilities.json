@@ -20,6 +20,18 @@
       "enabled":["hermes","terminal","automations","scheduledTasks","webhooks","codeInterpreter","codeExecution","imageGeneration","webSearch","adminPanel","adminGroups","workspace","workspaceModels","workspaceSkills","workspaceTools","workspaceKnowledge","directConnections","serverTts","deviceTts","branchNavigation","messageRating","tags","bulkSelection"]
     },
     {
+      "case":"an account that may only have temporary chats",
+      "inputs":["openWebUi","temporaryOnly"],
+      "enabled":["temporaryChatsOnly"]
+    },
+    {
+      "case":"which are not LibreChat's",
+      "inputs":["openWebUi","temporaryOnly"],
+      "libreChat":{},
+      "enabled":[],
+      "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","mcpServers","temporaryChat"]
+    },
+    {
       "case":"different server config ignored after switch",
       "inputs":["openWebUi","advanced","notes"],
       "config":{"server_id":"previous","enable_direct_connections":true},

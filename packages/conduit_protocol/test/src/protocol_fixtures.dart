@@ -674,6 +674,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ],
     localHistory: true,
+    historyOffered: true,
     openWebUiAvailable: true,
     openWebUiMovedToTether: true,
     preferred: true,

@@ -365,6 +365,13 @@ bool isOpenWebUiError(Response<dynamic>? response) {
       !types.any((type) => type.toLowerCase().contains('problem+json'));
 }
 
+/// Whether an answer with [status] may be a sign-in proxy's in the server's
+/// place: a refusal, or a redirect to its sign-in page, which is not followed.
+bool mayBeProxyAnswer(int? status) =>
+    status == 401 ||
+    status == 403 ||
+    (status != null && status >= 300 && status < 400);
+
 /// Whether [error] is a sign-in proxy turning a request away, not Open
 /// WebUI: a redirect to somewhere else, a web page in place of the answer, or
 /// a refusal without the `detail` Open WebUI gives with each of its own. A

@@ -105,25 +105,6 @@ final comparisonCommandAvailableProvider = Provider<bool>((ref) {
 });
 
 /// What a comparison turn needs from the composer, captured once.
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  final api = ref.read(apiServiceProvider);
-  if (api == null ||
-      !ref.read(isAuthenticatedProvider2) ||
-      isHermesModel(model) ||
-      isLibreChatModel(model) ||
-      hasReservedDirectIdentity(model)) {
-    return CodeInterpreterBlock.notOpenWebUi;
-  }
-  return _evaluateCodeInterpreterSupport(
-    config: ref.read(backendConfigProvider).asData?.value,
-    serverId: api.serverConfig.id,
-    user: ref.read(currentUserProvider2),
-    permissions: ref.read(userPermissionsProvider).asData?.value,
-    model: model,
-    terminalId: ref.read(selectedTerminalIdProvider),
-  );
-}
-
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
   final policy = reasoningEffortPolicyForModel(ref.read, model);
   final picker = reasoningEffortForModel(ref.read, model);
@@ -340,7 +321,18 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
-  _refuseComparisonKeptTemporary(ref, activeAtSendStart);
+  if (activeAtSendStart == null) {
+    await accountRightsForNewChat(
+      ref,
+      primaryModel,
+      sendMutationOwner.openWebUiAuthSessionEpoch,
+    );
+  }
+  _refuseComparisonKeptTemporary(
+    ref,
+    activeAtSendStart,
+    session: sendMutationOwner.openWebUiAuthSessionEpoch,
+  );
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,
     ...contextFiles,
@@ -480,7 +472,11 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
     var activeConversation = activeAtSendStart as Conversation?;
     if (activeConversation == null) {
-      _refuseComparisonKeptTemporary(ref, null);
+      _refuseComparisonKeptTemporary(
+        ref,
+        null,
+        session: sendMutationOwner.openWebUiAuthSessionEpoch,
+      );
       final pendingFolderId = draftFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
@@ -1026,10 +1022,10 @@ Future<void> runComparisonCompletion(
       );
       return;
     } on ChatCompletionHttpException catch (refusal) {
-      // As for one answer: a status a later attempt may pass goes back to the
-      // outbox; any other refusal, a failed relay to a device's included,
-      // settles every answer, since sending it again could run it twice.
+      // As for one answer: any other refusal, a failed relay to a device's
+      // included, settles every answer. Sent again, it could run twice.
       if (refusal.mayPassLater) rethrow;
+      await _deferUnlessServerRefused(ref, refusal);
       await _refuseComparison(
         ref,
         owner: owner,

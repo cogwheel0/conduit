@@ -648,17 +648,34 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
   }
 
+  /// [serverMessages] with what this device read of their documents, which a
+  /// copy straight from the server does not have.
+  List<ChatMessage> _withDeviceText(List<ChatMessage> serverMessages) {
+    final shown = {for (final message in _messages) message.id: message};
+    return [
+      for (final message in serverMessages)
+        if (shown[message.id] case final earlier?)
+          messageWithDeviceText(message, earlier)
+        else
+          message,
+    ];
+  }
+
   /// Whether this device read more in [error] than its text.
   static bool _readHere(ChatMessageError error) =>
       error.relay != null || error.failure != null;
 
+  /// [ofShownChat] is false for the messages of another chat than the one on
+  /// screen, a branch of it perhaps, with the same message ids.
   List<ChatMessage> _preserveFreshLocalMessageState(
-    List<ChatMessage> incomingMessages,
-  ) {
+    List<ChatMessage> incomingMessages, {
+    bool ofShownChat = true,
+  }) {
     if (_messages.isEmpty || incomingMessages.isEmpty) {
       return incomingMessages;
     }
-    final serverMessages = _withLocalTetherRecords(incomingMessages);
+    final recorded = _withLocalTetherRecords(incomingMessages);
+    final serverMessages = ofShownChat ? _withDeviceText(recorded) : recorded;
 
     final localTrailingUserId = _messages
         .where((message) => message.role == 'user')

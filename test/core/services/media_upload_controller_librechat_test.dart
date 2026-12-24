@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit/core/services/media_upload_controller.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
@@ -108,6 +109,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
+        appDatabaseProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWithValue(model),
         libreChatApiServiceProvider.overrideWithValue(
           LibreChatApiService(client),
@@ -224,6 +227,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
+          appDatabaseProvider.overrideWithValue(null),
+          reviewerModeProvider.overrideWithValue(false),
           selectedModelProvider.overrideWithValue(model),
           libreChatApiServiceProvider.overrideWithValue(
             LibreChatApiService(client),
@@ -319,6 +324,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
+        appDatabaseProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWithValue(model),
         libreChatApiServiceProvider.overrideWithValue(
           LibreChatApiService(client),
@@ -415,6 +422,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
+        appDatabaseProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWithValue(model),
         libreChatApiServiceProvider.overrideWithValue(
           LibreChatApiService(client),

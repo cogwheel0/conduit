@@ -401,6 +401,14 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     #endif
   }
 
+  nonisolated func sendDictation(text: String) throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated {
+        if !chatPageLife.isLeaving { chatPage?.sendDictation(text) }
+      }
+    #endif
+  }
+
   nonisolated func dictationLevel(level: Int64) throws {
     #if CONDUIT_NATIVE_SCREENS
       MainActor.assumeIsolated {
