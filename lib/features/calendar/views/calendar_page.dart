@@ -28,6 +28,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
+import '../../navigation/providers/sidebar_providers.dart';
 import 'calendar_calendars_sheet.dart';
 import 'calendar_color_dot.dart';
 import 'calendar_event_editor.dart';
@@ -181,6 +182,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
               RouteNames.channel,
               pathParameters: {'id': destination.id},
             );
+            ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
           case AutomationDestinationKind.task:
             context.pushNamed(
               RouteNames.scheduledTaskDetail,
@@ -220,6 +222,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     switch (result.disposition) {
       case ConversationSelectionDisposition.committed:
         context.go(Routes.chat);
+        ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
       case ConversationSelectionDisposition.canceled:
         break;
       case ConversationSelectionDisposition.failed:
