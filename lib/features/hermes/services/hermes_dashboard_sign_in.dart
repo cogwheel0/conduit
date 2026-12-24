@@ -20,6 +20,9 @@ enum HermesDashboardSignInOutcome {
   /// Not opened, or stopped on the way: a web view rule that its server, or
   /// one it went on to, needs is not in force.
   notCovered,
+
+  /// As [notCovered], since the saved servers could not be read.
+  serversUnread,
 }
 
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
@@ -76,11 +79,13 @@ class HermesDashboardSignIn {
           if (stopped) covered = false;
           return stopped;
         },
+        gate.why((l10n) => l10n.hermesDashboardSignInLoadFailed),
       )) {
         return HermesDashboardSignInOutcome.signedIn;
       }
-      return covered
-          ? HermesDashboardSignInOutcome.notSignedIn
+      if (covered) return HermesDashboardSignInOutcome.notSignedIn;
+      return gate.serversUnread()
+          ? HermesDashboardSignInOutcome.serversUnread
           : HermesDashboardSignInOutcome.notCovered;
     } finally {
       gate.dispose();
@@ -92,6 +97,7 @@ class HermesDashboardSignIn {
     HermesConfig config,
     Future<bool> Function() mayLoad,
     Future<bool> Function(Uri url) stops,
+    WhyNotShown loadFailed,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -115,7 +121,7 @@ class HermesDashboardSignIn {
       url: hermesDashboardLoginUrl(root).toString(),
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
-      loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
+      loadFailedMessage: loadFailed(l10n),
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;

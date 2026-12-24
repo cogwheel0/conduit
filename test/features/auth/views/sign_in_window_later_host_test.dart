@@ -157,6 +157,89 @@ void main() {
     });
   }
 
+  // #2240: a list of saved servers that can't be read refuses every page.
+  for (final (:name, clears: _, :page) in windows) {
+    testWidgets('$name says that the saved servers could not be read, at each '
+        'point it can fail', (tester) async {
+      var inForce = false;
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      void unread(bool heldBack) =>
+          router.setServerOverrides(const [], heldBack: heldBack);
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: router,
+        sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
+        takesRules: Future.value(true),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      final controller = InAppWebViewController.fromPlatform(
+        platform: _Controller(),
+      );
+      const provider = 'https://idp.example.org/authorize';
+      PlatformInAppWebViewWidgetCreationParams view() => tester
+          .widget<InAppWebView>(find.byType(InAppWebView))
+          .platform
+          .params;
+      Future<void> open() async {
+        final rig = WebSignInRig(server);
+        InAppWebViewPlatform.instance = rig.webViews;
+        await tester.pumpWidget(rig.app(page));
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      Future<void> says(String point) async {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.text(
+            "This page can't be shown because Conduit couldn't read your list "
+            'of saved servers. Restart Conduit.',
+          ),
+          findsOneWidget,
+          reason: point,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      unread(true);
+      await open();
+      await says('not ready');
+
+      inForce = true;
+      await open();
+      view().onReceivedError!(
+        controller,
+        WebResourceRequest(url: WebUri(provider), isForMainFrame: true),
+        WebResourceError(
+          type: WebResourceErrorType.CANNOT_CONNECT_TO_HOST,
+          description: 'refused',
+        ),
+      );
+      await says('a load that failed');
+
+      inForce = false;
+      unread(false);
+      await open();
+      unread(true);
+      check(
+        await view().shouldOverrideUrlLoading!(
+          controller,
+          NavigationAction(
+            request: URLRequest(url: WebUri(provider)),
+            isForMainFrame: true,
+          ),
+        ),
+      ).equals(NavigationActionPolicy.CANCEL);
+      await says('stopped on the way');
+    });
+  }
+
   // A step of the stopped window that still waits touches nothing of the one
   // Retry opens.
   group('a window stopped while a step of it waits:', () {

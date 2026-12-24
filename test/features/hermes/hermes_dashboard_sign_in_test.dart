@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/utils/current_localizations.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
@@ -138,6 +139,47 @@ void main() {
       check(outcome).equals(HermesDashboardSignInOutcome.notCovered);
     },
   );
+
+  // #2240: the sheet says it of a page that fails to load, and Settings of
+  // one that is not opened.
+  test('a sign-in over the sheet says that the saved servers could not be '
+      'read', () async {
+    String? loadFailed;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+          message,
+        ) async {
+          final request = (message! as List).single as PlatformWebSignInRequest;
+          loadFailed = request.loadFailedMessage;
+          return <Object?>[false];
+        });
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    for (final (inForce, outcome) in [
+      (true, HermesDashboardSignInOutcome.notSignedIn),
+      (false, HermesDashboardSignInOutcome.serversUnread),
+    ]) {
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: TailscaleRouter()
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          )
+          ..setServerOverrides(const [], heldBack: true),
+        sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
+        takesRules: Future.value(true),
+      );
+      check(
+        await const HermesDashboardSignIn().signIn(
+          const HermesConfig(
+            enabled: true,
+            baseUrl: 'https://hermes.example',
+            mode: HermesBackendMode.desktopGateway,
+          ),
+        ),
+      ).equals(outcome);
+    }
+    check(loadFailed).equals(currentAppLocalizations().webPageServersUnread);
+  });
 
   test('a page asked about while the sheet closes is not loaded', () async {
     final asked = Completer<void>();

@@ -350,6 +350,24 @@ final class TailscaleRouter {
     };
   }
 
+  /// Why a web view shows no page of [uri] (of any, without one), when that is
+  /// an unread saved-server list ([webViewsHeldBack]) and no node ready to
+  /// carry it. [leavesOutDirect] is whether the platform's rule leaves out
+  /// [heldBackDirectHosts].
+  TailscaleRefusalReason? webViewRefusalFor(
+    Uri? uri, {
+    bool leavesOutDirect = false,
+  }) {
+    if (!_heldBack || (_config.enabled && _status.hasProxyReady)) return null;
+    bool isOwn(Uri direct) =>
+        direct.isScheme(uri?.scheme ?? '') &&
+        direct.host == uri?.host &&
+        direct.port == uri?.port;
+    return leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)
+        ? null
+        : TailscaleRefusalReason.savedServersUnread;
+  }
+
   /// Completes once no saved-server list is loading ([serversRead]), or
   /// after [kTailscaleNodeWait]: then what is known is all there is.
   Future<void> waitForServers() => _waitUntil(() => _overridesLoaded);

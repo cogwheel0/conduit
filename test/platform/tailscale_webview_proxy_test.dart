@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -811,11 +813,16 @@ void main() {
       String url, {
       bool frame = false,
     }) {
+      final l10n = lookupAppLocalizations(const Locale('en'));
       bool? stopped;
       final told = <String>[];
       unawaited(
         gate
-            .stops(going(url, frame: frame), told.add)
+            .stops(going(url, frame: frame), (why) {
+              final host = Uri.parse(url).host;
+              final words = why(l10n);
+              told.add(words == l10n.signInNeedsTailscale(host) ? host : words);
+            })
             .then((it) => stopped = it),
       );
       time.flushMicrotasks();
@@ -853,7 +860,9 @@ void main() {
                 'https://own.tail1234.ts.net',
                 ServerTailscaleRouting.never,
                 router: withAlways(),
-                sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
+                sync: WebViewProxySync<TailscaleRouter>(
+                  (_, _) async => inForce,
+                ),
               );
               final (stopped, told) = stopping(time, gate, url, frame: frame);
               final stops = needsRule && !inForce;

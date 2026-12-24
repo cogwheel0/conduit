@@ -280,4 +280,53 @@ void main() {
       });
     });
   });
+
+  test('a web view shows no page while a saved-server list is unread, unless '
+      'the node carries it or its rule leaves the page out', () {
+    const unread = TailscaleRefusalReason.savedServersUnread;
+    final own = Uri.parse('https://chat.example/auth');
+    final provider = Uri.parse('https://idp.example.org/authorize');
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides(const []);
+    expect(router.webViewRefusalFor(provider), isNull);
+
+    router.setServerOverrides(const [], heldBack: true);
+    final letGo = router.holdDraft(
+      'https://chat.example',
+      ServerTailscaleRouting.never,
+    );
+    expect(router.webViewRefusalFor(null), unread);
+    // iOS leaves nothing out; Android the origin of a Direct only server.
+    expect(router.webViewRefusalFor(own), unread);
+    for (final (page, reason) in [
+      (own, null),
+      (provider, unread),
+      (Uri.parse('https://chat.example:8443/'), unread),
+      (Uri.parse('http://chat.example/'), unread),
+    ]) {
+      expect(
+        router.webViewRefusalFor(page, leavesOutDirect: true),
+        reason,
+        reason: '$page',
+      );
+    }
+    letGo();
+    expect(router.webViewRefusalFor(own, leavesOutDirect: true), unread);
+
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 43210,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+        proxyTailnetUsername: 't',
+      ),
+    );
+    expect(router.webViewRefusalFor(provider), isNull);
+  });
 }

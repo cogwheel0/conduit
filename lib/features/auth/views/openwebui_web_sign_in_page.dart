@@ -224,7 +224,9 @@ class _OpenWebUiWebSignInPageState
       if (!mounted || !isCurrent()) return cancel();
       if (!covered || !await _markWindow()) {
         cancel();
-        if (mounted && isCurrent()) _fail(null);
+        if (mounted && isCurrent()) {
+          _fail(null, why: covered ? null : gate.why(_notFinished));
+        }
         return;
       }
       if (!mounted || !isCurrent()) return cancel();
@@ -298,7 +300,13 @@ class _OpenWebUiWebSignInPageState
     );
   }
 
-  void _fail(OpenWebUiWebSignInFailure? failure, {String? why}) {
+  static String _notFinished(AppLocalizations l10n) =>
+      l10n.webSignInNotFinished;
+
+  void _fail(
+    OpenWebUiWebSignInFailure? failure, {
+    WhyNotShown? why,
+  }) {
     // Left: leaving wiped the store, and a page opened since may own it.
     if (!mounted || _left) return;
     // What still waits in this sign-in touches nothing any more.
@@ -316,18 +324,15 @@ class _OpenWebUiWebSignInPageState
         OpenWebUiWebSignInFailure.proxySignInRequired => l10n.proxyAuthFailed,
         OpenWebUiWebSignInFailure.signOutUnfinished =>
           l10n.earlierSignInNotCleared,
-        _ => why ?? l10n.webSignInNotFinished,
+        _ => (why ?? _notFinished)(l10n),
       };
     });
   }
 
-  void _stopAt(String host, _ShownSignIn started) {
+  void _stopAt(WhyNotShown why, _ShownSignIn started) {
     if (!_isCurrent(started)) return;
     _manager.cancelOpenWebUiWebSignIn(callbackPrefix: started.callbackPrefix);
-    _fail(
-      null,
-      why: AppLocalizations.of(context)!.signInNeedsTailscale(host),
-    );
+    _fail(null, why: why);
   }
 
   Future<NavigationActionPolicy?> _onNavigation(
@@ -364,7 +369,7 @@ class _OpenWebUiWebSignInPageState
         // Not the callback: the web view never loads it.
         final stopped = await _gate!.stops(
           action,
-          (host) => _stopAt(host, started),
+          (why) => _stopAt(why, started),
         );
         return stopped || !_isCurrent(started)
             ? NavigationActionPolicy.CANCEL
@@ -501,7 +506,7 @@ class _OpenWebUiWebSignInPageState
             _manager.cancelOpenWebUiWebSignIn(
               callbackPrefix: started.callbackPrefix,
             );
-            _fail(null);
+            _fail(null, why: _gate!.why(_notFinished, at: request.url));
           },
         ),
         if (_loading)
