@@ -35528,25 +35528,34 @@ public struct NoteBody: Codable, Equatable, Sendable {
 /// Payload of `notes.changed`. [noteId] says which, when it was one.
 public struct NotesChanged: Codable, Equatable, Sendable {
   public var noteId: String?
+  /// The title (empty: none) of a note its server refused to delete. Sent
+  /// once for each refusal; a window says so. The note is gone from the
+  /// list: a pull brings it back if the account may still read it.
+  public var deleteRefused: String?
 
   public init(
-    noteId: String? = nil
+    noteId: String? = nil,
+    deleteRefused: String? = nil
   ) {
     self.noteId = noteId
+    self.deleteRefused = deleteRefused
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
+    case deleteRefused
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.noteId = try container.decodeIfPresent(String.self, forKey: .noteId)
+    self.deleteRefused = try container.decodeIfPresent(String.self, forKey: .deleteRefused)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.noteId, forKey: .noteId)
+    try container.encodeIfPresent(self.deleteRefused, forKey: .deleteRefused)
   }
 }
 
@@ -44503,8 +44512,8 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with [serverId], the open chat's id and the answer's
-/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// `terminal.attach` with [serverId], the open chat's id and [modelId],
+/// then `terminal.read` with [path]. The first and last are a tool's word: a
 /// [serverId] the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
@@ -44512,21 +44521,27 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
   public var path: String
   /// For a document, the 1-based page to open at; null for the first.
   public var page: Int?
+  /// The model of the answer that shows it, for a terminal made per model:
+  /// a window needs to look for none, also while the answer is made again.
+  public var modelId: String?
 
   public init(
     serverId: String,
     path: String,
-    page: Int? = nil
+    page: Int? = nil,
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.path = path
     self.page = page
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case path
     case page
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44534,6 +44549,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.path = try container.decode(String.self, forKey: .path)
     self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44541,6 +44557,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.page, forKey: .page)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -57911,7 +57928,7 @@ let wireEntries: [UInt64] = [
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
   0x57c733a6d73b, // dto ChatFileDto
-  0x865b85f29ce2, // dto ChatFileTerminalDto
+  0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
@@ -58298,7 +58315,7 @@ let wireEntries: [UInt64] = [
   0xba15c7b1277f, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
-  0xd24a3fc74e4f, // dto NotesChanged
+  0x4ef4844b8ec7, // dto NotesChanged
   0xaeaf856d7e73, // dto Notice
   0x76d640b78593, // dto NotificationRoute
   0x805b0d3c3af1, // dto NotificationRouteParams

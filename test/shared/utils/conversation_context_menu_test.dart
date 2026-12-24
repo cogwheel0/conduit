@@ -8,6 +8,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -17,10 +18,13 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/native_database.dart';
 
 Widget _buildHarness(Widget child) {
   return MaterialApp(
@@ -54,6 +58,9 @@ final class _Client extends ApiService {
       );
 
   final void Function(String? title) titled;
+
+  @override
+  Future<void> markConversationUnread(String id) async => changes.add('Unread');
 
   @override
   Future<void> updateConversation(
@@ -234,18 +241,20 @@ void main() {
   pumpAction(
     WidgetTester tester,
     String label,
-    ApiService Function(Ref ref) client,
-  ) async {
+    ApiService? Function(Ref ref) client, {
+    AppDatabase? database,
+    Future<ServerConfig?>? server,
+  }) async {
     late ProviderContainer container;
     late ConduitContextMenuAction action;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(null),
+          appDatabaseProvider.overrideWithValue(database),
           currentUserProvider2.overrideWithValue(null),
           openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
           conversationsProvider.overrideWith(_Listed.new),
-          activeServerProvider.overrideWith((ref) async => null),
+          activeServerProvider.overrideWith((ref) => server ?? Future.value()),
           apiServiceProvider.overrideWith(client),
         ],
         child: MaterialApp(
@@ -261,6 +270,7 @@ void main() {
                   ref: ref,
                   conversation: _chat,
                   folders: const [],
+                  canMarkUnread: true,
                 ).firstWhere((action) => action.label == label);
                 return const SizedBox();
               },
@@ -301,6 +311,38 @@ void main() {
       container.read(conversationsProvider).requireValue.single.title,
       'Seed swap',
     );
+  });
+
+  testWidgets('Mark as Unread, waiting for the connection, is sent though the '
+      'page has closed', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final client = _Client((_) {});
+    addTearDown(client.dispose);
+    final serverRead = Completer<ServerConfig?>();
+    ApiService? inUse;
+    final (:container, :action) = await pumpAction(
+      tester,
+      'Mark as Unread',
+      (_) => inUse,
+      database: database,
+      server: serverRead.future,
+    );
+    final page = tester.element(find.byType(Scaffold));
+
+    final marking = action.onSelected();
+    unawaited(
+      Navigator.of(page).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    inUse = client;
+    container.invalidate(apiServiceProvider);
+    serverRead.complete(client.serverConfig);
+    await pumpDatabaseOperation(tester, () => marking);
+
+    expect(client.changes, ['Unread']);
   });
 
   for (final label in ['Pin', 'Archive']) {

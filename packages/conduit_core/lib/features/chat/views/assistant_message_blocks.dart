@@ -72,6 +72,7 @@ final class AssistantFilesBlock extends AssistantBlock {
   AssistantFilesBlock(
     List<Map<String, dynamic>> files, {
     List<ShownTerminalFile> terminalFiles = const [],
+    this.model,
   }) : files = List<Map<String, dynamic>>.unmodifiable(files),
        terminalFiles = List<ShownTerminalFile>.unmodifiable(terminalFiles);
 
@@ -82,6 +83,10 @@ final class AssistantFilesBlock extends AssistantBlock {
   /// The files the model showed from a terminal, after [files]: each its
   /// name alone, pictures too, with nothing loaded before a tap.
   final List<ShownTerminalFile> terminalFiles;
+
+  /// The model of the answer these are in: a terminal made per model is
+  /// this one's, whatever is shown beside or after the answer.
+  final String? model;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -456,6 +461,7 @@ List<AssistantBlock> assistantMessageBlocks(
     content: content ?? message.content,
     streaming: isStreaming,
     live: live,
+    model: message.model,
     files: message.files,
     embeds: message.embeds,
     output: message.output,
@@ -483,6 +489,7 @@ List<AssistantBlock> assistantVersionBlocks(
   content: version.content,
   streaming: false,
   live: null,
+  model: version.model,
   files: version.files,
   embeds: version.embeds,
   output: version.output,
@@ -501,6 +508,7 @@ List<AssistantBlock> _assemble({
   required String content,
   required bool streaming,
   required StreamingContentBlocks? live,
+  required String? model,
   required List<Map<String, dynamic>>? files,
   required List<Map<String, dynamic>>? embeds,
   required List<Map<String, dynamic>>? output,
@@ -531,7 +539,7 @@ List<AssistantBlock> _assemble({
         ...shownFiles.where(isImageFile),
         ...shownFiles.where((file) => !isImageFile(file) && isVideoFile(file)),
         ...shownFiles.where((file) => !isImageFile(file) && !isVideoFile(file)),
-      ], terminalFiles: terminalFiles),
+      ], terminalFiles: terminalFiles, model: model),
     );
   }
 

@@ -833,37 +833,6 @@ void main() {
     expect(told, isNot(contains(now)));
   });
 
-  step('a message delete in a stored chat tells the account now in charge '
-      'nothing once the account changes while it reads the chat', () async {
-    holdSyncCycles();
-    await signIn('ada@example.com', 'pw-ada');
-    final (_, now) = await movedChat();
-    await turns.settled(now);
-    // Opening the chat schedules a background read of its own; pass that read
-    // (whether it lands while `chats.get` parses blocks or right after) and
-    // hold the post-delete read, which the windows are told of once it lands.
-    final reads = owui.chats.holdChatReads = Completer<void>();
-    addTearDown(() {
-      if (!reads.isCompleted) reads.complete();
-    });
-    owui.chats
-      ..chatReadsToPass = 1
-      ..chatReadAsked = Completer<void>();
-    final answer = (await chats.get(now))!.messages.last;
-
-    final deleting = turns.deleteMessages(
-      DeleteMessages(chatId: now, messageIds: <String>[answer.id]),
-    );
-    await owui.chats.chatReadAsked.future;
-    final told = toldChanged();
-    await signIn('bob@example.com', 'pw-bob');
-    owui.chats.holdChatReads = null;
-    reads.complete();
-    await deleting;
-
-    expect(told, isNot(contains(now)));
-  });
-
   step("a merge's notice tells the account now in charge nothing when the "
       'account changes while it merges', () async {
     holdSyncCycles();

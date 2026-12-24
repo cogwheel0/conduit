@@ -1448,7 +1448,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "terminal": {
     "serverId": "box",
     "path": "/home/demo/tides.pdf",
-    "page": 2
+    "page": 2,
+    "modelId": "nova-reply"
   }
 }''',
 
@@ -6351,7 +6352,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'notesChanged': r'''
 {
-  "noteId": "n1"
+  "noteId": "n1",
+  "deleteRefused": "Tide tables"
 }''',
 
   'mcpPromptArgument': r'''

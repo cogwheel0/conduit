@@ -12,7 +12,7 @@ import 'chats_dao.dart';
 import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
-/// Deletes in a chat made here. While its server id is not known the server is
+/// Deletes in a stored chat. While its server id is not known the server is
 /// told nothing, and may hold a copy all the same: a try to create the chat can
 /// have lost its reply. Such a copy comes with the next pull, as a chat of its
 /// own.
@@ -26,10 +26,10 @@ extension UnsentChatDeletes on ChatsDao {
   /// message follows the last one kept before it. The requests for the deleted
   /// answers go too, and the chat is created as what is left.
   ///
-  /// A chat that got its server id while the delete waited is changed the same
-  /// way, and the server's delete queued with it, ahead of the requests still
-  /// to be made: Open WebUI answers from the messages it has stored.
-  Future<void> deleteUnsentMessages(
+  /// For a chat with its server id the server's delete is queued with it, ahead
+  /// of the requests still to be made: Open WebUI answers from the messages it
+  /// has stored.
+  Future<void> deleteMessagesHere(
     String chatId,
     List<String> messageIds, {
     required Set<String> shown,
@@ -88,7 +88,6 @@ extension UnsentChatDeletes on ChatsDao {
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
-          kDeleteMessagesAskedKey: true,
         },
       );
     }
@@ -118,6 +117,14 @@ extension UnsentChatDeletes on ChatsDao {
       ),
     );
   });
+
+  /// The messages of chat [chatId] whose delete waits or has landed here. A
+  /// copy from the server may still hold them: they are not stored from it, and
+  /// are no news.
+  Future<Set<String>> messagesDeletedHere(String chatId) async => {
+    ...await attachedDatabase.outboxDao.unsentMessageDeletes(chatId),
+    ...landedMessageDeletes(chatId),
+  };
 
   /// The first question's words name a chat its server has not made yet. Once
   /// that question is among the [removed], the next one names it.

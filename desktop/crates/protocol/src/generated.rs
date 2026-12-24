@@ -14703,6 +14703,11 @@ pub struct NoteBody {
 pub struct NotesChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_id: Option<String>,
+    /// The title (empty: none) of a note its server refused to delete. Sent
+    /// once for each refusal; a window says so. The note is gone from the
+    /// list: a pull brings it back if the account may still read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_refused: Option<String>,
 }
 
 /// Reply to `notes.get`. Wrapped, as `chats.get` is: a note deleted
@@ -18725,8 +18730,8 @@ pub struct TerminalChanged {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with `serverId`, the open chat's id and the answer's
-/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `terminal.attach` with `serverId`, the open chat's id and `modelId`,
+/// then `terminal.read` with `path`. The first and last are a tool's word: a
 /// `serverId` the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18737,6 +18742,10 @@ pub struct ChatFileTerminalDto {
     /// For a document, the 1-based page to open at; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
+    /// The model of the answer that shows it, for a terminal made per model:
+    /// a window needs to look for none, also while the answer is made again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Params for `turns.send`.
@@ -33051,7 +33060,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
     0x57c733a6d73b, // dto ChatFileDto
-    0x865b85f29ce2, // dto ChatFileTerminalDto
+    0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
@@ -33438,7 +33447,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xba15c7b1277f, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
-    0xd24a3fc74e4f, // dto NotesChanged
+    0x4ef4844b8ec7, // dto NotesChanged
     0xaeaf856d7e73, // dto Notice
     0x76d640b78593, // dto NotificationRoute
     0x805b0d3c3af1, // dto NotificationRouteParams
