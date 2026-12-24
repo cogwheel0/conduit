@@ -28,6 +28,9 @@ enum VoiceCallEligibilityReason {
 
   /// The model's backend has no voice calls (LibreChat's chats).
   backendUnsupported,
+
+  /// The server has calls switched off for the account.
+  notAllowed,
 }
 
 /// An open LibreChat chat may have retained a selection from another backend.
@@ -147,7 +150,13 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
 
   if (ref.watch(authNavigationStateProvider) ==
       AuthNavigationState.authenticated) {
-    return VoiceCallEligibility.eligible(model);
+    return ref.watch(voiceCallAllowedProvider)
+        ? VoiceCallEligibility.eligible(model)
+        : VoiceCallEligibility.blocked(
+            reason: VoiceCallEligibilityReason.notAllowed,
+            model: model,
+            refusal: VoiceCallRefusal.notAllowed,
+          );
   }
 
   return VoiceCallEligibility.blocked(
@@ -253,6 +262,8 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 
     await _resolveDefaultModelIfNeeded(ref, deadline, cancellation);
     cancellation.throwIfRequested();
+    await _resolvePermissionsIfNeeded(ref, deadline, cancellation);
+    cancellation.throwIfRequested();
     final eligibility = ref.read(voiceCallEligibilityProvider);
     if (eligibility.canStart ||
         ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
@@ -335,6 +346,37 @@ Future<void> _resolveDefaultModelIfNeeded(
     rethrow;
   } catch (_) {
     // The eligibility result below provides the user-facing failure.
+  }
+}
+
+/// A call started from outside the app can come before the account's
+/// permissions: waited for, a call the server has switched off is refused with
+/// that reason. Unread in time, they switch nothing off.
+Future<void> _resolvePermissionsIfNeeded(
+  Ref ref,
+  DateTime deadline,
+  _VoiceCallEligibilityCancellation cancellation,
+) async {
+  final model = ref.read(selectedModelProvider);
+  if (model == null ||
+      !voiceCallUsesOpenWebUiTransport(ref, model) ||
+      ref.read(authNavigationStateProvider) !=
+          AuthNavigationState.authenticated ||
+      ref.read(userPermissionsProvider).hasValue) {
+    return;
+  }
+  final remaining = _remainingReadinessTime(deadline);
+  if (remaining == Duration.zero) return;
+  try {
+    await cancellation.wait(
+      ref
+          .read(userPermissionsProvider.future)
+          .timeout(remaining, onTimeout: () => const {}),
+    );
+  } on VoiceCallEligibilityResolutionCancelled {
+    rethrow;
+  } catch (_) {
+    // userPermissions has logged the failure.
   }
 }
 

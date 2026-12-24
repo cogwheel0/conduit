@@ -223,11 +223,12 @@ bool _imageGenerationAvailable(Ref ref) {
         selectedModel.capabilities?['image_generation'] == true;
   }
 
-  return _openWebUiAllowsImageGeneration(ref);
+  return _modelSupportsFeature(selectedModel, 'image_generation') &&
+      _openWebUiAllowsImageGeneration(ref);
 }
 
 /// Whether the signed-in Open WebUI account may generate images, whatever
-/// model is selected: the account's `features.image_generation` permission.
+/// model is selected: the server's switch and the account's permission.
 ///
 /// False without a signed-in Open WebUI account (a Direct or Hermes session
 /// has no server to ask), and until the permissions have loaded: unlike the
@@ -251,24 +252,54 @@ bool _userPermissionsLoaded(Ref ref) {
       !permissions.hasError;
 }
 
+/// The Open WebUI server's image generation switch and the account's
+/// permission, whatever model is selected. What the server does not say, or
+/// could not be read, switches nothing off.
 bool _openWebUiAllowsImageGeneration(Ref ref) {
-  final perms = ref.watch(userPermissionsProvider);
-  return perms.maybeWhen(
-    data: (data) {
-      final features = data['features'];
-      if (features is Map<String, dynamic>) {
-        final value = features['image_generation'];
-        if (value is bool) return value;
-        if (value is String) return value.toLowerCase() != 'false';
-      }
-      // No explicit permission — default to available. Open WebUI defaults
-      // image_generation to true and the server will ignore the flag if the
-      // feature is not configured.
-      return true;
-    },
-    // Permissions unavailable (loading, error, older server) — assume available.
-    orElse: () => true,
+  final config = ref.watch(backendConfigProvider).value;
+  if (config?.enableImageGeneration == false) return false;
+  return _userCanUseFeature(
+    user: ref.watch(currentUserProvider2),
+    permissions: ref.watch(userPermissionsProvider).value ?? const {},
+    featureKey: 'image_generation',
   );
+}
+
+/// Whether Image Generation has a place in the app's settings: not while the
+/// server or the account has it switched off.
+final openWebUiImageGenerationSwitchedOnProvider = Provider<bool>(
+  _openWebUiAllowsImageGeneration,
+);
+
+/// Whether the selected model's chat may be dictated to: an Open WebUI account
+/// may have dictation (`chat.stt`) switched off. A server without a speech
+/// engine hides nothing, as the device can listen itself.
+final dictationAllowedProvider = Provider<bool>(_dictationAllowed);
+
+bool _dictationAllowed(Ref ref) => _openWebUiChatAllows(ref, 'stt');
+
+/// Whether the selected model may be called: an Open WebUI account may have
+/// calls (`chat.call`) switched off.
+final voiceCallAllowedProvider = Provider<bool>(_voiceCallAllowed);
+
+bool _voiceCallAllowed(Ref ref) => _openWebUiChatAllows(ref, 'call');
+
+/// As Open WebUI's composer reads a `chat` permission: an admin has it, and so
+/// does an account of which the server doesn't say otherwise. Every other
+/// backend's chats have no such permission.
+bool _openWebUiChatAllows(Ref ref, String permission) {
+  final model = ref.watch(selectedModelProvider);
+  if (model == null || isHermesModel(model) || isLibreChatModel(model)) {
+    return true;
+  }
+  if (hasReservedDirectIdentity(model) &&
+      ref.watch(directModelRegistryProvider).resolve(model)?.source !=
+          DirectModelSource.openWebUi) {
+    return true;
+  }
+  if (ref.watch(currentUserProvider2)?.role == 'admin') return true;
+  final chat = ref.watch(userPermissionsProvider).value?['chat'];
+  return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
 
 /// How the selected Direct model would search the web, or `null` when the

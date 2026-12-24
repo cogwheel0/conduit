@@ -7306,6 +7306,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "選択したダイレクト接続を利用できません。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "このサーバーでは、お使いのアカウントで音声通話はできません。",
   "voiceCallSignInRequired": "音声通話を始めるにはサインインしてください。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "{modelName} に質問",

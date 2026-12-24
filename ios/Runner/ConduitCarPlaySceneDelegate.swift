@@ -47,7 +47,10 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
 
   @available(iOS 26.4, *)
   private func setVoiceRootTemplate(on interfaceController: CPInterfaceController) {
-    let template = makeVoiceTemplate()
+    let template = makeVoiceTemplate(unavailable: [
+      appLocalized("carplay.openOnPhone", "Open Conduit on iPhone"),
+      appLocalized("carplay.unavailable", "Conduit unavailable"),
+    ])
     voiceTemplate = template
     interfaceController.setRootTemplate(template, animated: false) { success, error in
       if let error {
@@ -100,7 +103,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
   }
 
   @available(iOS 26.4, *)
-  private func makeVoiceTemplate() -> CPVoiceControlTemplate {
+  private func makeVoiceTemplate(unavailable: [String]) -> CPVoiceControlTemplate {
     let template = CPVoiceControlTemplate(voiceControlStates: [
       makeState(
         identifier: VoiceState.working,
@@ -125,7 +128,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
       ),
       makeState(
         identifier: VoiceState.unavailable,
-        titleVariants: [appLocalized("carplay.openOnPhone", "Open Conduit on iPhone"), appLocalized("carplay.unavailable", "Conduit unavailable")],
+        titleVariants: unavailable,
         systemImageName: "iphone",
         repeats: false,
         actionButtons: [makeStartButton()]
@@ -164,6 +167,21 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
     )
     state.actionButtons = Array(actionButtons.prefix(CPVoiceControlState.maximumActionButtonCount))
     return state
+  }
+
+  /// The server has calls switched off for the account
+  /// (`VoiceCallRefusal.notAllowed`). A template keeps its states' titles, so
+  /// one that says so takes its place.
+  @available(iOS 26.4, *)
+  private func showCallNotAllowed() {
+    guard let interfaceController else { return }
+    let template = makeVoiceTemplate(unavailable: [
+      appLocalized("carplay.callNotAllowed", "Your account can't make voice calls on this server.")
+    ])
+    voiceTemplate = template
+    interfaceController.setRootTemplate(template, animated: false) { [weak self] _, _ in
+      Task { @MainActor in self?.activate(VoiceState.unavailable) }
+    }
   }
 
   private func startLaunchVoiceConversationIfNeeded() {
@@ -230,7 +248,11 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         guard let self else { return }
         if !result.success {
           print("ConduitCarPlaySceneDelegate: unable to start voice conversation: \(result.error ?? "unknown error")")
-          self.activate(VoiceState.unavailable)
+          if #available(iOS 26.4, *), result.error == "notAllowed" {
+            self.showCallNotAllowed()
+          } else {
+            self.activate(VoiceState.unavailable)
+          }
         } else if let snapshot = result.snapshot {
           self.apply(snapshot)
         } else {

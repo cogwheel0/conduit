@@ -5512,6 +5512,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Выбранное прямое подключение недоступно.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Ваша учётная запись не может совершать голосовые звонки на этом сервере.",
   "voiceCallSignInRequired": "Войдите, чтобы начать голосовой звонок.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Спросите {modelName}",

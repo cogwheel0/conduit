@@ -360,7 +360,9 @@ final class CallsService {
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
-          null => null,
+          // The windows don't know this one (docs/parity/desktop.md): the
+          // composer offers no call then, so it hardly gets here.
+          null || VoiceCallRefusal.notAllowed => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,
           VoiceCallRefusal.hermesUnavailable => CallRefusal.hermesUnavailable,

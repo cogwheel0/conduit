@@ -421,13 +421,21 @@ void main() {
       SettingsLoad load, {
       List<String> chosen = const [],
       List<Tool> tools = _tools,
+      bool imageGeneration = true,
     }) => buildQuickPillsPage(
       _s,
       settings: AppSettings(quickPills: chosen),
       load: load,
       tools: tools,
       filters: _filters,
+      imageGeneration: imageGeneration,
     );
+
+    test('leaves image generation out while the server has it off', () {
+      check(
+        _ids(page(SettingsLoad.ready, imageGeneration: false)).first,
+      ).not((it) => it.contains('quick-pill:image'));
+    });
 
     test('waits for the tools, and says when they cannot be read', () {
       check(_ids(page(SettingsLoad.loading))).deepEquals([

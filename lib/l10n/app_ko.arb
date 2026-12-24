@@ -5247,6 +5247,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "선택한 직접 연결을 사용할 수 없습니다.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.",
   "voiceCallSignInRequired": "음성 통화를 시작하려면 로그인하세요.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "{modelName}에게 물어보기",
