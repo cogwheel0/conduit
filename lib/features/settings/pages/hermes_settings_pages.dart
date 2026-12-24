@@ -25,6 +25,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../hermes/controllers/hermes_connection_controller.dart';
 import '../../hermes/services/hermes_dashboard_sign_in.dart';
 import '../../hermes/widgets/hermes_connection_switcher.dart'
@@ -242,7 +243,9 @@ final class HermesConnectionPageState {
     this.nameHint = '',
     this.url = '',
     this.urlError,
+    this.apiKey = '',
     this.apiKeyConfigured = false,
+    this.legacyToken = '',
     this.legacyTokenConfigured = false,
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.offersNativeSignIn = false,
@@ -252,6 +255,7 @@ final class HermesConnectionPageState {
     this.profilesLoading = false,
     this.gatewayStopped = false,
     this.headerCount = 0,
+    this.notSent = const [],
     this.attempt = const ConnectionAttemptState.idle(),
     this.testing = false,
     this.busy = false,
@@ -281,7 +285,11 @@ final class HermesConnectionPageState {
   final String nameHint;
   final String url;
   final String? urlError;
+
+  /// The key and token typed and not yet saved: a page drawn again shows them.
+  final String apiKey;
   final bool apiKeyConfigured;
+  final String legacyToken;
   final bool legacyTokenConfigured;
   final HermesDesktopAuthKind desktopAuthKind;
 
@@ -294,6 +302,9 @@ final class HermesConnectionPageState {
   final bool profilesLoading;
   final bool gatewayStopped;
   final int headerCount;
+
+  /// The saved headers and token the address typed doesn't get.
+  final List<String> notSent;
   final ConnectionAttemptState attempt;
   final bool testing;
   final bool busy;
@@ -501,6 +512,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesApiKeyTitle,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.apiKey,
               placeholder: state.apiKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesApiKeyPlaceholder,
@@ -512,6 +524,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesLegacySessionToken,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.legacyToken,
               placeholder: state.legacyTokenConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesLegacySessionTokenHint,
@@ -620,9 +633,13 @@ NativeSheetDetailConfig buildHermesConnectionPage(
           NativeSheetItemConfig(
             id: '$hermesConnectionAdvancedPagePrefix$key',
             title: l10n.advancedSettings,
-            subtitle: state.headerCount > 0
-                ? '${l10n.hermesGatewayAccessHeaders} · ${state.headerCount}'
-                : null,
+            subtitle: headersNotSent(
+              l10n,
+              state.notSent,
+              state.headerCount > 0
+                  ? '${l10n.hermesGatewayAccessHeaders} · ${state.headerCount}'
+                  : null,
+            ),
             sfSymbol: 'gearshape',
           ),
         ],
@@ -1549,7 +1566,9 @@ class HermesSettingsPages extends SettingsPageModule {
       nameHint: HermesConnectionProfile.deriveName(controller.url.text),
       url: controller.url.text,
       urlError: urlError,
+      apiKey: controller.apiKey.text,
       apiKeyConfigured: config.apiKey?.isNotEmpty == true,
+      legacyToken: controller.desktopLegacyToken.text,
       legacyTokenConfigured:
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
@@ -1560,6 +1579,7 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
       headerCount: controller.accessHeaders.length,
+      notSent: controller.notSent(l10n.hermesLegacySessionToken),
       attempt: controller.attempt,
       testing: controller.operation == HermesConnectionOperation.testing,
       busy:
@@ -1632,12 +1652,14 @@ class HermesSettingsPages extends SettingsPageModule {
       key: key,
       mode: controller.mode,
       headers: controller.accessHeaders,
+      notSent: controller.notSent(l10n.hermesLegacySessionToken),
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
       tailscaleInBuild: _ref
           .read(tailscaleControllerProvider)
           .status
           .nativeAvailable,
+      sessionKey: controller.sessionKey.text,
       sessionKeyConfigured: _saved(editor).sessionKey?.isNotEmpty == true,
       disabled: controller.operation.isBusy,
     );
@@ -1686,30 +1708,23 @@ class HermesSettingsPages extends SettingsPageModule {
   Future<bool> _confirmPlainHttp(AppLocalizations l10n, _Editor editor) async {
     final controller = editor.controller!;
     if (!controller.needsPlainHttpConsent(_saved(editor))) return true;
-    final answer = await _surface.ask(
-      title: l10n.directMcpInsecureCredentialsTitle,
-      message: l10n.hermesInsecureCredentialsMessage,
-      actions: [
-        NativeSheetAlertAction(
-          'cancel',
-          l10n.cancel,
-          style: NativeSheetAlertStyle.cancel,
-        ),
-        NativeSheetAlertAction(
-          'send',
-          l10n.directMcpInsecureCredentialsConfirm,
-          style: NativeSheetAlertStyle.destructive,
-        ),
-      ],
-    );
-    if (answer != 'send' || editor.controller != controller) return false;
+    if (!await _surface.confirmPlainHttp(l10n) ||
+        editor.controller != controller) {
+      return false;
+    }
     controller.grantPlainHttpConsent();
     return true;
   }
 
   Future<bool> _save(AppLocalizations l10n, String key, _Editor editor) async {
     final controller = editor.controller!;
-    if (!_baselineReady(editor) || !await _confirmPlainHttp(l10n, editor)) {
+    if (!_baselineReady(editor) ||
+        !await _confirmPlainHttp(l10n, editor) ||
+        controller.draftIsUsable(_saved(editor)) &&
+            !await _surface.confirmHeadersNotSent(
+              l10n,
+              controller.notSent(l10n.hermesLegacySessionToken),
+            )) {
       return false;
     }
     final saved = await controller.save(
@@ -2722,6 +2737,8 @@ class HermesSettingsPages extends SettingsPageModule {
         controller
           ..url.text = value
           ..markUrlChanged();
+        // Advanced may have opened with the address before this one.
+        await _applyAdvanced(l10n, key, editor);
         await _draftChanged(key, editor);
       case 'api-key' when value is String:
         controller
@@ -2765,9 +2782,7 @@ class HermesSettingsPages extends SettingsPageModule {
         await _applyAdvanced(l10n, key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-remove' when extra != null:
-        controller.setAccessHeaders(
-          {...controller.accessHeaders}..remove(extra),
-        );
+        controller.removeAccessHeader(extra);
         await _draftChanged(key, editor);
         await _applyAdvanced(l10n, key, editor);
         await _showEdited(l10n, key, editor);
@@ -2853,10 +2868,7 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       return;
     }
-    final error = controller.setAccessHeaders({
-      ...controller.accessHeaders,
-      name: editor.headerValue,
-    });
+    final error = controller.addAccessHeader(name, editor.headerValue);
     if (error != null) {
       await _surface.applyDetail(
         buildHermesConnectionHeaderPage(

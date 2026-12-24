@@ -34,6 +34,14 @@ List<String> kindsLetPast(String kind) => [
   if (kind == OutboxKind.updateChat.name) OutboxKind.requestCompletion.name,
 ];
 
+/// The kinds of op that, still waiting, hold up no op of [kind] behind them. A
+/// change of the chat can wait long, as for its folder to be made, and sends the
+/// messages as they are here once it goes. One under way has read them already,
+/// and does hold up their delete.
+List<String> kindsWaitingLetPast(String kind) => [
+  if (kind == OutboxKind.deleteMessages.name) OutboxKind.updateChat.name,
+];
+
 /// Whether the server has accepted the request of a stored `requestCompletion`
 /// op's [rawPayload]; with [unstopped], and no Stop has reached it since.
 /// False when unreadable.
