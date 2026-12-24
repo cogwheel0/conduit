@@ -174,6 +174,21 @@ void main() {
     );
   });
 
+  test('a document on a server was attached for another model', () {
+    final files = [_uploaded(File('/tides.txt'), 'server-file')];
+    return expectLater(
+      sendMessageWithContainer(_container(files), 'Read this', const [
+        'server-file',
+      ]),
+      _refused(
+        const FileRefusal(
+          FileRefusalReason.attachedForAnotherModel,
+          name: 'tides.txt',
+        ),
+      ),
+    );
+  });
+
   test('a server\'s picture over the limit is too large, not unreadable', () {
     final files = [
       _uploaded(File('/tides.png'), 'server-image', isImage: true),

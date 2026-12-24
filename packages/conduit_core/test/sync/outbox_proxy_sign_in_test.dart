@@ -35,6 +35,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -109,6 +110,9 @@ final class _Server implements HttpClientAdapter {
   /// The note as stored here, when the queue was last looked at.
   NoteRow? note;
 
+  /// What the next reads of the chat get in its place.
+  final chatReads = <(int, String)>[];
+
   /// What the app says the server refused.
   final told = <String>[];
 
@@ -148,6 +152,11 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
     arrived.add('${options.method} $path');
+    if ('${options.method} $path' == 'GET /api/v1/chats/$_chatId' &&
+        chatReads.isNotEmpty) {
+      final (status, body) = chatReads.removeAt(0);
+      return _answer(body, status);
+    }
     return switch (path) {
       _whoIsSignedIn => _answer(
         jsonEncode({
@@ -515,7 +524,7 @@ void main() {
             server,
             () async {
               server.note = await db.notesDao.getNote('n1');
-              return (await db.select(db.outboxOps).get()).singleOrNull;
+              return (await db.select(db.outboxOps).get()).firstOrNull;
             },
             drain,
             () async {
@@ -874,27 +883,31 @@ void main() {
   }
 
   late AppDatabase stored;
-  queued(
-    'a Stop while the last try asks whose refusal it was ends the message, '
-    'and leaves nothing to retry',
-    queue: (db) async {
-      stored = db;
-      await db.outboxDao.enqueue(
-        kind: OutboxKind.requestCompletion,
-        chatId: _chatId,
-        payload: _message(),
-      );
-      await db
-          .update(db.outboxOps)
-          .write(const OutboxOpsCompanion(attempts: Value(4)));
-    },
-    given: (server) => server
-      ..refused = '/api/v1/users/user/settings'
-      ..onWho = () => stored.chatsDao.cancelPendingCompletion(_chatId),
-    (server, op, drain, _) async {
-      check(await op()).isNull();
-    },
-  );
+  for (final proxyAsks in [false, true]) {
+    queued(
+      'a Stop while the last try asks whose refusal it was ends the message, '
+      'and leaves nothing to retry${proxyAsks ? ', also when a proxy asks' : ''}',
+      queue: (db) async {
+        stored = db;
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: _chatId,
+          payload: _message(),
+        );
+        await db
+            .update(db.outboxOps)
+            .write(const OutboxOpsCompanion(attempts: Value(4)));
+      },
+      given: (server) {
+        const settings = '/api/v1/users/user/settings';
+        proxyAsks ? server.asksFrom = settings : server.refused = settings;
+        server.onWho = () => stored.chatsDao.cancelPendingCompletion(_chatId);
+      },
+      (server, op, drain, _) async {
+        check(await op()).isNull();
+      },
+    );
+  }
 
   queued(
     'a refusal told as the server\'s is not asked about again, whatever comes '
@@ -907,6 +920,33 @@ void main() {
     (server, op, drain, _) async {
       check(server.told).length.equals(1);
       check((await op())!.status).equals('failed');
+    },
+  );
+
+  queued(
+    'a chat found gone, whose second read then fails, is told so by itself',
+    queue: (db) async {
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: 'local:reeds',
+        name: 'Reeds',
+        createIfAbsent: true,
+      );
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        _chatId,
+        folderId: const Value('local:reeds'),
+        enqueue: true,
+      );
+    },
+    given: (server) {
+      const gone = (401, '{"detail":"Chat not found"}');
+      final there = (200, jsonEncode(_chat));
+      server.chatReads.addAll([there, gone, (500, '{}'), gone, gone]);
+    },
+    (server, op, drain, _) async {
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(server.told).deepEquals(['${ChatRefusal.gone} Herons']);
+      // Not before the read that failed.
+      check(server.chatReads).isEmpty();
     },
   );
 

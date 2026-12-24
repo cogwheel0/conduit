@@ -155,7 +155,16 @@ void main() {
       ).single,
     };
     for (final row in rows('nativeOwners')) {
-      expect(nativeShareOwnership(models[row['model']]!).name, row['owner']);
+      final source = row['directSource'] as String?;
+      expect(
+        nativeShareOwnership(
+          models[row['model']]!,
+          directSource: source == null
+              ? null
+              : DirectModelSource.values.byName(source),
+        ).name,
+        row['owner'],
+      );
     }
   });
 

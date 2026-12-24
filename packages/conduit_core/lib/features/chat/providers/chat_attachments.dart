@@ -362,11 +362,10 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
       }
       throw DirectFileRefusedException(
         FileRefusal(
-          // One uploaded for another model is not here to read; attached
-          // again, it is.
+          // One uploaded for another model is not here to read.
           attachmentId.startsWith(kDirectOpenRouterPdfAttachmentPrefix)
               ? FileRefusalReason.fileUnsupported
-              : FileRefusalReason.fileUnreadable,
+              : FileRefusalReason.attachedForAnotherModel,
           name: directShownFileName(state.fileName),
         ),
       );

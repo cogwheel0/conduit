@@ -1039,6 +1039,16 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it.
   String get fileRefusalAttachedElsewhere;
 
+  /// {name} was attached for another model. Remove it, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.
+  String fileRefusalAttachedForAnotherModel(Object name);
+
+  /// {name} can't go with an edit to this model. Send a new message with the file attached.
+  ///
+  /// Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.
+  String fileRefusalNotSentWithEdit(Object name);
+
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
@@ -1825,6 +1835,12 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes can\'t use these files. Remove them, then attach them again from this device.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name was attached for another model. Remove it, then attach it again.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name can\'t go with an edit to this model. Send a new message with the file attached.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 
   @override
@@ -2538,6 +2554,12 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Soubor $name byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Soubor $name nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.';
 
   @override
   String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
@@ -3255,6 +3277,12 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 
   @override
@@ -3968,6 +3996,12 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.';
 
   @override
   String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
@@ -4685,6 +4719,12 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 
   @override
@@ -5398,6 +5438,12 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.';
 
   @override
   String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
@@ -6115,6 +6161,12 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編集したメッセージでは $name をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。';
+
+  @override
   String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 
   @override
@@ -6828,6 +6880,12 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '수정한 메시지로는 $name 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.';
 
   @override
   String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
@@ -7545,6 +7603,12 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 
   @override
@@ -8258,6 +8322,12 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Plik $name załączono dla innego modelu. Usuń go, a następnie załącz ponownie.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Pliku $name nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.';
 
   @override
   String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
@@ -8975,6 +9045,12 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Файл $name был приложен для другой модели. Удалите его и приложите ещё раз.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Файл $name нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 
   @override
@@ -9688,6 +9764,12 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Súbor $name bol priložený pre iný model. Odstráňte ho a priložte ho znova.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Súbor $name nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.';
 
   @override
   String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
@@ -10405,6 +10487,12 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是为其他模型附加的。请将其移除，然后重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '编辑消息时无法将 $name 发送给此模型。请附加该文件并发送新消息。';
+
+  @override
   String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 
   @override
@@ -11118,6 +11206,12 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。';
+
+  @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是為其他模型附加的。請將其移除，然後重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編輯訊息時無法將 $name 傳送給此模型。請附加該檔案並傳送新訊息。';
 
   @override
   String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';

@@ -283,6 +283,21 @@ void main() {
     await (await connect('second.example')).socket;
     check(open.where((_) => true)).isEmpty();
   });
+
+  test('a WebSocket to an address without a port goes to the default '
+      'one', () async {
+    final tried = <Uri>[];
+    client.connectionFactory = (uri, _, _) {
+      tried.add(uri);
+      throw const SocketException('not tried');
+    };
+    for (final scheme in ['ws', 'wss']) {
+      await check(
+        WebSocket.connect('$scheme://127.0.0.1/socket', customClient: client),
+      ).throws<SocketException>();
+    }
+    check(tried.map((uri) => uri.port)).deepEquals([80, 443]);
+  });
 }
 
 /// A socket whose peer is gone, asked before Dart has noticed: Linux answers

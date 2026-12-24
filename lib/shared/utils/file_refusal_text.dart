@@ -47,6 +47,9 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.tooMuchText => l10n.fileRefusalTooMuchText,
     FileRefusalReason.tooMuchChatPdfText => l10n.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => l10n.fileRefusalAttachedElsewhere,
+    FileRefusalReason.attachedForAnotherModel =>
+      l10n.fileRefusalAttachedForAnotherModel(name),
+    FileRefusalReason.notSentWithEdit => l10n.fileRefusalNotSentWithEdit(name),
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };
 }

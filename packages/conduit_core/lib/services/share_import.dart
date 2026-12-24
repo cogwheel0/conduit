@@ -7,6 +7,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelRegistryProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -512,7 +514,15 @@ final class ShareImport {
         final selectedModel = ref.read(selectedModelProvider);
         // Plugin shares have no exact-ID record to deduplicate after restart.
         if (nativePayloadId == null ||
-            nativeShareOwnership(selectedModel) ==
+            nativeShareOwnership(
+                  selectedModel,
+                  directSource: selectedModel == null
+                      ? null
+                      : ref
+                            .read(directModelRegistryProvider)
+                            .resolve(selectedModel)
+                            ?.source,
+                ) ==
                 NativeShareOwnership.composer) {
           ref.read(attachedFilesProvider.notifier).addFiles(attachments);
           await attachmentBatch!.commit();

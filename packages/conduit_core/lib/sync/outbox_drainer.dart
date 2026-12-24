@@ -155,9 +155,10 @@ class OutboxDrainer {
   /// is not lost.
   final void Function({int? timed, int? retry})? _onWait;
 
-  /// When each op whose attempt failed is due again, by its seq, until it is
-  /// tried. The outbox does not say why an op waits: one waiting for
-  /// something else (a connection, another reply, a sign-in) is not here.
+  /// When each op whose attempt failed, or whose refusal nothing confirmed
+  /// ([RefusalUnconfirmed]), is due again, by its seq, until it is tried. After
+  /// a restart also one that waited for a connection, stored alike. One waiting
+  /// for something else (another reply, a sign-in) is not here.
   final Map<int, int> _retries = {};
 
   /// Queue-domain keys currently held by a worker. Claims are serialized through
@@ -777,14 +778,15 @@ class OutboxDrainer {
         (completion
             ? !identical(error, chatIsGone)
             : kind == OutboxKind.updateChat);
-    if ((completion || refused) &&
+    final waits =
+        (completion || refused) &&
         !settled &&
         !await (_serverAnswers?.call() ?? Future.value(true)) &&
         // What is no refusal waits only for a proxy known to ask.
-        (refused || !_isOnline())) {
-      return _waitForServer(op);
-    }
+        (refused || !_isOnline());
+    // It may have been stopped while that was asked.
     if (completion && await _handledAsStopped(op)) return;
+    if (waits) return _waitForServer(op);
 
     final newAttempts = op.attempts + 1;
 
