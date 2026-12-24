@@ -328,7 +328,11 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> markUnread() async {
     final errorMessage = l10n.failedToMarkChatUnread;
     try {
-      await chat.markConversationUnread(ref, selectionId);
+      // As for the pin, the page can close meanwhile.
+      await chat.markConversationUnread(
+        ProviderScope.containerOf(context, listen: false),
+        selectionId,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, errorMessage);

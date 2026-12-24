@@ -1093,10 +1093,14 @@ Future<void> pinConversation(
 }
 
 /// Marks an Open WebUI chat unread, as the web sidebar's "Mark as unread"
-/// does. The dot shows at once; if the server refuses, the earlier read time
-/// comes back unless the chat was read again meanwhile.
+/// does. The dot shows at once, or when the account's client is back
+/// ([OpenWebUiAccountHold]); if the server refuses, the earlier read time
+/// comes back unless the chat was read again meanwhile. [ref] is read after
+/// the request: pass one that outlives the caller's page.
 Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
+  // The server's own id, which stays: no menu offers this for a chat the
+  // server does not have yet ([chatMenuAvailability]).
   final rawId = identity.rawId;
   final localConversation = _listedConversationForSelection(
     ref,
@@ -1106,59 +1110,48 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
       isDirectLocalConversation(localConversation)) {
     throw StateError('On-device chats have no server read state.');
   }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw Exception('No API service available');
-  // Held for the whole request: a late answer must settle the account the
-  // chat was marked in, not whichever one is active by then. The lease keeps
-  // that database open through an account switch until it has.
-  final db = _readProvider(ref, appDatabaseProvider);
-  if (db == null) throw StateError('No chat database for this account.');
-  // Read before the first await: the caller's ref may be disposed by then.
   final conversations = _readProvider(ref, conversationsProvider.notifier);
-  final lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
-  await _inReadStateOrder(ref, (turn) async {
+  await _inReadStateOrder(ref, (account, turn) async {
+    final db = account.database;
+    if (db == null) throw StateError('No chat database for this account.');
+    final previous = await db.chatsDao.markUnread(rawId);
+    // Every stored mark reaches finishUnread, or later lists stay blocked
+    // from this chat's read state.
+    var refused = true;
+    Object? shown;
     try {
-      final previous = await db.chatsDao.markUnread(rawId);
-      // Every stored mark reaches finishUnread, or later lists stay blocked
-      // from this chat's read state.
-      var refused = true;
-      Object? shown;
-      try {
-        shown = conversations.showConversationUnread(conversationId);
-        conversations.refreshFolderConversations();
-        await turn;
-        await _readStateClient(ref, db, api).markConversationUnread(rawId);
-        refused = false;
-      } catch (e) {
-        DebugLogger.log(
-          'Error marking conversation unread: $e',
-          scope: 'chat/providers',
-        );
-        rethrow;
-      } finally {
-        try {
-          await db.chatsDao.finishUnread(
-            rawId,
-            refused: refused,
-            previous: previous,
-          );
-          if (refused) {
-            conversations
-              ..forgetConversationUnread(shown)
-              ..refreshFolderConversations();
-          }
-        } catch (error, stackTrace) {
-          DebugLogger.error(
-            'unread-finish-failed',
-            scope: 'chat/providers',
-            error: error,
-            stackTrace: stackTrace,
-            data: {'id': rawId},
-          );
-        }
-      }
+      shown = conversations.showConversationUnread(conversationId);
+      conversations.refreshFolderConversations();
+      await turn;
+      await account.send((api) => api.markConversationUnread(rawId));
+      refused = false;
+    } catch (e) {
+      DebugLogger.log(
+        'Error marking conversation unread: $e',
+        scope: 'chat/providers',
+      );
+      rethrow;
     } finally {
-      await lease?.release();
+      try {
+        await db.chatsDao.finishUnread(
+          rawId,
+          refused: refused,
+          previous: previous,
+        );
+        if (refused) {
+          conversations
+            ..forgetConversationUnread(shown)
+            ..refreshFolderConversations();
+        }
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'unread-finish-failed',
+          scope: 'chat/providers',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'id': rawId},
+        );
+      }
     }
   });
 }
@@ -1167,55 +1160,41 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
 /// Mark as Unread), in the order they were pressed: an unread mark sent after
 /// a bulk read can't land first and be read over.
 ///
-/// Kept by the account's session, which a Mark All as Read pressed without a
-/// client has already, and by its database, which outlives the session when a
-/// renewed token starts another.
-final _readStateChanges = Expando<Future<void>>('readStateChanges');
+/// Kept by the account's id: known at the press without a client, and the same
+/// when the account signs in anew. By the session while no id is known.
+final _readStateChangesProvider = Provider<Map<Object, Future<void>>>(
+  (ref) => {},
+);
 
-/// Runs [change] at once, with its place taken in the account's read-state
-/// changes: `turn` ends once each one pressed before it has settled, whatever
-/// its outcome. The next one's turn comes when [change] is done, what it
-/// stores here included.
+/// Runs [change] for the account in charge ([OpenWebUiAccountHold]), with its
+/// place taken at once in the account's read-state changes: `turn` ends once
+/// each one pressed before it has settled, whatever its outcome. The next
+/// one's turn comes when [change] is done, what it stores here included.
 Future<T> _inReadStateOrder<T>(
   dynamic ref,
-  Future<T> Function(Future<void> turn) change,
+  Future<T> Function(OpenWebUiAccountHold account, Future<void> turn) change,
 ) async {
-  final keys = <Object>[
-    _readProvider(ref, openWebUiAuthSessionEpochProvider),
-    ?_readProvider(ref, appDatabaseProvider),
-  ];
-  final turn = Future.wait<void>([
-    for (final key in keys) ?_readStateChanges[key],
-  ]);
+  final changes = _readProvider(ref, _readStateChangesProvider);
+  final Object id =
+      _readProvider(ref, settledActiveAccountIdProvider) ??
+      _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final turn = changes[id] ?? Future<void>.value();
   final done = Completer<void>();
   // Behind the earlier ones too: this one can fail before its turn.
-  final settled = turn.then((_) => done.future);
-  for (final key in keys) {
-    _readStateChanges[key] = settled;
-  }
+  final settled = changes[id] = turn.then((_) => done.future);
+  unawaited(
+    settled.then((_) {
+      if (identical(changes[id], settled)) changes.remove(id);
+    }),
+  );
   try {
-    return await change(turn);
+    return await OpenWebUiAccountHold.during(
+      ref,
+      (account) => change(account, turn),
+    );
   } finally {
     done.complete();
   }
-}
-
-/// The client a mark of unread goes out on when its turn comes: the one
-/// it was pressed on, or, once the provider has retired that one (it closes
-/// a replaced client to new requests), the account's current one. With the
-/// account gone by then, the write fails as a refused one does.
-ApiService _readStateClient(
-  dynamic ref,
-  AppDatabase account,
-  ApiService pressed,
-) {
-  if (!pressed.isDisposed) return pressed;
-  final current = _readProvider(ref, apiServiceProvider);
-  if (current == null ||
-      !identical(_readProvider(ref, appDatabaseProvider), account)) {
-    throw StateError('The account left before its read state was sent.');
-  }
-  return current;
 }
 
 /// Whether Mark All as Read can be done for the account in charge: a
