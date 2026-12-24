@@ -7,11 +7,14 @@ import 'package:conduit/core/router/app_router.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/features/chat/services/text_to_speech_service.dart';
 import 'package:conduit/main.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatWakelockCoordinatorProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -80,6 +83,52 @@ const _ada = User(
   email: 'ada@example.com',
   role: 'user',
 );
+
+/// Its platform voices would never answer here.
+class _NoVoices extends Fake implements TextToSpeechService {
+  Completer<void>? loading;
+
+  @override
+  bool get deviceEngineAvailable => true;
+
+  @override
+  Future<void> updateSettings({
+    Object? voice,
+    double? speed,
+    double? pitch,
+    double? volume,
+    TtsEngine? engine,
+    Object? serverVoice,
+  }) async => await loading?.future;
+
+  @override
+  Future<List<Map<String, dynamic>>> getAvailableVoices() async => const [];
+}
+
+class _ShownAutoSend extends Notifier<AutoSendSwitch> {
+  @override
+  AutoSendSwitch build() => (on: null, account: true);
+
+  void become(AutoSendSwitch next) => state = next;
+}
+
+final _shownAutoSend = NotifierProvider<_ShownAutoSend, AutoSendSwitch>(
+  _ShownAutoSend.new,
+);
+
+class _AutoSend extends DictationAutoSend {
+  bool refuses = false;
+  final set_ = <(bool, bool)>[];
+  Completer<void>? saving;
+
+  @override
+  Future<void> set(bool on, {required bool account}) async {
+    await saving?.future;
+    if (refuses) throw StateError('refused');
+    set_.add((on, account));
+    ref.read(_shownAutoSend.notifier).become((on: on, account: account));
+  }
+}
 
 class _SignedInUser extends Notifier<User?> {
   @override
@@ -181,7 +230,9 @@ void main() {
     ProviderContainer container,
     String id,
   ) async {
-    await container.read(nativeSheetHydrationServiceProvider).hydrateDetail(id);
+    NativeSheetBridge.instance.onDetailAppeared(
+      PlatformNativeSheetDetailAppearedEvent(detailId: id),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -298,6 +349,165 @@ void main() {
       }
     },
   );
+
+  testWidgets('Auto-Send on Voice follows the switch that counts, and a tap '
+      'saves the one that was shown', (tester) async {
+    final patches = _recordPatches();
+    final autoSend = _AutoSend();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendProvider.overrideWith(() => autoSend),
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    (String, Object?, bool) row() {
+      final item = patches
+          .lastWhere((patch) => patch.detailId == 'voice')
+          .sections
+          .expand((section) => section.items)
+          .singleWhere((item) => item.id.startsWith('stt-auto-send'));
+      return (item.id, item.value, item.disabled ?? false);
+    }
+
+    Future<void> become(AutoSendSwitch next) async {
+      patches.clear();
+      container.read(_shownAutoSend.notifier).become(next);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(bool on) async {
+      final (id, _, _) = row();
+      patches.clear();
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(id: id, value: on),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openPage(tester, container, 'voice');
+    check(row()).equals((nativeAccountAutoSendId, false, true));
+    // The account's answer comes late.
+    await become((on: true, account: true));
+    check(row()).equals((nativeAccountAutoSendId, true, false));
+    await tap(false);
+    check(row()).equals((nativeAccountAutoSendId, false, false));
+    // The new chat's model turns out to be a connection of this device.
+    await become((on: false, account: false));
+    check(row()).equals((nativeDeviceAutoSendId, false, false));
+    await tap(true);
+    check(autoSend.set_).deepEquals([(false, true), (true, false)]);
+
+    autoSend.refuses = true;
+    await tap(false);
+    check(row()).equals((nativeDeviceAutoSendId, true, false));
+
+    // Another page is on screen: Voice is not drawn any more.
+    await openPage(tester, container, 'message-actions');
+    await become((on: true, account: true));
+    check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
+  });
+
+  testWidgets('Voice left while its voices load does not follow Auto-Send', (
+    tester,
+  ) async {
+    final patches = _recordPatches();
+    final voices = _NoVoices()..loading = Completer<void>();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(voices),
+      ],
+    );
+    await openPage(tester, container, 'voice');
+    await openPage(tester, container, 'message-actions');
+    voices.loading!.complete();
+    await tester.pumpAndSettle();
+    patches.clear();
+
+    container.read(_shownAutoSend.notifier).become((on: true, account: true));
+    await tester.pumpAndSettle();
+    check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
+  });
+
+  testWidgets('Voice stops following Auto-Send as it closes in the app\'s own '
+      'settings, though a change is still being saved, and follows it again '
+      'once opened', (tester) async {
+    final patches = _recordPatches();
+    final autoSend = _AutoSend();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendProvider.overrideWith(() => autoSend),
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    Future<int> drawnFor(AutoSendSwitch next) async {
+      patches.clear();
+      container.read(_shownAutoSend.notifier).become(next);
+      await tester.pumpAndSettle();
+      return patches.where((patch) => patch.detailId == 'voice').length;
+    }
+
+    void close() =>
+        container.read(nativeSheetHydrationServiceProvider).stopFollowing(
+          'voice',
+        );
+
+    await openPage(tester, container, 'voice');
+    check(await drawnFor((on: true, account: true))).isGreaterThan(0);
+    close();
+    check(await drawnFor((on: false, account: true))).equals(0);
+
+    await openPage(tester, container, 'voice');
+    check(await drawnFor((on: true, account: true))).isGreaterThan(0);
+    final saving = autoSend.saving = Completer<void>();
+    NativeSheetBridge.instance.onControlChanged(
+      PlatformNativeSheetControlChangedEvent(
+        id: nativeAccountAutoSendId,
+        value: false,
+      ),
+    );
+    await tester.pump();
+    close();
+    saving.complete();
+    await tester.pumpAndSettle();
+    check(autoSend.set_).isNotEmpty();
+    check(await drawnFor((on: true, account: false))).equals(0);
+  });
+
+  testWidgets('Voice draws a setting changed while its voices loaded as it is '
+      'then', (tester) async {
+    final patches = _recordPatches();
+    final voices = _NoVoices()..loading = Completer<void>();
+    final container = await pumpApp(
+      tester,
+      overrides: [textToSpeechServiceProvider.overrideWithValue(voices)],
+    );
+    final before = container.read(appSettingsProvider).voiceBargeInEnabled;
+    await openPage(tester, container, 'voice');
+    await container
+        .read(appSettingsProvider.notifier)
+        .setVoiceBargeInEnabled(!before);
+    voices.loading!.complete();
+    await tester.pumpAndSettle();
+
+    final row = patches
+        .lastWhere((patch) => patch.detailId == 'voice')
+        .sections
+        .expand((section) => section.items)
+        .singleWhere((item) => item.id == 'voice-barge-in');
+    check(row.value).equals(!before);
+  });
 
   testWidgets('the native Advanced toggle saves its boolean, and Chats, '
       'showing it already, is not sent again', (tester) async {

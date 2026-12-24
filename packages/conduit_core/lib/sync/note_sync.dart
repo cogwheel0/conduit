@@ -18,7 +18,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sent_note_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OutboxDeferralException;
+    show OutboxDeferralException, OutboxDrainer, RefusalUnconfirmed;
 
 /// Note pull overlap window in server NANOSECONDS (CDT-RFC-001 D-11, R-09).
 ///
@@ -228,13 +228,15 @@ class NotePushSync {
     String? Function()? currentAccountId,
     bool? Function()? notePagesServer,
     void Function(String? title)? onDeleteRefused,
+    Future<bool> Function()? serverAnswers,
   }) : _client = client,
        _db = db,
        _noteLocks = noteLocks,
        _remapper = remapper,
        _currentAccountId = currentAccountId,
        _notePagesServer = notePagesServer,
-       _onDeleteRefused = onDeleteRefused;
+       _onDeleteRefused = onDeleteRefused,
+       _serverAnswers = serverAnswers;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -252,6 +254,17 @@ class NotePushSync {
   /// Told that the server refused to delete a note, which a pull now brings
   /// back, with its title when the account that asked is still signed in.
   final void Function(String? title)? _onDeleteRefused;
+
+  /// As the drainer's ([OutboxDrainer]).
+  final Future<bool> Function()? _serverAnswers;
+
+  /// Whether [error] is the server refusing the account the note. Asked first,
+  /// as the drainer never sees a refusal that is taken as an answer here.
+  Future<bool> _refusesNote(SyncTerminalException error) async {
+    if (error.statusCode != 403) return false;
+    if (await (_serverAnswers?.call() ?? Future.value(true))) return true;
+    throw const RefusalUnconfirmed();
+  }
 
   SyncApiClient _ownedClient() =>
       _client.ownedBy(_db) ?? (throw const _NoteSessionUnavailable());
@@ -560,7 +573,7 @@ class NotePushSync {
     try {
       detail = await client.getNoteRaw(note.id);
     } on SyncTerminalException catch (error) {
-      if (error.statusCode == 403) {
+      if (await _refusesNote(error)) {
         await _db.notesDao.storeNoteAccessProjection(
           note.id,
           writeAccess: false,
@@ -598,7 +611,7 @@ class NotePushSync {
       try {
         await client.deleteNote(noteId);
       } on SyncTerminalException catch (error) {
-        if (error.statusCode != 403) rethrow;
+        if (!await _refusesNote(error)) rethrow;
         final note = await _db.notesDao.dropRefusedDelete(noteId);
         final here =
             askedBy != null &&

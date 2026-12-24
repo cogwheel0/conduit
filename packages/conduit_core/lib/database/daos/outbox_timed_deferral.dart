@@ -33,15 +33,16 @@ extension OutboxTimedDeferral on OutboxDao {
   }
 
   /// When each op that has failed is due again, by its seq, of those due after
-  /// [nowEpochSeconds]. One waiting for a connection is not among them.
+  /// [nowEpochSeconds], and each that waits as if offline: that can be for the
+  /// server to answer (`RefusalUnconfirmed`), which nothing else tells.
   Future<Map<int, int>> retriesAfter(int nowEpochSeconds) async {
     final failed =
         await (select(outboxOps)..where(
               (t) =>
                   t.status.equals(OutboxStatus.pending) &
-                  t.attempts.isBiggerThanValue(0) &
+                  (t.attempts.isBiggerThanValue(0) |
+                      t.lastError.equals('offline')) &
                   t.nextAttemptAt.isBiggerThanValue(nowEpochSeconds) &
-                  t.lastError.isNotValue('offline') &
                   t.lastError.isNotValue(kTimedDeferral) &
                   t.lastError.like('$kUntimedDeferral%').not(),
             ))
