@@ -36,7 +36,9 @@ class CallkitNotificationService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && intent.action in ActionForeground) {
                 data?.let {
                     if (it.getBoolean(CallkitConstants.EXTRA_CALLKIT_CALLING_SHOW, true)) {
-                        ContextCompat.startForegroundService(context, intent)
+                        // Null when Android refuses without an exception, as
+                        // with the app's battery use restricted.
+                        if (context.startForegroundService(intent) != null) startsOnTheWay++
                     } else {
                         context.startService(intent)
                     }
@@ -46,7 +48,15 @@ class CallkitNotificationService : Service() {
             }
         }
 
+        /**
+         * Starts Android has not delivered yet. Android ends the app when a
+         * service it was asked to bring to the foreground is stopped before it
+         * is there, so a stop is then left to [onStartCommand].
+         */
+        private var startsOnTheWay = 0
+
         fun stopService(context: Context) {
+            if (startsOnTheWay > 0) return
             val intent = Intent(context, CallkitNotificationService::class.java)
             context.stopService(intent)
         }
@@ -70,12 +80,18 @@ class CallkitNotificationService : Service() {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 bundle?.getBoolean(CallkitConstants.EXTRA_CALLKIT_CALLING_SHOW, true) == true
         if (needsPlaceholder) {
+            startsOnTheWay = maxOf(0, startsOnTheWay - 1)
             if (!showPlaceholderForegroundNotification(bundle)) {
                 return START_NOT_STICKY
             }
         }
 
         try {
+            if (needsPlaceholder && !isCallActive(this, Data.fromBundle(bundle!!).id)) {
+                // Ended while this start was on its way.
+                if (startsOnTheWay == 0 && getDataActiveCalls(this).isEmpty()) stopSelf()
+                return START_NOT_STICKY
+            }
             when (intent?.action) {
                 CallkitConstants.ACTION_CALL_START -> {
                     intent.getBundleExtra(CallkitConstants.EXTRA_CALLKIT_INCOMING_DATA)
@@ -238,6 +254,7 @@ class CallkitNotificationService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        startsOnTheWay = 0
         // Don't destroy the notification manager here as it's shared across the app
         // The plugin will handle cleanup when all engines are detached
     }
