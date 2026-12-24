@@ -216,6 +216,9 @@ final class FakeOwuiAuthServer {
   /// the legacy request shape, saving the pending turn first.
   String version = '0.13.1';
 
+  /// The folders `GET /api/v1/folders/` lists.
+  List<Map<String, dynamic>> folders = const <Map<String, dynamic>>[];
+
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
 
@@ -525,6 +528,7 @@ final class FakeOwuiAuthServer {
       _tokens.remove(token);
       return json(<String, dynamic>{'status': true});
     }
+    if (path == '/api/v1/folders/') return json(folders);
     if (path == '/api/v1/tools/' || path == '/api/v1/tools') {
       return json(tools);
     }

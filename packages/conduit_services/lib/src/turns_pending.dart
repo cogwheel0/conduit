@@ -28,7 +28,8 @@ final class _PendingTurn {
 
   /// Dropped by a Stop or an address change before it started
   /// ([TurnsService._dropSend]): a send still waiting to go does not.
-  bool dropped = false;
+  bool get dropped => drop.isCompleted;
+  final Completer<void> drop = Completer<void>();
 
   /// Continue Response: a Stop while it prepares drops it, as one whose
   /// answer comes through the address is, so its request never goes out.
