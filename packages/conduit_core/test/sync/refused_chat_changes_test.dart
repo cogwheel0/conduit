@@ -374,6 +374,33 @@ void main() {
     check(await queued()).isEmpty();
   });
 
+  for (final sameSession in [true, false]) {
+    test('a change of a chat found gone by the read before it is told '
+        '${sameSession ? 'once' : 'to no other session'}', () async {
+      await (db.update(db.chats)..where((t) => t.id.equals('heron'))).write(
+        const ChatsCompanion(serverUpdatedAt: Value(null)),
+      );
+      client.readRefusals['heron'] = _gone;
+      await db.chatsDao.patchChatParamsWithOutbox(
+        'heron',
+        set: const {'seed': 3},
+        updatedAt: 2,
+      );
+      final hold = client.holdRead = Completer<void>();
+      final drained = drainer.drain();
+      await client.reading.future;
+      if (!sameSession) session = Object();
+      hold.complete();
+      await drained;
+
+      check(client.updateChatCalls).equals(0);
+      check(told)
+          .deepEquals([if (sameSession) (ChatRefusal.gone, 'About the heron')]);
+      check(await queued())
+          .deepEquals(['updateChat ${sameSession ? 'failed' : 'pending'}']);
+    });
+  }
+
   for (final piece in ['pin', 'archive', 'move']) {
     test('a refused $piece keeps no other part of the update from the server, '
         'and what the server took is no longer unsent', () async {

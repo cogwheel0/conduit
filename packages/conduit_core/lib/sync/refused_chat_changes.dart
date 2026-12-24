@@ -7,6 +7,12 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:drift/drift.dart' show Value;
 
+/// A read before a change was sent said that the chat is gone.
+const chatIsGone = SyncTerminalException(
+  statusCode: 401,
+  message: 'the chat is gone',
+);
+
 /// What a server refused of a chat.
 enum ChatRefusal {
   /// A change of it, which stays on this device alone until the chat is
@@ -51,9 +57,34 @@ class RefusedChatChanges {
   /// one to be set aside until the chat is changed again, and throws what the
   /// drainer tries again when nothing can be told yet.
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
-    final chatId = op.chatId!;
     final session = _session();
-    final server = await _serverCopy(chatId, refused);
+    final server = await _serverCopy(op.chatId!, refused);
+    await _settle(op, refused, server, session);
+  }
+
+  /// Runs [read], which looks at the chat before the update [op] is sent, and
+  /// tells when that finds [chatIsGone].
+  Future<T> unlessGone<T>(OutboxOp op, Future<T> Function() read) async {
+    final session = _session();
+    try {
+      return await read();
+    } on SyncTerminalException catch (refused) {
+      if (identical(refused, chatIsGone)) {
+        await _settle(op, refused, null, session);
+      }
+      rethrow;
+    }
+  }
+
+  /// [server] is the chat as the server has it, null when it is gone, as
+  /// [session] was told.
+  Future<void> _settle(
+    OutboxOp op,
+    SyncTerminalException refused,
+    Map<String, dynamic>? server,
+    Object? session,
+  ) async {
+    final chatId = op.chatId!;
     await _locks.runExclusive(chatId, () async {
       final chat = await _db.chatsDao.getChat(chatId);
       if (session == null || !identical(_session(), session)) {
