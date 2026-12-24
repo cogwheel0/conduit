@@ -517,18 +517,27 @@ Future<void> setReasoningEffort(
   await setReasoningEffortForModel(read, model, effort);
 }
 
+/// [effort] as it is kept for [model], which may refuse it.
+String acceptedReasoningEffort(
+  ReasoningEffortReader read,
+  Model model,
+  String effort,
+) {
+  final normalized = normalizeReasoningEffort(effort);
+  if (reasoningEffortPolicyForModel(read, model).accepts(normalized)) {
+    return normalized;
+  }
+  throw const FormatException(
+    'This model does not support that reasoning effort.',
+  );
+}
+
 Future<void> setReasoningEffortForModel(
   ReasoningEffortReader read,
   Model model,
   String effort,
 ) async {
-  final normalized = normalizeReasoningEffort(effort);
-  final policy = reasoningEffortPolicyForModel(read, model);
-  if (!policy.accepts(normalized)) {
-    throw const FormatException(
-      'This model does not support that reasoning effort.',
-    );
-  }
+  final normalized = acceptedReasoningEffort(read, model, effort);
   final configured = normalized == kAutomaticReasoningEffort
       ? null
       : normalized;

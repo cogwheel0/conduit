@@ -586,8 +586,15 @@ void main() {
       check(shown.reasoning.current).equals('low');
       check((await sentWith(chatId)).$2['reasoning_effort']).equals('low');
 
-      turns.temporary.delete(chatId);
-      await refused(pick(chatId, 'high'), ConduitErrorCodes.notFound);
+      // Deleted as the chat takes the pick, it changes no other chat's.
+      final scope = await turns.holdScope(chatId);
+      final written = scope.listen(activeConversationProvider, (_, next) {
+        if (next!.chatParams['reasoning_effort'] == 'medium') {
+          turns.temporary.delete(chatId);
+        }
+      });
+      addTearDown(written.close);
+      await refused(pick(chatId, 'medium'), ConduitErrorCodes.notFound);
       check(runtime.container.read(localReasoningEffortsProvider).values)
           .deepEquals(['low']);
     });
@@ -599,15 +606,21 @@ void main() {
       };
       runtime.container.invalidate(userPermissionsProvider);
       final picked = await ModelsService(runtime.container).setReasoningEffort(
-        const SetReasoningEffort(modelId: 'harbor-model', effort: 'high'),
+        const SetReasoningEffort(
+          modelId: 'harbor-model',
+          effort: 'high',
+          // Picked while the account still had the right.
+          draft: <String, dynamic>{'reasoning_effort': 'low'},
+        ),
       );
       check(picked.reasoning.current).equals('high');
+      check(picked.draft).isNotNull().isEmpty();
 
       final started = await turns.send(
         SendTurn(
           model: 'harbor-model',
           text: 'Hello',
-          chatParams: picked.draft ?? const <String, dynamic>{},
+          chatParams: picked.draft,
         ),
       );
       await turns.settled(started.chatId);

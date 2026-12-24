@@ -16,8 +16,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
+        persistOpenWebUiReasoningPick,
         resolveTerminalAgentModel,
-        selectReasoningEffortForModel,
         terminalAgentModelsIn,
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;
@@ -682,10 +682,8 @@ final class ModelsService {
     return options.copyWith.reasoning(current: sent);
   }
 
-  /// `models.setReasoningEffort`: the picker's pick, through the core's one
-  /// entry point. For an Open WebUI model the pick is also the chat's saved
-  /// override; a new chat's lands in the window's draft instead, as mobile's
-  /// lands in its pending settings.
+  /// `models.setReasoningEffort`: the picker's pick. For an Open WebUI model it
+  /// is first saved on the chat; a new chat's lands in the window's draft.
   Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) {
     Future<ModelOptionsDto> pick() => _pickEffort(request);
     final chatId = request.chatId;
@@ -735,24 +733,26 @@ final class ModelsService {
     try {
       if (chatId == null) {
         await setReasoningEffortForModel(_container.read, model, effort);
-        // A first message with settings the account may not change is refused.
-        if (_savedOnChat(model) &&
-            (await chatSettingsAccess(_container)).canEditParameters) {
-          draft = <String, dynamic>{
-            ...openWebUiChatParamsFrom(request.draft),
-            kChatParamReasoningEffort: effort == kAutomaticReasoningEffort
-                ? null
-                : effort,
-          };
+        if (_savedOnChat(model)) {
+          draft = <String, dynamic>{...openWebUiChatParamsFrom(request.draft)}
+            ..remove(kChatParamReasoningEffort);
+          // A first message with settings the account may not change is refused.
+          if ((await chatSettingsAccess(_container)).canEditParameters) {
+            draft[kChatParamReasoningEffort] =
+                effort == kAutomaticReasoningEffort ? null : effort;
+          }
         }
       } else {
-        final ref = _scopeOf?.call(chatId) ?? _container;
-        await selectReasoningEffortForModel(
-          ref,
-          model,
-          effort,
-          target: captureOpenWebUiReasoningPickTargetFor(ref, conversation),
-        );
+        // A temporary chat is held open for this; any other is stored.
+        final kept = await _temporary?.read(chatId) != null;
+        final ref = kept ? _scopeOf?.call(chatId) ?? _container : _container;
+        final to = captureOpenWebUiReasoningPickTargetFor(ref, conversation);
+        acceptedReasoningEffort(_container.read, model, effort);
+        await persistOpenWebUiReasoningPick(ref, model, effort, target: to);
+        // Deleted meanwhile, it leaves the model's pick alone.
+        if (kept) await _temporary!.read(chatId);
+        sameAccount();
+        await setReasoningEffortForModel(_container.read, model, effort);
       }
     } on OpenWebUiChatSettingsException catch (error) {
       throw chatSettingsFailure(error.reason);
@@ -843,8 +843,7 @@ final class ModelsService {
     }
   }
 
-  /// The chat [chatId], read for [account] only (checked before the read
-  /// and after it), or null when it could not be read.
+  /// The chat [chatId], read for [account] only, or null when it can't be.
   Future<Conversation?> _conversation(
     String chatId,
     AccountScope account,
@@ -853,11 +852,13 @@ final class ModelsService {
     // A Hermes session's chat is its gateway's: never asked of a server.
     if (hermesSessionOf(chatId) != null) return null;
     try {
-      return await _temporary?.read(chatId) ??
-          await readSettled(
-            _container,
-            loadConversationProvider(chatId).future,
-          );
+      final kept = await _temporary?.read(chatId);
+      if (kept != null) return kept;
+      account.require('the chat is asked for');
+      return await readSettled(
+        _container,
+        loadConversationProvider(chatId).future,
+      );
     } on Object {
       return null;
     } finally {

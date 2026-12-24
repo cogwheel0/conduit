@@ -671,6 +671,23 @@ void main() {
       },
     );
 
+    test('a refused pick leaves a newer one, and goes by the effort stored for '
+        'the chat since the picker opened', () async {
+      const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+      await _seed(db, 'c1', params: {'reasoning_effort': 'low'});
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final picking = selectReasoningEffortForModel(c, reasoner, 'high');
+      await setReasoningEffortForModel(c.read, reasoner, 'medium');
+      gate.complete(OpenWebUiChatSettingsAccess.denied);
+
+      await check(picking).throws<OpenWebUiChatSettingsException>();
+      check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+    });
+
     test('shows the effort the open chat, or the next new one, sends', () async {
       const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
       final c = container(
