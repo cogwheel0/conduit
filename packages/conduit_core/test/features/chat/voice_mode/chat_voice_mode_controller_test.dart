@@ -4595,10 +4595,16 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
 
   @override
   Future<void> start() async {
+    final release = _releases;
+    await startGate?.future;
     if (startError case final error?) throw error;
-    started = open = true;
+    started = true;
+    open = release == _releases;
     if (!startedEvent.isCompleted) startedEvent.complete();
   }
+
+  Completer<void>? startGate;
+  var _releases = 0;
 
   /// Whether the microphone and the speaker are open now.
   var open = false;
@@ -4607,6 +4613,7 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
 
   @override
   Future<List<RealtimeRenderedItem>> release() async {
+    ++_releases;
     open = false;
     return const [];
   }

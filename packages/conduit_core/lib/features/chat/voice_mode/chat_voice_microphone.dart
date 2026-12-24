@@ -72,6 +72,7 @@ final class MicrophoneFacts {
 
   var _pausedByPerson = false;
   final _holds = <SystemHold>{};
+  var _takenBack = false;
   var _muted = false;
   var _awaitingReply = false;
   var _doing = ChatVoiceModePhase.starting;
@@ -82,6 +83,13 @@ final class MicrophoneFacts {
 
   /// Paused by the person, or by the system until it gives the audio back.
   bool get paused => _pausedByPerson || _holds.isNotEmpty;
+
+  /// Whether a Realtime call should have its audio: the system does not hold
+  /// it, or the person took it back during this hold.
+  bool get audioWanted => _holds.isEmpty || _takenBack;
+
+  /// Whether the person brings a Realtime call back, once it has its audio.
+  bool get takenBack => _takenBack;
 
   bool get over => _over;
 
@@ -135,6 +143,7 @@ final class MicrophoneFacts {
 
   void hold(SystemHold hold) {
     _holds.add(hold);
+    _takenBack = false;
     _changed();
   }
 
@@ -147,11 +156,31 @@ final class MicrophoneFacts {
     _changed();
   }
 
+  /// The person brings a Realtime call back: [comeBack] once it has its
+  /// audio. A later hold, pause or mute counts over it.
+  void takeBack() {
+    _takenBack = true;
+    _changed();
+  }
+
+  void dropTakeBack() {
+    _takenBack = false;
+    _changed();
+  }
+
+  /// The audio did not open. Whether the call is the system's again.
+  bool leaveToSystem() {
+    if (!_takenBack || _holds.isEmpty) return false;
+    dropTakeBack();
+    return true;
+  }
+
   /// The person brings the call back, from the system too: iOS does not
   /// promise to say that an interruption is over.
   void comeBack() {
     _pausedByPerson = false;
     _holds.clear();
+    _takenBack = false;
     _muted = false;
     _returns++;
     _changed();
@@ -166,6 +195,7 @@ final class MicrophoneFacts {
   void reset() {
     _pausedByPerson = false;
     _holds.clear();
+    _takenBack = false;
     _muted = false;
     _awaitingReply = false;
     _doing = ChatVoiceModePhase.starting;

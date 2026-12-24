@@ -210,18 +210,98 @@ void _realtimeHoldCases() {
     await call.controller.stop();
   });
 
-  test('hung up as it is given back, it opens no microphone', () async {
-    final call = _HeldCall();
-    await call.start();
-    await call.hold(true);
-    final configuring = call.session.bargeInModeGate = Completer<void>();
-    await call.hold(false);
-    final stopping = call.controller.stop();
-    configuring.complete();
-    await stopping;
-    check(call.audio.open).isFalse();
-    check(call.bridge.wasClosed).isTrue();
-  });
+  // The audio session, or the microphone, is slow to come back.
+  for (final slow in ['session', 'microphone']) {
+    Completer<void> hold(_HeldCall call) {
+      final gate = Completer<void>();
+      slow == 'session'
+          ? call.session.bargeInModeGate = gate
+          : call.audio.startGate = gate;
+      return gate;
+    }
+
+    test('two holds while the $slow comes back end with the last', () async {
+      final call = _HeldCall();
+      await call.start();
+      await call.hold(true);
+      final gate = hold(call);
+      await call.hold(false);
+      await call.interrupt(true);
+      await call.interrupt(false);
+      check(call.phase).equals(ChatVoiceModePhase.paused);
+      gate.complete();
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.listening);
+      check(call.audio.open).isTrue();
+      await call.controller.stop();
+    });
+
+    for (final (what, press, phase) in [
+      (
+        'a new hold',
+        (_HeldCall call) => call.interrupt(true),
+        ChatVoiceModePhase.paused,
+      ),
+      (
+        'Mute',
+        (_HeldCall call) => call.controller.toggleMute(),
+        ChatVoiceModePhase.muted,
+      ),
+    ]) {
+      test('$what counts over a Resume whose $slow is still to come', () async {
+        final call = _HeldCall();
+        await call.start();
+        await call.hold(true);
+        final gate = hold(call);
+        await call.controller.resume();
+        await pumpEventQueue();
+        await press(call);
+        gate.complete();
+        await pumpEventQueue();
+        check(call.phase).equals(phase);
+        check(call.audio.open).isFalse();
+        await call.controller.stop();
+      });
+    }
+
+    test('hung up while the $slow never comes back, it ends', () async {
+      final call = _HeldCall();
+      await call.start();
+      await call.hold(true);
+      final gate = hold(call);
+      await call.hold(false);
+      await call.controller.stop();
+      check(call.bridge.wasClosed).isTrue();
+      check(call.audio.stopped).isTrue();
+      gate.complete();
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.ended);
+      if (slow == 'session') check(call.audio.open).isFalse();
+    });
+  }
+
+  for (final fails in [false, true]) {
+    test('held while its first microphone opens'
+        '${fails ? ' and fails' : ''}, it connects without it', () async {
+      final call = _HeldCall();
+      final gate = call.audio.startGate = Completer<void>();
+      final starting = call.start();
+      await pumpEventQueue();
+      await call.hold(true);
+      if (fails) call.audio.startError = StateError('in use');
+      check(await starting).equals(ChatVoiceModeStartResult.started);
+      gate.complete();
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.paused);
+      check(call.audio.open).isFalse();
+
+      call.audio.startError = null;
+      await call.hold(false);
+      check(call.phase).equals(ChatVoiceModePhase.listening);
+      check(call.audio.open).isTrue();
+      await call.controller.stop();
+    });
+  }
 
   test('a connection lost during a hold ends the call and says why', () async {
     final call = _HeldCall();

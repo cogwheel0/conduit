@@ -1118,7 +1118,11 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
 
   /// Never asked for: a call on the Mac is never held.
   @override
-  Future<void> setHeld(bool held) async {}
+  Future<void> releaseMicrophone() async {}
+
+  /// The window opens it with the offer.
+  @override
+  Future<void> openMicrophone() async {}
 
   @override
   Future<void> close() async {

@@ -11,6 +11,13 @@ import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+extension on GptLiveCallEngine {
+  Future<void> giveBack() async {
+    await openAudio();
+    setHeld(false);
+  }
+}
+
 final class _Media implements RealtimeWebRtcMediaPort {
   final _messages = StreamController<String>.broadcast();
   final _states = StreamController<RealtimeMediaState>.broadcast();
@@ -54,17 +61,19 @@ final class _Media implements RealtimeWebRtcMediaPort {
 
   var held = false;
   Completer<void>? backGate;
-  Object? backError;
 
   int? sentBeforeHeld;
 
   @override
-  Future<void> setHeld(bool held) async {
-    if (held) sentBeforeHeld = sent.length;
-    this.held = held;
-    if (held) return;
+  Future<void> openMicrophone() async {
+    held = false;
     await backGate?.future;
-    if (backError case final error?) throw error;
+  }
+
+  @override
+  Future<void> releaseMicrophone() async {
+    sentBeforeHeld = sent.length;
+    held = true;
   }
 
   @override
@@ -151,7 +160,9 @@ void main() {
   late List<(String, List<Map<String, Object?>>)> opened;
 
   Future<void> start() async {
-    final connecting = engine.connect();
+    final connecting = engine.connect(
+      engine.state.held ? Future.value() : engine.openAudio(),
+    );
     await _settle();
     media.receive({
       'type': 'session.started',
@@ -346,7 +357,7 @@ void main() {
       await _settle();
 
       final sent = media.sent.length;
-      unawaited(engine.setHeld(true));
+      engine.setHeld(true);
       check(media.held).isTrue();
       check(media.sentBeforeHeld).equals(sent);
       check(engine.state.held).isTrue();
@@ -358,7 +369,7 @@ void main() {
       check(said()).isEmpty();
 
       final gate = media.backGate = Completer<void>();
-      engine.setHeld(false);
+      unawaited(engine.giveBack());
       await _settle();
       check(media.held).isFalse();
       check(engine.state.held).isTrue();
@@ -382,7 +393,7 @@ void main() {
         ..setPaused(true);
       host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym at 7.');
       await _settle();
-      engine.setHeld(false);
+      await engine.giveBack();
       await _settle();
 
       check(engine.state.muted).isTrue();
@@ -406,46 +417,12 @@ void main() {
       check(media.held).isTrue();
       check(media.types).contains('session.input_audio.mute');
 
-      engine.setHeld(false);
+      await engine.giveBack();
       await _settle();
       check(media.types.last).equals('session.input_audio.unmute');
       await engine.end();
     });
 
-    test('taken again while it comes back, it stays quiet', () async {
-      await start();
-      engine.setHeld(true);
-      final gate = media.backGate = Completer<void>();
-      engine.setHeld(false);
-      await _settle();
-      engine.setHeld(true);
-      gate.complete();
-      await _settle();
-      check(media.held).isTrue();
-      check(engine.state.held).isTrue();
-      check(media.types)
-          .not((it) => it.contains('session.input_audio.unmute'));
-      await engine.end();
-    });
-
-    test('a microphone that does not open leaves it held, to try again',
-        () async {
-      await start();
-      await engine.setHeld(true);
-      media.backError = StateError('in use');
-      check(await engine.setHeld(false)).isFalse();
-      check(engine.state.phase).equals(RealtimeCallPhase.live);
-      check(engine.state.held).isTrue();
-      check(media.held).isTrue();
-      check(media.types)
-          .not((it) => it.contains('session.input_audio.unmute'));
-
-      media.backError = null;
-      check(await engine.setHeld(false)).isTrue();
-      check(engine.state.held).isFalse();
-      check(media.types.last).equals('session.input_audio.unmute');
-      await engine.end();
-    });
   });
 
   test('resuming does not say a finished request still waits for approval',
@@ -606,7 +583,7 @@ void main() {
         clock: () => now,
         open: (offer, history) async => 'v=0\r\nanswer\r\n',
       );
-      unawaited(timed.connect());
+      unawaited(timed.connect(timed.openAudio()));
       async.flushMicrotasks();
       media.receive({
         'type': 'session.started',
@@ -640,7 +617,7 @@ void main() {
   test('a session that never starts fails the call', () {
     fakeAsync((async) {
       Object? failure;
-      engine.connect().catchError((Object error) => failure = error);
+      engine.connect(engine.openAudio()).catchError((Object error) => failure = error);
       async.elapse(const Duration(seconds: 16));
 
       check(failure).isA<RealtimeBridgeException>();

@@ -93,7 +93,9 @@ abstract interface class RealtimeCallEngine {
 
   /// Connects and returns once the call is live. Throws with a message safe
   /// to show when it cannot start.
-  Future<void> connect();
+  /// Goes on once [audio], the first [openAudio] or a hold in its place, is
+  /// through, and fails with it.
+  Future<void> connect(Future<void> audio);
 
   void setMuted(bool muted);
 
@@ -104,13 +106,15 @@ abstract interface class RealtimeCallEngine {
   /// them once the call resumes. The microphone is [setMuted]'s.
   void setPaused(bool paused);
 
+  /// Opens the microphone and the speaker, for [connect] or before
+  /// [setHeld] ends a hold. Throws when they are unavailable.
+  Future<void> openAudio();
+
   /// While [held], the system has the audio: the microphone and the speaker
-  /// are given up, the voice stops and holds its answers, and the connection
-  /// stays. Apart from [setPaused] and [setMuted], which outlast it.
-  ///
-  /// Completes with whether the call is so now. One that cannot have its
-  /// audio back, or loses it again meanwhile, stays held.
-  Future<bool> setHeld(bool held);
+  /// are given up at once, also ones still opening, the voice stops and holds
+  /// its answers, and the connection stays. Apart from [setPaused] and
+  /// [setMuted], which outlast it.
+  void setHeld(bool held);
 
   /// Ends the call, saving what was said. Safe to call more than once:
   /// every call waits for the same ending.

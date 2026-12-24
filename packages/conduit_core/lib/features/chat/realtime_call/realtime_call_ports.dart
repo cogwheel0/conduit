@@ -119,10 +119,14 @@ abstract interface class RealtimeWebRtcMediaPort {
 
   void setMicrophoneEnabled(bool enabled);
 
-  /// While [held], the microphone is given up and the voice is not played;
-  /// the connection stays. Completes once that is so, and throws when the
-  /// microphone cannot be opened again.
-  Future<void> setHeld(bool held);
+  /// Opens the microphone and plays the voice: before [createOffer], or
+  /// after a [releaseMicrophone]. Throws when it is unavailable. One released
+  /// while it opens stays closed.
+  Future<void> openMicrophone();
+
+  /// Gives the microphone up and silences the voice; the connection stays.
+  /// The track is off, and taken from the call, before anything sent after.
+  Future<void> releaseMicrophone();
 
   Future<void> close();
 }

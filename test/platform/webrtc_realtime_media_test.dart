@@ -1,0 +1,173 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit/platform/webrtc_realtime_media.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The adapter against the plugin's own channel, so that what is checked is
+/// the order in which the plugin hears of things.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const methods = MethodChannel('FlutterWebRTC.Method');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  late List<String> calls;
+  late int opened;
+  late Completer<void>? opening;
+  late Set<String> live;
+
+  Map<String, Object?> track(String id) => {
+    'id': id,
+    'label': id,
+    'kind': 'audio',
+    'enabled': true,
+  };
+  final parameters = {
+    'transactionId': '',
+    'rtcp': {'cname': '', 'reducedSize': false},
+    'headerExtensions': <Object?>[],
+    'encodings': <Object?>[],
+    'codecs': <Object?>[],
+  };
+
+  Future<Object?> plugin(MethodCall call) async {
+    final given = call.arguments;
+    final arguments = given is Map ? given : const {};
+    switch (call.method) {
+      case 'getUserMedia':
+        final id = 'mic-${++opened}';
+        await opening?.future;
+        live.add(id);
+        return {
+          'streamId': 'stream-$id',
+          'audioTracks': [track(id)],
+          'videoTracks': <Object?>[],
+        };
+      case 'trackDispose':
+        live.remove(arguments['trackId']);
+      case 'createPeerConnection':
+        return {'peerConnectionId': 'peer'};
+      case 'addTrack':
+        return {
+          'senderId': 'sender',
+          'track': track(arguments['trackId'] as String),
+          'rtpParameters': parameters,
+          'ownsTrack': true,
+        };
+      case 'createDataChannel':
+        scheduleMicrotask(() {
+          messenger.handlePlatformMessage(
+            'FlutterWebRTC/dataChannelEventpeerchannel',
+            const StandardMethodCodec().encodeSuccessEnvelope({
+              'event': 'dataChannelStateChanged',
+              'id': 1,
+              'state': 'open',
+            }),
+            (_) {},
+          );
+        });
+        return {'id': 1, 'flutterId': 'channel'};
+      case 'createOffer' || 'getLocalDescription':
+        return {'sdp': 'v=0', 'type': 'offer'};
+      case 'setLocalDescription':
+        await messenger.handlePlatformMessage(
+          'FlutterWebRTC/peerConnectionEventpeer',
+          const StandardMethodCodec().encodeSuccessEnvelope({
+            'event': 'iceGatheringState',
+            'state': 'complete',
+          }),
+          (_) {},
+        );
+      case 'getReceivers':
+        return {
+          'receivers': [
+            {
+              'receiverId': 'receiver',
+              'track': track('voice'),
+              'rtpParameters': parameters,
+            },
+          ],
+        };
+      case 'rtpSenderReplaceTrack':
+        calls.add('send "${arguments['trackId']}"');
+      case 'mediaStreamTrackSetEnable':
+        calls.add('${arguments['trackId']} on: ${arguments['enabled']}');
+      case 'dataChannelSend':
+        calls.add('tell');
+    }
+    return null;
+  }
+
+  setUp(() {
+    calls = [];
+    opened = 0;
+    opening = null;
+    live = {};
+    messenger.setMockMethodCallHandler(methods, plugin);
+    for (final events in [
+      'FlutterWebRTC/peerConnectionEventpeer',
+      'FlutterWebRTC/dataChannelEventpeerchannel',
+    ]) {
+      messenger.setMockMethodCallHandler(MethodChannel(events), (_) async {
+        return null;
+      });
+    }
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(methods, null));
+
+  test('a release takes the microphone from the call before what is sent '
+      'next, and a new one is put in its place', () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    await media.openMicrophone();
+    await media.createOffer();
+    await media.acceptAnswer('v=0');
+    await pumpEventQueue();
+    check(calls).isEmpty();
+
+    final released = media.releaseMicrophone();
+    media.send('{}');
+    await released;
+    await pumpEventQueue();
+    check(calls).deepEquals([
+      'mic-1 on: false',
+      'send ""',
+      'tell',
+      'voice on: false',
+    ]);
+    check(live).isEmpty();
+
+    calls.clear();
+    await media.openMicrophone();
+    await pumpEventQueue();
+    check(calls).deepEquals(['send "mic-2"', 'voice on: true']);
+    check(live).deepEquals({'mic-2'});
+  });
+
+  test('a microphone released while it opens is not kept', () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    final gate = opening = Completer<void>();
+    final starting = media.openMicrophone();
+    await pumpEventQueue();
+    await media.releaseMicrophone();
+    gate.complete();
+    await starting;
+    check(opened).equals(1);
+    check(live).isEmpty();
+  });
+
+  test('the offer of a held call lets go of the microphone it needed',
+      () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    await media.releaseMicrophone();
+    await media.createOffer();
+    await pumpEventQueue();
+    check(opened).equals(1);
+    check(calls).deepEquals(['send ""']);
+    check(live).isEmpty();
+  });
+}

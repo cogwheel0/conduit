@@ -109,14 +109,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Timer? _speechTimer;
   _Delegation? _running;
   var _paused = false;
-
-  /// Whether the call is to be without its audio. [RealtimeCallState.held]
-  /// stays until it has the audio back.
-  var _held = false;
-
-  /// Grows with each change of [_held], so that a way back begun before one
-  /// knows that it counts no more.
-  var _holdChanges = 0;
   final _waiting = <(String, Map<String, Object?>)>[];
 
   /// Replaced requests stopping, in order: the chat takes a new request only
@@ -135,8 +127,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> connect() async {
+  Future<void> connect(Future<void> audio) async {
     try {
+      await audio;
+      if (_ended) return;
       final offer = await _media.createOffer();
       // Hung up while the microphone opened: no session is opened for it.
       if (_ended) return;
@@ -481,14 +475,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<bool> setHeld(bool held) async {
-    if (_ended) return false;
-    if (_held == held) return _state.held == held;
-    _held = held;
-    final changes = ++_holdChanges;
-    if (!held) return _takeAudioBack(changes);
+  Future<void> openAudio() => _media.openMicrophone();
+
+  @override
+  void setHeld(bool held) {
+    if (_ended) return;
+    if (!held) return _takeAudioBack();
     // First of all: nothing the session does keeps the microphone open.
-    unawaited(_media.setHeld(true).catchError(_logHoldFailure));
+    unawaited(_media.releaseMicrophone().catchError(_logHoldFailure));
     final hush = !_state.held && _state.phase == RealtimeCallPhase.live;
     _update(
       _state.copyWith(
@@ -500,7 +494,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       ),
     );
     if (hush) _hush();
-    return true;
   }
 
   /// Has the session of a held call stop listening and speaking.
@@ -509,20 +502,11 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (!_paused) interrupt();
   }
 
-  Future<bool> _takeAudioBack(int changes) async {
-    try {
-      await _media.setHeld(false);
-    } on Object {
-      if (changes != _holdChanges || _ended) return false;
-      _held = true;
-      unawaited(_media.setHeld(true).catchError(_logHoldFailure));
-      return false;
-    }
-    if (_ended || changes != _holdChanges) return false;
+  void _takeAudioBack() {
+    if (!_state.held) return;
     _update(_state.copyWith(held: false));
     if (!_state.muted) _sendMuted(false);
     _sayHeld();
-    return true;
   }
 
   void _logHoldFailure(Object error, StackTrace stackTrace) =>
