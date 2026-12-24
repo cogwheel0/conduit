@@ -585,6 +585,14 @@
   "voiceCallNoticeTranscriptionFailed": "잘 알아듣지 못했습니다. 다시 말씀해 주세요.",
   "voiceCallNoticeReplyIncomplete": "음성 답변이 중간에 끊겼습니다.",
   "voiceCallNoticeTranscriptNotSaved": "통화 일부를 채팅에 저장하지 못했습니다.",
+  "voiceCallAnsweredByVoice": "음성이 답했습니다. {model}에는 묻지 않았습니다.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 음성",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -2961,6 +2969,8 @@
   "notificationWaitingTitle": "사용자 응답 대기",
   "notificationWaitingDescription": "채팅에 승인이나 답변이 필요하면 알립니다. Hermes는 Conduit가 닫혀 있어도 알릴 수 있고, 다른 백엔드는 Conduit가 실행 중일 때만 알립니다.",
   "notificationTargetUnavailable": "이 알림의 계정 또는 연결이 더 이상 이 기기에 없습니다.",
+  "notificationDeviceChatGone": "이 채팅은 더 이상 이 기기에 없습니다.",
+  "notificationTemporaryChatGone": "이 채팅은 임시 채팅이어서 더 이상 남아 있지 않습니다.",
   "notificationsEnabledDescription": "앱이 백그라운드에 있을 때와 앱 내에서 알림을 받습니다.",
   "notificationsEnabledTitle": "알림 사용",
   "notificationsPermissionDenied": "알림이 시스템 설정에서 꺼져 있습니다.",

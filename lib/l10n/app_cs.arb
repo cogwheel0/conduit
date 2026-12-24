@@ -1722,6 +1722,14 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebylo dobře rozumět. Řekněte to prosím znovu.",
   "voiceCallNoticeReplyIncomplete": "Odpověď hlasu byla přerušena.",
   "voiceCallNoticeTranscriptNotSaved": "Část hovoru se nepodařilo uložit do chatu.",
+  "voiceCallAnsweredByVoice": "Odpověděl hlas. Dotaz nebyl předán modelu {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · hlasem",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -5317,6 +5325,8 @@
   "notificationWaitingTitle": "Čeká na vás",
   "notificationWaitingDescription": "Upozornit, když chat potřebuje vaše schválení nebo odpověď. Hermes může upozornit i při zavřeném Conduitu; ostatní backendy jen dokud běží.",
   "notificationTargetUnavailable": "Účet nebo připojení tohoto oznámení už v tomto zařízení není.",
+  "notificationDeviceChatGone": "Tento chat už v tomto zařízení není.",
+  "notificationTemporaryChatGone": "Tento chat byl dočasný a už není k dispozici.",
   "notificationsEnabledDescription": "Dostávat upozornění, když je aplikace na pozadí i v aplikaci.",
   "notificationsEnabledTitle": "Zapnout oznámení",
   "notificationsPermissionDenied": "Oznámení jsou vypnutá v nastavení systému.",
