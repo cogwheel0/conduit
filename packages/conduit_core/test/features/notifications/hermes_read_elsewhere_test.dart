@@ -206,6 +206,9 @@ void main() {
     gateway.answer!.complete();
     await pumpEventQueue();
     check(port.shown.keys).unorderedEquals(['marked']);
+    // The next answer was asked for since, and counts for that one again.
+    await comeBack();
+    check(port.shown).isEmpty();
   });
 
   test('a session marked unread on the connection left behind keeps no alert '

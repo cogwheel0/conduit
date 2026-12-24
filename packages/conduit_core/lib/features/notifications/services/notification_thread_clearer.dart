@@ -194,17 +194,21 @@ void _logged(Future<void> clear) => unawaited(
 /// once a newer one was asked for, and nothing of a session marked unread
 /// here after it was asked for, or being marked so now.
 final class _HermesReadState {
-  int _count = 0;
   int _newest = 0;
   final _marking = <String>[];
-  final _markedAt = <String, int>{};
 
-  int ask() => _newest = ++_count;
+  /// Those marked since the newest answer was asked for.
+  final _marked = <String>{};
+
+  int ask() {
+    _marked.clear();
+    return ++_newest;
+  }
 
   bool stillCounts(int asked, String thread) =>
       asked == _newest &&
       !_marking.contains(thread) &&
-      (_markedAt[thread] ?? 0) < asked;
+      !_marked.contains(thread);
 
   Future<void> marking(String thread, Future<void> Function() save) async {
     _marking.add(thread);
@@ -213,7 +217,7 @@ final class _HermesReadState {
     } finally {
       // One that failed may have reached Hermes too.
       _marking.remove(thread);
-      _markedAt[thread] = ++_count;
+      _marked.add(thread);
     }
   }
 }
