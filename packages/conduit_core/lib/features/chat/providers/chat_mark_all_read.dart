@@ -10,6 +10,11 @@ part of 'chat_providers.dart';
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
 ///
+/// The system is asked for its notifications at the press, before any wait.
+/// The boundary and the reads never wait for that list, only the clear does:
+/// a slow one neither reads what arrives meanwhile nor holds up the account's
+/// order.
+///
 /// With an Open WebUI account in charge it is that account's alone: it waits
 /// for a client on its way ([OpenWebUiAccountHold]), and fails, with nothing
 /// marked, when none comes. It keeps its place among the account's changes of
@@ -22,7 +27,10 @@ Future<void> markAllConversationsRead(dynamic ref) async {
     await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
     return;
   }
-  if (openWebUiAccountGone(ref)) return _markOnDeviceRead(ref, accountId);
+  final shown = notificationsDeliveredNow(ref);
+  if (openWebUiAccountGone(ref)) {
+    return _markOnDeviceRead(ref, accountId, shown);
+  }
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final parked = _openWebUiParked;
   try {
@@ -30,7 +38,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
       ref,
       (turn) => OpenWebUiAccountHold.during(
         ref,
-        (account) => _markAccountRead(ref, account, accountId, turn),
+        (account) => _markAccountRead(ref, account, accountId, turn, shown),
       ),
     );
   } on OpenWebUiAccountChangedException {
@@ -47,18 +55,22 @@ Future<void> markAllConversationsRead(dynamic ref) async {
         )) {
       rethrow;
     }
-    await _markOnDeviceRead(ref, accountId);
+    await _markOnDeviceRead(ref, accountId, shown);
   }
 }
 
 bool get _openWebUiParked =>
     PreferencesStore.getBool(PreferenceKeys.openWebUiParked) ?? false;
 
-Future<void> _markOnDeviceRead(dynamic ref, String? accountId) async {
+Future<void> _markOnDeviceRead(
+  dynamic ref,
+  String? accountId,
+  Future<List<DeliveredNotification>> shown,
+) async {
   final db = _readProvider(ref, directLocalDatabaseProvider);
   final boundary = await db.chatsDao.allReadBoundary();
   final read = await db.chatsDao.markAllRead(boundary);
-  _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId);
+  _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId, shown);
 }
 
 Future<void> _markAccountRead(
@@ -66,6 +78,7 @@ Future<void> _markAccountRead(
   OpenWebUiAccountHold account,
   String? accountId,
   Future<void> turn,
+  Future<List<DeliveredNotification>> shown,
 ) async {
   final db = account.database;
   if (db == null) throw StateError('No chat database for this account.');
@@ -80,7 +93,7 @@ Future<void> _markAccountRead(
   await account.send((api) => api.markAllConversationsRead());
   if (!account.mayStore) return;
   final read = await db.chatsDao.markAllRead(boundary);
-  _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId);
+  _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
 }
 
 /// Whether Mark All as Read's [error] may pass if asked again: the server
@@ -91,15 +104,21 @@ bool markAllConversationsReadRetryable(Object error) {
   return status == null || status >= 500;
 }
 
-/// Once Mark All as Read is stored, the chats it read lose their delivered
-/// notifications, in the account it was asked for. A chat it skipped keeps
-/// them. A LibreChat account's have none to lose.
+/// Once Mark All as Read is stored, the chats it read lose the notifications
+/// they had when it began ([shown]), in the account it was asked for. A chat
+/// it skipped keeps them. A LibreChat account's have none to lose.
 void _clearAllRead(
   dynamic ref,
   Iterable<String> chatIds,
   ChatStorageKind storage,
   String? accountId,
-) => clearReadChatThreads(ref, [
-  for (final id in chatIds)
-    ChatStorageIdentity(rawId: id, storage: storage).scopedId,
-], accountId);
+  Future<List<DeliveredNotification>> shown,
+) => clearReadChatThreads(
+  ref,
+  [
+    for (final id in chatIds)
+      ChatStorageIdentity(rawId: id, storage: storage).scopedId,
+  ],
+  accountId,
+  among: shown,
+);
