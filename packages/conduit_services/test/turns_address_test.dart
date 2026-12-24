@@ -130,7 +130,11 @@ void main() {
   Future<void> signIn({String version = '0.13.1'}) async {
     final temporary = Directory.systemTemp.createTempSync('turns-address');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    clock = StepClock();
+    runtime = await startTestCore(
+      temporary,
+      overrides: [settingsOnClock(clock)],
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -179,7 +183,6 @@ void main() {
     );
     addTearDown(watch.close);
     await bound.future;
-    clock = StepClock();
     turns = TurnsService(
       runtime.container,
       events,
@@ -189,21 +192,27 @@ void main() {
     addTearDown(turns.dispose);
   }
 
-  /// A send into a chat already on the server, held at its [nth] read of
-  /// the account's settings: admission reads them twice (0 and 1), then the
-  /// outbox reads them as it prepares the request (2), after the chat's
-  /// update has gone out.
-  Future<Future<SendTurnAccepted>> heldPreparing(
-    int nth, {
+  /// A send into a chat already on the server, held at a read of the account's
+  /// settings: as it is admitted, or [atOutbox], as that prepares the request
+  /// after the chat's update has gone out.
+  Future<Future<SendTurnAccepted>> heldPreparing({
+    required bool atOutbox,
     String chatId = 'chat-kitchen',
   }) async {
     owui.chats.seed(chatId, userId: 'user-ada');
+    // The outbox reads them only when that was refused as it was admitted.
     owui
       ..settingsAsked = Completer<void>()
-      ..settingsToPass = nth
+      ..settingsRefused = atOutbox
+          ? () => !'${owui.chats.stored[chatId]}'.contains('Milk?')
+          : null
       ..holdSettings = Completer<void>();
     final held = turns.send(
-      SendTurn(chatId: chatId, model: 'kettle-model', text: 'Milk?'),
+      SendTurn(
+        chatId: chatId,
+        model: 'kettle-model',
+        text: 'Milk?',
+      ),
     )..ignore();
     await clock.during(owui.settingsAsked.future);
     expect(turns.addressAnswering, isTrue);
@@ -263,14 +272,34 @@ void main() {
       expect(turns.addressAnswering, isFalse);
     });
 
-    for (final (nth, where) in const [
-      (0, 'while its admission reads settings'),
-      (2, 'while the outbox prepares its request'),
+    test('a message is stored and sent on one read of the settings', () async {
+      const chatId = 'chat-kitchen';
+      owui.chats.seed(chatId, userId: 'user-ada');
+      // None is answered once the message is stored.
+      owui
+        ..settingsAsked = Completer<void>()
+        ..settingsPass =
+            (() => !'${owui.chats.stored[chatId]}'.contains('Milk?'))
+        ..holdSettings = Completer<void>();
+
+      await clock.during(
+        turns.send(
+          const SendTurn(chatId: chatId, model: 'kettle-model', text: 'Milk?'),
+        ),
+      );
+
+      expect(owui.chats.completions, hasLength(1));
+      expect(owui.settingsAsked.isCompleted, isFalse);
+    });
+
+    for (final (atOutbox, where) in const [
+      (false, 'while its admission reads settings'),
+      (true, 'while the outbox prepares its request'),
     ]) {
       test('an address change that reaches a send $where keeps its request '
           'from going out, and does not wait for an answer', () async {
         owui.chats.refuseSockets();
-        final held = await heldPreparing(nth);
+        final held = await heldPreparing(atOutbox: atOutbox);
         owui.chats.holdStream = Completer<void>();
 
         final changing = turns.stopAddressAnswers();
@@ -285,11 +314,13 @@ void main() {
 
     test('an address change leaves alone a reply another window starts in '
         'another chat while it waits', () async {
-      final held = await heldPreparing(0);
+      final held = await heldPreparing(atOutbox: false);
       final changing = turns.stopAddressAnswers();
 
-      // The other chat's admission and outbox read settings too.
-      owui.settingsToPass = 3;
+      // The other chat's admission and outbox read settings too: anew, once
+      // the read the first may still wait on has had its time.
+      owui.settingsPass = () => true;
+      clock.advance(const Duration(seconds: 10));
       owui.chats
         ..seed('chat-garden', userId: 'user-ada')
         ..holdStream = Completer<void>();
@@ -756,7 +787,7 @@ void main() {
           'attempt, and its answer ends stopped', () async {
         const chatId = 'chat-kitchen';
         final chats = owui.chats;
-        final held = await heldPreparing(2);
+        final held = await heldPreparing(atOutbox: true);
         chats.dropHeldChats = true;
         if (reads) {
           chats
