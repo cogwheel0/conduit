@@ -267,8 +267,11 @@ final class LibreChatTurnRunner {
       lifecycle,
       network,
       () => unawaited(askAboutSilence()),
-      // Goes on as after any lost connection.
-      () => _stream?.cancel(),
+      // Goes on as after a lost connection, the first on this network.
+      () {
+        failures = 0;
+        _stream?.cancel();
+      },
     );
     try {
       while (true) {

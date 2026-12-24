@@ -300,11 +300,13 @@ abstract final class LibreChatMessageMapper {
             ? 'pending'
             : unfinished,
       },
-      if (output != null)
+      if (done)
         {
           'type': 'function_call_output',
           'call_id': id,
-          'output': output is String ? output : jsonEncode(output),
+          // Without one the item still says that the call is done.
+          if (output != null)
+            'output': output is String ? output : jsonEncode(output),
         },
     ];
   }

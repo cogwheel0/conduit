@@ -436,6 +436,17 @@ void main() {
     });
   });
 
+  test('a network joined after many others opens the stream as quickly', () {
+    following((async) {
+      for (var i = 2; i <= 9; i++) {
+        network.change();
+        async.elapse(const Duration(seconds: 6));
+        check(streams).length.equals(i);
+      }
+      check(asked).equals(0);
+    });
+  });
+
   test('networks that come and go open the stream every few seconds at most',
       () {
     following((async) {
