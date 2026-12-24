@@ -74,7 +74,9 @@ mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
 mod queue_read;
+mod queued_state;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -664,49 +666,6 @@ pub struct ShownArtifact {
     /// The row it is in ([`ChatStore::row_key`]).
     pub key: String,
     pub artifact: ArtifactDto,
-}
-
-/// What an answer waiting to go out waits for, as its banner says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum QueuedState {
-    /// The server can't be reached: it goes once it can.
-    Offline,
-    /// Its turn behind the replies before it.
-    Pending,
-    /// Waiting, offline or not, for its server, set to always use Tailscale
-    /// while Tailscale can't reach it.
-    Always {
-        offline: bool,
-        reason: crate::views::words::AlwaysReason,
-    },
-    /// Sending it failed: Retry or Remove. `settings_unread`: the account's
-    /// settings, which hold a tool server or terminal picked for it, could
-    /// not be read.
-    Failed { settings_unread: bool },
-    /// Sending it failed because the message it follows is gone from the
-    /// server: sent again it fails again, so only Remove.
-    ParentGone,
-}
-
-impl QueuedState {
-    pub fn of(queued: &QueuedCompletionDto) -> Self {
-        if queued.failed && queued.parent_gone {
-            Self::ParentGone
-        } else if queued.failed {
-            Self::Failed {
-                settings_unread: queued.error_type.as_deref() == Some("settingsUnread"),
-            }
-        } else if let Some(reason) = &queued.always_refused {
-            Self::Always {
-                offline: queued.offline,
-                reason: crate::views::words::AlwaysReason::of(Some(reason)),
-            }
-        } else if queued.offline {
-            Self::Offline
-        } else {
-            Self::Pending
-        }
-    }
 }
 
 /// The states each queued answer was told in ([`ChatStoreEvent::Queued`]),

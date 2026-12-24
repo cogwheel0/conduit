@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -15,7 +17,9 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable, ProviderOrFamily;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -1366,6 +1370,102 @@ void main() {
       check(unsupported.hasError).isFalse();
       check(unsupported.value).isNull();
     });
+
+    for (final (:name, :method, :provider, :answer) in [
+      (
+        name: 'bots',
+        method: 'profiles.list',
+        provider: hermesBotsProvider as ProviderListenable<AsyncValue<Object?>>,
+        answer: {
+          'bot_mode_protocol': true,
+          'profiles': [
+            {
+              'name': 'research',
+              'ui_meta': {
+                'hermes-bots': {'title': 'Research'},
+              },
+            },
+          ],
+        },
+      ),
+      (
+        name: 'room capabilities',
+        method: 'groups.capabilities',
+        provider: hermesRoomCapabilitiesProvider,
+        answer: {'driver': true},
+      ),
+      (
+        name: 'rooms',
+        method: 'groups.list',
+        provider: hermesRoomsProvider,
+        answer: {
+          'rooms': [_roomJson()],
+        },
+      ),
+    ]) {
+      test('$name that could not be read are read again when looked at, and '
+          'stay when they fail later; a gateway without them is left alone', () {
+        fakeAsync((async) {
+          const failure = {
+            'error': {'code': 5000, 'message': 'busy'},
+          };
+          Object? now = failure;
+          final gateway = _Gateway((asked, _) => asked == method ? now : null);
+          final container = containerFor(_service(gateway));
+          int asked() => gateway.params(method).length;
+          bool none(Object? value) =>
+              value == null || value is List && value.isEmpty;
+          void look() {
+            final onScreen = container.listen(
+              hermesFailedListReadsProvider,
+              (_, _) {},
+            );
+            async.elapse(const Duration(seconds: 1));
+            onScreen.close();
+          }
+
+          container.listen(provider, (_, _) {});
+          async.elapse(const Duration(seconds: 1));
+          check(container.read(provider).hasError).isTrue();
+          final first = asked();
+          async.elapse(const Duration(minutes: 2));
+          check(asked()).equals(first);
+
+          look();
+          check(asked()).equals(first + 1);
+          async.elapse(const Duration(minutes: 2));
+          check(asked()).equals(first + 1);
+          now = answer;
+          look();
+          final service = container.read(hermesApiServiceProvider);
+          Object? shown() =>
+              hermesStillRead(service, container.read(provider));
+          check(container.read(provider).hasError).isFalse();
+          check(none(shown())).isFalse();
+
+          now = failure;
+          container.invalidate(provider as ProviderOrFamily);
+          async.elapse(const Duration(seconds: 1));
+          check(container.read(provider).hasError).isTrue();
+          check(none(shown())).isFalse();
+          // They are not another connection's.
+          check(hermesStillRead(_service(_Gateway()), container.read(provider))).isNull();
+
+          now = {
+            'error': {'code': -32601, 'message': 'unknown method: $method'},
+          };
+          look();
+          check(container.read(provider).hasError).isFalse();
+          check(none(shown())).isTrue();
+          final settled = asked();
+          look();
+          check(asked()).equals(settled);
+
+          container.dispose();
+          async.elapse(const Duration(minutes: 1));
+        });
+      });
+    }
 
     test('a room that left the gateway reads as gone', () async {
       final gateway = _Gateway((method, _) {
