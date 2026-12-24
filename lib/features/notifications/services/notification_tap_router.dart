@@ -79,20 +79,78 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       .useOpenWebUi(accountId, force: force);
 
   @override
+  Object? chatChoice() => (
+    _ref.read(conversationSelectionProvider).generation,
+    // Counts each change of the open chat to another one or none, whichever
+    // backend's.
+    _ref.read(hermesSessionNavigationEpochProvider),
+  );
+
+  @override
   void showTargetUnavailable() =>
       _showMessage(currentAppLocalizations().notificationTargetUnavailable);
+
+  @override
+  void showChatGone(ChatGone why) {
+    final l10n = currentAppLocalizations();
+    _showMessage(switch (why) {
+      ChatGone.temporary => l10n.notificationTemporaryChatGone,
+      ChatGone.deleted => l10n.notificationDeviceChatGone,
+      ChatGone.notLoaded => l10n.errorMessage,
+    });
+  }
 
   @override
   void showError() => _showMessage(currentAppLocalizations().errorMessage);
 
   @override
-  Future<void> openOpenWebUiChat(String chatId) async {
-    // The chat list's selection flow: it waits for the account's storage,
-    // which a switch may still be settling, loads the chat (from the server
-    // when there is no copy here) and makes it the active conversation,
-    // clearing what belonged to the one it replaces.
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  }) async {
+    final active = _ref.read(activeConversationProvider);
+    if (active?.id == chatId &&
+        isTemporaryChat(chatId) &&
+        chatStorageKindOf(active) == null) {
+      // A temporary chat only lives while it is open: nothing to load, and
+      // another chat still loading must not take over from it.
+      _ref.read(conversationSelectionProvider.notifier).cancel();
+      await _showChat();
+      return;
+    }
+    var result = await _selectOpenWebUiChat(chatId);
+    if (!_ref.mounted) return;
+    if (result.disposition == ConversationSelectionDisposition.failed &&
+        isTemporaryChat(chatId)) {
+      // The server may have given the chat its own id since it was looked up.
+      final choice = chatChoice();
+      final (id: now, :gone) = await openableChatId(_ref, chatId);
+      if (!_ref.mounted ||
+          chatChoice() != choice ||
+          !(stillLatest?.call() ?? true)) {
+        return;
+      }
+      if (gone != null) {
+        showChatGone(gone);
+        return;
+      }
+      if (now != null && now != chatId) {
+        result = await _selectOpenWebUiChat(now);
+        if (!_ref.mounted) return;
+      }
+    }
+    await _finishSelection(
+      notificationSelectionAction(result.disposition, direct: false),
+    );
+  }
+
+  /// The chat list's selection flow: it waits for the account's storage,
+  /// which a switch may still be settling, loads the chat (from the server
+  /// when there is no copy here) and makes it the active conversation,
+  /// clearing what belonged to the one it replaces.
+  Future<ConversationSelectionResult> _selectOpenWebUiChat(String chatId) {
     final now = DateTime.now();
-    final result = await _ref
+    return _ref
         .read(conversationSelectionProvider.notifier)
         .select(
           Conversation(
@@ -105,10 +163,6 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
             },
           ),
         );
-    if (!_ref.mounted) return;
-    await _finishSelection(
-      notificationSelectionAction(result.disposition, direct: false),
-    );
   }
 
   Future<void> _showChat() async {
@@ -127,7 +181,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       case NotificationSelectionAction.ignore:
         break;
       case NotificationSelectionAction.unavailable:
-        showTargetUnavailable();
+        // Only a chat kept on this device answers so.
+        _showMessage(currentAppLocalizations().notificationDeviceChatGone);
       case NotificationSelectionAction.error:
         showError();
     }

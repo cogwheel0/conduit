@@ -5626,6 +5626,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final now = DateTime.now();
       return Conversation(
         id: chatId,
+        // Without it the core takes the chat for the account's, and closes
+        // it when none is signed in: the next message would start another.
+        metadata: <String, dynamic>{
+          if (_temporaryOwner(messages) == ChatOwner.device)
+            'backend': kDirectTransport,
+        },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
         createdAt: now,
         updatedAt: now,

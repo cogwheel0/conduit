@@ -179,9 +179,11 @@ class BackgroundStreamingServiceStopTest {
         service.destroy()
 
         // One that is up already is stopped at once.
-        createService().deliver(startCall(), 1)
+        val next = createService()
+        next.deliver(startCall(), 1)
         refuseStart()
         assertNotNull(app.nextStoppedService)
+        next.destroy()
     }
 
     @Test

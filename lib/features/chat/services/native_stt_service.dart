@@ -4,11 +4,17 @@ import 'dart:io' show Platform;
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:flutter/services.dart';
+import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
+
+import '../../../platform/android_voice_route.dart';
 
 export 'package:conduit_core/voice/capture_ports.dart';
 
 class NativeSttService implements NativeSpeechPort {
+  NativeSttService({@visibleForTesting AndroidDictationRoute? dictationRoute})
+    : _dictationRoute = dictationRoute ?? AndroidDictationRoute();
+
   bool _audioRecoverySupported = true;
   @override
   bool get audioRecoverySupported => _audioRecoverySupported;
@@ -23,6 +29,10 @@ class NativeSttService implements NativeSpeechPort {
   StreamSubscription<dynamic>? _eventSub;
   StreamController<NativeSttEvent>? _eventController;
   bool _eventsDetachedWithoutStop = false;
+  final AndroidDictationRoute _dictationRoute;
+
+  /// Counts the stops, which can come while a start waits for the route.
+  var _stops = 0;
 
   @override
   bool get isSupportedPlatform =>
@@ -94,12 +104,16 @@ class NativeSttService implements NativeSpeechPort {
       throw const NativeSttException('Unsupported platform');
     }
 
+    final Future<void> cleared;
     if (_eventsDetachedWithoutStop) {
       _eventsDetachedWithoutStop = false;
-      await _closeEventDelivery();
+      cleared = _closeEventDelivery();
     } else {
-      await stopListening();
+      cleared = stopListening();
     }
+    // From here on a stop is meant for this start.
+    final stops = _stops;
+    await cleared;
     final controller = StreamController<NativeSttEvent>.broadcast();
     _eventController = controller;
     _eventSub = _eventChannel.receiveBroadcastStream().listen(
@@ -117,6 +131,14 @@ class NativeSttService implements NativeSpeechPort {
     );
 
     try {
+      // A call's route belongs to its audio session coordinator.
+      final bluetoothRoute =
+          !preserveAudioSession &&
+          stops == _stops &&
+          await _dictationRoute.take();
+      if (stops != _stops) {
+        throw const NativeSttException('Stopped as it started');
+      }
       final response = await _methodChannel.invokeMapMethod<Object?, Object?>(
         'start',
         <String, Object?>{
@@ -125,6 +147,7 @@ class NativeSttService implements NativeSpeechPort {
           'emitPartialResults': emitPartialResults,
           'accumulateResults': accumulateResults,
           'emitAudio': emitAudio,
+          if (bluetoothRoute) 'bluetoothRoute': true,
           'allowOnlineFallback': allowOnlineFallback,
         },
       );
@@ -202,6 +225,7 @@ class NativeSttService implements NativeSpeechPort {
 
   @override
   Future<void> stopListening() async {
+    _stops++;
     _eventsDetachedWithoutStop = false;
     try {
       await _methodChannel.invokeMethod<void>('stop');
@@ -210,6 +234,7 @@ class NativeSttService implements NativeSpeechPort {
     } on PlatformException {
       // Stop is best-effort because callers may already be unwinding errors.
     }
+    await _dictationRoute.release();
 
     await _closeEventDelivery();
   }

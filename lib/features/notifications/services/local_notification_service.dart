@@ -603,12 +603,26 @@ String notificationDisplayTitle(
   AppNotification notification,
   AppLocalizations l10n,
 ) => switch (notification.kind) {
-  _ when notification.title.isNotEmpty => notification.title,
+  _ when notification.title.trim().isNotEmpty => notification.title.trim(),
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
   NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,
   NotificationKind.calendarAlert => l10n.calendarUntitledEvent,
   _ => l10n.notificationDefaultTitle,
 };
+
+/// The line the in-app banner shows: the title and the text, whichever of
+/// them there is. A reply can have neither, such as one that is only an image
+/// in a chat without a title yet.
+String notificationBannerText(
+  AppNotification notification,
+  AppLocalizations l10n,
+) {
+  final line = [
+    notification.title.trim(),
+    notificationDisplayBody(notification, l10n).trim(),
+  ].where((part) => part.isNotEmpty).join(': ');
+  return line.isEmpty ? notificationDisplayTitle(notification, l10n) : line;
+}
 
 /// The text a notification is shown with: its body, or for a failed reply
 /// without one, that the reply failed; for a waiting chat, always the

@@ -1,8 +1,8 @@
 // Reads the app's ARB files for the string generators
-// (tool/generate_ios_strings.dart, tool/generate_android_strings.dart,
-// tool/generate_core_strings.dart): the files of a folder, a list of keys,
-// and the ICU subset they can write the way Flutter's own localizations read
-// it.
+// (tool/generate_ios_strings.dart, tool/generate_ios_app_strings.dart,
+// tool/generate_android_strings.dart, tool/generate_core_strings.dart): the
+// files of a folder, a list of keys, and the ICU subset they can write the way
+// Flutter's own localizations read it.
 //
 // The subset: plain text, `{name}` placeholders typed String or int (untyped
 // ones are strings), and `plural` with CLDR categories, `=0` and `#`.

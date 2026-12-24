@@ -20,7 +20,9 @@ import '../../../services/structured_output.dart'
     show
         OutputCompaction,
         OutputCompactionStage,
+        ShownTerminalFile,
         displayedChatFiles,
+        displayedTerminalFiles,
         outputCompactions,
         parseOpenWebUIStructuredOutput;
 import '../../../services/structured_output_renderer.dart'
@@ -67,12 +69,19 @@ sealed class AssistantBlock {
 /// The answer's files, in the order the mobile app shows them: images,
 /// then videos, then the rest.
 final class AssistantFilesBlock extends AssistantBlock {
-  AssistantFilesBlock(List<Map<String, dynamic>> files)
-    : files = List<Map<String, dynamic>>.unmodifiable(files);
+  AssistantFilesBlock(
+    List<Map<String, dynamic>> files, {
+    List<ShownTerminalFile> terminalFiles = const [],
+  }) : files = List<Map<String, dynamic>>.unmodifiable(files),
+       terminalFiles = List<ShownTerminalFile>.unmodifiable(terminalFiles);
 
   /// Open WebUI file entries as stored (`type`, `id`/`file_id`, `url`,
   /// `name`, `content_type`, …), the reply's own first.
   final List<Map<String, dynamic>> files;
+
+  /// The files the model showed from a terminal, after [files]: each its
+  /// name alone, pictures too, with nothing loaded before a tap.
+  final List<ShownTerminalFile> terminalFiles;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -513,7 +522,8 @@ List<AssistantBlock> _assemble({
     displayedChatFiles(output),
     attachmentIds: attachmentIds,
   ).whereType<Map<String, dynamic>>().toList(growable: false);
-  if (shownFiles.isNotEmpty) {
+  final terminalFiles = displayedTerminalFiles(output);
+  if (shownFiles.isNotEmpty || terminalFiles.isNotEmpty) {
     // Images first, then videos, then the rest, each in their own order,
     // as the mobile app draws them.
     blocks.add(
@@ -521,7 +531,7 @@ List<AssistantBlock> _assemble({
         ...shownFiles.where(isImageFile),
         ...shownFiles.where((file) => !isImageFile(file) && isVideoFile(file)),
         ...shownFiles.where((file) => !isImageFile(file) && !isVideoFile(file)),
-      ]),
+      ], terminalFiles: terminalFiles),
     );
   }
 
