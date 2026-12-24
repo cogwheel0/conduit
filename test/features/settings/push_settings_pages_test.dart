@@ -1118,6 +1118,7 @@ final class _SessionApi extends ApiService {
         response: Response<Object?>(
           requestOptions: request,
           statusCode: status,
+          data: const {'detail': '401 Unauthorized'},
         ),
       );
     }
