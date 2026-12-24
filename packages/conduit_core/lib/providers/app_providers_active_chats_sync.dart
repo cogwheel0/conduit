@@ -319,11 +319,17 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     });
   }
 
-  /// [_refreshListed] for a listener here, once the refresh it runs in is
-  /// over: only then does the list say whether it is the new one.
-  void _refreshSoon() => scheduleMicrotask(() {
+  /// [_refreshListed] for a listener here, once the providers due for a new
+  /// value have it: only then does the list say whether it is the new one.
+  /// Waited for, not brought on: reading them now would build the socket and
+  /// more ahead of their turn, in the middle of a sign-in too.
+  void _refreshSoon() => _refreshWaits ??= ref.container.pump().then((_) {
+    _refreshWaits = null;
     if (ref.mounted) _refreshListed();
   });
+
+  /// One wait at a time: it reads what there is once it is over.
+  Future<void>? _refreshWaits;
 
   /// Asks the server about its account's chats listed now, unless this
   /// connection has asked. Others are none of its business: Direct and
