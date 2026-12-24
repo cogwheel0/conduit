@@ -4,7 +4,6 @@ import 'dart:io' show Platform;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 export 'package:conduit_core/auth/proxy_renewal.dart'
     show renewedProxyRouteId, serverConfigHasProxyCookie;
@@ -14,18 +13,14 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/proxy_renewal.dart';
-import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 
-import '../../../shared/services/navigation_service.dart';
-
-import 'package:conduit_core/utils/debug_logger.dart';
-
 import '../../../l10n/app_localizations.dart';
 
+import '../services/proxy_sign_in_again.dart';
 import 'proxy_auth_page.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -166,62 +161,38 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     );
   }
 
-  /// Reopens the reverse-proxy sign-in for the current server and stores the
-  /// fresh cookies in place, so an expired proxy session is renewed without
-  /// signing out of Conduit (issues #690, #698).
-  void _reauthenticateProxy(ServerConfig activeServer, AppLocalizations l10n) {
-    // Opened, not awaited: a router refresh leaves a push's future
-    // unanswered, and the renewal with it. The page answers here instead.
-    unawaited(
-      context.pushNamed<ProxyAuthResult>(
-        RouteNames.proxyAuth,
-        extra: ProxyAuthConfig(
-          serverConfig: activeServer,
-          onFinished: (result) =>
-              unawaited(_renewProxy(activeServer, l10n, result)),
-        ),
-      ),
-    );
-  }
+  void _reauthenticateProxy(ServerConfig activeServer, AppLocalizations l10n) =>
+      openProxyRenewal(
+        context,
+        activeServer,
+        onFinished: (result, inUse) =>
+            unawaited(_renewProxy(activeServer, l10n, result, inUse)),
+      );
 
   Future<void> _renewProxy(
     ServerConfig activeServer,
     AppLocalizations l10n,
     ProxyAuthResult? result,
+    bool Function() inUse,
   ) async {
     if (!mounted) return;
-    final cookies = result?.cookies ?? const <String, String>{};
-    if (result == null ||
-        !result.success ||
-        (cookies.isEmpty && !result.isFullyAuthenticated)) {
-      setState(() => _statusMessage = l10n.proxyAuthFailed);
-      return;
-    }
-
     setState(() {
       _isRetrying = true;
       _statusMessage = null;
     });
-    try {
-      await renewProxySessionInPlace(
-        ProviderScope.containerOf(context, listen: false),
-        activeServer: activeServer,
-        capture: ProxyAuthCapture(cookies: cookies, token: result.jwtToken),
-        stillWanted: () => mounted,
-      );
-    } catch (error) {
-      DebugLogger.error(
-        'proxy-reauth-failed',
-        scope: 'auth/connection',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      if (!mounted) return;
-      setState(() => _statusMessage = l10n.couldNotConnectGeneric);
-    } finally {
-      if (mounted) {
-        setState(() => _isRetrying = false);
-      }
-    }
+    final failure = await renewProxySignIn(
+      ProviderScope.containerOf(context, listen: false),
+      activeServer,
+      result,
+      l10n,
+      inUse: inUse,
+      stillWanted: () => mounted,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isRetrying = false;
+      _statusMessage = failure;
+    });
   }
 
   Future<void> _retryConnection() async {

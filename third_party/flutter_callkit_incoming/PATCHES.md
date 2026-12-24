@@ -5,7 +5,7 @@ A copy of
 (hiennguyen92/flutter_callkit_incoming, MIT, see `LICENSE`), taken from its
 pub.dev archive (sha256
 `2d47db2e8d32d333e0352d37b0a4e643f606a54f8a541db17af7c42f18c58318`, the hash
-`pubspec.lock` recorded for 3.1.6), with three changes.
+`pubspec.lock` recorded for 3.1.6), with four changes.
 
 ## iOS: generic handles only
 
@@ -69,6 +69,11 @@ the plugin's list of active calls is over, also for what is still on its way:
 `isCallActive` in `SharedPreferencesUtils.kt` asks that list
 (cogwheel0/conduit#2131). `TelecomCallBridgeFlowTest` in `android/app` covers
 it.
+
+## Android: the list of calls stays out of the log
+
+`removeCall` in `SharedPreferencesUtils.kt` no longer writes the list of calls
+under way, with their names and handles, to the system log each time one ends.
 
 ## What was left out
 

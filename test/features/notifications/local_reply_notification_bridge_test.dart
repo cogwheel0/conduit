@@ -54,13 +54,14 @@ void main() {
   );
 
   late List<AppNotification> shown;
+  late AppDatabase chats;
   late DirectRunRegistry registry;
   late StreamController<LibreChatTurnCompletion> libreChat;
   late ProviderContainer container;
 
   void start({ActiveView view = const ActiveView(), String? open}) {
     shown = [];
-    final chats = AppDatabase(NativeDatabase.memory());
+    chats = AppDatabase(NativeDatabase.memory());
     addTearDown(chats.close);
     registry = DirectRunRegistry();
     libreChat = StreamController<LibreChatTurnCompletion>.broadcast();
@@ -175,6 +176,35 @@ void main() {
           ).length.equals(left ? 0 : 1);
         });
       }
+    }
+  });
+
+  test('signing out while a reply\'s chat is looked up shows nothing',
+      () async {
+    for (final signsOut in [false, true]) {
+      start();
+      await chats.chatsDao.upsertServerChat(rows: storedChatRows('local:kiln'));
+      final reservation = registry.reserve((
+        ownerConversationId: 'owner',
+        assistantMessageId: 'assistant-1',
+      ), 'profile');
+      registry.announceCompletion(
+        reservation,
+        DirectRunCompletion(
+          conversationId: 'local:kiln',
+          message: _reply(),
+          runId: 'run-1',
+          title: 'Kiln log',
+          storage: ChatStorageKind.openWebUi,
+          openWebUiAccountId: 'acct-1',
+        ),
+      );
+      await Future<void>.value();
+      if (signsOut) {
+        container.read(notificationRouterProvider).signedOut('owui:acct-1');
+      }
+      await pumpEventQueue();
+      check(shown).length.equals(signsOut ? 0 : 1);
     }
   });
 

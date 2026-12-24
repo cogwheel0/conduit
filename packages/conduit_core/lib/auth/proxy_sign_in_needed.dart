@@ -7,6 +7,8 @@ import 'package:conduit_core/auth/proxy_renewal.dart'
     show serverConfigHasProxyCookie;
 import 'package:conduit_core/auth/sign_in_failure.dart'
     show isConfirmedAuthFailure, turnedAwayByProxy;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show isAuthenticatedProvider2;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 
@@ -38,6 +40,9 @@ final class ProxySignInNeeded extends Notifier<String?> {
 
   @override
   String? build() {
+    if (!ref.watch(proxySignInShownInPlaceProvider)) return null;
+    // Signed out and in again with the same key, the client stays.
+    ref.watch(isAuthenticatedProvider2);
     final api = ref.watch(apiServiceProvider);
     api?.onAnswered = ({required byProxy}) => ask(byProxy: byProxy);
     ref.onDispose(() {
@@ -61,7 +66,8 @@ final class ProxySignInNeeded extends Notifier<String?> {
         !serverConfigHasProxyCookie(api.serverConfig)) {
       return false;
     }
-    _seen = byProxy;
+    // The server's own answer is news only while the proxy is known to ask.
+    if (byProxy || state != null) _seen = byProxy;
     _putQuestion(api).ignore();
     return true;
   }
@@ -69,6 +75,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
   Future<void> _putQuestion(ApiService api) async {
     if (_question != null || _pause != null) return;
     if (_seen == null || _seen == (state != null)) return;
+    _seen = null;
     final question = _question = Object();
     _pause = Timer(_pauseAfterQuestion, () {
       _pause = null;
@@ -77,11 +84,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
     final needed = await _isAskedFor(api);
     if (!identical(question, _question)) return;
     _question = null;
-    if (needed == null) {
-      _seen = null;
-    } else {
-      state = needed ? api.serverConfig.id : null;
-    }
+    if (needed != null) state = needed ? api.serverConfig.id : null;
     await _putQuestion(api);
   }
 
