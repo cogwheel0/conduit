@@ -1296,10 +1296,9 @@ final folderConversationSummariesProvider =
 
       // Other users' chats never enter the local sync store (they are absent
       // from `/api/v1/chats/` and must not be pushed or reconciled), so they
-      // are listed from the folder's shared-chats route:
-      //  * a folder shared TO this user is served entirely from the network;
-      //  * an owned folder unions its local rows with chats that users holding
-      //    a write grant created inside it (local wins on id).
+      // are listed from the folder's shared-chats route, beside this user's own
+      // local rows (local wins on id). A folder shared TO this user is not
+      // shown without that route's answer: it would look complete.
       final folder = ref
           .watch(foldersProvider)
           .asData
@@ -1317,8 +1316,7 @@ final folderConversationSummariesProvider =
               Conversation.fromJson(parseConversationSummary(item)),
           ];
         } catch (error, stackTrace) {
-          // An owned folder still renders its local rows; a shared one has
-          // nothing else to show.
+          // An owned folder still renders its local rows.
           DebugLogger.error(
             'shared-chats-failed',
             scope: 'folders',
@@ -1329,7 +1327,7 @@ final folderConversationSummariesProvider =
           if (isShared) rethrow;
         }
       }
-      if (isShared) return remote;
+      if (isShared && api == null) return remote;
 
       final db = ref.watch(appDatabaseProvider);
       if (db == null) {
@@ -1337,7 +1335,13 @@ final folderConversationSummariesProvider =
       }
 
       final entries = await db.chatsDao.getChatsInFolder(folderId);
-      final local = entries.map(conversationFromListEntry).toList();
+      final local = [
+        for (final entry in entries)
+          withChatStorageProvenance(
+            conversationFromListEntry(entry),
+            ChatStorageKind.openWebUi,
+          ),
+      ];
       if (remote.isEmpty) return local;
       final localIds = {for (final c in local) c.id};
       return [

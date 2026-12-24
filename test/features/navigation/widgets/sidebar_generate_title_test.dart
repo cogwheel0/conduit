@@ -419,6 +419,30 @@ void main() {
     await done;
   });
 
+  testWidgets('the name a chat has, saved again, is passed on', (tester) async {
+    final server = chat('server');
+    final api = _TitlingApi();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [server],
+        apiService: api,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final renaming = menuOf(tester, server).actions
+        .singleWhere((action) => action.label == l10n.rename)
+        .onSelected();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.save));
+    await tester.pumpAndSettle();
+    await renaming;
+
+    // No stored copy here says that the server has it already.
+    expect(api.savedTitles.single, (id: 'server', title: server.title));
+  });
+
   for (final refused in [false, true]) {
     testWidgets(
       'a rename ${refused ? 'refused' : 'saved'} once its page has closed '

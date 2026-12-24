@@ -18,6 +18,9 @@ final class PullCountingEngine extends SyncEngine {
   var reachable = false;
   var pulls = 0;
 
+  /// Why each of those cycles was asked for.
+  final reasons = <String>[];
+
   /// The chats pulled one at a time, by the id each was fetched under.
   final pulled = <String>[];
 
@@ -36,6 +39,7 @@ final class PullCountingEngine extends SyncEngine {
   @override
   Future<PullResult?> requestPull({required String reason}) async {
     pulls++;
+    reasons.add(reason);
     whileCycling?.call();
     state = SyncStatus(lastError: reachable ? null : 'pull failed');
     return PullResult(success: reachable, watermarkAdvanced: reachable);

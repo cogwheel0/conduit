@@ -1424,7 +1424,7 @@ final class ChatsService {
     );
     // Renamed in an account signed out of since: not one of these chats.
     if (current) await _afterEnvelopeChange(id, madeIn: session);
-    return _refresh();
+    return _refresh([id]);
   }
 
   Future<ChatList> setPinned(String id, {required bool value}) async {
@@ -1443,13 +1443,13 @@ final class ChatsService {
         (open) => open.copyWith(pinned: value),
       );
     }
-    return _refresh();
+    return _refresh([id]);
   }
 
   Future<ChatList> setArchived(String id, {required bool value}) async {
     if (_moved(id) case final moved?) id = await moved;
     await _archive(id, value);
-    return _refresh();
+    return _refresh([id]);
   }
 
   /// Direct's local chats and LibreChat's are archived where they are kept;
@@ -1605,7 +1605,7 @@ final class ChatsService {
       }
     }
     account.require('the last chat was changed');
-    final list = await _refresh();
+    final list = await _refresh(request.chatIds);
     account.require('the list was read');
     return BulkChatsResult(list: list, failed: failed);
   }
@@ -2954,7 +2954,7 @@ final class ChatsService {
     }
     await _moveToFolder(request.chatId, request.folderId);
     await _afterEnvelopeChange(request.chatId);
-    return _refresh();
+    return _refresh([request.chatId]);
   }
 
   Future<void> _moveToFolder(String id, String? folderId) async {
@@ -3206,15 +3206,14 @@ final class ChatsService {
     );
   }
 
-  /// Re-reads the list after a server write.
-  ///
-  /// Pulls first: the write went to the server, and the list is a projection
-  /// of the local database, so invalidating alone would re-read the same
-  /// stale rows and report the rename as having done nothing.
-  Future<ChatList> _refresh() async {
+  /// Re-reads the list after a server write. Pulls first: the list is a
+  /// projection of the local database, which does not have the write yet.
+  /// Changes of chats [ids] alone that no server has yet are here already.
+  Future<ChatList> _refresh([Iterable<String>? ids]) async {
     // The server's answer to a search predates this change.
     _recentSearch.forget();
-    await _pull('chats.mutation');
+    final here = ids?.every(isTemporaryChat) ?? false;
+    if (!here) await _pull('chats.mutation');
     _container.invalidate(conversationsProvider);
     return list();
   }

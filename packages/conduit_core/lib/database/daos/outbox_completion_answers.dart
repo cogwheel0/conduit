@@ -27,6 +27,13 @@ Set<String> requestCompletionAnswerIds(String rawPayload) {
   return ids;
 }
 
+/// The kinds of op that, parked, hold up no op of [kind] behind them: a held
+/// answer's delete, and for a change of the chat an answer given up on.
+List<String> kindsLetPast(String kind) => [
+  OutboxKind.deleteMessages.name,
+  if (kind == OutboxKind.updateChat.name) OutboxKind.requestCompletion.name,
+];
+
 /// Whether the server has accepted the request of a stored `requestCompletion`
 /// op's [rawPayload]; with [unstopped], and no Stop has reached it since.
 /// False when unreadable.
@@ -184,20 +191,57 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// Marks the requests of chat [chatId] still to be made: the person has named
+  /// the chat, and none of them asks the server for a title. In the rename's
+  /// own transaction, and kept with the request over a restart.
+  Future<void> nameCompletions(String chatId) async {
+    for (final (op, payload) in await _completionOps(chatId)) {
+      await _write(op, payload, const {'named': true});
+    }
+  }
+
+  /// A new request's [payload] for chat [chatId], marked while a rename waits:
+  /// that one marked the requests before it.
+  Future<Map<String, dynamic>> marked(
+    String chatId,
+    Map<String, dynamic> payload,
+  ) async => {
+    ...payload,
+    if ((await pendingChatEdits(chatId)).flags.contains('titleEdit'))
+      'named': true,
+  };
+
+  /// Whether the request for [assistantMessageId] is marked ([nameCompletions]).
+  Future<bool> completionNamed(
+    String chatId,
+    String assistantMessageId,
+  ) async => (await _completionOps(chatId)).any(
+    (request) =>
+        request.$2['named'] == true &&
+        requestCompletionAnswerIds(request.$1.payload)
+            .contains(assistantMessageId),
+  );
+
   /// Takes the [removed] answers out of the requests of chat [chatId], and
-  /// puts what is left behind all that is queued for it now. One that may have
+  /// puts what is left behind all that is queued for it now. The mark of one
+  /// taken out ([nameCompletions]) goes to those left. One that may have
   /// reached the server keeps its place while it is under way; one only taken
   /// up waits again, and is not made ([noteCompletionTry]).
   Future<void> requeueCompletionsWithout(
     String chatId,
     Set<String> removed,
   ) async {
-    for (final (op, asked) in await _completionOps(chatId)) {
-      final payload = _withoutAnswers(asked, removed);
+    final asked = await _completionOps(chatId);
+    final named = asked.any((request) => request.$2['named'] == true);
+    for (final (op, before) in asked) {
+      final payload = {
+        ..._withoutAnswers(before, removed),
+        if (named) 'named': true,
+      };
       final underWay = op.status == OutboxStatus.inFlight;
       if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
         await markDone(op.seq);
-      } else if (underWay && _triedOf(op, asked) != null) {
+      } else if (underWay && _triedOf(op, before) != null) {
         await _write(op, payload, const {});
       } else {
         await markDone(op.seq);

@@ -837,7 +837,10 @@ Future<void> _renameConversation(
 
   if (!context.mounted) return;
   if (newName == null) return;
-  if (newName.isEmpty || newName == currentTitle) return;
+  if (newName.isEmpty) return;
+  // The name an Open WebUI chat has, confirmed, is a choice: its server makes
+  // up no other.
+  if (newName == currentTitle && (isOnDevice || isLibreChat)) return;
   // The page can close while the rename waits for the chat: the app's
   // container and root navigator outlive it.
   final container = ProviderScope.containerOf(context, listen: false);

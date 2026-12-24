@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -1085,15 +1087,19 @@ void main() {
     });
   }
 
-  // The turns that can wait for a chat named here before its server had it.
+  // The turns that can wait for their request.
   for (final turn in _turns.take(3)) {
-    test('${turn.name} asks for no title in a chat whose own name waits to be '
-        'sent, and for the other tasks still', () async {
-      await db.chatsDao.updateEnvelopeWithOutbox(
-        _chatId,
-        title: const Value('Primes'),
-        enqueue: true,
+    test('${turn.name} asks for no title in a chat named while it waited, and '
+        'for the other tasks still', () async {
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: _chatId,
+        payload: const RequestCompletionPayload(
+          assistantMessageId: _answerId,
+          model: 'model-1',
+        ).toJson(),
       );
+      await db.outboxDao.nameCompletions(_chatId);
       final server = _Server([() async => choices(true)]);
 
       check(await tasksOf(turn, server))

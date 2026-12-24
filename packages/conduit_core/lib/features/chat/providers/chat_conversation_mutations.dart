@@ -147,7 +147,8 @@ Future<void> _writeLibreChatEnvelope(
     (conversation) {
       final read = conversation.lastReadAt;
       // Dated and read through as the database keeps it.
-      final dated = title != null && now.isAfter(conversation.updatedAt)
+      final renamed = title != null && title != conversation.title;
+      final dated = renamed && now.isAfter(conversation.updatedAt)
           ? now
           : conversation.updatedAt;
       final readThrough =
@@ -254,15 +255,24 @@ Future<bool> renameOpenWebUiConversation(
     await titleLocks.runExclusive(
       rawId,
       () => _inLockOfChat(chatLocks, database, rawId, (rawId) async {
-        if (database != null &&
-            rawId.startsWith('local:') &&
-            await database.chatsDao.getChat(rawId) != null) {
-          await database.chatsDao.updateEnvelopeWithOutbox(
-            rawId,
-            title: Value(title),
-            enqueue: true,
-          );
+        final stored = await database?.chatsDao.getChat(rawId);
+        if (database != null && stored != null && rawId.startsWith('local:')) {
+          if (!current()) throw const OpenWebUiAccountChangedException();
+          await database.transaction(() async {
+            await database.chatsDao.updateEnvelopeWithOutbox(
+              rawId,
+              title: Value(title),
+              enqueue: true,
+            );
+            await database.outboxDao.nameCompletions(rawId);
+          });
           if (current()) chats.showTitle(rawId, title);
+          return;
+        }
+        if (stored?.title == title) {
+          // Nothing to send, but a choice all the same.
+          if (!current()) throw const OpenWebUiAccountChangedException();
+          await database?.outboxDao.nameCompletions(rawId);
           return;
         }
         await sendInOpenWebUiSession(
@@ -271,11 +281,14 @@ Future<bool> renameOpenWebUiConversation(
           (api) => api.updateConversation(rawId, title: title),
         );
         database?.chatsDao.noteTitleWritten(rawId, title);
-        await database?.chatsDao.updateServerGeneratedTitle(
-          rawId,
-          title,
-          renamedHere: true,
-        );
+        await database?.transaction(() async {
+          await database.chatsDao.updateServerGeneratedTitle(
+            rawId,
+            title,
+            renamedHere: true,
+          );
+          await database.outboxDao.nameCompletions(rawId);
+        });
         // Shown as stored, in the same turn of the chat's lock: what writes
         // the chat next, a pull of another device's title, say, shows its
         // own.

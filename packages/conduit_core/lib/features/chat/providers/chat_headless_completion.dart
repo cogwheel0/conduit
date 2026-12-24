@@ -176,7 +176,7 @@ Future<void> runQueuedCompletion(
     inOpenChat: true,
     admitted: admittedToolServers,
   );
-  final titleGiven = await _titleGivenHere(owner);
+  var titleGiven = false;
   requireActiveOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
@@ -261,6 +261,7 @@ Future<void> runQueuedCompletion(
           .read(chatMessagesProvider.notifier)
           .removeMessageById(assistantMessageId),
     );
+    titleGiven = await _named(owner, assistantMessageId);
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -560,7 +561,7 @@ Future<void> runHeadlessCompletion(
     inOpenChat: false,
     admitted: admittedToolServers,
   );
-  final titleGiven = await _titleGivenHere(owner);
+  var titleGiven = false;
   requireCurrentOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
@@ -627,6 +628,7 @@ Future<void> runHeadlessCompletion(
     askToQueue,
     socketSessionId,
   );
+  titleGiven = await _named(owner, assistantMessageId);
   final ChatCompletionSession session;
   try {
     session = await api.sendMessageSession(
@@ -732,6 +734,12 @@ Future<bool> _takeQueueAsk(
   if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }
+
+/// Whether the person has named the chat, as the request for its answer goes
+/// out ([OutboxCompletionTries.nameCompletions]): it asks for no title then.
+Future<bool> _named(OpenWebUiCompletionOwner owner, String answerId) async =>
+    await owner.database?.outboxDao.completionNamed(owner.chatId, answerId) ??
+    false;
 
 /// The answers whose request the server held ([ChatCompletionHeld]), as
 /// [settleHeldOpenWebUiCompletion] records them before settling them. What
@@ -1195,19 +1203,6 @@ bool _answerRecordsViaTether(List<ChatMessage> messages, String answerId) =>
     messages.any(
       (message) => message.id == answerId && answerViaTether(message),
     );
-
-/// Whether the person named the turn's chat here, its server told of it or
-/// not: a title the server makes up would come after, and win.
-Future<bool> _titleGivenHere(OpenWebUiCompletionOwner owner) async {
-  final database = owner.database;
-  if (database == null) return false;
-  if ((await database.outboxDao.pendingChatEdits(owner.chatId)).title) {
-    return true;
-  }
-  final chat = await database.chatsDao.getChat(owner.chatId);
-  return chat != null &&
-      database.chatsDao.titleWrittenHere(chat.id, chat.title);
-}
 
 /// Whether the stored row of a queued turn's answer records, as its
 /// admission wrote it, that its request goes to a model one of the user's

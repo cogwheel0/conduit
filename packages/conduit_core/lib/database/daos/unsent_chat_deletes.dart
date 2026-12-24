@@ -68,7 +68,8 @@ extension UnsentChatDeletes on ChatsDao {
         : title;
     // A name the person gave stays. The chat is created under the one it had,
     // which is a deleted question's no more than any other.
-    final named = (await outbox.pendingChatEdits(chatId)).title;
+    final edits = await outbox.pendingChatEdits(chatId);
+    final named = edits.flags.contains('titleEdit');
     final title = named ? chat.title : after(chat.title);
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
