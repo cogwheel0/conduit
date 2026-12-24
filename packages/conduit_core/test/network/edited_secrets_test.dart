@@ -51,6 +51,19 @@ void main() {
     });
   }
 
+  test('typed at $_a, sent at $_b, with nothing saved yet', () {
+    final secrets = EditedSecrets()
+      ..server = _a
+      ..type(SecretField.key, 'typed')
+      ..type('X-New', 'typed')
+      // Test fails, and the address is corrected.
+      ..claim()
+      ..server = _b;
+    expect(secrets.text(SecretField.key), 'typed');
+    expect(secrets.toSend, {'X-New': 'typed'});
+    expect(secrets.asking, isEmpty);
+  });
+
   for (final (removedAt, there) in [
     (_s, {_s: 'gone', _a: 'gone', _b: 'gone'}),
     (_a, {_s: 'saved', _a: 'gone', _b: 'asks'}),
@@ -93,7 +106,9 @@ void main() {
 
   test('what is typed before the address can be read is for the server it is '
       'first used at', () {
-    final secrets = EditedSecrets()..type(SecretField.key, 'early');
+    final secrets = form()
+      ..server = null
+      ..type(SecretField.key, 'early');
     // Letter by letter, every address on the way can be read.
     for (final at in ['https://a:443', _a]) {
       expect((secrets..server = at).text(SecretField.key), 'early');

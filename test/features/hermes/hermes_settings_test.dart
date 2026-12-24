@@ -222,6 +222,41 @@ void main() {
     ).equals(HermesDesktopAuthKind.dashboardCookie);
   });
 
+  test('a new connection keeps its key while its address is corrected, and '
+      'is for the address it was saved with from then on', () async {
+    final controller = HermesConnectionController(
+      initialConfig: const HermesConfig(),
+      gateway: _FakeHermesConnectionGateway(),
+    );
+    addTearDown(controller.dispose);
+    void address(String url) {
+      controller.url.text = url;
+      controller.markUrlChanged();
+    }
+
+    address('http://127.0.0.1:8643');
+    controller.apiKey.text = 'typed-key';
+    controller.markApiKeyChanged();
+    controller.setAccessHeader('X-Gate', 'typed-gate');
+    await controller.testConnection(
+      saved: const HermesConfig(),
+      messages: _messages,
+    );
+    address('http://127.0.0.1:8642');
+    check(controller.apiKey.text).equals('typed-key');
+    final draft = controller.buildDraft(const HermesConfig()).config;
+    check(draft.apiKey).equals('typed-key');
+    check(draft.accessHeaders).deepEquals({'X-Gate': 'typed-gate'});
+
+    check(await controller.save(const HermesConfig(), messages: _messages))
+        .isTrue();
+    check(controller.serverChanged).isFalse();
+    address('http://127.0.0.1:8643');
+    check(controller.serverChanged).isTrue();
+    check(controller.shownIssue(draft)).isNotNull();
+    check(controller.form.askedHeaders).deepEquals(['X-Gate']);
+  });
+
   test('a key goes only to the server it was typed for', () async {
     final gateway = _FakeHermesConnectionGateway();
     final saved = HermesConfig(

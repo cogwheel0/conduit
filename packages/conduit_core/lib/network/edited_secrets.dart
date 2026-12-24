@@ -7,7 +7,8 @@ typedef EditedHeader = ({String value, bool asked});
 
 /// The secrets a connection's form holds, and the one rule for them: each
 /// belongs to the server the address named when it was typed, a saved one to
-/// the server it was saved for. It is shown and sent only there.
+/// the server it was saved for. It is shown and sent only there. Until
+/// something is saved, the form is one draft for whatever address it ends with.
 final class EditedSecrets {
   EditedSecrets({this.savedFor, Map<String, String> headers = const {}})
     : server = savedFor,
@@ -27,18 +28,21 @@ final class EditedSecrets {
 
   bool get elsewhere => server != savedFor;
 
-  Map<Object, String?> get _here => {...?_typed[server], ...?_typed[null]};
+  /// The server that what is typed now belongs to, if to one.
+  String? get _owner => savedFor == null ? null : server;
+
+  Map<Object, String?> get _here => {...?_typed[_owner], ...?_typed[null]};
 
   /// The form does something with [server]: what is under no server is its.
   void claim() {
-    final loose = server == null ? null : _typed.remove(null);
-    if (loose != null) (_typed[server] ??= {}).addAll(loose);
+    final loose = _owner == null ? null : _typed.remove(null);
+    if (loose != null) (_typed[_owner] ??= {}).addAll(loose);
   }
 
   /// Types [value] for a [SecretField] or a header; null removes a header.
   void type(Object secret, String? value) {
     claim();
-    (_typed[server] ??= {})[secret] = value;
+    (_typed[_owner] ??= {})[secret] = value;
   }
 
   bool isTyped(SecretField field) => _here.containsKey(field);
