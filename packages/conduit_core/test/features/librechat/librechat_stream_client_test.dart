@@ -245,6 +245,28 @@ void main() {
       ).isTrue();
     });
 
+    test('a 404 page of a proxy says nothing of the reply', () async {
+      for (final path in ['stream', 'status']) {
+        fake.on(
+          'GET',
+          '/api/agents/chat/$path/c1',
+          (request, match) => FakeLibreChatResponse.text(
+            '<html>404 Not Found</html>',
+            statusCode: 404,
+          ),
+        );
+      }
+      for (final ask in [
+        () => streams.subscribe('c1').toList(),
+        () => streams.status('c1'),
+      ]) {
+        // No status: asking again can still help.
+        await check(ask()).throws<LibreChatApiException>(
+          (it) => it.has((e) => e.statusCode, 'statusCode').isNull(),
+        );
+      }
+    });
+
     test('a refusal whose body stalls is still told', () async {
       final body = StreamController<Uint8List>();
       addTearDown(body.close);

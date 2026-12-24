@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_store
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/connectivity_port.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
@@ -26,12 +27,22 @@ final class _Lifecycle implements AppLifecyclePort {
   void go(AppLifecyclePhase phase) => _changes.add(current = phase);
 }
 
+final class _Network implements ConnectivityPort {
+  final _changes = StreamController<bool>.broadcast(sync: true);
+  @override
+  Future<bool> hasNetworkInterface() async => true;
+  @override
+  Stream<bool> get onChanged => _changes.stream;
+  void change({bool online = true}) => _changes.add(online);
+}
+
 /// A reply whose stream says nothing: a long thought, or a dead connection.
 void main() {
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   late FakeLibreChatServer fake;
   late LibreChatHttpClient client;
   late _Lifecycle lifecycle;
+  late _Network network;
   late List<StreamController<Uint8List>> streams;
   late List<LibreChatTurnUpdate> updates;
   late int asked;
@@ -56,6 +67,7 @@ void main() {
       ),
     );
     lifecycle = _Lifecycle();
+    network = _Network();
     streams = [];
     updates = [];
     asked = 0;
@@ -106,6 +118,7 @@ void main() {
       LibreChatStreamClient(client),
       cancelToken: cancel,
       lifecycle: lifecycle,
+      network: network,
       sleep: sleep,
     ).follow('c1', generationCreatedAt: 7).listen(updates.add);
     async.elapse(Duration.zero);
@@ -230,6 +243,7 @@ void main() {
         LibreChatStreamClient(client),
         cancelToken: cancel,
         lifecycle: lifecycle,
+      network: network,
       ).follow('c1', generationCreatedAt: 7, status: status).listen((update) {
         updates.add(update);
         cancel.cancel();
@@ -339,6 +353,76 @@ void main() {
       async.elapse(Duration.zero);
       check(asked).equals(1);
       check(updates.last).isA<LibreChatTurnFinished>();
+    });
+  });
+
+  test('another network asks at once, though the last answer is recent', () {
+    following((async) {
+      async.elapse(minute + const Duration(seconds: 10));
+      check(asked).equals(1);
+      network.change(online: false);
+      async.elapse(Duration.zero);
+      check(asked).equals(1);
+
+      status = {'active': false};
+      network.change();
+      async.elapse(Duration.zero);
+      check(asked).equals(2);
+      check(updates.last).isA<LibreChatTurnFinished>();
+    });
+  });
+
+  test('another network while words come asks once they stop', () {
+    following((async) {
+      network.change();
+      for (var i = 0; i < 10; i++) {
+        send({'event': 'on_run_step', 'data': {'id': 's1', 'index': 0}});
+        async.elapse(const Duration(seconds: 2));
+      }
+      check(asked).equals(0);
+      async.elapse(const Duration(seconds: 10));
+      check(asked).equals(1);
+      // One that comes and goes asks no more than every few seconds.
+      for (var i = 0; i < 10; i++) {
+        network.change();
+        async.elapse(const Duration(seconds: 1));
+      }
+      check(asked).isLessOrEqual(4);
+      check(streams).length.equals(1);
+    });
+  });
+
+  test('another network in the background asks nothing', () {
+    following((async) {
+      lifecycle.go(AppLifecyclePhase.paused);
+      network.change();
+      async.elapse(minute * 2);
+      check(asked).equals(0);
+    });
+  });
+
+  test('a proxy that says 404 for the lost reply does not end it', () {
+    following((async) {
+      fake
+        ..on(
+          'GET',
+          '/api/agents/chat/stream/c1',
+          (_, _) => throw const SocketException('Connection reset'),
+        )
+        ..on(
+          'GET',
+          '/api/agents/chat/status/c1',
+          (_, _) => FakeLibreChatResponse.text(
+            '<html>404 Not Found</html>',
+            statusCode: 404,
+          ),
+        );
+      unawaited(streams.last.close());
+      async.elapse(minute * 5);
+      check(updates.last)
+          .isA<LibreChatTurnReach>()
+          .has((it) => it.reached, 'reached')
+          .isFalse();
     });
   });
 

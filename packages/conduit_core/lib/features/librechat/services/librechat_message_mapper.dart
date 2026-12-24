@@ -191,10 +191,12 @@ abstract final class LibreChatMessageMapper {
           final call = part['tool_call'];
           if (call is Map) {
             final map = Map<String, dynamic>.from(call);
-            // An open question has its own card; answered, it is a step.
+            // An open question has its own card; answered, it is a step, also
+            // when the note that it is done came without the answer.
             if (inProgress &&
                 map['name'] == questionToolName &&
-                map['output'] == null) {
+                map['output'] == null &&
+                map['progress'] != 1) {
               continue;
             }
             // Providers number calls per agent (`call_0`), so two agents in
