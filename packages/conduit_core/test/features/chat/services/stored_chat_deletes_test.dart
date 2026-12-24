@@ -417,6 +417,30 @@ void main() {
     });
   }
 
+  test('a delete that goes past a change held up behind a parked one is work '
+      'that waits to be sent', () async {
+    for (final (kind, status) in [
+      (OutboxKind.updateChat, OutboxStatus.failed),
+      (OutboxKind.updateChat, OutboxStatus.pending),
+      (OutboxKind.deleteMessages, OutboxStatus.pending),
+    ]) {
+      check(await db.outboxDao.watchWaitingToBeSent().first).isFalse();
+      await db.into(db.outboxOps).insert(
+            OutboxOpsCompanion.insert(
+              kind: kind.name,
+              chatId: const Value('c1'),
+              status: Value(status),
+            ),
+          );
+    }
+    check(await db.outboxDao.watchWaitingToBeSent().first).isTrue();
+    final claimed = await db.outboxDao.claimNextRunnable(
+      nowEpochSeconds: 7000,
+      busyChatIds: const {},
+    );
+    check(claimed?.kind).equals('deleteMessages');
+  });
+
   // An administrator may delete there, and the server says who may.
   test('a message in another account\'s chat is not taken from the device '
       'before the server deletes it', () async {

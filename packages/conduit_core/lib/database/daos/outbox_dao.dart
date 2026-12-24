@@ -347,8 +347,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// `status='pending'`, due (`nextAttemptAt IS NULL OR <= now`), its queue
   /// domain is not [busyChatIds], AND it is the per-domain head (no smaller-seq
   /// op for the same domain+id is still live — strict FIFO for chat, folder, and
-  /// note domains). On hit, flips the row to `inFlight` and returns it; null
-  /// when nothing is runnable.
+  /// note domains, but for the [kindsWaitingLetPast]). On hit, flips the row to
+  /// `inFlight` and returns it; null when nothing is runnable.
   ///
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
@@ -784,11 +784,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
         .watch()
         .asyncMap((live) async {
-          // Only the first live op of a queue can head it.
+          // Only the first live op of a queue can head it, or one let past it.
           final queues = <(String, String?)>{};
           for (final op in live) {
             final queue = (_domainKindNamesForName(op.kind).first, op.chatId);
-            if (!queues.add(queue)) continue;
+            final first = queues.add(queue);
+            if (!first && kindsWaitingLetPast(op.kind).isEmpty) continue;
             if (await _isChatHead(op)) return true;
           }
           return false;
