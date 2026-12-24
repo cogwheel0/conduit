@@ -312,6 +312,7 @@ void main() {
         content: 'Previous answer',
         timestamp: now,
         model: model.id,
+        metadata: const {'transport': kDirectTransport},
       );
       final conversation = Conversation(
         // A temporary chat, stored nowhere.
@@ -490,6 +491,7 @@ void main() {
         timestamp: now,
         model: model.id,
         metadata: const {
+          'transport': kDirectTransport,
           kDirectMcpApprovalMetadataKey: {'id': 'stale-approval'},
         },
       );
@@ -568,6 +570,7 @@ void main() {
         content: 'Previous image description',
         timestamp: now,
         model: model.id,
+        metadata: const {'transport': kDirectTransport},
       );
       final conversation = Conversation(
         id: 'local:direct-image-regeneration',
@@ -627,6 +630,7 @@ void main() {
         content: 'Previous answer',
         timestamp: now,
         model: model.id,
+        metadata: const {'transport': kDirectTransport},
       );
       final conversation = Conversation(
         id: 'local:direct-stop-reasoning',
@@ -680,6 +684,7 @@ void main() {
         content: 'Previous answer',
         timestamp: now,
         model: model.id,
+        metadata: const {'transport': kDirectTransport},
       );
       final owner = Conversation(
         id: 'local:direct-owner-a',
@@ -742,6 +747,7 @@ void main() {
         content: 'Previous answer',
         timestamp: now,
         model: model.id,
+        metadata: const {'transport': kDirectTransport},
       );
       final conversation = Conversation(
         id: 'local:direct-generation-race',
