@@ -936,11 +936,11 @@ final class CallAudioLink implements RealtimePcmAudioPort {
 /// GPT-Live engine signals through it; the gateway answers the offer.
 ///
 /// Over `WS /calls/{handle}`, text frames of JSON: from the daemon `offer`
-/// (`dataChannel`), `answer` (`sdp`), `send` (`text`), `mic` (`enabled`)
-/// and `stop`; from the window `ready`, `offer` (`sdp`), `answered`,
-/// `message` (`text`), `state` (`connecting`, `connected`, `failed`,
-/// `closed`), `levels` (`input`, `output`, 0 to 1) and `failure`
-/// (`reason`: `microphone` or another; `message` for the log).
+/// (`dataChannel`), `answer` (`sdp`), `send` (`text`), `mic` (`enabled`),
+/// `release` (the microphone) and `stop`; from the window `ready`, `offer`
+/// (`sdp`), `answered`, `message` (`text`), `state` (`connecting`,
+/// `connected`, `failed`, `closed`), `levels` (`input`, `output`, 0 to 1) and
+/// `failure` (`reason`: `microphone` or another; `message` for the log).
 final class CallPeerLink implements RealtimeWebRtcMediaPort {
   CallPeerLink._(this._service, this.handle);
 
