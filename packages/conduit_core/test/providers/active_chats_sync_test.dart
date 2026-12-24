@@ -21,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -326,6 +327,20 @@ class _FakeConversations extends Conversations {
 
   @override
   Future<List<Conversation>> build() async => _items;
+}
+
+/// A list built again whenever one of what it follows changes.
+class _FollowingConversations extends _FakeConversations {
+  _FollowingConversations(this._follows, this._rows) : super(const []);
+  final List<ProviderListenable<Object?>> _follows;
+  final List<Conversation> Function() _rows;
+
+  @override
+  Future<List<Conversation>> build() async {
+    _follows.forEach(ref.watch);
+    await Future<void>.delayed(Duration.zero);
+    return _rows();
+  }
 }
 
 Conversation _conv(String id) => Conversation(
@@ -1019,6 +1034,68 @@ void main() {
       check(container.read(pendingApprovalChatIdsProvider.notifier).unanswered)
           .isEmpty();
     });
+
+    for (final due in ['nothing', 'the socket', 'the list']) {
+      test('a new session reaches the socket and the list in one refresh, '
+          '$due being due for a new value already', () async {
+        final session = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final other = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final sockets = [for (var i = 0; i < 4; i++) _MockSocketService()];
+        final apis = [for (var i = 0; i < 4; i++) _FakeApiService()];
+        for (final socket in sockets) {
+          addTearDown(socket.disposeController);
+        }
+        // As the app's: the socket and the list follow the session's epoch
+        // through what stands between them.
+        final manager = Provider<_MockSocketService>((ref) {
+          ref.watch(openWebUiAuthSessionEpochProvider);
+          return sockets[ref.read(session) ?? 0];
+        });
+        final repository = Provider<Object>((ref) {
+          ref.watch(openWebUiAuthSessionEpochProvider);
+          return Object();
+        });
+        late final ProviderContainer container;
+        container = ProviderContainer(
+          overrides: [
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+              ref.watch(session);
+              return Object();
+            }),
+            apiServiceProvider.overrideWith(
+              (ref) => apis[ref.watch(session) ?? 0],
+            ),
+            socketServiceProvider.overrideWith((ref) {
+              if (due == 'the socket') ref.watch(other);
+              return ref.watch(manager);
+            }),
+            conversationsProvider.overrideWith(
+              () => _FollowingConversations([
+                repository,
+                if (due == 'the list') other,
+              ], () => [_conv('c${container.read(session) ?? 0}')]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(activeChatsSyncProvider, (_, _) {});
+        await pumpEventQueue();
+        check(sockets[0].registrations).length.equals(1);
+
+        // Built again, what follows the epoch hears of it after the sync.
+        for (var next = 1; next < 4; next++) {
+          container.read(other.notifier).set(next);
+          container.read(session.notifier).set(next);
+          await pumpEventQueue();
+          check(sockets[next - 1].registrations).isEmpty();
+          check(sockets[next].registrations).length.equals(1);
+          // The new list's chats alone: the old one's say nothing of them.
+          check(apis[next].checkedIds).isNotEmpty();
+          check(apis[next].checkedIds.expand((ids) => ids).toSet())
+              .deepEquals({'c$next'});
+        }
+      });
+    }
 
     test('the server is not asked about Direct and LibreChat chats', () async {
       final socket = _MockSocketService();
