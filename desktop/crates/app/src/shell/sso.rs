@@ -1131,12 +1131,13 @@ mod macos {
                 let answer = match answered {
                     Ok(answer) => answer,
                     Err(outcome) => {
+                        // First: refused, its page still has the old rule.
+                        close(handle, cx);
                         let cancel =
                             rpc.call::<methods::HermesDashboardCancel>(&HermesDashboardCancel {
                                 attempt: attempt.clone(),
                             });
                         let _ = cancel.await;
-                        close(handle, cx);
                         return match call.await {
                             Ok(result) if result.signed_in => {
                                 DashboardOutcome::SignedIn(result.connections)
