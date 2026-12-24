@@ -75,6 +75,38 @@ class _SlowStore extends ComposerDraftStore {
   }
 }
 
+/// Everything waits for [gate], in the order it was asked for.
+class _HeldStore extends ComposerDraftStore {
+  _HeldStore(super.database);
+  final gate = Completer<void>();
+
+  @override
+  Future<String?> read(String scope, String chatId) async {
+    await gate.future;
+    return super.read(scope, chatId);
+  }
+
+  @override
+  Future<void> saveOver(
+    String scope,
+    String chatId,
+    String Function(String row) content,
+  ) async {
+    await gate.future;
+    await super.saveOver(scope, chatId, content);
+  }
+
+  @override
+  Future<void> clearIfUnchanged(
+    String scope,
+    String chatId,
+    String content,
+  ) async {
+    await gate.future;
+    await super.clearIfUnchanged(scope, chatId, content);
+  }
+}
+
 /// Where a stored chat's composer draft lives: the database that holds the
 /// chat, which the draft's save checks.
 void main() {
@@ -316,6 +348,13 @@ void main() {
       temporary: false,
     );
     ComposerDraftContext newChat() => at('new:', '');
+    ComposerDraftContext temporary() => (
+      owner: newChat().owner,
+      scope: 'new:',
+      chatId: '',
+      store: null,
+      temporary: true,
+    );
 
     /// The box as the app has it after a restart: nothing but the rows.
     Future<void> restart() async {
@@ -579,6 +618,136 @@ void main() {
       expect(input.text, 'Hermes draft');
     });
 
+    ComposerDraftContext on(
+      ComposerDraftStore store, {
+      String backend = 'account',
+    }) => (
+      owner: (backend: backend, account: 'a', principal: 'p', session: null),
+      scope: 'new:',
+      chatId: '',
+      store: store,
+      temporary: false,
+    );
+
+    test('typed before the first read, does not take that draft into another '
+        'database', () async {
+      final there = ComposerDraftStore(local);
+      await drafts.save('new:', '', snapshot('My draft'));
+      await there.save('new:', '', snapshot('Other draft'));
+      final held = _HeldStore(server);
+      final bound = binding.bind(on(held));
+      await pumpEventQueue();
+      input.replacePlainText('Typed');
+      await pumpEventQueue();
+      await binding.bind(on(there));
+      held.gate.complete();
+      await bound;
+      await held.flush();
+      await pumpEventQueue();
+      expect(input.text, 'Typed');
+      await empty();
+      expect(input.text, 'Other draft');
+      await binding.flush();
+      expect(await there.read('new:', ''), snapshot('Other draft'));
+      expect(await drafts.read('new:', ''), contains('My draft'));
+    });
+
+    test('is sent before the first read, and does not come back', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      final held = _HeldStore(server);
+      final bound = binding.bind(on(held));
+      await pumpEventQueue();
+      input.replacePlainText('Sent');
+      await pumpEventQueue();
+      final sent = input.snapshotDraft();
+      await binding.bind(at('chat', 'other'));
+      final marked = binding.markSent(on(held), sent);
+      held.gate.complete();
+      await marked;
+      await bound;
+      await pumpEventQueue();
+      await binding.bind(on(held));
+      expect(input.text, 'My draft');
+      await binding.flush();
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
+
+    test('says the same as the draft it is brought to, and both stay', () async {
+      await drafts.save('new:', '', snapshot('The same'));
+      await binding.bind(temporary());
+      input.replacePlainText('The same');
+      await pumpEventQueue();
+      await binding.bind(newChat());
+      await binding.flush();
+      final sent = input.snapshotDraft();
+      await binding.bind(at('chat', 'made'), preserveInput: true);
+      await binding.markSent(newChat(), sent);
+      await empty();
+      await binding.bind(newChat());
+      expect(input.text, 'The same');
+      expect(await drafts.read('new:', ''), snapshot('The same'));
+    });
+
+    test('moves to a chat where it was put in before, and is there once',
+        () async {
+      final there = ComposerDraftStore(local);
+      await there.save('new:', '', snapshot('Hermes draft'));
+      final hermes = on(there, backend: 'hermes');
+      await binding.bind(hermes);
+      await binding.applyPrefill(hermes, 'Shared', follows: (_) => true);
+      await binding.bind(at('chat', 'other'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared', follows: (_) => true);
+      await binding.bind(hermes);
+      await binding.flush();
+      expect(input.text, 'Shared');
+      final sent = input.snapshotDraft();
+      await binding.bind((
+        owner: hermes.owner,
+        scope: 'chat',
+        chatId: 'made',
+        store: there,
+        temporary: false,
+      ), preserveInput: true);
+      await binding.markSent(hermes, sent);
+      await empty();
+      await binding.bind(hermes);
+      expect(input.text, 'Hermes draft');
+      expect(await there.read('new:', ''), snapshot('Hermes draft'));
+    });
+
+    test('put in while a message is sent does not bring that message back',
+        () async {
+      final open = at('chat', 'made');
+      await binding.bind(open);
+      input.replacePlainText('Sent');
+      await pumpEventQueue();
+      final sent = input.snapshotDraft();
+      await binding.applyPrefill(open, 'Shared');
+      await binding.markSent(open, sent);
+      expect(input.text, 'Shared');
+      await empty();
+      expect(input.text, isEmpty);
+      expect(await drafts.read('chat', 'made'), isNull);
+    });
+
+    test('is edited and covered by another: the drafts are joined', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      input.replacePlainText('Shared, and more');
+      await pumpEventQueue();
+      await binding.applyPrefill(newChat(), 'Second');
+      expect(input.text, 'Second');
+      await binding.applyPrefill(newChat(), 'Third');
+      await restart();
+      expect(input.text, 'Third');
+      await empty();
+      expect(input.text, 'My draft\nShared, and more');
+      await empty();
+      expect(input.text, isEmpty);
+    });
+
     for (final away in [false, true]) {
       test('is posted${away ? ' while another chat shows' : ''}, and the draft '
           'is back', () async {
@@ -595,14 +764,6 @@ void main() {
         expect(await drafts.read('new:', ''), snapshot('My draft'));
       });
     }
-
-    ComposerDraftContext temporary() => (
-      owner: newChat().owner,
-      scope: 'new:',
-      chatId: '',
-      store: null,
-      temporary: true,
-    );
 
     test('goes along when the chat turns temporary, and the draft under it is '
         'never seen there', () async {

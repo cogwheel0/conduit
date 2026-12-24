@@ -33,12 +33,30 @@ String coverDraft(String shown, String? covered) {
   );
 }
 
-/// [stored] with the draft [row] under everything it covers already.
-String coverRow(String stored, String row) {
-  if (row.isEmpty) return stored;
-  final (:shown, :covered) = uncoverDraft(stored);
-  if (covered == null && shown == uncoverDraft(row).shown) return row;
-  return coverDraft(shown, covered == null ? row : coverRow(covered, row));
+/// One draft of both, [below] on a new line under [above]; one that can't be
+/// read is left out.
+String? joinDrafts(String? above, String? below) {
+  Map<String, dynamic>? read(String? stored) =>
+      switch (_draftMap(stored ?? '')) {
+        {'v': 1, 'text': final String text} && final draft
+            when text.isNotEmpty =>
+          draft,
+        _ => null,
+      };
+  final (first, second) = (read(above), read(below));
+  if (first == null) return second == null ? null : below;
+  if (second == null) return above;
+  final shift = '${first['text']}'.length + 1;
+  return jsonEncode({
+    ...first,
+    'text': '${first['text']}\n${second['text']}',
+    'mentions': [
+      ...?first['mentions'] as List?,
+      for (final mention in second['mentions'] as List? ?? const [])
+        if (mention case {'start': final int start, 'end': final int end})
+          {...mention, 'start': start + shift, 'end': end + shift},
+    ],
+  });
 }
 
 Map<String, dynamic>? _draftMap(String stored) {
