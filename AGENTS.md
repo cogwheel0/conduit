@@ -213,6 +213,8 @@ and say which entries applied:
   the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
+- Give one `dart test` at most 20 files, and check that a list you build is not
+  empty: without a file it runs the whole suite and can fill the disk.
 - When a test fails and you did not expect it, run `dart
   tool/known_failures.dart <results.json | test>` before debugging: it says
   whether main fails it too, and how often.

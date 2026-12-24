@@ -1,23 +1,56 @@
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Makes a channel as New Channel does in Conduit: a group channel, which
 /// has members (its maker first), with [name], [description] and whether
-/// it is [isPrivate]. Returns the channel the server stored; the caller
-/// lists it.
+/// it is [isPrivate], and lists it.
+///
+/// It is made for the account of [session], the
+/// [openWebUiAuthSessionEpochProvider] of when it was asked for, and waits
+/// for that one's client while the connection is made again
+/// ([sendInOpenWebUiSession]). Throws [OpenWebUiAccountChangedException] when
+/// the account changed meanwhile, also when the server refused the channel:
+/// the next one does not list it, and hears of no failure.
 Future<Channel> createGroupChannel(
-  ApiService api, {
+  ProviderContainer container, {
+  required Object session,
   required String name,
   String? description,
   bool isPrivate = false,
 }) async {
-  final json = await api.createChannel(
-    name: name,
-    type: 'group',
-    description: description,
-    isPrivate: isPrivate,
-  );
-  return Channel.fromJson(json);
+  void requireSession() {
+    if (!identical(
+      session,
+      container.read(openWebUiAuthSessionEpochProvider),
+    )) {
+      throw const OpenWebUiAccountChangedException();
+    }
+  }
+
+  final Map<String, dynamic> json;
+  try {
+    json = await sendInOpenWebUiSession(
+      container,
+      session,
+      (api) => api.createChannel(
+        name: name,
+        type: 'group',
+        description: description,
+        isPrivate: isPrivate,
+      ),
+    );
+  } catch (_) {
+    requireSession();
+    rethrow;
+  }
+  requireSession();
+  final channel = Channel.fromJson(json);
+  container.read(channelsListProvider.notifier).addChannel(channel);
+  return channel;
 }
 
 /// A manager may see Edit in the list. The owner/admin flag in the channel
