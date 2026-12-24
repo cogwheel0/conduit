@@ -3,8 +3,10 @@
 
 use super::*;
 
-/// How often one question is asked before the next read of the chat asks.
+/// How often one question is asked in quick succession, and how long after
+/// each later one until it is answered.
 const TRIES: u8 = 3;
+pub(super) const LATER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// One turn of an answer: its id, and the store's read as it started. Each
 /// end reads the chat again, so the next turn under that id has a later one.
@@ -29,7 +31,8 @@ impl ChatStore {
     /// Asks for the chat's queue as the daemon has it now. The last answer
     /// stands until this one comes. A read that fails leaves nothing known
     /// of whose reply runs, so that reply keeps its Stop, unless the daemon
-    /// told of the queue meanwhile.
+    /// told of the queue meanwhile. An answer that crossed with such word may
+    /// be the older of the two, so it is not taken: the question goes again.
     pub fn refresh_queue(&mut self, cx: &mut Context<Self>) {
         if self.temporary {
             return;
@@ -45,19 +48,22 @@ impl ChatStore {
             .collect();
         let told = self.queue_told;
         self._queue = Some(cx.spawn(async move |this, cx| {
-            for _ in 0..TRIES {
+            let mut tries = 0;
+            loop {
                 let call = this.update(cx, |s, _| {
                     let id = s.chat_id.clone();
-                    s.rpc.call::<methods::QueueGet>(&ChatRef { id })
+                    let call = s.rpc.call::<methods::QueueGet>(&ChatRef { id });
+                    (s.queue_told, call)
                 });
-                let Ok(call) = call else { return };
+                let Ok((asked_at, call)) = call else { return };
                 let answer = call.await;
-                let known = answer.is_ok();
-                let _ = this.update(cx, |s, cx| match answer {
+                let known = this.update(cx, |s, cx| match answer {
+                    Ok(_) if s.queue_told != asked_at => false,
                     Ok(queue) => {
                         s.queue_about = Some(about.clone());
                         s.set_queue(queue, cx);
                         s.end_missed(&running, cx);
+                        true
                     }
                     Err(_) => {
                         s.queue_about = None;
@@ -65,12 +71,15 @@ impl ChatStore {
                             (s.queue.answering, s.queue.stop) = (false, false);
                         }
                         cx.notify();
+                        false
                     }
                 });
-                if known {
+                if known.unwrap_or(true) {
                     return;
                 }
-                cx.background_executor().timer(BEHIND_RETRY).await;
+                tries = TRIES.min(tries + 1);
+                let wait = if tries < TRIES { BEHIND_RETRY } else { LATER };
+                cx.background_executor().timer(wait).await;
             }
         }));
     }
@@ -111,6 +120,47 @@ impl ChatStore {
         if ended {
             self.fetch(cx);
             self.rebuild(cx);
+        }
+    }
+
+    /// Tells of each answer waited for whose end was missed, once the stored
+    /// copy has it and nothing stands over it here: finished with its stored
+    /// text, or failed. One whose end was heard is waited for no more.
+    pub(super) fn tell_missed_ends(&mut self, cx: &mut Context<Self>) {
+        if self.expected.is_empty() {
+            return;
+        }
+        let missed = |id: &String| {
+            self.expected.contains(id)
+                && self.live.as_ref().is_none_or(|l| l.message_id != *id)
+                && !(self.companions.iter()).any(|c| c.message_id == *id && c.streaming())
+        };
+        let mut over = vec![];
+        for m in self.messages() {
+            if !m.streaming && m.queued.is_none() && missed(&m.id) {
+                over.push((&m.id, &m.content, m.error_code.is_some(), &m.blocks));
+            }
+            for v in m.versions.iter().filter(|v| !v.streaming && missed(&v.id)) {
+                over.push((&v.id, &v.content, v.error_code.is_some(), &v.blocks));
+            }
+        }
+        let over: Vec<_> = (over.into_iter())
+            .filter(|(_, text, failed, _)| *failed || !text.trim().is_empty())
+            .map(|(id, text, failed, blocks)| {
+                let shown = blocks.iter().find(|b| b.kind == MessageBlockKind::Error);
+                let error = failed.then(|| {
+                    (shown.cloned()).unwrap_or_else(|| empty_block(MessageBlockKind::Error))
+                });
+                (id.clone(), text.clone(), error)
+            })
+            .collect();
+        for (id, text, error) in over {
+            if error.is_some() {
+                self.expected.remove(&id);
+                self.tell_failed(&id, error, cx);
+            } else {
+                self.tell_finished(&id, text, cx);
+            }
         }
     }
 }

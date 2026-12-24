@@ -263,3 +263,129 @@ fn an_answer_heard_to_its_end_shows_one_steady_stop(cx: &mut TestAppContext) {
     assert_eq!(steps, [true, false]);
     assert!(daemon.calls::<methods::QueueGet>().len() - asked <= 2);
 }
+
+/// A message queued just as the window asks: the answer from before it, which
+/// comes after the news, does not hide it.
+#[gpui_kit::test]
+fn an_older_answer_does_not_hide_a_message_queued_meanwhile(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    let held = daemon.hold::<methods::QueueGet>();
+    gap(&store, cx);
+    let queued = QueueState {
+        drafts: vec![serde_json::from_value(json!({"id": "d1", "text": "And the tide?"})).unwrap()],
+        ..facts(true, true)
+    };
+    daemon.returns::<methods::QueueGet>(queued.clone());
+    hears(&store, Event::QueueChanged(queued), cx);
+    held.release();
+    cx.run_until_parked();
+    let shown = |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.queue.drafts.len());
+    assert_eq!(shown(cx), 1);
+    let asked = daemon.calls::<methods::QueueGet>().len();
+    cx.executor().advance_clock(BEHIND_RETRY);
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::QueueGet>().len(), asked + 1);
+    assert_eq!(shown(cx), 1);
+}
+
+/// However often the question fails, it is asked until it is answered, and
+/// then no more.
+#[gpui_kit::test]
+fn a_question_that_keeps_failing_is_asked_again_later(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    for _ in 0..5 {
+        daemon
+            .once::<methods::QueueGet>(Err(conduit_daemon::protocol::error("rpc.timeout", "busy")));
+    }
+    // The chat's own read fails too: nothing else asks.
+    daemon.on::<methods::ChatsGet>(|_| Err(conduit_daemon::protocol::error("rpc.timeout", "busy")));
+    gap(&store, cx);
+    for _ in 0..2 {
+        cx.executor().advance_clock(BEHIND_RETRY);
+        cx.run_until_parked();
+    }
+    assert!(store.read_with(cx, |s, _| offers_stop(s)));
+    now(&daemon, answered("Done.", false), facts(false, false));
+    for _ in 0..3 {
+        cx.executor().advance_clock(super::super::queue_read::LATER);
+        cx.run_until_parked();
+    }
+    assert!(!store.read_with(cx, |s, _| s.is_streaming()));
+    let asked = daemon.calls::<methods::QueueGet>().len();
+    cx.executor().advance_clock(super::super::queue_read::LATER);
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::QueueGet>().len(), asked);
+}
+
+/// The question goes with the chat: closed, nothing asks any more.
+#[gpui_kit::test]
+fn a_closed_chat_is_not_asked_about(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::QueueGet>(|_| Err(conduit_daemon::protocol::error("rpc.timeout", "busy")));
+    daemon.returns::<methods::ChatsGet>(chat("c1", answered("Done.", false)));
+    let (store, _) = open(&daemon, "c1", cx);
+    let later = |cx: &mut TestAppContext| {
+        cx.executor().advance_clock(super::super::queue_read::LATER);
+        cx.run_until_parked();
+        daemon.calls::<methods::QueueGet>().len()
+    };
+    let (first, second) = (later(cx), later(cx));
+    assert!(second > first, "still asking");
+    cx.update(|_| drop(store));
+    assert_eq!(later(cx), second);
+}
+
+/// An answer whose end was missed is told as if it had been heard, with its
+/// stored words, or its failure: once, in every column.
+#[gpui_kit::test]
+fn an_end_learned_by_asking_is_told_once(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    now(&daemon, answered("", true), facts(true, true));
+    let (store, _) = open(&daemon, "c1", cx);
+    let failures = told_failures(&store, cx);
+    let finished: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+    let heard = finished.clone();
+    let _watch = cx.update(|cx| {
+        cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+            if let ChatStoreEvent::AnswerFinished { message_id, text } = e {
+                heard.borrow_mut().push((message_id.clone(), text.clone()));
+            }
+        })
+    });
+    store.update(cx, |s, _| s.awaiting = true);
+    hears(&store, turn_started("a1", &["b1", "d1"]), cx);
+    store.update(cx, |s, _| s.awaiting = false);
+    let compared = |streaming: bool| {
+        let mut messages = answered("High water at six", streaming);
+        let mut second = column_version("b1", 1, "n");
+        second.content = "At seven".into();
+        second.streaming = streaming;
+        let mut third = column_version("d1", 2, "o");
+        third.content = String::new();
+        third.error_code = Some("server.error".into());
+        let mut error = empty_block(MessageBlockKind::Error);
+        error.error = Some("Synthetic model failure".into());
+        third.blocks = vec![error];
+        messages[1].versions = vec![second, third];
+        messages
+    };
+    // Stored whole, yet still running here: its own end is on its way.
+    now(&daemon, compared(false), facts(true, true));
+    hears(&store, chat_changed(), cx);
+    assert!(finished.borrow().is_empty() && failures.borrow().is_empty());
+    now(&daemon, compared(false), facts(false, false));
+    gap(&store, cx);
+    gap(&store, cx);
+    // The ends come after all, late.
+    hears(&store, completed_turn("a1"), cx);
+    hears(&store, completed_turn("b1"), cx);
+    hears(&store, turn_failed("d1", "Synthetic model failure"), cx);
+    let told = |id: &str, text: &str| (id.to_string(), text.to_string());
+    assert_eq!(
+        *finished.borrow(),
+        [told("a1", "High water at six"), told("b1", "At seven")]
+    );
+    assert_eq!(*failures.borrow(), ["Synthetic model failure"]);
+}

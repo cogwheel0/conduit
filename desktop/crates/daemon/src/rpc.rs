@@ -754,14 +754,11 @@ impl Connection {
         self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
         self.gap_before_subscription = false;
-        for v in early {
-            if let Some(reply) = self.on_message(v, &mut inflight, &mut last_seq, &mut None)
-                && bounded(self.config.ping_timeout, sink.send(reply))
-                    .await
-                    .is_err()
-            {
-                return self.lost(inflight, "closed".into());
-            }
+        if let Err(error) = self
+            .take_early(&mut sink, &mut inflight, &mut last_seq, early)
+            .await
+        {
+            return self.lost(inflight, error);
         }
 
         // Everything that waited for a session goes now.
@@ -962,6 +959,29 @@ impl Connection {
         self.delayed = later;
         self.queue.extend(due.into_iter().map(|(_, call)| call));
         self.flush_queue(sink, inflight).await
+    }
+
+    /// Handles the frames that came before the handshake's reply, all of them
+    /// before anything is sent back: a socket that breaks then loses none.
+    async fn take_early<S>(
+        &mut self,
+        sink: &mut S,
+        inflight: &mut HashMap<u64, Inflight>,
+        last_seq: &mut i64,
+        early: Vec<Value>,
+    ) -> Result<(), String>
+    where
+        S: Sink<Message> + Unpin,
+        S::Error: std::fmt::Display,
+    {
+        let replies: Vec<_> = early
+            .into_iter()
+            .filter_map(|v| self.on_message(v, inflight, last_seq, &mut None))
+            .collect();
+        for reply in replies {
+            bounded(self.config.ping_timeout, sink.send(reply)).await?;
+        }
+        Ok(())
     }
 
     /// Handles one inbound frame; returns a frame to send back, if any.
@@ -1187,6 +1207,36 @@ mod tests {
         assert!(!caught_up(&json!(900)));
         assert!(!caught_up(&first["id"]));
         assert!(caught_up(&second["id"]));
+    }
+
+    /// The daemon's `shell.openUrl` among them is sent only once.
+    #[tokio::test]
+    async fn events_from_before_the_handshake_are_heard_though_the_socket_breaks() {
+        let (events, mut heard) = mpsc::unbounded_channel();
+        let mut conn = connection();
+        conn.events = events;
+        conn.subscription = Some(json!({"events": [], "scopes": []}));
+        let event = |seq: i64, name: &str| {
+            json!({"jsonrpc": "2.0", "method": "event", "params": {
+                "event": name, "seq": seq, "payload": {}
+            }})
+        };
+        // The first is missing, and subscribing again for it fails.
+        let early = vec![event(2, "auth.changed"), event(3, "shell.openUrl")];
+        let mut sink = FakeSink {
+            fail_flush_at: Some(0),
+            ..Default::default()
+        };
+        let (mut inflight, mut last_seq) = (HashMap::new(), 0);
+        let sent = conn.take_early(&mut sink, &mut inflight, &mut last_seq, early);
+        assert!(sent.await.is_err());
+        let seqs: Vec<i64> = std::iter::from_fn(|| heard.try_recv().ok())
+            .filter_map(|e| match e {
+                ClientEvent::Event(e) => Some(e.seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seqs, [2, 3]);
     }
 
     /// A connection whose endpoint and command senders stay open.

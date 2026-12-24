@@ -1612,6 +1612,7 @@ impl ChatStore {
                     if self.settle() {
                         self.fetch_again(cx);
                     }
+                    self.tell_missed_ends(cx);
                     self.follow_stored_reply(cx);
                 }
                 // A temporary chat is not stored until the daemon has it in
