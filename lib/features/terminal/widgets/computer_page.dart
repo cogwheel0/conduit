@@ -1342,6 +1342,8 @@ class _ComputerTitle extends StatelessWidget {
       ),
     );
     const focusShape = RoundedRectangleBorder(
+      // The icon and the chevron reach the edge.
+      side: BorderSide(strokeAlign: BorderSide.strokeAlignOutside),
       borderRadius: BorderRadius.all(Radius.circular(AppBorderRadius.sm)),
     );
     return Semantics(

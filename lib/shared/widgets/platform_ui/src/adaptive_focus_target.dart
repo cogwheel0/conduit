@@ -1,11 +1,11 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/color_tokens.dart' show withMinContrast;
 import 'platform_ui_capabilities.dart';
 
 /// A stop for the keyboard around a control drawn in Flutter, which Enter or
-/// Space activates. While the keyboard is in use it shows its focus as the
-/// platform's own buttons do: a tint on Android, a ring on iOS.
+/// Space activates. While the keyboard is in use a ring shows its focus.
 class AdaptiveFocusTarget extends StatefulWidget {
   const AdaptiveFocusTarget({
     super.key,
@@ -17,7 +17,8 @@ class AdaptiveFocusTarget extends StatefulWidget {
 
   final VoidCallback onActivate;
 
-  /// The outline of [child].
+  /// The outline of [child]. The ring lies inside it, unless its side is
+  /// aligned otherwise.
   final OutlinedBorder shape;
   final MouseCursor mouseCursor;
   final Widget child;
@@ -29,29 +30,29 @@ class AdaptiveFocusTarget extends StatefulWidget {
 class _AdaptiveFocusTargetState extends State<AdaptiveFocusTarget> {
   bool _showsFocus = false;
 
-  /// As Material's icon button draws it, and Cupertino's button.
-  ShapeDecoration _highlight() => PlatformUiCapabilities.isIOS
-      ? ShapeDecoration(
-          shape: widget.shape.copyWith(
-            side: BorderSide(
-              color:
-                  HSLColor.fromColor(
-                        CupertinoColors.activeBlue.withValues(
-                          alpha: kCupertinoFocusColorOpacity,
-                        ),
-                      )
-                      .withLightness(kCupertinoFocusColorBrightness)
-                      .withSaturation(kCupertinoFocusColorSaturation)
-                      .toColor(),
-              width: 3.5,
-            ),
-          ),
-        )
-      : ShapeDecoration(
-          shape: widget.shape,
-          color: Theme.of(context).colorScheme.onSurfaceVariant
-              .withValues(alpha: 0.1),
-        );
+  BorderSide _ring() {
+    // Cupertino's own button draws this one.
+    if (PlatformUiCapabilities.isIOS) {
+      return BorderSide(
+        color:
+            HSLColor.fromColor(
+                  CupertinoColors.activeBlue.withValues(
+                    alpha: kCupertinoFocusColorOpacity,
+                  ),
+                )
+                .withLightness(kCupertinoFocusColorBrightness)
+                .withSaturation(kCupertinoFocusColorSaturation)
+                .toColor(),
+        width: 3.5,
+      );
+    }
+    // Not Material's tint, which is too faint to find.
+    final colors = Theme.of(context).colorScheme;
+    return BorderSide(
+      color: withMinContrast(colors.primary, colors.surfaceContainerHighest, 3),
+      width: 2,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => FocusableActionDetector(
@@ -64,7 +65,15 @@ class _AdaptiveFocusTargetState extends State<AdaptiveFocusTarget> {
     },
     child: DecoratedBox(
       position: DecorationPosition.foreground,
-      decoration: _showsFocus ? _highlight() : const BoxDecoration(),
+      decoration: _showsFocus
+          ? ShapeDecoration(
+              shape: widget.shape.copyWith(
+                side: _ring().copyWith(
+                  strokeAlign: widget.shape.side.strokeAlign,
+                ),
+              ),
+            )
+          : const BoxDecoration(),
       child: widget.child,
     ),
   );
