@@ -3631,6 +3631,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "시스템 알림 설정",
   "proxyAuthSignInAgain": "프록시를 통해 다시 로그인",
+  "proxySignInEnded": "프록시 로그인이 만료되었습니다.",
   "readOnly": "읽기 전용",
   "readOnlySharedChat": "이 채팅은 나와 공유되었습니다. 소유자만 메시지를 보낼 수 있습니다.",
   "reasoningEffortDeep": "깊게",

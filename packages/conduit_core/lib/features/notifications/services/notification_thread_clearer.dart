@@ -117,15 +117,62 @@ void clearReadChatThreads(
   }, among: among);
 }
 
+/// Removes the pushes for replies in Open WebUI chats that were read after the
+/// push was built, on whatever device; for the account in use now, null
+/// without one. It is told when each chat was last read, by its id, as the
+/// server listed them. Both times are that server's, in whole seconds: a push
+/// from the same second may be the newer one, and stays, as does one without a
+/// time. So does a notification of the app's own, which has this device's
+/// time, and one that says a chat waits, which reading does not answer.
+void Function(Map<String, int> lastReadAts)? repliesReadElsewhereClearer(
+  Ref ref,
+) {
+  final accountId = ref.read(settledActiveAccountIdProvider);
+  if (accountId == null) return null;
+  final session = ref.read(openWebUiAuthSessionEpochProvider);
+  bool stillInUse() =>
+      ref.mounted &&
+      ref.read(settledActiveAccountIdProvider) == accountId &&
+      identical(ref.read(openWebUiAuthSessionEpochProvider), session);
+  Future<void> clear(Map<String, int> lastReadAts) async {
+    if (lastReadAts.isEmpty || !stillInUse()) return;
+    final port = _port(ref);
+    final readAt = {
+      for (final MapEntry(key: chatId, :value) in lastReadAts.entries)
+        notificationThreadOfOpenWebUiChat(accountId, chatId): value,
+    };
+    // The times last: one replaced by a newer alert meanwhile has that one's.
+    final shown = await port.delivered().timeout(_listWait);
+    final builtAt = await port.replyTimes().timeout(_listWait);
+    final ids = [
+      for (final (:id, :thread) in shown)
+        if ((builtAt[id], readAt[thread]) case (final built?, final read?)
+            when built > 0 && built < read)
+          id,
+    ];
+    if (ids.isNotEmpty && stillInUse()) await port.cancel(ids);
+  }
+
+  return (lastReadAts) => unawaited(
+    clear(lastReadAts).catchError((Object error) {
+      DebugLogger.warning(
+        'clear-read-elsewhere-failed',
+        scope: 'notifications/system',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }),
+  );
+}
+
 /// Removes the delivered notifications of what is read here: a chat, a
 /// Hermes session or a channel as it comes to show ([ShownChats],
 /// `shownHermesSessionsProvider`, `shownChannelsProvider`: on screen, the
 /// app in front, nothing over it). A selected channel that comes to show
 /// again is read too, as its page's load reads it. The user's own Mark as Read and Mark All
 /// as Read clear once they are stored ([clearReadChatThreads],
-/// [clearHermesSessionThread]). A read made on another device clears
-/// nothing: nothing says which deliveries it covered. The host keeps it
-/// alive from startup.
+/// [clearHermesSessionThread]). A read made on another device clears what
+/// [repliesReadElsewhereClearer] can tell it covered, and nothing of a channel
+/// or a Hermes session. The host keeps it alive from startup.
 final notificationThreadClearerProvider = Provider<void>((ref) {
   /// The ids [next] shows that [previous] did not.
   Set<String> cameToShow(

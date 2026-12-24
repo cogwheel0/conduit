@@ -879,13 +879,15 @@ class ConduitAdaptiveAppBarIconButton extends StatelessWidget {
                 null)) {
       return button;
     }
-    return Semantics(
-      label: label,
-      button: true,
-      enabled: onPressed != null,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: button,
+    // Merged: the button inside tells its focus; a disabled one may tell a tap.
+    return MergeSemantics(
+      child: Semantics(
+        label: label,
+        button: true,
+        enabled: onPressed != null,
+        excludeSemantics: onPressed == null,
+        child: button,
+      ),
     );
   }
 

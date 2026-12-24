@@ -3893,6 +3893,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Системные настройки уведомлений",
   "proxyAuthSignInAgain": "Войти через прокси ещё раз",
+  "proxySignInEnded": "Сеанс входа в прокси завершён.",
   "readOnly": "Только чтение",
   "readOnlySharedChat": "Этим чатом поделились с вами. Отправлять сообщения может только владелец.",
   "sharedBadge": "Общий",

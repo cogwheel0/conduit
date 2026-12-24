@@ -386,6 +386,52 @@ void main() {
     });
   }
 
+  for (final read in [true, false]) {
+    test('a merge into a chat with a change waiting, ${read ? '' : 'not '}read '
+        'before, keeps its messages of one second in order', () async {
+      // No order by id or by parent gives this one.
+      const chain = ['m', 'z', 'a', 'k'];
+      ChatRows rows(int updatedAt) => ChatBlobMapper.blobToRows(
+        chatId: 'c',
+        title: 'Herons',
+        createdAt: 1,
+        updatedAt: updatedAt,
+        blob: {
+          'title': 'Herons',
+          'history': {
+            'currentId': chain.last,
+            'messages': {
+              for (final (i, id) in chain.indexed)
+                id: {
+                  'id': id,
+                  'parentId': i == 0 ? null : chain[i - 1],
+                  'childrenIds': chain.skip(i + 1).take(1).toList(),
+                  'role': i.isEven ? 'user' : 'assistant',
+                  'content': 'Message $i',
+                  'timestamp': 1,
+                },
+            },
+          },
+        },
+      );
+      await db.chatsDao.upsertServerChat(rows: rows(1));
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'c',
+        title: const Value('Waders'),
+        enqueue: true,
+      );
+      if (!read) {
+        await db.customStatement('UPDATE chats SET server_updated_at = NULL');
+      }
+
+      await db.chatsDao.mergeServerChat(server: rows(2));
+
+      final stored = await db.messagesDao.getForChat('c');
+      expect([for (final row in stored) row.id], chain);
+      expect((await db.chatsDao.getChat('c'))!.title, 'Waders');
+    });
+  }
+
   test('only actual changes mark the envelope fields', () async {
     await seedServerChat('c1');
     await db.chatsDao.updateEnvelopeWithOutbox(

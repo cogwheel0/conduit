@@ -5684,6 +5684,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "システムの通知設定",
   "proxyAuthSignInAgain": "プロキシ経由で再度サインイン",
+  "proxySignInEnded": "プロキシへのサインインの有効期限が切れました。",
   "readOnly": "読み取り専用",
   "readOnlySharedChat": "このチャットはあなたに共有されました。メッセージを送信できるのは所有者のみです。",
   "reasoningEffortDeep": "深い",
