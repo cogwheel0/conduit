@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:dio/dio.dart';
@@ -70,6 +72,10 @@ class ChannelReadState<T> extends ConsumerWidget {
       return loading;
     }
     final l10n = AppLocalizations.of(context)!;
+    final refused =
+        online &&
+        refusesChannel(read.error) &&
+        ref.watch(isAuthenticatedProvider2);
     return failed(
       Padding(
         padding: const EdgeInsets.all(Spacing.xl),
@@ -81,19 +87,23 @@ class ChannelReadState<T> extends ConsumerWidget {
                 l10n,
                 read.error,
                 online: online,
-                otherwise: l10n.errorMessage,
+                otherwise: refused
+                    ? l10n.channelLinkUnavailable
+                    : l10n.errorMessage,
               ),
               textAlign: TextAlign.center,
               style: AppTypography.bodyMediumStyle.copyWith(
                 color: context.conduitTheme.textSecondary,
               ),
             ),
-            const SizedBox(height: Spacing.md),
-            ConduitButton(
-              text: l10n.retry,
-              isCompact: true,
-              onPressed: onRetry,
-            ),
+            if (!refused) ...[
+              const SizedBox(height: Spacing.md),
+              ConduitButton(
+                text: l10n.retry,
+                isCompact: true,
+                onPressed: onRetry,
+              ),
+            ],
           ],
         ),
       ),

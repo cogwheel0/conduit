@@ -19,6 +19,20 @@ final class ChannelLinkUnavailableException implements Exception {
   String toString() => 'The linked channel or message is not available';
 }
 
+/// Whether [error] is the server's own no to a read of a channel or a message
+/// in it: gone, or not open to this account.
+///
+/// 400: the message is another channel's. 401: no permission for channels,
+/// in the words of a token refused, so only the account's state tells a lost
+/// sign-in apart. A web page is a proxy's in front of the server, which was
+/// not asked.
+bool refusesChannel(Object? error) {
+  final response = error is DioException ? error.response : null;
+  return response != null &&
+      const {400, 401, 403, 404}.contains(response.statusCode) &&
+      !answeredWithWebPage(response.headers);
+}
+
 /// Every address saved for the server of account [accountId]: a link can name
 /// one the account is not using now, such as its public address at home.
 Future<List<String>> savedOpenWebUiAddresses(
@@ -107,13 +121,7 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   } on OpenWebUiAccountChangedException {
     rethrow;
   } on DioException catch (error) {
-    // 400: the message is another channel's. 401: no permission for channels.
-    // A web page is a proxy's in front of the server, which was not asked.
-    final response = error.response;
-    there =
-        response == null ||
-        !const {400, 401, 403, 404}.contains(response.statusCode) ||
-        answeredWithWebPage(response.headers);
+    there = !refusesChannel(error);
   } on Object {
     // No client, or an answer that is not Open WebUI's.
   }

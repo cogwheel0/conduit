@@ -6,6 +6,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -20,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 const _why = 'Unable to connect to server. Please check your connection.';
 
 final _online = NotifierProvider<_Online, bool>(_Online.new);
+final _signedIn = NotifierProvider<_Online, bool>(_Online.new);
 final _session = NotifierProvider<_Session, Object>(_Session.new);
 
 // Channels are not kept on the device. Without a connection their page says
@@ -39,6 +41,7 @@ void main() {
         socketServiceProvider.overrideWithValue(null),
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         currentUserProvider.overrideWith((ref) async => null),
+        isAuthenticatedProvider2.overrideWith((ref) => ref.watch(_signedIn)),
       ],
     );
   });
@@ -111,6 +114,38 @@ void main() {
     await settle(tester);
     expect(find.text('Low tide at six.'), findsNothing);
     expect(find.text(_why), findsOneWidget);
+  });
+
+  testWidgets('a channel the server refuses is not available, which Retry '
+      "can't help, unless a proxy or a lost sign-in refused it", (
+    tester,
+  ) async {
+    const gone = "This channel or message isn't available to you.";
+    for (final (status, page, signedIn, said) in [
+      (404, false, true, gone),
+      (403, false, true, gone),
+      (401, false, true, gone),
+      (401, true, true, null),
+      (401, false, false, null),
+      (500, false, true, null),
+    ]) {
+      server.refusal = (status: status, page: page);
+      container.read(_signedIn.notifier).set(signedIn);
+      container.invalidate(channelMessagesProvider);
+      await open(tester);
+      final reason = '$status, page: $page, signed in: $signedIn';
+      expect(
+        find.text(said ?? 'Something went wrong. Please try again.'),
+        findsOneWidget,
+        reason: reason,
+      );
+      expect(
+        find.text('Retry'),
+        said == null ? findsOneWidget : findsNothing,
+        reason: reason,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('a message sent without a connection stays in the box, and the '
@@ -190,6 +225,10 @@ final class _Server extends ApiService {
 
   bool down = false;
   bool threadDown = false;
+
+  /// The status it answers a read of the channel with, and whether that is a
+  /// web page.
+  ({int status, bool page})? refusal;
   int posts = 0;
 
   T _answer<T>(T answer, {bool refused = false}) => down || refused
@@ -214,7 +253,24 @@ final class _Server extends ApiService {
     String channelId, {
     int skip = 0,
     int limit = 50,
-  }) async => _answer([_message('root', 'Low tide at six.')]);
+  }) async {
+    if (refusal case (:final status, :final page)) {
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: RequestOptions(),
+        response: Response(
+          requestOptions: RequestOptions(),
+          statusCode: status,
+          headers: Headers.fromMap({
+            Headers.contentTypeHeader: [
+              page ? 'text/html' : Headers.jsonContentType,
+            ],
+          }),
+        ),
+      );
+    }
+    return _answer([_message('root', 'Low tide at six.')]);
+  }
 
   @override
   Future<Map<String, dynamic>?> getChannelMessage(
