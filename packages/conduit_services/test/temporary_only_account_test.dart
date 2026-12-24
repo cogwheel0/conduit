@@ -89,7 +89,7 @@ void main() {
     await app.read(userPermissionsProvider.future);
   }
 
-  /// Sends as the Mac's window does, and waits until the answer is over, once
+  /// Sends as the Mac's window does, and waits until the answer is kept, once
   /// [meanwhile] is done, which runs while it answers.
   Future<String> say(
     String text, {
@@ -111,6 +111,8 @@ void main() {
     hold?.complete();
     await over.future.timeout(const Duration(seconds: 8));
     untap();
+    // The transcript is kept after `turn.finished`.
+    await turns.settled(sent.chatId);
     return sent.chatId;
   }
 
