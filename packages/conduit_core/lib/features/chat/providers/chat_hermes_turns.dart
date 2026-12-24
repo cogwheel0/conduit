@@ -2262,6 +2262,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     onRunStarting?.call();
     await dispatchHermesTurn(
       source: _hermesSource(ref),
+      // The Desktop gateway's connects and opens the session; its prompt is
+      // sent under its stream.
+      startThrows: service is HermesDesktopTurnService
+          ? HermesTurnStart.notSent
+          : HermesTurnStart.sent,
       startTurn: (turnCancelToken) => switch (service) {
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),

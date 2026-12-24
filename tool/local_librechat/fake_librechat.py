@@ -619,6 +619,8 @@ class Job:
         self.emit({"created": True, "message": self.user_message, "streamId": self.cid})
         if "fail" in lower.split():
             time.sleep(0.2)
+            if self.aborted:
+                return self.finish(aborted=True)
             self.fail("The harbour model is resting. Try again later.")
             return
         index = 0

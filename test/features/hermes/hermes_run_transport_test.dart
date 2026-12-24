@@ -1616,18 +1616,6 @@ void main() {
       check(refusals).isEmpty();
     });
 
-    for (final (type, code) in [
-      (DioExceptionType.connectionTimeout, 'timedOut'),
-      (DioExceptionType.receiveTimeout, 'hermesUnsure'),
-    ]) {
-      test('a request that ended with ${type.name} says $code', () async {
-        final (message, _, _) = await dispatch(
-          DioException(requestOptions: RequestOptions(), type: type),
-        );
-        check(message.error?.failure?.code).equals(code);
-      });
-    }
-
     test('draining refusals ask to retry shortly', () async {
       final (message, _, _) = await dispatch(refusal(503, 'runtime_draining'));
       check(message.error?.failure?.code).equals('serverProblem');

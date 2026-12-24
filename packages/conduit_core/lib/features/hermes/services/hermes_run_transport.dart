@@ -173,6 +173,10 @@ HermesResponseRecoverer hermesResponseRecoverer(HermesApiService service) =>
 
 Future<bool> dispatchHermesTurn({
   required HermesTurnStarter startTurn,
+
+  /// How far the turn had come when [startTurn] throws: one that sends the
+  /// prompt itself, unless it says what became of that on its stream.
+  HermesTurnStart startThrows = HermesTurnStart.sent,
   required Iterable<String> sensitiveValues,
   AnswerSource source = const AnswerSource('Hermes'),
   HermesResponseRecoverer? recoverResponse,
@@ -253,6 +257,7 @@ Future<bool> dispatchHermesTurn({
       );
       _reportHermesStartFailure(
         error,
+        start: startThrows,
         source: source,
         sensitiveValues: sensitiveProviderValues,
         appendStatus: appendStatus,
@@ -688,6 +693,7 @@ Future<void> dispatchHermesRun({
     DebugLogger.error('create-run-failed', scope: 'hermes/transport');
     _reportHermesStartFailure(
       e,
+      start: HermesTurnStart.sent,
       source: _hermesSource(service),
       sensitiveValues: sensitiveProviderValues,
       appendStatus: appendStatus,
@@ -1043,6 +1049,7 @@ Future<void> dispatchHermesRun({
 /// an error: it runs once Hermes is back and must not be resent.
 void _reportHermesStartFailure(
   Object error, {
+  required HermesTurnStart start,
   required AnswerSource source,
   required Iterable<String> sensitiveValues,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -1091,13 +1098,7 @@ void _reportHermesStartFailure(
     return;
   }
   updateMessage(
-    (m) => _hermesFailure(
-      m,
-      error,
-      source,
-      sensitiveValues,
-      start: HermesTurnStart.sent,
-    ),
+    (m) => _hermesFailure(m, error, source, sensitiveValues, start: start),
   );
   final code = error is HermesApiException ? error.code : null;
   if (code == HermesApiErrorCode.permissionDenied ||

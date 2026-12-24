@@ -297,6 +297,8 @@ void main() {
     );
     final [unsafe] = shownAnswers([claimed], many);
     check(unsafe.error!.failure!.words).isNull();
+    // The answer can be another server's: no name rather than a wrong one.
+    check(unsafe.error!.failure!.name).equals(AnswerSource.genericKind);
     check(answerErrorText(unsafe.error!)).not((it) => it.contains('No entry'));
     check(answerErrorText(unsafe.error!)).not((it) => it.contains('Harmless'));
     // One without a reason has its text alone.

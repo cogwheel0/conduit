@@ -24,6 +24,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../support/on_fake_time.dart';
+
 final _now = DateTime.utc(2026, 11, 7, 12);
 
 /// A failed `message.complete` as Hermes v0.23 sends it, carrying the
@@ -765,21 +767,23 @@ void main() {
       return events.timeout(const Duration(seconds: 5));
     }
 
-    test('is unsure when the prompt got no answer and is not found', () async {
-      final gateway = _Gateway()..unanswered.add('prompt.submit');
-      final service = _service(gateway, requestTimeout: Duration.zero);
-      final response = await service.streamDesktopResponse(
-        HermesChatInput.text('Plan a synthetic picnic'),
-        sessionId: 'stored-1',
-        options: const HermesDesktopSessionOptions(),
-      );
-      final error = (await response.events.toList())
-          .whereType<HermesRunError>()
-          .single;
-      check(gateway.calls('prompt.submit')).isNotEmpty();
-      check(hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!)
-          .has((it) => it.known, 'known')
-          .equals(AnswerErrorCode.hermesUnsure);
+    test('is unsure when the prompt got no answer and is not found', () {
+      onFakeTime(() async {
+        final gateway = _Gateway()..unanswered.add('prompt.submit');
+        final service = _service(gateway);
+        final response = await service.streamDesktopResponse(
+          HermesChatInput.text('Plan a synthetic picnic'),
+          sessionId: 'stored-1',
+          options: const HermesDesktopSessionOptions(),
+        );
+        final error = (await response.events.toList())
+            .whereType<HermesRunError>()
+            .single;
+        check(gateway.calls('prompt.submit')).isNotEmpty();
+        check(hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!)
+            .has((it) => it.known, 'known')
+            .equals(AnswerErrorCode.hermesUnsure);
+      });
     });
 
     test('reports the descriptor and not its copy as the answer', () async {
@@ -965,10 +969,7 @@ final class _Rest implements HttpClientAdapter {
   );
 }
 
-HermesDesktopApiService _service(
-  _Gateway gateway, {
-  Duration requestTimeout = const Duration(minutes: 2),
-}) {
+HermesDesktopApiService _service(_Gateway gateway) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
@@ -982,7 +983,6 @@ HermesDesktopApiService _service(
     dio: Dio()..httpClientAdapter = _Rest(),
     rpc: HermesDesktopRpcClient(
       channelFactory: (_, _, {httpClient}) => gateway.channel,
-      requestTimeout: requestTimeout,
     ),
     gatewayStartRetryDelays: const [Duration.zero],
   );

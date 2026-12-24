@@ -135,6 +135,7 @@ void main() {
       required Future<({String text, String status})?> Function() look,
       bool sessionFails = false,
       bool accepted = true,
+      Object? startFails,
     }) async {
       var message = ChatMessage(
         id: 'm',
@@ -143,10 +144,12 @@ void main() {
         timestamp: DateTime(2026),
       );
       await dispatchHermesTurn(
-        startTurn: (_) async => HermesResponseStream(
-          events: Stream.value(const HermesResponseCreated('resp-1')),
-          promptAccepted: () => accepted,
-        ),
+        startTurn: (_) async => startFails != null
+            ? throw startFails
+            : HermesResponseStream(
+                events: Stream.value(const HermesResponseCreated('resp-1')),
+                promptAccepted: () => accepted,
+              ),
         sensitiveValues: const [],
         recoverResponse: (_, _, _, _) => look(),
         registry: HermesRunRegistry(),
@@ -162,6 +165,14 @@ void main() {
       );
       return message;
     }
+
+    test('or may have: its start got no answer', () async {
+      final message = await run(
+        look: () async => null,
+        startFails: _failed(DioExceptionType.receiveTimeout),
+      );
+      check(message.error!.turnMayHaveRun).isTrue();
+    });
 
     test('no failed look-up says otherwise, nor offers a retry', () async {
       for (final error in [

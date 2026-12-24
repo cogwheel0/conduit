@@ -168,7 +168,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final runtimeId = validateHermesOpaqueIdentifier(event.sessionId);
     final requestId = validateHermesOpaqueIdentifier(
       event.payload['request_id'] ?? event.payload['id'],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
     );
     if (runtimeId == null || requestId == null) return false;
     // A resume saves what the buffer holds: a closed request leaves it too.

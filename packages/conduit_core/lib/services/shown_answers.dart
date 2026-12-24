@@ -33,7 +33,8 @@ List<ChatMessage> shownAnswers(List<ChatMessage> messages, Object? api) {
     final words = answerServerWords(failure.words, sensitiveValues: secrets);
     // The name is this device's, or what a server's copy claims it to be.
     final name =
-        withoutKeys(failure.name!, sensitiveValues: secrets) ?? 'Open WebUI';
+        withoutKeys(failure.name!, sensitiveValues: secrets) ??
+        AnswerSource.genericKind;
     return words == failure.words && name == failure.name
         ? error
         : error.copyWith(
