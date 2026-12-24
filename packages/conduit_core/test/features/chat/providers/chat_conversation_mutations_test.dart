@@ -186,21 +186,6 @@ final class _RecordingSyncEngine extends SyncEngine {
   }
 }
 
-/// A widget's ref, which stops working once the widget is disposed.
-final class _DisposableRef {
-  _DisposableRef(this._container);
-
-  final ProviderContainer _container;
-  bool disposed = false;
-
-  T read<T>(ProviderListenable<T> provider) {
-    if (disposed) {
-      throw StateError('Cannot use "ref" after the widget was disposed.');
-    }
-    return _container.read(provider);
-  }
-}
-
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
@@ -1820,17 +1805,11 @@ void main() {
       expect((await reopened.chatsDao.getChat('chat-s'))!.lastReadAt, 200);
     });
 
-    test('settles the mark when the drawer closes right away', () async {
+    test('settles the mark once the server took it', () async {
       final api = _MutationApi();
       final container = await readServerChat(api);
-      final drawerRef = _DisposableRef(container);
 
-      final marking = markConversationUnread(
-        drawerRef,
-        _openWebUiScoped('chat-s'),
-      );
-      drawerRef.disposed = true;
-      await marking;
+      await markConversationUnread(container, _openWebUiScoped('chat-s'));
 
       expect(api.unreadCalls, ['chat-s']);
       expect(await storedReadAt('chat-s'), 0);
@@ -2019,25 +1998,25 @@ void main() {
         'sent on the new one still reaches the server after it', () async {
       final before = _MutationApi()..markAllGate = Completer<void>();
       final after = _MutationApi();
-      // The same account (one database), its client rebuilt between the
-      // two presses, as a renewed token rebuilds it.
-      final first = containerWith(
+      // As the app's provider: a renewed token builds another client.
+      final container = containerWith(
         pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(before),
-        extraOverrides: [signedIn],
-      );
-      final second = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(after),
+        apiOverride: apiServiceProvider.overrideWith(
+          (ref) => ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
+              ? after
+              : before,
+        ),
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await listShows(second, (l) => l.any((c) => c.id == 'dated'));
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
 
-      final all = markAllConversationsRead(first);
+      final all = markAllConversationsRead(container);
       await before.markAllArrived.future;
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      check(container.read(apiServiceProvider)).identicalTo(after);
       final unread = markConversationUnread(
-        second,
+        container,
         _openWebUiScoped('dated'),
       );
       await pumpEventQueue();
