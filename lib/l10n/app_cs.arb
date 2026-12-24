@@ -6957,6 +6957,8 @@
   "hermesUndoLastTurnDone": "Poslední výměna zpráv byla vrácena.",
   "hermesUndoLastTurnFailed": "Poslední výměnu zpráv se nepodařilo vrátit. Zkuste to znovu.",
   "hermesArchivedLoadError": "Archivované chaty se nepodařilo načíst.",
+  "hermesBotsLoadError": "Boty se nepodařilo načíst.",
+  "hermesRoomsLoadError": "Místnosti se nepodařilo načíst.",
   "hermesClarifyProgress": "Vyřízeno {answered} z {total}",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "Odpovědi se nepodařilo odeslat. Zkuste to znovu.",

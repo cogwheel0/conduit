@@ -35,11 +35,13 @@ class ChatModels extends Models {
   Future<List<Model>> build() async => const [model1, model2, model3];
 }
 
-/// Every request made outside the sync client. It reaches nothing, or, with a
-/// [server], one that answers every question at once.
+/// Every request made outside the sync client. It reaches nothing, or only the
+/// account's settings with [settings], or, with a [server], one that answers
+/// every question at once.
 class ChatWeb implements HttpClientAdapter {
   final asked = <String>[];
   FakeOpenWebUiServer? server;
+  bool settings = false;
 
   /// Holds back the account's settings, which a request is made with, while
   /// set; [settingsAsked] says they were asked for.
@@ -65,6 +67,9 @@ class ChatWeb implements HttpClientAdapter {
       await hold.future;
     }
     if (server case final server?) return _answer(server, options);
+    if (settings && options.path == '/api/v1/users/user/settings') {
+      return _json(const <String, Object?>{});
+    }
     if (options.path == '/api/chat/completions') {
       answersAskedIn.add((options.data as Map)['chat_id']);
     }
@@ -118,14 +123,16 @@ class ChatWeb implements HttpClientAdapter {
     } else if (options.path.startsWith('/api/v1/chats/')) {
       body = server.getChatById(options.path.split('/').last) ?? body;
     }
-    return ResponseBody.fromString(
-      jsonEncode(body),
-      200,
-      headers: {
-        'content-type': ['application/json'],
-      },
-    );
+    return _json(body);
   }
+
+  ResponseBody _json(Object? body) => ResponseBody.fromString(
+    jsonEncode(body),
+    200,
+    headers: {
+      'content-type': ['application/json'],
+    },
+  );
 
   @override
   void close({bool force = false}) {}

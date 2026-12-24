@@ -4823,6 +4823,8 @@
   "hermesUndoLastTurnDone": "已復原上一輪對話。",
   "hermesUndoLastTurnFailed": "無法復原上一輪對話。請再試一次。",
   "hermesArchivedLoadError": "無法載入已存檔的聊天。",
+  "hermesBotsLoadError": "無法載入機器人。",
+  "hermesRoomsLoadError": "無法載入房間。",
   "hermesClarifyProgress": "已完成 {answered}/{total}",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "無法傳送你的回答。請再試一次。",

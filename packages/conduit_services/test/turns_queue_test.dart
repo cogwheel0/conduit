@@ -614,7 +614,8 @@ void main() {
 
     told = 0;
     final sync = runtime.container.read(syncEngineProvider.notifier);
-    for (var i = 0; i < 6; i++) {
+    // A drain asked for while one runs is part of that one.
+    for (var i = 0; told == 0 && i < 100; i++) {
       await sync.drainNow();
       await pumpEventQueue();
     }

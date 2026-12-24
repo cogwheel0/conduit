@@ -175,6 +175,7 @@ void main() {
         contentHash: createChatContentHash(rows),
       );
       final app = start(online: online);
+      app.web.settings = online;
       app.container
           .read(activeConversationProvider.notifier)
           .set(
@@ -832,6 +833,8 @@ void main() {
             .firstWhere((row) => row.content == 'Any herons?')
             .id;
         final hold = app.web.holdSettings = Completer<void>();
+        // Else the second goes by those read for the first, and asks nothing.
+        app.container.read(openWebUiUserSettingsCacheProvider).clear();
         await due(requests[own ? 0 : 1], 'NULL');
         final draining = app.engine.drainNowForDatabase(db);
         await app.web.settingsAsked.future;

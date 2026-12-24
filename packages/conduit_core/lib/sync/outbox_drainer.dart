@@ -34,6 +34,11 @@ abstract interface class RequestCompletionRunner {
 /// network work and therefore must not burn retry/parking budget.
 abstract interface class OutboxDeferralException implements Exception {}
 
+/// A deferral because the connection went before anything was sent: the op is
+/// left, and shown, as one that was offline to begin with.
+abstract interface class OfflineOutboxDeferral
+    implements OutboxDeferralException {}
+
 /// A deferral that says how long to leave the op, rather than a second, and
 /// has the outbox drained again as it comes due.
 abstract interface class TimedOutboxDeferral
@@ -681,6 +686,16 @@ class OutboxDrainer {
         nextAttemptAt: _dueOnRefusal.remove(op.seq)
             ? _clock.nowEpochSeconds()
             : _retryAt(op, _clock.nowEpochSeconds() + _offlineRetrySeconds),
+      );
+      return;
+    }
+    if (error is OfflineOutboxDeferral) {
+      await _db.outboxDao.markOfflineDeferred(
+        op.seq,
+        nextAttemptAt: _retryAt(
+          op,
+          _clock.nowEpochSeconds() + _offlineRetrySeconds,
+        ),
       );
       return;
     }

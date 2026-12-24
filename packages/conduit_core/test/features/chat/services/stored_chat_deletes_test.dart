@@ -218,6 +218,8 @@ void main() {
 
     const all = ['Any herons?', 'And egrets?', 'And storks?'];
     final hold = app.web.holdSettings = Completer<void>();
+    // Else the answer goes by those read for the ones before.
+    app.container.read(openWebUiUserSettingsCacheProvider).clear();
     final back = app.container
         .read(messageDeletesTakenBackProvider)
         .stream
