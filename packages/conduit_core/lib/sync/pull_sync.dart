@@ -22,6 +22,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
+import 'package:conduit_core/sync/empty_answers.dart' show answerParts;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
@@ -374,14 +375,7 @@ bool _saysTheSame(MessageRow? row, Object? message) {
     return content == row.content;
   }
   final payload = decodeJsonMap(row.payload);
-  return const [
-    'output',
-    'files',
-    'embeds',
-    'sources',
-    'code_executions',
-    'followUps',
-  ].every(
+  return answerParts.every(
     (part) =>
         const DeepCollectionEquality().equals(payload[part], message[part]),
   );
@@ -668,15 +662,15 @@ class PullSync {
     final listed = {...changed.keys};
     final missing = <String, int>{};
 
-    // 3a. A chat held for the server's text that no pull has stored yet is
-    // fetched whatever its date: the watermark may be past it already.
-    for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
+    // 3a. A chat whose copy on the server was never stored here is fetched
+    // whatever its date: the watermark may be past it already.
+    for (final chat in await _db.chatsDao.chatsAwaitingRead()) {
       changed.putIfAbsent(
-        held.id,
+        chat.id,
         () => _ChangedItem(
-          id: held.id,
-          updatedAt: held.serverUpdatedAt,
-          lastReadAt: listedReadStates[held.id],
+          id: chat.id,
+          updatedAt: chat.serverUpdatedAt,
+          lastReadAt: listedReadStates[chat.id],
         ),
       );
     }
@@ -748,7 +742,7 @@ class PullSync {
             case _ChatFetch.stored:
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
-              staleFetches++;
+              if (listed.contains(item.id)) staleFetches++;
             case _ChatFetch.missing || _ChatFetch.gone:
               final memo = _fetchMemo;
               if (fetched == _ChatFetch.missing) {
@@ -764,7 +758,8 @@ class PullSync {
               await _db.chatsDao.forgetHeldText(item.id);
           }
         } catch (error, stackTrace) {
-          failedFetches++;
+          // One read whatever its date is asked for in every cycle anyway.
+          if (listed.contains(item.id)) failedFetches++;
           DebugLogger.error(
             'chat-fetch-failed',
             scope: 'sync/pull',
@@ -851,13 +846,16 @@ class PullSync {
   }
 
   /// Reads chat [chatId] when it was joined with no copy of the server's read
-  /// since, to merge what other devices did in it. Throws when that fails.
-  Future<void> readIfUnread(String chatId) async {
-    final chat = await _db.chatsDao.getChat(chatId);
-    if (chat == null || !chat.bodySynced || chat.serverUpdatedAt != null) {
-      return;
-    }
+  /// since, to merge what other devices did in it. Whether it did. Throws when
+  /// no copy was stored: a 404 may come from a proxy, as Open WebUI answers 401
+  /// for a chat it doesn't have.
+  Future<bool> readIfUnread(String chatId) async {
+    Future<bool> unread() async =>
+        (await _db.chatsDao.getChat(chatId))?.lacksServerCopy ?? false;
+    if (!await unread()) return false;
     await pullChat(chatId);
+    if (await unread()) throw StateError('no copy of $chatId was stored');
+    return true;
   }
 
   /// Full `ChatResponse` fetch; null on 404. Adapter seam.

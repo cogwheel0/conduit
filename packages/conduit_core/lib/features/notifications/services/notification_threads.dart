@@ -17,14 +17,16 @@ String notificationThreadOf(AppNotification notification) {
 /// The threads of chat [chatId] (a scoped id, as [ShownChats] and the chat
 /// list name chats), whose notifications are stale once it is read: it
 /// shows on screen, or the user marks it read. An on-device Direct or Apple
-/// chat's, or an Open WebUI chat's in [openWebUiAccountId]. A chat stored
-/// without a kind may be either, so it has both.
+/// chat's, an Open WebUI chat's in [openWebUiAccountId], or a LibreChat
+/// chat's in [libreChatAccountId]. A chat stored without a kind may be either
+/// of the first two, so it has both.
 ///
-/// A LibreChat chat's has none here, nor a temporary or Hermes chat's
-/// (`local:` ids): a Hermes session's thread follows `shownHermesSessionsProvider`.
+/// A temporary or Hermes chat's (`local:` ids) has none here: a Hermes
+/// session's thread follows `shownHermesSessionsProvider`.
 Set<String> notificationThreadsOfChat(
   String chatId, {
   required String? openWebUiAccountId,
+  String? libreChatAccountId,
 }) {
   final identity = ChatStorageIdentity.parse(chatId);
   final rawId = identity.rawId;
@@ -34,7 +36,10 @@ Set<String> notificationThreadsOfChat(
       : '${NotificationScope.openWebUi(openWebUiAccountId).value}|chat:$rawId';
   final device = '${const NotificationScope.direct().value}|chat:$rawId';
   return switch (identity.storage) {
-    ChatStorageKind.libreChat => const {},
+    ChatStorageKind.libreChat => {
+      if (libreChatAccountId != null)
+        '${NotificationScope.libreChat(libreChatAccountId).value}|chat:$rawId',
+    },
     ChatStorageKind.directLocal => {device},
     ChatStorageKind.openWebUi => {?account},
     null => {?account, device},

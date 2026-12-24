@@ -51,7 +51,7 @@ sealed class ChatMessage with _$ChatMessage {
     List<ChatMessageVersion> versions,
     // Error information from OpenWebUI (stored separately from content)
     @JsonKey(
-      fromJson: _chatMessageErrorFromJson,
+      fromJson: chatMessageErrorFromJson,
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,
@@ -161,7 +161,7 @@ TetherRelayFailure? tetherRelayFailureFromJson(Object? value) =>
     TetherRelayFailure.values.where((it) => it.name == value).firstOrNull;
 
 /// Parse ChatMessageError from various OpenWebUI formats.
-ChatMessageError? _chatMessageErrorFromJson(dynamic value) {
+ChatMessageError? chatMessageErrorFromJson(dynamic value) {
   if (value == null) return null;
 
   // Legacy format: error === true means content IS the error
@@ -257,7 +257,7 @@ abstract class ChatMessageVersion with _$ChatMessageVersion {
     Map<String, dynamic>? usage,
     // Error information preserved from the original message
     @JsonKey(
-      fromJson: _chatMessageErrorFromJson,
+      fromJson: chatMessageErrorFromJson,
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,

@@ -1328,6 +1328,10 @@ enum ChatShareUnavailable {
   /// Another user's chat, reached through a shared folder: its server
   /// refuses every change to it.
   readOnly,
+
+  /// A chat its Open WebUI server does not have yet: it can be shared once
+  /// the server has made it.
+  unsent,
 }
 
 /// Params for `chats.share`.

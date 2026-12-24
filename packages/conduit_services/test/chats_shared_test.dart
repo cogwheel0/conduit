@@ -450,12 +450,19 @@ void main() {
       ),
       ('of a Hermes session', 'local:hermes_s1', ChatShareUnavailable.hermes),
       ('temporary', 'local:chat-3', ChatShareUnavailable.temporary),
+      (
+        'its server does not have yet',
+        'local:unsent-5',
+        ChatShareUnavailable.unsent,
+      ),
     ]) {
       test('is not offered for a chat $kind, and no server is asked', () async {
         final api = _SharedApi(const []);
         // As the core loads it: a Direct chat is known by where it is kept.
         final stored = id.startsWith('direct-local:')
             ? withChatStorageProvenance(chat(id), ChatStorageKind.directLocal)
+            : id.startsWith('local:unsent')
+            ? withChatStorageProvenance(chat(id), ChatStorageKind.openWebUi)
             : chat(id);
         final service = ChatsService(containerFor(api, stored: {id: stored}));
         final share = await service.share(ShareChat(id: id, publish: false));
