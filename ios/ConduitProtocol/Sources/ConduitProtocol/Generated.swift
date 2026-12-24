@@ -14058,6 +14058,10 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
   /// `collection`, the core's `LibraryAttachmentKind`) rather than a
   /// file: its [name] alone, with no [id] and nothing to open.
   public var libraryKind: String?
+  /// A terminal's file the model showed: nothing is loaded for it until
+  /// it is opened, a picture included. Such an entry has no [id], as no
+  /// `/files` route holds it.
+  public var terminal: ChatFileTerminalDto?
 
   public init(
     id: String? = nil,
@@ -14065,7 +14069,8 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     image: Bool = false,
     contentType: String? = nil,
     dataUrl: String? = nil,
-    libraryKind: String? = nil
+    libraryKind: String? = nil,
+    terminal: ChatFileTerminalDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -14073,6 +14078,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = contentType
     self.dataUrl = dataUrl
     self.libraryKind = libraryKind
+    self.terminal = terminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14082,6 +14088,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     case contentType
     case dataUrl
     case libraryKind
+    case terminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -14092,6 +14099,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType)
     self.dataUrl = try container.decodeIfPresent(String.self, forKey: .dataUrl)
     self.libraryKind = try container.decodeIfPresent(String.self, forKey: .libraryKind)
+    self.terminal = try container.decodeIfPresent(ChatFileTerminalDto.self, forKey: .terminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14102,6 +14110,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
     try container.encodeIfPresent(self.dataUrl, forKey: .dataUrl)
     try container.encodeIfPresent(self.libraryKind, forKey: .libraryKind)
+    try container.encodeIfPresent(self.terminal, forKey: .terminal)
   }
 }
 
@@ -38999,21 +39008,28 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
   /// The address being edited; null adds one.
   public var endpointId: String?
   public var form: ServerAddressForm
+  /// The form as the editor was filled when it opened on [endpointId]. What
+  /// [form] holds alike was not changed, and stays as saved now: another
+  /// window may have changed it since. Null takes all of [form].
+  public var filledWith: ServerAddressForm?
 
   public init(
     serverId: String,
     endpointId: String? = nil,
-    form: ServerAddressForm
+    form: ServerAddressForm,
+    filledWith: ServerAddressForm? = nil
   ) {
     self.serverId = serverId
     self.endpointId = endpointId
     self.form = form
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case endpointId
     case form
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -39021,6 +39037,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
     self.form = try container.decode(ServerAddressForm.self, forKey: .form)
+    self.filledWith = try container.decodeIfPresent(ServerAddressForm.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39028,6 +39045,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
     try container.encode(self.form, forKey: .form)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -39083,6 +39101,9 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
   /// The address as it will be saved (a scheme added, a redirect to https
   /// followed).
   public var url: String?
+  /// The Tailscale setting it was checked with, which the proxy's sign-in
+  /// window takes too: it can be another window's, not the form's.
+  public var tailscaleRouting: String?
   public var problem: ServerAddressProblemCode?
   /// The error's own words, its secrets taken out, when no [problem]
   /// says it better.
@@ -39094,6 +39115,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     outcome: ServerAddressCheckOutcome,
     checkId: String? = nil,
     url: String? = nil,
+    tailscaleRouting: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     headerName: String? = nil
@@ -39101,6 +39123,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.checkId = checkId
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
     self.problem = problem
     self.errorText = errorText
     self.headerName = headerName
@@ -39110,6 +39133,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     case outcome
     case checkId
     case url
+    case tailscaleRouting
     case problem
     case errorText
     case headerName
@@ -39120,6 +39144,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressCheckOutcome.self, forKey: .outcome)
     self.checkId = try container.decodeIfPresent(String.self, forKey: .checkId)
     self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.headerName = try container.decodeIfPresent(String.self, forKey: .headerName)
@@ -39130,6 +39155,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.checkId, forKey: .checkId)
     try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.headerName, forKey: .headerName)
@@ -43813,30 +43839,38 @@ public struct TerminalSelect: Codable, Equatable, Sendable {
 public struct TerminalAttach: Codable, Equatable, Sendable {
   public var serverId: String
   public var scopeId: String
+  /// The model a terminal made per model is opened for, as when a reply of
+  /// another model than the chat's shows a file. Null for the scope's own.
+  public var modelId: String?
 
   public init(
     serverId: String,
-    scopeId: String = ""
+    scopeId: String = "",
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.scopeId = scopeId
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case scopeId
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.scopeId = try container.decodeIfPresent(String.self, forKey: .scopeId) ?? ""
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.scopeId, forKey: .scopeId)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -44455,6 +44489,48 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
     try container.encode(self.handle, forKey: .handle)
     try container.encode(self.files, forKey: .files)
     try container.encodeIfPresent(self.ports, forKey: .ports)
+  }
+}
+
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with [serverId], the open chat's id and the answer's
+/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// [serverId] the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var path: String
+  /// For a document, the 1-based page to open at; null for the first.
+  public var page: Int?
+
+  public init(
+    serverId: String,
+    path: String,
+    page: Int? = nil
+  ) {
+    self.serverId = serverId
+    self.path = path
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case path
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.path = try container.decode(String.self, forKey: .path)
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encode(self.path, forKey: .path)
+    try container.encodeIfPresent(self.page, forKey: .page)
   }
 }
 
@@ -56106,6 +56182,7 @@ public enum Conformance {
     "ChatElicitationValueDto",
     "ChatExportFile",
     "ChatFileDto",
+    "ChatFileTerminalDto",
     "ChatForked",
     "ChatList",
     "ChatMenuAbilities",
@@ -56959,6 +57036,7 @@ public enum Conformance {
     case "ChatElicitationValueDto": return try json.roundTrip(ChatElicitationValueDto.self)
     case "ChatExportFile": return try json.roundTrip(ChatExportFile.self)
     case "ChatFileDto": return try json.roundTrip(ChatFileDto.self)
+    case "ChatFileTerminalDto": return try json.roundTrip(ChatFileTerminalDto.self)
     case "ChatForked": return try json.roundTrip(ChatForked.self)
     case "ChatList": return try json.roundTrip(ChatList.self)
     case "ChatMenuAbilities": return try json.roundTrip(ChatMenuAbilities.self)
@@ -57822,7 +57900,8 @@ let wireEntries: [UInt64] = [
   0x181330a97e4f, // dto ChatElicitationFieldDto
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
-  0xc20e4f34b413, // dto ChatFileDto
+  0x57c733a6d73b, // dto ChatFileDto
+  0x865b85f29ce2, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
@@ -58282,8 +58361,8 @@ let wireEntries: [UInt64] = [
   0xee8a5854cb31, // dto SelectModel
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
-  0xe2089fd1522a, // dto ServerAddressCheckRequest
-  0xf2328abf6823, // dto ServerAddressCheckResult
+  0x4900cda6eef7, // dto ServerAddressCheckRequest
+  0x09ebcc6e94ef, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult
   0x855ac9621bc3, // dto ServerAddressForm
@@ -58350,7 +58429,7 @@ let wireEntries: [UInt64] = [
   0x6ee8217708ee, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
-  0x860ea50bd0f9, // dto TerminalAttach
+  0x57b3ecc4ab22, // dto TerminalAttach
   0x293406cd56ed, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
   0xa4babacc67f9, // dto TerminalDisplayFile

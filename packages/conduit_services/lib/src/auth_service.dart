@@ -560,6 +560,7 @@ final class AuthService {
       ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,
     SignInFailure.timedOut => ConduitErrorCodes.timeout,
+    SignInFailure.signOutUnfinished ||
     SignInFailure.failed => ConduitErrorCodes.signInFailed,
   };
 

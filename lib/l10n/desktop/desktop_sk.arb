@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "Interaktívny obsah z tejto odpovede. Otvorte ho a zobrazí sa tu.",
   "desktopEmbedClose": "Zavrieť náhľad",
   "desktopEmbedLoadFailed": "Tento obsah sa nepodarilo zobraziť.",
+  "desktopEmbedNeedsTailscale": "Táto stránka potrebuje Tailscale, a Tailscale nie je pripojený.",
   "desktopImageViewerZoomIn": "Zväčšiť",
   "desktopImageViewerZoomOut": "Zmenšiť",
   "desktopImageViewerActualSize": "Skutočná veľkosť",
