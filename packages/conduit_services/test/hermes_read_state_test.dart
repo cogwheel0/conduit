@@ -1,18 +1,23 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/hermes_rooms_service.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_server.dart';
+import 'support/window_client.dart';
 
 /// Hermes read state against a fake of its API server, which keeps it as
 /// the real one does (`last_read_at` per session, `unread` on each row).
@@ -104,6 +109,53 @@ void main() {
     await pumpEventQueue();
     check(delivered.shown.keys)
         .unorderedEquals([for (final thread in threads) 'late $thread']);
+  });
+
+  test('Mark All as Read leaves the notification of a reply that arrived '
+      'while the rooms were marked', () async {
+    await connect();
+    final id = hermesServer.seedForeign(title: 'Kiln log', source: 'api_server');
+    hermesServer.sessions[id]!
+      ..['last_active'] = 2.0
+      ..['last_read_at'] = 1.0;
+    final connection = runtime.container.read(hermesActiveConnectionIdProvider);
+    final thread = 'hermes:$connection|hermes:$id';
+    delivered.shown
+      ..clear()
+      ..['seen'] = thread;
+    final events = EventBus();
+    final rooms = HermesRoomsService(
+      runtime.container,
+      events,
+      connection: hermes.connection,
+    );
+    addTearDown(rooms.dispose);
+    final marking = Completer<void>();
+    final marked = Completer<void>();
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (_, key, _) async {
+        if (key == 'desktop_hermes_room_seen_v1' && !marking.isCompleted) {
+          marking.complete();
+          await marked.future;
+        }
+        return null;
+      },
+    );
+    addTearDown(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+    final client = await windowClientOver(
+      events,
+      () => CoreServices(hermes: hermes, hermesRooms: rooms),
+    );
+
+    final all = client.sendRequest(ConduitMethods.hermesMarkAllRead);
+    await marking.future;
+    delivered.shown['late'] = thread;
+    marked.complete();
+    await all;
+    await pumpEventQueue();
+    check(delivered.shown.keys).deepEquals(['late']);
+    check(hermesServer.sessions[id]!['last_read_at']).not((it) => it.equals(1.0));
   });
 }
 

@@ -10,9 +10,10 @@ part of 'chat_providers.dart';
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
 ///
-/// The notifications are listed at the press, before any wait and before the
-/// boundary: one that arrives later may be left on a chat that reads as read,
-/// but is never taken from one that doesn't.
+/// The system is asked for its notifications at the press, before any wait.
+/// The boundary and the reads never wait for that list, only the clear does:
+/// a slow one neither reads what arrives meanwhile nor holds up the account's
+/// order.
 ///
 /// With an Open WebUI account in charge it is that account's alone: it waits
 /// for a client on its way ([OpenWebUiAccountHold]), and fails, with nothing
@@ -26,7 +27,6 @@ Future<void> markAllConversationsRead(dynamic ref) async {
     await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
     return;
   }
-  // Not awaited here: this keeps its place in the order from the press.
   final shown = notificationsDeliveredNow(ref);
   if (openWebUiAccountGone(ref)) {
     return _markOnDeviceRead(ref, accountId, shown);
@@ -65,10 +65,9 @@ bool get _openWebUiParked =>
 Future<void> _markOnDeviceRead(
   dynamic ref,
   String? accountId,
-  Future<List<DeliveredNotification>> delivered,
+  Future<List<DeliveredNotification>> shown,
 ) async {
   final db = _readProvider(ref, directLocalDatabaseProvider);
-  final shown = await delivered;
   final boundary = await db.chatsDao.allReadBoundary();
   final read = await db.chatsDao.markAllRead(boundary);
   _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId, shown);
@@ -79,7 +78,7 @@ Future<void> _markAccountRead(
   OpenWebUiAccountHold account,
   String? accountId,
   Future<void> turn,
-  Future<List<DeliveredNotification>> delivered,
+  Future<List<DeliveredNotification>> shown,
 ) async {
   final db = account.database;
   if (db == null) throw StateError('No chat database for this account.');
@@ -89,7 +88,6 @@ Future<void> _markAccountRead(
   if (ownerId == null) {
     throw StateError('No signed-in user for this account yet.');
   }
-  final shown = await delivered;
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
   await turn;
   await account.send((api) => api.markAllConversationsRead());
@@ -114,7 +112,7 @@ void _clearAllRead(
   Iterable<String> chatIds,
   ChatStorageKind storage,
   String? accountId,
-  List<DeliveredNotification> shown,
+  Future<List<DeliveredNotification>> shown,
 ) => clearReadChatThreads(
   ref,
   [

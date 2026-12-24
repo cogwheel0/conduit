@@ -3098,7 +3098,7 @@ class HermesSessionsController
   Future<void> setUnread(
     HermesSessionSummary session,
     bool unread, {
-    List<DeliveredNotification>? shown,
+    Future<List<DeliveredNotification>>? shown,
   }) async {
     if (session.unread == null) {
       throw StateError('This Hermes server does not keep read state.');
@@ -3110,11 +3110,13 @@ class HermesSessionsController
     }
     final service = _service;
     if (service == null) return;
-    final before = unread
-        ? const <DeliveredNotification>[]
-        : shown ?? await notificationsDeliveredNow(ref);
+    // Nothing is waited for before the request: a switch meanwhile would send
+    // it to the connection left behind.
+    final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
     await service.setSessionFlags(session.id, unread: unread);
-    if (!unread) clearHermesSessionThread(ref, service, session.id, before);
+    if (before != null) {
+      clearHermesSessionThread(ref, service, session.id, before);
+    }
     // Another connection since: its list is not this one's.
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(ref.read(hermesApiServiceProvider), service)) {

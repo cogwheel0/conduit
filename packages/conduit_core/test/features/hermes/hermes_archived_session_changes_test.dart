@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -209,7 +211,15 @@ void main() {
     final session = (await c.read(hermesArchivedSessionsProvider.future))
         .single;
 
-    await c.read(hermesSessionsProvider.notifier).setUnread(session, false);
+    final listing = delivered.listing = Completer<void>();
+    final marking = c
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(session, false);
+    // Asked in the turn of the press: a switch right after it finds the
+    // request made, not one to be made on the connection left behind.
+    check(delivered.shown).containsKey('late');
+    await marking;
+    listing.complete();
 
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.unread).equals(false);
@@ -244,11 +254,18 @@ final class _Delivered implements DeliveredNotificationsPort {
   Future<void> cancelThreads(List<String> threads) async =>
       shown.removeWhere((_, thread) => threads.contains(thread));
 
+  /// While set, what was listed is answered only once this completes.
+  Completer<void>? listing;
+
   @override
-  Future<List<({String id, String thread})>> delivered() async => [
-    for (final MapEntry(key: id, value: thread) in shown.entries)
-      (id: id, thread: thread),
-  ];
+  Future<List<({String id, String thread})>> delivered() async {
+    final listed = [
+      for (final MapEntry(key: id, value: thread) in shown.entries)
+        (id: id, thread: thread),
+    ];
+    await listing?.future;
+    return listed;
+  }
 
   @override
   Future<void> cancel(List<String> ids) async =>
