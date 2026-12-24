@@ -13,7 +13,9 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -205,6 +207,10 @@ void main() {
         apiServiceProvider.overrideWithValue(api),
         reviewerModeProvider.overrideWithValue(false),
         appLifecycleProvider.overrideWithValue(lifecycle),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        authTokenProvider3.overrideWithValue('token-a'),
         backendConfigProvider.overrideWith(() => config),
         activeServerProvider.overrideWith((ref) async => api.serverConfig),
         isAuthenticatedProvider2.overrideWithValue(true),
@@ -625,6 +631,53 @@ void main() {
         await pumpEventQueue();
         expect(values, isEmpty);
         expect(c.read(accountPermissionsProvider), _policyDenies);
+      }),
+    );
+
+    test(
+      'memories and the workspace follow, with no request of their own',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        await c.read(activeServerProvider.future);
+        c.listen(memoriesPermittedProvider, (_, _) {});
+        c.listen(workspaceCapabilitiesProvider, (_, _) {});
+        expect(await c.read(memoriesPermittedProvider.future), isTrue);
+        Future<bool> prompts() async =>
+            (await c.read(workspaceCapabilitiesProvider.future)).prompts.manage;
+        expect(await prompts(), isFalse);
+
+        adapter.bodies[a] = const {
+          'features': {'memories': false},
+          'workspace': {'prompts': true},
+        };
+        await c.read(userPermissionsRereadsProvider).changed();
+        expect(await c.read(memoriesPermittedProvider.future), isFalse);
+        expect(await prompts(), isTrue);
+        expect(adapter.calls, 2);
+      }),
+    );
+
+    test(
+      'a workspace whose first read failed is there once a retry gets '
+      'through',
+      () => onFakeTime(() async {
+        adapter
+          ..failing.add(a)
+          ..bodies[a] = const {
+            'workspace': {'prompts': true},
+          };
+        final c = container();
+        await c.read(activeServerProvider.future);
+        c.listen(workspaceCapabilitiesProvider, (_, _) {});
+        await pumpEventQueue();
+        expect(c.read(workspaceCapabilitiesProvider).hasError, isTrue);
+
+        adapter.failing.clear();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        expect(
+          c.read(workspaceCapabilitiesProvider).value?.prompts.manage,
+          isTrue,
+        );
       }),
     );
   });

@@ -118,10 +118,11 @@ class UserPermissionsRereads {
   /// What was asked for during a read: null for nothing, true for [changed].
   bool? _wanted;
 
-  /// The server says that access changed.
+  /// The server says that access changed, or can have said so while its socket
+  /// was gone.
   Future<void> changed() => _readAgain(true);
 
-  /// A change can have gone unheard: the app was away, or its socket.
+  /// The app was away: a change is possible, but nothing points to one.
   Future<void> mayHaveChanged() => _readAgain(false);
 
   Future<void> _readAgain(bool changed) async {
@@ -198,18 +199,22 @@ typedef _PermissionsAsker = (ApiService?, Object, String?);
 /// unreadable permission document is treated as allowed and left to the server,
 /// which rejects disallowed requests itself.
 final memoriesPermittedProvider = FutureProvider<bool>((ref) async {
-  final api = ref.watch(apiServiceProvider);
-  ref.watch(openWebUiAuthSessionEpochProvider);
+  if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
-  if (api == null) return false;
+  if (user?.role == 'admin') return true;
 
-  final ownership = captureOpenWebUiCacheOwnership(
-    ref,
-    api: api,
-    requireAuthenticated: false,
+  final Map<String, dynamic> permissions;
+  try {
+    permissions = await ref.watch(userPermissionsProvider.future);
+  } catch (_) {
+    // userPermissions has logged the failure.
+    return true;
+  }
+  return _userCanUseFeature(
+    user: user,
+    permissions: permissions,
+    featureKey: 'memories',
   );
-  if (ownership == null) return false;
-  return _fetchMemoriesPermitted(ref, api, user, ownership);
 });
 
 /// Resolves the memories permission for the account [ownership] was captured

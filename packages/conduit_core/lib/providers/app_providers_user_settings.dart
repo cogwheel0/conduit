@@ -517,11 +517,17 @@ class UserMemories extends _$UserMemories {
     if (ownership == null) {
       return const <ServerMemory>[];
     }
-    final memories = await _loadMemories(api, ownership);
+    final auth = api.captureAuthSnapshot();
+    // Watched, so that memories allowed later are read then.
+    if (!await ref.watch(memoriesPermittedProvider.future) ||
+        !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+      return const <ServerMemory>[];
+    }
+    final memories = await api.getMemories(authSnapshot: auth);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
       return const <ServerMemory>[];
     }
-    return memories;
+    return _sortedMemories(memories);
   }
 
   Future<void> refresh() async {

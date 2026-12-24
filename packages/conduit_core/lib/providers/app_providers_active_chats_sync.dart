@@ -343,7 +343,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       }
       _asked = null;
       _refreshListed();
-      unawaited(ref.read(userPermissionsRereadsProvider).mayHaveChanged());
+      unawaited(ref.read(userPermissionsRereadsProvider).changed());
     });
   }
 

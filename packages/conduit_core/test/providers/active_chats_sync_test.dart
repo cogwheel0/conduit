@@ -861,7 +861,6 @@ void main() {
           .deepEquals(api.permissions);
 
       api.permissions = const {};
-      await Future<void>.delayed(const Duration(minutes: 3));
       socket.emitReconnect();
       await pumpEventQueue();
       check(container.read(userPermissionsProvider).value).isNotNull().isEmpty();
