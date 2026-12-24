@@ -388,6 +388,7 @@ final class ModelsService {
     ]);
     List<(String, String)>? last;
     var images = false;
+    var none = false;
     _watches.add(
       _container.listen<AsyncValue<List<core.Model>>>(modelsProvider, (
         _,
@@ -401,8 +402,12 @@ final class ModelsService {
         final previous = last;
         last = entries;
         final offered = showImageGenerationModel(models);
-        final changed = images != offered;
+        // Whether the server has none decides the default where the list of
+        // the other models stays the same.
+        final hasNone = _container.read(modelsProvider.notifier).openWebUiHasNone;
+        final changed = images != offered || none != hasNone;
         images = offered;
+        none = hasNone;
         if (previous != null && (changed || !_sameEntries(previous, entries))) {
           _announce();
         }

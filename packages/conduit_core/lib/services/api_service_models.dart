@@ -17,7 +17,13 @@ mixin _ModelsApi on _ApiServiceBase {
     if (rawModels == null) {
       throw const FormatException('The answer holds no model list.');
     }
-    return _modelsFrom(rawModels, includeHidden: includeHidden);
+    final models = _modelsFrom(rawModels, includeHidden: true);
+    if (models.isEmpty && rawModels.isNotEmpty) {
+      throw const FormatException('No model in the list can be read.');
+    }
+    return includeHidden
+        ? models
+        : models.where((model) => !model.isHidden).toList();
   }
 
   /// The models the server lists, hidden ones included, for the Admin

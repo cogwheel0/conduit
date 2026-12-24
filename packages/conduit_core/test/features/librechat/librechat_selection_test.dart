@@ -136,7 +136,7 @@ void main() {
       available,
       preferred: PreferredBackend.libreChat,
       openWebUiAccount: false,
-      openWebUiListRead: false,
+      openWebUiHasNone: false,
     );
     return {
       'preference': label(preference),

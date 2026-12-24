@@ -47,6 +47,25 @@ Future<core.Model?> _accountDefault(ProviderContainer container) async {
   }
 }
 
+/// What a turn that names no model takes where [currentModel] has none, such
+/// as when the default could not be worked out in time: the one of [listed]
+/// the windows show then. LibreChat's catalog is waited for first.
+Future<core.Model?> fallbackModel(
+  ProviderContainer container,
+  List<core.Model> listed,
+) async {
+  if (container.read(primaryAccountKindProvider) ==
+      PrimaryAccountKind.libreChat) {
+    try {
+      await container.read(libreChatModelCatalogProvider.future);
+      listed = await readSettled(container, modelsProvider.future);
+    } on Object {
+      // A refresh that failed keeps the models it last listed.
+    }
+  }
+  return automaticModel(container.read, listed);
+}
+
 bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.pick, b.pick) &&
     identical(a.selected, b.selected) &&

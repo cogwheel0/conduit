@@ -82,6 +82,8 @@ void main() {
   test('a refusal is not retried; anything else is as Riverpod retries it', () {
     check(retryUnlessTailscaleRefused(0, refused)).isNull();
     check(retryUnlessTailscaleRefused(0, StateError('kept'))).isNull();
+    check(retryUnlessTailscaleRefused(0, const FormatException('a page')))
+        .isNull();
     check(retryUnlessTailscaleRefused(0, Exception('offline')))
         .equals(ProviderContainer.defaultRetry(0, Exception('offline')));
   });

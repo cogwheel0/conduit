@@ -33,6 +33,17 @@ final class _Catalog extends Models {
   @override
   Future<List<core.Model>> build() async => _offers(false);
 
+  bool none = false;
+
+  @override
+  bool get openWebUiHasNone => none;
+
+  /// The same list, of a server that now says that it has none of its own.
+  void sayNone() {
+    none = true;
+    state = AsyncData(_offers(false));
+  }
+
   void rename(String name) => state = AsyncData(_offers(false, name));
 
   void updateImages(bool images) => state = AsyncData(_offers(images));
@@ -122,6 +133,11 @@ void main() {
     expect(await offered(), isFalse);
     changes.clear();
     catalog.rename('Tide');
+    expect(changes, [ConduitEvents.modelsChanged]);
+    catalog.rename('A');
+    changes.clear();
+    // The default can change with it, though the list does not.
+    catalog.sayNone();
     expect(changes, [ConduitEvents.modelsChanged]);
   });
 }

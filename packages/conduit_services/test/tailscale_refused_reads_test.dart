@@ -25,6 +25,7 @@ void main() {
   test('a refusal is not retried', () {
     check(daemonProviderRetry(0, refused)).isNull();
     check(daemonProviderRetry(0, StateError('kept'))).isNull();
+    check(daemonProviderRetry(0, const FormatException('a page'))).isNull();
     check(daemonProviderRetry(0, Exception('offline'))).isNotNull();
   });
 

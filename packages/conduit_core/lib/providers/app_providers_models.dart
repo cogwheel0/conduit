@@ -51,7 +51,7 @@ String _modelBackendForDiagnostics(Model? model) {
 
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
-/// charge, its catalog is waited for first. Null when there is none to take.
+/// charge, its catalog is waited for first. Null when there is none to take, or it can't be worked out.
 Future<Model?> modelForUnpickedSend(
   T Function<T>(ProviderListenable<T> provider) read,
 ) async {
@@ -63,7 +63,17 @@ Future<Model?> modelForUnpickedSend(
       // those is taken, when there are any.
     }
   }
-  return read(defaultModelProvider.future);
+  try {
+    return await read(defaultModelProvider.future);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'default-for-send-failed',
+      scope: 'models/default',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return null;
+  }
 }
 
 /// The one of [models] to use where nobody picked one and no default is set:
@@ -71,13 +81,13 @@ Future<Model?> modelForUnpickedSend(
 /// ([openWebUiAccount]) the first of its server.
 ///
 /// An account's chats never go to another service unasked: only once its
-/// server has said that it has no models ([openWebUiListRead]) does another
+/// server's last answer was that it has no models ([openWebUiHasNone]) does another
 /// service's stand in, as the default everyone sees.
 Model? automaticModelAmong(
   Iterable<Model> models, {
   required PreferredBackend preferred,
   required bool openWebUiAccount,
-  required bool openWebUiListRead,
+  required bool openWebUiHasNone,
 }) {
   final own = _modelForPreferredBackend(models, preferred);
   if (own != null || preferred == PreferredBackend.libreChat) return own;
@@ -85,7 +95,7 @@ Model? automaticModelAmong(
     final servers = models
         .where((model) => ModelService.of(model).isOpenWebUi)
         .firstOrNull;
-    if (servers != null || !openWebUiListRead) return servers;
+    if (servers != null || !openWebUiHasNone) return servers;
     return models.firstOrNull;
   }
   return switch (preferred) {
@@ -109,7 +119,7 @@ Model? automaticModel(
         ? PreferredBackend.libreChat
         : read(preferredBackendProvider),
     openWebUiAccount: !libreChat && _openWebUiAccountInUse(read),
-    openWebUiListRead: read(modelsProvider.notifier).openWebUiListRead,
+    openWebUiHasNone: read(modelsProvider.notifier).openWebUiHasNone,
   );
 }
 
@@ -134,13 +144,13 @@ class Models extends _$Models {
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
-  OpenWebUiCacheOwnershipSnapshot? _readOwnership;
+  OpenWebUiCacheOwnershipSnapshot? _saidNone;
 
-  /// Whether the Open WebUI server itself has listed its models for the
-  /// session in use since the app started. A list kept on the device, one
-  /// still on its way and a failed read say nothing of what it has.
-  bool get openWebUiListRead {
-    final owner = _readOwnership;
+  /// Whether the Open WebUI server's last answer in the session in use was a
+  /// list with nothing in it. Not one whose models are all hidden, and not a
+  /// list kept on the device, still on its way or refused.
+  bool get openWebUiHasNone {
+    final owner = _saidNone;
     return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
   }
 
@@ -937,7 +947,7 @@ class Models extends _$Models {
           models,
           preferred: ref.read(preferredBackendProvider),
           openWebUiAccount: _openWebUiAccountInUse(ref.read),
-          openWebUiListRead: openWebUiListRead,
+          openWebUiHasNone: openWebUiHasNone,
         ),
       );
 
@@ -951,7 +961,8 @@ class Models extends _$Models {
     _retryOwnership = null;
     try {
       DebugLogger.log('fetch-start', scope: 'models');
-      final models = await api.getModels();
+      // The hidden ones too, which tell a list without entries from others.
+      final models = await api.getModels(includeHidden: true);
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
@@ -967,13 +978,14 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
-      _readOwnership = ownership;
+      _saidNone = models.isEmpty ? ownership : null;
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
+      _saidNone = null;
       final status = e is DioException ? e.response?.statusCode : null;
       if ((status == null || status >= 500) &&
           ErrorRecoveryPolicy().isRetryable(e)) {
@@ -1127,6 +1139,10 @@ class SelectedModel extends _$SelectedModel {
           next == PreferredBackend.hermes ||
           next == PreferredBackend.libreChat;
       _schedulePrimaryAccountlessRestore();
+      // Signing in makes Open WebUI the preferred one only afterwards.
+      if (ref.read(_modelAuthReadinessProvider).authenticated) {
+        _scheduleAuthenticatedDefaultRestore();
+      }
     });
     // LibreChat's models arrive once its account is signed in and its
     // catalog loads; a LibreChat primary picks among them then.

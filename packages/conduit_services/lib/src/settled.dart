@@ -49,6 +49,8 @@ Duration? daemonProviderRetry(int retryCount, Object error) {
     final status = error.response?.statusCode;
     if (status != null && status >= 400 && status < 500) return null;
   }
+  // So is one that can't be read, such as a sign-in proxy's page.
+  if (error is FormatException) return null;
   if (retryCount >= 10) return null;
   final ms = 200 * (1 << retryCount);
   return Duration(milliseconds: ms > 6400 ? 6400 : ms);

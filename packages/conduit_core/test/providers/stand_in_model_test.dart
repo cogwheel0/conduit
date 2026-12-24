@@ -48,7 +48,7 @@ final class _Storage implements OptimizedStorageService {
 }
 
 /// What the server answers when it is asked for its models.
-enum _List { refused, notAList, empty, one }
+enum _List { refused, notAList, unreadable, hidden, empty, one }
 
 final class _Server implements HttpClientAdapter {
   _Server(this.list);
@@ -69,6 +69,24 @@ final class _Server implements HttpClientAdapter {
     return switch (list) {
       _List.refused => _answer('{}', status: 403),
       _List.notAList => _answer('<html>Sign in</html>'),
+      _List.unreadable => _answer(
+        jsonEncode({
+          'data': [<String, Object>{}],
+        }),
+      ),
+      _List.hidden => _answer(
+        jsonEncode({
+          'data': [
+            {
+              'id': 'cellar',
+              'name': 'Cellar',
+              'info': {
+                'meta': {'hidden': true},
+              },
+            },
+          ],
+        }),
+      ),
       _List.empty => _answer(jsonEncode({'data': <Object>[]})),
       _List.one => _answer(
         jsonEncode({
@@ -100,6 +118,7 @@ final class _Preferred extends PreferredBackendController {
   final PreferredBackend preferred;
   @override
   PreferredBackend build() => preferred;
+  void use(PreferredBackend backend) => state = backend;
 }
 
 final class _Hermes extends HermesConfigController {
@@ -250,6 +269,24 @@ void main() {
       null,
     ),
     (
+      "an account whose models can't be read one by one",
+      _List.unreadable,
+      true,
+      true,
+      PreferredBackend.owui,
+      const HermesConfig(),
+      null,
+    ),
+    (
+      'an account whose models are all hidden',
+      _List.hidden,
+      true,
+      true,
+      PreferredBackend.owui,
+      const HermesConfig(),
+      null,
+    ),
+    (
       'an account with no client yet',
       _List.empty,
       true,
@@ -341,6 +378,37 @@ void main() {
     check((await modelForUnpickedSend(c.read))?.id).equals('tide');
   });
 
+  test('a refusal takes back that the server has none', () async {
+    final c = await app(_List.empty);
+    c.listen(defaultModelProvider, (_, _) {});
+    check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+    for (final list in [_List.refused, _List.notAList]) {
+      server.list = list;
+      await c.read(modelsProvider.notifier).refresh();
+      check(await modelForUnpickedSend(c.read)).isNull();
+      check(c.read(selectedModelProvider)).isNull();
+      server.list = _List.empty;
+      await c.read(modelsProvider.notifier).refresh();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+    }
+  });
+
+  test("a default that can't be worked out is none", () async {
+    final c = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        preferredBackendProvider.overrideWith(
+          () => _Preferred(PreferredBackend.owui),
+        ),
+        defaultModelProvider.overrideWith(
+          (ref) async => throw StateError('unreadable'),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    check(await modelForUnpickedSend(c.read)).isNull();
+  });
+
   test('a Default Model in Settings that is not listed brings no other '
       'service in', () async {
     final c = await app(_List.refused);
@@ -408,6 +476,35 @@ void main() {
         check(c.read(selectedModelProvider)).isNull();
       });
     }
+
+    test(
+      'Hermes, preferred until the sign-in made Open WebUI so: none',
+      () async {
+        final c = await app(
+          _List.refused,
+          signedIn: false,
+          preferred: PreferredBackend.hermes,
+          hermesConfig: hermes,
+        );
+        c.listen(defaultModelProvider, (_, _) {});
+        await c.read(defaultModelProvider.future);
+        check(c.read(selectedModelProvider))
+            .isNotNull()
+            .has(isHermesModel, 'is Hermes')
+            .isTrue();
+        server.held = Completer<void>();
+        signInAs('next');
+        await c.read(activeServerProvider.future);
+        await pumpEventQueue();
+        (c.read(preferredBackendProvider.notifier) as _Preferred).use(
+          PreferredBackend.owui,
+        );
+        await pumpEventQueue();
+        check(c.read(selectedModelProvider)).isNull();
+        server.held!.complete();
+        check(await modelForUnpickedSend(c.read)).isNull();
+      },
+    );
 
     test('one that may stand in here too is chosen again', () async {
       final c = await signedInNext(_List.empty);

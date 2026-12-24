@@ -12,6 +12,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 /// only hold back the refusal (about 42 s of them).
 Duration? retryUnlessTailscaleRefused(int retryCount, Object error) {
   if (tailscaleRefusalIn(error) != null) return null;
+  // An answer that can't be read, such as a sign-in proxy's page, is one.
+  if (error is FormatException) return null;
   return ProviderContainer.defaultRetry(retryCount, error);
 }
 

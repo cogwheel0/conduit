@@ -466,6 +466,57 @@ void main() {
     expect(requests, 0);
   });
 
+  for (final native in [false, true]) {
+    testWidgets("${native ? 'the native drawer' : 'the sidebar'}'s New Chat "
+        "starts one while only a Direct model is on offer", (tester) async {
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final direct = DirectModelRegistry().replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'direct-profile',
+          name: 'Direct',
+          adapterKey: kOpenAiCompatibleAdapterKey,
+          baseUrl: 'https://api.example/v1',
+          apiKey: 'key',
+        ),
+        [DirectRemoteModel(id: 'direct-model')],
+      ).single;
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          models: [direct],
+          shellChat: const Scaffold(body: Text('Chat content')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = tester.element(find.byType(SidebarPage));
+      final container = ProviderScope.containerOf(page, listen: false);
+      container.read(pendingFolderIdProvider.notifier).set('demo-folder');
+      if (native) {
+        final drawer = NativeDrawer()
+          ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+        final answer = drawer.handOff(
+          PlatformNativeDrawerHandOff(
+            kind: PlatformNativeDrawerHandOffKind.newChat,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(await answer, PlatformNativeDrawerHandOffOutcome.committed);
+      } else {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sidebar-create-button')),
+        );
+        await tester.pumpAndSettle();
+      }
+      // Begun, on the default, which here is none.
+      expect(container.read(pendingFolderIdProvider), isNull);
+      expect(container.read(selectedModelProvider), isNull);
+      final l10n = AppLocalizations.of(page)!;
+      expect(find.text(l10n.noModelsAvailable), findsNothing);
+    });
+  }
+
   testWidgets('Open WebUI creation says when models failed to load', (
     tester,
   ) async {
