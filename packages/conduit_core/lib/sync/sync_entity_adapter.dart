@@ -66,6 +66,13 @@ abstract interface class ParkedOpRecovery {
   Future<bool> rearmRecoverable({required int nowEpochSeconds});
 }
 
+/// An adapter some of whose ops need the server's copy read first.
+abstract interface class ReadsBeforePush {
+  /// Reads what [op] needs, if anything. Whether it did, which may have changed
+  /// or ended the op. Throws when it could not: then the op waits.
+  Future<bool> readBeforePush(OutboxOp op);
+}
+
 /// The honest shared surface of the two real sync entities — chats and notes
 /// (CDT-RFC-001 Phase 5). Extracted AFTER both concrete impls existed, per the
 /// design's "lift from the two real adapters, never speculatively" rule.
