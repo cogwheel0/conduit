@@ -180,9 +180,11 @@ Future<void> runQueuedCompletion(
     inOpenChat: true,
     admitted: admittedToolServers,
   );
+  final titleGiven = await _titleGivenHere(owner);
   requireActiveOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -562,9 +564,11 @@ Future<void> runHeadlessCompletion(
     inOpenChat: false,
     admitted: admittedToolServers,
   );
+  final titleGiven = await _titleGivenHere(owner);
   requireCurrentOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -1186,6 +1190,12 @@ bool _answerRecordsViaTether(List<ChatMessage> messages, String answerId) =>
     messages.any(
       (message) => message.id == answerId && answerViaTether(message),
     );
+
+/// Whether the person named the turn's chat here and its server has yet to
+/// hear of it: a title the server makes up would come after, and win.
+Future<bool> _titleGivenHere(OpenWebUiCompletionOwner owner) async =>
+    (await owner.database?.outboxDao.pendingChatEdits(owner.chatId))?.title ??
+    false;
 
 /// Whether the stored row of a queued turn's answer records, as its
 /// admission wrote it, that its request goes to a model one of the user's

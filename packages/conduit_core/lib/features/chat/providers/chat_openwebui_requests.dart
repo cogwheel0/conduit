@@ -280,8 +280,10 @@ final class _TurnUserSettings {
   /// The tasks to ask for with what has been read by now. A turn hands this
   /// to [ApiService.sendMessageSession], which calls it as it builds the
   /// request: a second read that ends before then still counts.
+  /// [titleGiven] says the person named the chat already.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
+    bool titleGiven = false,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
   }) {
@@ -291,6 +293,7 @@ final class _TurnUserSettings {
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
     );
+    if (titleGiven) tasks.remove('title_generation');
     asksForTasks = tasks.isNotEmpty;
     return tasks;
   }

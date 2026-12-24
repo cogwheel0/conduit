@@ -343,6 +343,33 @@ void main() {
     updatedAt: 1,
   );
 
+  test('a chat its server does not have yet is renamed, moved, pinned and '
+      'archived here, with nothing asked of the server', () async {
+    await stored('local:seeds');
+    openChat('local:seeds');
+
+    await chats.rename('local:seeds', 'Seed swap');
+    await chats.move(
+      const MoveChat(chatId: 'local:seeds', folderId: 'folder-seeds'),
+    );
+    await chats.setPinned('local:seeds', value: true);
+    expect(container.read(activeConversationProvider)?.pinned, isTrue);
+    await chats.setArchived('local:seeds', value: true);
+    expect(container.read(activeConversationProvider), isNull);
+
+    final row = (await db.chatsDao.getChat('local:seeds'))!;
+    expect(
+      (row.title, row.folderId, row.pinned, row.archived),
+      ('Seed swap', 'folder-seeds', true, true),
+    );
+    final edits = await db.outboxDao.pendingChatEdits('local:seeds');
+    expect(edits.flags, {'titleEdit', 'folderEdit', 'pinEdit', 'archiveEdit'});
+    expect(asked.toggles, isEmpty);
+    expect(engine.pulled, isEmpty);
+    // The rename and the move, as for any chat.
+    expect(told, ['local:seeds', 'local:seeds']);
+  });
+
   for (final (label, lost) in [
     ('was rebuilt', false),
     ('was away while the configuration was read', true),

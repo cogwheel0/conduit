@@ -208,7 +208,8 @@ void _drainLibreChat(dynamic ref) {
 /// and a save queued for later reads the new title from the stored copy,
 /// which it sends whole. Throws [OpenWebUiAccountChangedException] when the
 /// account changed while it waited for the chat, and leaves the stored copy
-/// alone when the server refuses the rename.
+/// alone when the server refuses the rename. A stored chat the server does not
+/// have yet is renamed here, and there once it has it.
 ///
 /// Returns whether the account renamed in is still the signed-in one, by its
 /// auth session: a new route or new proxy cookies rebuild the client within
@@ -253,6 +254,17 @@ Future<bool> renameOpenWebUiConversation(
     await titleLocks.runExclusive(
       rawId,
       () => _inLockOfChat(chatLocks, database, rawId, (rawId) async {
+        if (database != null &&
+            rawId.startsWith('local:') &&
+            await database.chatsDao.getChat(rawId) != null) {
+          await database.chatsDao.updateEnvelopeWithOutbox(
+            rawId,
+            title: Value(title),
+            enqueue: true,
+          );
+          if (current()) chats.showTitle(rawId, title);
+          return;
+        }
         await sendInOpenWebUiSession(
           ref,
           session,
@@ -1058,6 +1070,11 @@ Future<void> pinConversation(
     request: (api, rawId) => api.pinConversation(rawId, pinned),
     store: (db, rawId, _) =>
         db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+    unsent: (db, rawId) => db.chatsDao.updateEnvelopeWithOutbox(
+      rawId,
+      pinned: Value(pinned),
+      enqueue: true,
+    ),
     show: (chat, _) => chat.copyWith(pinned: pinned),
   );
 }
@@ -1290,6 +1307,11 @@ Future<void> archiveConversation(
         store: (database, rawId, _) => database.chatsDao.updateEnvelope(
           rawId,
           archived: Value(archived),
+        ),
+        unsent: (database, rawId) => database.chatsDao.updateEnvelopeWithOutbox(
+          rawId,
+          archived: Value(archived),
+          enqueue: true,
         ),
         show: (rawId, _) =>
             _readProvider(ref, conversationsProvider.notifier)

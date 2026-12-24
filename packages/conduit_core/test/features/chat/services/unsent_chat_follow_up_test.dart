@@ -105,7 +105,12 @@ class _NoConnection implements HttpClientAdapter {
         ],
       };
     } else if (options.path.startsWith('/api/v1/chats/')) {
-      body = server.getChatById(options.path.split('/').last) ?? body;
+      final [id, ...change] = options.path.split('/').sublist(4);
+      body = switch (change) {
+        ['pin'] => server.togglePin(id),
+        ['archive'] => server.toggleArchive(id),
+        _ => server.getChatById(id),
+      } ?? body;
     }
     return ResponseBody.fromString(
       jsonEncode(body),
@@ -880,6 +885,116 @@ void main() {
           .deepEquals(['And egrets?', 'Two.']);
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
       check(await waiting()).isEmpty();
+    });
+
+    /// Names, files, pins and archives [chatId] of [app].
+    Future<void> arrange(_App app, String chatId, {bool archive = true}) async {
+      await renameOpenWebUiConversation(app.container, chatId, 'Wading birds');
+      await moveOpenWebUiConversation(app.container, chatId, 'birds');
+      await pinConversation(app.container, chatId, true);
+      if (archive) await archiveConversation(app.container, chatId, true);
+    }
+
+    /// The one chat [server] has, and what [arrange] changes in it, there and
+    /// here.
+    Future<void> checkArranged(String localId) async {
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final chat = server.getChatById(chatId)!;
+      check(
+        (
+          (chat['chat'] as Map)['title'],
+          chat['folder_id'],
+          chat['pinned'],
+          chat['archived'],
+        ),
+      ).equals(('Wading birds', 'birds', true, true));
+      final row = (await db.select(db.chats).get()).single;
+      check((row.id, row.title, row.folderId, row.pinned, row.archived))
+          .equals((chatId, 'Wading birds', 'birds', true, true));
+      check(client.createChatCalls).equals(1);
+      check(await waiting()).isEmpty();
+    }
+
+    test('a new name, a folder, a pin and the archive are kept offline and '
+        'reach the server once it has the chat', () async {
+      server.seedFolder('birds');
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      app.web.asked.clear();
+
+      await arrange(app, localId, archive: false);
+      final open = app.container.read(activeConversationProvider)!;
+      check((open.title, open.folderId, open.pinned))
+          .equals(('Wading birds', 'birds', true));
+      await archiveConversation(app.container, localId, true);
+      check(app.container.read(activeConversationProvider)).isNull();
+      check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await checkArranged(localId);
+      await app.pull();
+      await checkArranged(localId);
+    });
+
+    for (final early in [true, false]) {
+      test('they reach the copy the server made in a try whose reply was lost, '
+          '${early ? 'made before' : 'made after'} it', () async {
+        server.seedFolder('birds');
+        final app = start(online: false);
+        final localId = await written(app, ['Any herons?']);
+        if (early) await arrange(app, localId);
+        client.loseReply = true;
+        app.goOnline();
+        await app.engine.drainNow();
+        client.loseReply = false;
+        if (!early) await arrange(app, localId);
+
+        await app.pull();
+        await app.engine.drainNow();
+        await checkArranged(localId);
+      });
+    }
+
+    test('they are kept when a pull stores the chat the server just made '
+        'before its reply arrives', () async {
+      server.seedFolder('birds');
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      await arrange(app, localId);
+      client.holdReply = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await client.made.future;
+      await app.pull();
+      check(await db.select(db.chats).get()).length.equals(2);
+      client.holdReply!.complete();
+      await draining;
+      await app.engine.drainNow();
+
+      await checkArranged(localId);
+    });
+
+    test('they are made on the server when it is making the chat meanwhile',
+        () async {
+      client.holdCreate = Completer<void>();
+      final app = start(online: true);
+      final sending = durableSend(app.container, 'Any herons?', null);
+      await client.creating.future;
+      await pumpEventQueue();
+      final localId = app.container.read(activeConversationProvider)!.id;
+      app.web.server = server;
+      final arranging = arrange(app, localId);
+      await pumpEventQueue();
+      client.holdCreate!.complete();
+      await Future.wait([sending, arranging]);
+
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final made = server.getChatById(chatId)!;
+      check((made['pinned'], made['archived'])).equals((true, true));
+      final chat = '/api/v1/chats/$chatId';
+      check(app.web.asked)..contains(chat)..contains('$chat/folder');
+      check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
     });
 
     test('a message deleted between two others leaves the later one after the '

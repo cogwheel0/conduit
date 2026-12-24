@@ -630,6 +630,23 @@ void main() {
     });
   }
 
+  // The turns that can wait for a chat named here before its server had it.
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} asks for no title in a chat whose own name waits to be '
+        'sent, and for the other tasks still', () async {
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        _chatId,
+        title: const Value('Primes'),
+        enqueue: true,
+      );
+      final server = _Server([() async => choices(true)]);
+
+      check(await tasksOf(turn, server))
+          .isA<Map<String, dynamic>>()
+          .deepEquals({...turn.tasks}..remove('title_generation'));
+    });
+  }
+
   // One reader decides these for every turn.
   test('a turn goes out while the settings are read again', () async {
     final server = _Server([_unreachable, () => Completer<Object?>().future]);

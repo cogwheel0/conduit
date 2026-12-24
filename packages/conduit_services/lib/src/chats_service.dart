@@ -1354,7 +1354,10 @@ final class ChatsService {
     chatId = await _current(chatId);
     if (changedAccount()) return;
     try {
-      await _container.read(primarySyncProvider).pullChatNow(chatId);
+      // The server has no copy of a chat it has not made yet.
+      if (!isTemporaryChat(chatId)) {
+        await _container.read(primarySyncProvider).pullChatNow(chatId);
+      }
     } on Object catch (error) {
       DebugLogger.error(
         'envelope-pull-failed',
@@ -1468,6 +1471,11 @@ final class ChatsService {
         (api, id) => api.archiveConversation(id, value),
         store: (database, id) =>
             database.chatsDao.updateEnvelope(id, archived: Value(value)),
+        unsent: (database, id) => database.chatsDao.updateEnvelopeWithOutbox(
+          id,
+          archived: Value(value),
+          enqueue: true,
+        ),
       );
       return sentAs = sent.id;
     });

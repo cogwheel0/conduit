@@ -895,9 +895,11 @@ Future<void> runComparisonCompletion(
     inOpenChat: live,
     admitted: admittedToolServers,
   );
+  final titleGiven = await _titleGivenHere(owner);
   requireOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: primary.assistantMessageId,

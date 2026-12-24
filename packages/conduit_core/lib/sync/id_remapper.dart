@@ -219,6 +219,19 @@ class IdRemapper {
           // _deleteChatRow fires trigger #7 (purges the local title row). No
           // surviving local FTS rows remain to repoint, so the FTS remap is a
           // safe no-op on this branch.
+          // The queued update sends what the row says: it says what was
+          // changed here.
+          final edits = await _db.outboxDao.pendingChatEdits(localId);
+          await _db.chatsDao.updateEnvelopeWithOutbox(
+            serverId,
+            title: Value.absentIfNull(edits.title ? local.title : null),
+            folderId: edits.folder
+                ? Value(local.folderId)
+                : const Value.absent(),
+            pinned: Value.absentIfNull(edits.pin ? local.pinned : null),
+            archived: Value.absentIfNull(edits.archive ? local.archived : null),
+            enqueue: false,
+          );
           await _rewriteOutboxChatId(localId, serverId);
           await _deleteMessagesForChat(localId);
           await _deleteChatRow(localId);
