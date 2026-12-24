@@ -22,13 +22,9 @@ extension _HermesDesktopBots on HermesDesktopApiService {
         ),
       );
     } on HermesDesktopRpcException catch (error) {
-      if (error.code == -32601) {
-        lacksBots = true;
-        return const [];
-      }
+      if (error.code == -32601) return const [];
       rethrow;
     }
-    lacksBots = result['bot_mode_protocol'] != true;
     return HermesBot.rosterFromProfilesList(
       result,
       preferCanonicalRoot: _canonical,

@@ -420,6 +420,7 @@ void main() {
       var gone = true;
       var chatsGone = false;
       var none = false;
+      var noRooms = false;
       final search = TextEditingController();
       addTearDown(search.dispose);
       Future<T> read<T extends Object>(T rows) async =>
@@ -437,7 +438,7 @@ void main() {
           hermesArchivedSessionsProvider.overrideWith((ref) async => const []),
           hermesBotsProvider.overrideWith((ref) => read(none ? [] : [..._bots])),
           hermesRoomCapabilitiesProvider.overrideWith(
-            (ref) async => service.lacksRooms && !gone
+            (ref) async => noRooms && !gone
                 ? null
                 : await read(HermesRoomCapabilities.fromJson(const {})),
           ),
@@ -515,19 +516,14 @@ void main() {
       await readAgain();
       expectShown(rows: false, failed: true);
 
-      // A gateway that said it has none shows nothing, away or not.
+      // A gateway that says it has none shows nothing; away, it says nothing.
       gone = false;
-      service.lacksBots = service.lacksRooms = true;
-      await readAgain();
-      expectShown(rows: false, failed: false);
-      gone = true;
+      noRooms = true;
       await readAgain();
       expectShown(rows: false, failed: false);
       expect(find.text('Bots'), findsNothing);
       expect(find.text('Rooms'), findsNothing);
-
-      // What the last connection answered says nothing of this one.
-      service.lacksBots = service.lacksRooms = false;
+      gone = true;
       await readAgain();
       expectShown(rows: false, failed: true);
       await tester.pumpWidget(const SizedBox());

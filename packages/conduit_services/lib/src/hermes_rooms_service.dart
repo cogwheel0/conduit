@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
     as core;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
@@ -143,14 +144,7 @@ final class HermesRoomsService implements HermesBotChats {
 
   Future<HermesBots> bots() => _guard(() async {
     final began = connection.current;
-    List<core.HermesBot> roster;
-    try {
-      roster = await _roster(fresh: true);
-    } on Object {
-      // A gateway that said it has none has nothing that could be missing.
-      if (!hermesLacksBots(_desktop)) rethrow;
-      roster = const <core.HermesBot>[];
-    }
+    final roster = await _roster(fresh: true);
     connection.stillCurrent(began);
     return HermesBots(
       available: roster.isNotEmpty,
@@ -180,9 +174,8 @@ final class HermesRoomsService implements HermesBotChats {
     this.connection.require(connection);
     final began = this.connection.current;
     final service = _requireDesktop();
-    // A roster that could not be read is read anew, not failed on again.
-    final unread = _container.read(hermesBotsProvider).hasError;
-    var bot = _botNamed(await _roster(fresh: unread), name);
+    readFailedHermesRosterAgain(_container);
+    var bot = _botNamed(await _roster(), name);
     bot ??= _botNamed(await _roster(fresh: true), name);
     if (bot == null) {
       throw RpcError(
@@ -350,15 +343,9 @@ final class HermesRoomsService implements HermesBotChats {
         core.hermesRoomCapabilitiesProvider.future,
       );
     } on Object {
-      // The rooms last read stay, unless the connection changed meanwhile. A
-      // gateway that said it has none has nothing that could be missing.
+      // The rooms last read stay, unless the connection changed meanwhile.
       final last = connection.current == key ? _lastList : null;
-      if (last == null || hermesLacksRooms(_desktop)) {
-        return HermesRooms(
-          failed: !hermesLacksRooms(_desktop),
-          connection: key,
-        );
-      }
+      if (last == null) return HermesRooms(failed: true, connection: key);
       final rooms = _keptRooms();
       return last.copyWith(
         available: rooms.isNotEmpty || last.canCreate,

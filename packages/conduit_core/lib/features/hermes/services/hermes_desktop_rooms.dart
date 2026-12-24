@@ -47,13 +47,6 @@ final class HermesRoomSend {
       HermesRoomSend(text: text, threadId: _threadId);
 }
 
-/// What the gateway last said itself it does not have. A read that failed, or
-/// an empty list, says nothing of the kind.
-mixin _HermesGatewayLacks {
-  bool lacksBots = false;
-  bool lacksRooms = false;
-}
-
 /// The Group Chat calls (`groups.*`). Both Desktop Gateway wires serve
 /// them with the same parameters; the canonical one refuses unknown keys,
 /// so each call sends only the keys its method takes.
@@ -66,16 +59,10 @@ extension _HermesDesktopRooms on HermesDesktopApiService {
     return _object(await _rpc.request<Object?>(method, params: params));
   }
 
-  Future<HermesRoomCapabilities> _roomCapabilities() async {
-    try {
-      final answer = await _groups('groups.capabilities', const {});
-      lacksRooms = false;
-      return HermesRoomCapabilities.fromJson(answer);
-    } on HermesDesktopRpcException catch (error) {
-      if (error.code == -32601) lacksRooms = true;
-      rethrow;
-    }
-  }
+  Future<HermesRoomCapabilities> _roomCapabilities() async =>
+      HermesRoomCapabilities.fromJson(
+        await _groups('groups.capabilities', const {}),
+      );
 
   Future<HermesRoomState> _roomState(String roomId) async {
     final state = HermesRoomState.fromJson(

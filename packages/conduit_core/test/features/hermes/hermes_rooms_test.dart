@@ -1371,9 +1371,8 @@ void main() {
       check(unsupported.value).isNull();
     });
 
-    for (final (:name, :method, :provider, :answer, :lacks) in [
+    for (final (:name, :method, :provider, :answer) in [
       (
-        lacks: hermesLacksBots,
         name: 'bots',
         method: 'profiles.list',
         provider: hermesBotsProvider as ProviderListenable<AsyncValue<Object?>>,
@@ -1390,14 +1389,12 @@ void main() {
         },
       ),
       (
-        lacks: hermesLacksRooms,
         name: 'room capabilities',
         method: 'groups.capabilities',
         provider: hermesRoomCapabilitiesProvider,
         answer: {'driver': true},
       ),
       (
-        lacks: null,
         name: 'rooms',
         method: 'groups.list',
         provider: hermesRoomsProvider,
@@ -1464,14 +1461,6 @@ void main() {
           look();
           check(asked()).equals(settled);
 
-          // Its own answer lasts while it is away; an empty list is none.
-          const empty = {'bot_mode_protocol': true, 'profiles': <Object?>[]};
-          for (final (next, none) in [(failure, true), (empty, false), (failure, false)]) {
-            now = next;
-            container.invalidate(provider as ProviderOrFamily);
-            async.elapse(const Duration(seconds: 1));
-            if (lacks != null) check(lacks(service)).equals(none);
-          }
           container.dispose();
           async.elapse(const Duration(minutes: 1));
         });

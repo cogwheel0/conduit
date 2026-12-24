@@ -558,13 +558,14 @@ void main() {
     await rooms.markAllSeen();
     expect((await rooms.rooms('w1')).rooms.single.unread, isFalse);
 
-    final other = _gateway('https://other-hermes.example');
-    container.read(_connection.notifier).use(other);
+    container
+        .read(_connection.notifier)
+        .use(_gateway('https://other-hermes.example'));
     list = await rooms.rooms('w1');
     expect(list.failed, isTrue);
     expect(list.rooms, isEmpty);
 
-    // Nothing to list is not the same as having no rooms at all.
+    // Also where there was nothing to list.
     script
       ..capabilitiesGone = false
       ..noBots = script.noRooms = true;
@@ -572,8 +573,6 @@ void main() {
     expect((await rooms.rooms('w1')).available, isFalse);
     script.capabilitiesGone = true;
     expect((await rooms.rooms('w1')).failed, isTrue);
-    other.lacksRooms = true;
-    expect((await rooms.rooms('w1')).failed, isFalse);
   });
 
   test('the list marks news since a room was last shown', () async {
@@ -1190,8 +1189,7 @@ void main() {
       retry: (_, _) => null,
     );
     addTearDown(failing.dispose);
-    final gateway = _gateway('https://hermes.example');
-    failing.read(_connection.notifier).use(gateway);
+    failing.read(_connection.notifier).use(_gateway('https://hermes.example'));
     final service = HermesRoomsService(failing, events);
     addTearDown(service.dispose);
     final hermes = HermesService(failing, events: events);
@@ -1208,8 +1206,6 @@ void main() {
     final before = reads;
     await expectLater(service.openBot('fern', hermes), unreachable);
     expect(reads, greaterThan(before));
-    gateway.lacksBots = true;
-    expect((await service.bots()).available, isFalse);
   });
 
   // Hermes names a chat during its turn: the windows read the list and the

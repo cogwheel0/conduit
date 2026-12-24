@@ -41,8 +41,7 @@ class HermesRoomsSection extends ConsumerWidget {
     final service = ref.watch(hermesApiServiceProvider);
     final capabilitiesAsync = ref.watch(hermesRoomCapabilitiesProvider);
     final capabilities = hermesStillRead(service, capabilitiesAsync);
-    if (capabilities == null &&
-        (!capabilitiesAsync.hasError || hermesLacksRooms(service))) {
+    if (capabilities == null && !capabilitiesAsync.hasError) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final roomsAsync = ref.watch(hermesRoomsProvider);

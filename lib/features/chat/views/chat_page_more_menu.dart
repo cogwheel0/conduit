@@ -45,7 +45,7 @@ extension _ChatPageMoreMenu on _ChatPageState {
     // A Hermes chat's own state is its session's, as the lists have it.
     final hermesSession = hermesSessionId == null
         ? null
-        : hermesListedSession(
+        : hermesOpenSession(
             hermesSessionId,
             hermes,
             sessions: ref.watch(hermesSessionsProvider),

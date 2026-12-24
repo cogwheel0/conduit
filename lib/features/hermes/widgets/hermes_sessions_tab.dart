@@ -200,8 +200,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final botsAsync = ref.watch(hermesBotsProvider);
     final service = ref.watch(hermesApiServiceProvider);
     final listed = hermesStillRead(service, botsAsync);
-    final failed =
-        tellFailure && botsAsync.hasError && !hermesLacksBots(service);
+    final failed = tellFailure && botsAsync.hasError;
     final bots = listed ?? const <HermesBot>[];
     if (bots.isEmpty && !failed) return const [];
     final expanded = ref.watch(hermesShowBotsProvider);

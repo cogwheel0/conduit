@@ -58,11 +58,16 @@ List<HermesSessionSummary> hermesSessionRowsOf(
   ]);
 }
 
+/// Session rows as the gateway last confirmed a change to them, by its
+/// client: only for [hermesOpenSession], never for a list.
+final Expando<Map<String, HermesSessionSummary?>> _hermesLastConfirmed =
+    Expando('hermes-last-confirmed-sessions');
+
 /// Notes [change], confirmed by the gateway of session [id], on each of the
 /// two lists read, for as long as no newer read replaces it. [change] says
-/// only that, over what was confirmed before; it answers null for a deleted
-/// one. A session neither lists is added only where [session], its row, is
-/// given.
+/// only that, over the newest row known ([hermesListedSession]); it answers
+/// null for a deleted one. A session neither lists is added only where
+/// [session], its row, is given.
 void _noteConfirmedChange(
   HermesBackendService service,
   String id,
@@ -71,35 +76,57 @@ void _noteConfirmedChange(
   required AsyncValue<List<HermesSessionSummary>> archived,
   HermesSessionSummary? session,
 }) {
-  final listed = hermesListedSession(
-    id,
-    service,
-    sessions: sessions,
-    archived: archived,
-  );
+  final row =
+      hermesListedSession(id, service, sessions: sessions, archived: archived) ??
+      session;
+  final confirmed = _hermesLastConfirmed[service] ??= {};
+  if (row ?? confirmed[id] case final known?) confirmed[id] = change(known);
+  if (row == null) return;
   for (final list in [
     ?hermesStillRead(service, sessions),
     ?hermesStillRead(service, archived),
   ]) {
     final changes = _hermesConfirmedChanges[list] ??= {};
     if (changes.containsKey(id) && changes[id] == null) continue;
-    final row =
-        changes[id] ??
-        list.where((row) => row.id == id).firstOrNull ??
-        listed ??
-        session;
-    if (row != null) changes[id] = change(row);
+    changes[id] = change(row);
   }
 }
 
 /// Session [id] as either list still has it for [service], with the changes
-/// confirmed since ([hermesSessionRowsOf]); null while neither lists it.
+/// confirmed since ([hermesSessionRowsOf]); null while neither lists it. A
+/// list that could be read has newer rows than one that could not.
 HermesSessionSummary? hermesListedSession(
   String id,
   HermesBackendService? service, {
   required AsyncValue<List<HermesSessionSummary>> sessions,
   required AsyncValue<List<HermesSessionSummary>> archived,
-}) => [
-  ...hermesSessionRowsOf(service, sessions),
-  ...hermesSessionRowsOf(service, archived, archived: true),
-].where((session) => session.id == id).firstOrNull;
+}) {
+  final active = hermesSessionRowsOf(service, sessions);
+  final setAside = hermesSessionRowsOf(service, archived, archived: true);
+  return (sessions.hasError && !archived.hasError
+          ? [...setAside, ...active]
+          : [...active, ...setAside])
+      .where((session) => session.id == id)
+      .firstOrNull;
+}
+
+/// The open chat's session [id], for its own menu: as listed, or, while a
+/// list that may have it could not be read, as the gateway last confirmed a
+/// change to it.
+HermesSessionSummary? hermesOpenSession(
+  String id,
+  HermesBackendService? service, {
+  required AsyncValue<List<HermesSessionSummary>> sessions,
+  required AsyncValue<List<HermesSessionSummary>> archived,
+}) {
+  final listed = hermesListedSession(
+    id,
+    service,
+    sessions: sessions,
+    archived: archived,
+  );
+  if (listed != null || service == null) return listed;
+  if (!sessions.hasError && !archived.hasError) return null;
+  final confirmed = _hermesLastConfirmed[service];
+  return confirmed == null ? null : confirmed[id];
+}
