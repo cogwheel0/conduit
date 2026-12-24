@@ -191,6 +191,7 @@ void main() {
             'detail': "We could not find what you're looking for :/",
           }, statusCode: 401),
           '/api/v1/chats/failing' => _jsonResponse(const {}, statusCode: 503),
+          '/api/v1/chats/unsaid' => _jsonResponse(const {}),
           _ => _jsonResponse(const {}, statusCode: 404),
         },
       );
@@ -207,11 +208,12 @@ void main() {
           'deleted',
           'gone',
           'failing',
+          'unsaid',
         },
       );
 
       check(activity.pendingApproval)
-          .deepEquals({'listed', 'unreached', 'older', 'failing'});
+          .deepEquals({'listed', 'unreached', 'older', 'failing', 'unsaid'});
       // Neither one a list named nor one not known to wait.
       check(adapter.requestPaths.skip(3)).unorderedEquals([
         for (final id in [
@@ -221,8 +223,67 @@ void main() {
           'deleted',
           'gone',
           'failing',
+          'unsaid',
         ])
           '/api/v1/chats/$id',
+      ]);
+    });
+
+    test('only the server\'s own answer that a chat is gone ends its wait', () async {
+      for (final (body, gone) in <(Object, bool)>[
+        ({'detail': "We could not find what you're looking for :/"}, true),
+        ({'error': 'Chat not found'}, true),
+        ({'detail': '401 Unauthorized'}, false),
+        ({'detail': 'Your session has expired or the token is invalid.'}, false),
+        ('<html><title>Sign in</title></html>', false),
+        ('', false),
+      ]) {
+        final adapter = _ActiveChatsAdapter(
+          statusCode: 404,
+          body: const {},
+          responseHandler: (options) => _jsonResponse(
+            body,
+            statusCode: options.path == '/api/v1/chats/older' ? 401 : 404,
+          ),
+        );
+        final activity = await _buildApiService(
+          adapter,
+        ).checkChatActivity([], waiting: {'older'});
+        check(because: '$body', activity.pendingApproval.isEmpty).equals(gone);
+        // With no listed chat to look for, no list is read.
+        check(adapter.requestPaths).deepEquals([
+          '/api/v1/tasks/active/chats',
+          '/api/v1/chats/older',
+        ]);
+      }
+    });
+
+    test('a list that names a waiting chat the app does not list answers for '
+        'it', () async {
+      final adapter = _ActiveChatsAdapter(
+        statusCode: 404,
+        body: const {},
+        responseHandler: (options) => switch (options.path) {
+          '/api/v1/chats/' => _jsonResponse(const [
+            {'id': 'answered', 'pending_approval': false},
+            {'id': 'waits', 'pending_approval': true},
+            {'id': 'other', 'pending_approval': true},
+            {'id': 'listed'},
+          ]),
+          '/api/v1/tasks/active/chats' => _jsonResponse(
+            const {},
+            statusCode: 404,
+          ),
+          _ => _jsonResponse(const {}, statusCode: 503),
+        },
+      );
+      final activity = await _buildApiService(
+        adapter,
+      ).checkChatActivity(['listed'], waiting: {'answered', 'waits'});
+      check(activity.pendingApproval).deepEquals({'waits'});
+      check(adapter.requestPaths).deepEquals([
+        '/api/v1/tasks/active/chats',
+        '/api/v1/chats/',
       ]);
     });
 

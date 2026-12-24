@@ -1024,7 +1024,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     List<String> chatIds, {
     Set<String> waiting = const {},
   }) async {
-    if (chatIds.isEmpty) {
+    if (chatIds.isEmpty && waiting.isEmpty) {
       return (active: <String>{}, pendingApproval: <String>{});
     }
     if (_activeChatsEndpointUnsupported) {
@@ -1076,30 +1076,29 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     final remaining = chatIds.where((id) => id.isNotEmpty).toSet();
     final active = <String>{};
     final pendingApproval = <String>{};
-    final unnamed = waiting.difference(remaining);
-    if (remaining.isEmpty) {
-      return (active: active, pendingApproval: pendingApproval);
+    final unnamed = {...waiting};
+    if (remaining.isNotEmpty) {
+      await _collectActiveChatsFromPagedList(
+        endpoint: '/api/v1/chats/',
+        remaining: remaining,
+        unnamed: unnamed,
+        active: active,
+        pendingApproval: pendingApproval,
+        queryParameters: const {'include_pinned': true, 'include_folders': true},
+        pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
+      );
     }
-
-    await _collectActiveChatsFromPagedList(
-      endpoint: '/api/v1/chats/',
-      remaining: remaining,
-      active: active,
-      pendingApproval: pendingApproval,
-      queryParameters: const {'include_pinned': true, 'include_folders': true},
-      pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
-    );
     if (remaining.isNotEmpty) {
       await _collectActiveChatsFromPagedList(
         endpoint: '/api/v1/chats/archived',
         remaining: remaining,
+        unnamed: unnamed,
         active: active,
         pendingApproval: pendingApproval,
         queryParameters: const {'order_by': 'updated_at', 'direction': 'desc'},
         pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
       );
     }
-    unnamed.addAll(waiting.intersection(remaining));
     await Future.wait([
       for (final id in unnamed)
         _stillWaits(id).then((waits) {
@@ -1109,14 +1108,19 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     return (active: active, pendingApproval: pendingApproval);
   }
 
-  /// Whether chat [id], known to wait for the user, still does. Open WebUI
-  /// answers 401 for a chat that is gone; the session is good, as it just
-  /// read the lists. A read that fails otherwise says nothing.
+  /// Whether chat [id], known to wait for the user, still does. A chat that is
+  /// gone does not. A read that fails otherwise says nothing, one for want of
+  /// a session among them, nor does an answer without the chat's messages.
   Future<bool> _stillWaits(String id) async {
     try {
-      return openWebUiChatStopRejectsPrompt(await getChatRaw(id));
+      final chat = await getChatRaw(id);
+      if (chat == null) return false;
+      return switch (chat['chat']) {
+        {'history': {'messages': Map _}} => openWebUiChatStopRejectsPrompt(chat),
+        _ => true,
+      };
     } catch (error) {
-      return error is! DioException || error.response?.statusCode != 401;
+      return error is! DioException || !saysChatIsGone(error.response);
     }
   }
 

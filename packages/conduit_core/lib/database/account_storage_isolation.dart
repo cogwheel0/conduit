@@ -864,6 +864,8 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     ref.read(openWebUiDatabaseAccessProvider.notifier).beginPurge();
     ref.read(openWebUiCertifiedDatabaseServerProvider.notifier).clear();
     _clearOpenWebUiVisibleState();
+    // Another person's, as the data that goes now.
+    ref.read(pendingApprovalChatIdsProvider.notifier).forgetDropped();
     _ensurePurge(reason: reason);
   }
 

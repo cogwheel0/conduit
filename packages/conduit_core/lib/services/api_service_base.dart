@@ -2569,9 +2569,10 @@ abstract class _ApiServiceBase {
   /// route: servers before Open WebUI 0.13 have none, and no such limits.
   bool _knowledgeUploadValidationUnsupported = false;
 
-  Future<int> _collectActiveChatsFromPagedList({
+  Future<void> _collectActiveChatsFromPagedList({
     required String endpoint,
     required Set<String> remaining,
+    required Set<String> unnamed,
     required Set<String> active,
     required Set<String> pendingApproval,
     required Map<String, dynamic> queryParameters,
@@ -2581,15 +2582,15 @@ abstract class _ApiServiceBase {
     const batchSize = 5;
     void collectRows(List<Map<String, dynamic>> rows) {
       for (final row in rows) {
-        final id = row['id']?.toString();
-        if (id == null || !remaining.remove(id)) continue;
+        final id = row['id']?.toString() ?? '';
+        final listed = remaining.remove(id);
+        if (!unnamed.remove(id) && !listed) continue;
         if (row['active'] == true) active.add(id);
         // Open WebUI 0.13 marks a chat whose tool call waits for the user.
         if (row['pending_approval'] == true) pendingApproval.add(id);
       }
     }
 
-    if (pageBudget <= 0) return 0;
     pageBudget -= 1;
     final firstResponse = await _dio.get(
       endpoint,
@@ -2597,9 +2598,7 @@ abstract class _ApiServiceBase {
     );
     final firstRows = _coerceRawMapList(firstResponse.data);
     collectRows(firstRows);
-    if (remaining.isEmpty || firstRows.length < serverPageSize) {
-      return pageBudget;
-    }
+    if (remaining.isEmpty || firstRows.length < serverPageSize) return;
 
     var page = 2;
     while (remaining.isNotEmpty && pageBudget > 0) {
@@ -2623,7 +2622,7 @@ abstract class _ApiServiceBase {
         collectRows(rows);
         if (rows.length < serverPageSize) shortPageSeen = true;
       }
-      if (shortPageSeen) return pageBudget;
+      if (shortPageSeen) return;
     }
     if (remaining.isNotEmpty) {
       DebugLogger.warning(
@@ -2632,7 +2631,6 @@ abstract class _ApiServiceBase {
         data: {'endpoint': endpoint, 'remaining': remaining.length},
       );
     }
-    return pageBudget;
   }
 }
 

@@ -922,6 +922,27 @@ void main() {
       check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
     });
 
+    test('a chat that waits is asked about with no chat listed', () async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService();
+      final container = _makeContainer(socket: socket, api: api);
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue();
+      check(api.checkActiveChatsCalls).equals(0);
+
+      socket.registrations.single.handler(
+        _activeEnvelope(chatId: 'older', active: true, pendingApproval: true),
+        null,
+      );
+      socket.emitReconnect();
+      await pumpEventQueue();
+      check(api.checkedIds).deepEquals([[]]);
+      check(api.checkedWaiting.single).deepEquals({'older'});
+      check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
+    });
+
     test('a chat that waits outside the list is asked about, also after a new '
         'client of its account, until the server says it no longer waits, and '
         'never of another account', () async {

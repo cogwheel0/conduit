@@ -462,15 +462,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     final ids = chatIds
         .where((id) => id.isNotEmpty && !isTemporaryChat(id))
         .toList();
-    if (ids.isEmpty) {
-      return;
-    }
+    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
+    if (ids.isEmpty && approvals.unanswered.isEmpty) return;
     final socket = _boundSocket;
     final asked = _asked = Object();
     var answered = false;
     final authSessionEpoch = _boundAuthSessionEpoch;
     final activeMark = ref.read(activeChatIdsProvider.notifier).mark();
-    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     final pendingMark = approvals.mark();
     try {
       final activity = await api.checkChatActivity(
