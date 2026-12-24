@@ -767,7 +767,8 @@ pub enum ComposerEvent {
     ToolSignInFailed(Option<RpcError>),
     /// Another sign-in began: what was said about the last goes.
     ToolSignInBegun,
-    /// `models.setControl` was refused: the pick was put back.
+    /// `models.setControl` or `models.setReasoningEffort` was refused: the
+    /// picker shows what still goes out.
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
@@ -1645,7 +1646,7 @@ impl ComposerStore {
                         }
                         Err(e) => {
                             log::warn!("models.setReasoningEffort: {e}");
-                            cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
+                            cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
                         }
                     }
                 });
