@@ -5473,6 +5473,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "De geselecteerde directe verbinding is niet beschikbaar.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Je account kan op deze server geen spraakoproepen starten.",
   "voiceCallSignInRequired": "Log in om een spraakoproep te starten.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Vraag {modelName}",

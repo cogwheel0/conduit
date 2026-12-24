@@ -13001,6 +13001,10 @@
   "@voiceCallDirectUnavailable": {
     "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
   },
+  "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
+  "@voiceCallNotAllowed": {
+    "description": "Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short."
+  },
   "voiceCallSignInRequired": "Sign in to start a voice call.",
   "@voiceCallSignInRequired": {
     "description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."

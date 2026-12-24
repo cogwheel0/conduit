@@ -7611,6 +7611,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané priame pripojenie nie je k dispozícii.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Váš účet nemôže na tomto serveri začínať hlasové hovory.",
   "voiceCallSignInRequired": "Ak chcete začať hlasový hovor, prihláste sa.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Opýtať sa modelu {modelName}",
