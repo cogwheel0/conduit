@@ -3,6 +3,7 @@ import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -124,6 +125,7 @@ void main() {
     WidgetTester tester, {
     required List<ChatMessage> messages,
     Map<String, List<String>> siblings = const {},
+    bool signedIn = false,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -147,7 +149,7 @@ void main() {
         appSettingsProvider.overrideWith(_Settings.new),
         apiServiceProvider.overrideWithValue(_api()),
         appDatabaseProvider.overrideWith((ref) => null),
-        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
         reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWith(_SelectedModel.new),
         activeConversationProvider.overrideWith(() => _Active(chat)),
@@ -289,5 +291,32 @@ void main() {
     // Only the first message is even asked (it may have unlisted edits); a
     // later, unedited one is not wrapped at all.
     expect(find.byType(ChatBranchSwitcher), findsOneWidget);
+  });
+
+  // The page dropped the refusal, so Regenerate looked dead.
+  testWidgets('Regenerate says why a question with a document of this device '
+      'is not answered again', (tester) async {
+    await mountPage(
+      tester,
+      signedIn: true,
+      messages: [
+        _user('u1').copyWith(attachmentIds: const ['direct-local:tides']),
+        _assistant('a1', parent: 'u1'),
+      ],
+    );
+
+    tester
+        .widget<AssistantMessageWidget>(find.byType(AssistantMessageWidget))
+        .onRegenerate!();
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    expect(
+      find.text(AppLocalizationsEn().fileRefusalNotRegenerated),
+      findsOneWidget,
+    );
+    expect(find.text('answer a1'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
   });
 }

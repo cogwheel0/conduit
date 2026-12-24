@@ -9,6 +9,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
@@ -63,15 +64,20 @@ final class _IdleSyncEngine extends SyncEngine {
 
 /// Answers no request: nothing here reaches a server.
 final class _NoNetwork implements HttpClientAdapter {
+  final asked = <String>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
-  ) async => throw DioException.connectionError(
-    requestOptions: options,
-    reason: 'no network in this test',
-  );
+  ) async {
+    asked.add(options.path);
+    throw DioException.connectionError(
+      requestOptions: options,
+      reason: 'no network in this test',
+    );
+  }
 
   @override
   void close({bool force = false}) {}
@@ -91,8 +97,40 @@ FileUploadState _file(String name, String id) => FileUploadState(
   isImage: id.startsWith('data:'),
 );
 
+/// A question a Direct model answered, with a document of this device.
+final _answered = [
+  ChatMessage(
+    id: 'user-1',
+    role: 'user',
+    content: 'Read this',
+    timestamp: DateTime.utc(2026),
+    attachmentIds: const ['direct-local:abc'],
+    files: const [
+      {
+        'type': 'file',
+        'source': 'direct_local',
+        'id': 'ddoc_1',
+        'url': 'direct-local:abc',
+        'name': 'notes.txt',
+      },
+    ],
+    metadata: const {
+      'parentId': null,
+      'childrenIds': ['assistant-1'],
+    },
+  ),
+  ChatMessage(
+    id: 'assistant-1',
+    role: 'assistant',
+    content: 'High tide at six.',
+    timestamp: DateTime.utc(2026),
+    metadata: const {'parentId': 'user-1', 'childrenIds': <String>[]},
+  ),
+];
+
 /// An Open WebUI chat with [messages], and what is stored for it.
-Future<({ProviderContainer container, AppDatabase db})> _openWebUi(
+Future<({ProviderContainer container, AppDatabase db, List<String> requests})>
+_openWebUi(
   String chatId, {
   List<ChatMessage> messages = const [],
 }) async {
@@ -119,8 +157,9 @@ Future<({ProviderContainer container, AppDatabase db})> _openWebUi(
     ),
     workerManager: WorkerManager(),
   );
+  final network = _NoNetwork();
   api.dio
-    ..httpClientAdapter = _NoNetwork()
+    ..httpClientAdapter = network
     ..interceptors.clear();
   final container = ProviderContainer(
     overrides: [
@@ -147,7 +186,7 @@ Future<({ProviderContainer container, AppDatabase db})> _openWebUi(
   if (messages.isNotEmpty) {
     container.read(chatMessagesProvider.notifier).setMessages(messages);
   }
-  return (container: container, db: db);
+  return (container: container, db: db, requests: network.asked);
 }
 
 Future<void> _refused(Future<Object?> send, String name) =>
@@ -233,35 +272,7 @@ void main() {
       'nothing is cut', () async {
     final rig = await _openWebUi(
       'synthetic-chat',
-      messages: [
-        ChatMessage(
-          id: 'user-1',
-          role: 'user',
-          content: 'Read this',
-          timestamp: DateTime.utc(2026),
-          attachmentIds: const ['direct-local:abc'],
-          files: const [
-            {
-              'type': 'file',
-              'source': 'direct_local',
-              'id': 'ddoc_1',
-              'url': 'direct-local:abc',
-              'name': 'notes.txt',
-            },
-          ],
-          metadata: const {
-            'parentId': null,
-            'childrenIds': ['assistant-1'],
-          },
-        ),
-        ChatMessage(
-          id: 'assistant-1',
-          role: 'assistant',
-          content: 'High tide at six.',
-          timestamp: DateTime.utc(2026),
-          metadata: const {'parentId': 'user-1', 'childrenIds': <String>[]},
-        ),
-      ],
+      messages: _answered,
     );
 
     await _refused(
@@ -276,6 +287,26 @@ void main() {
     check(rig.container.read(chatMessagesProvider).map((m) => m.id))
         .deepEquals(['user-1', 'assistant-1']);
     check(await _storedFiles(rig.db)).isEmpty();
+  });
+
+  // The server's model answered without the document, and its text went along
+  // in the request.
+  test('answering again with a server\'s model is refused for a document of '
+      'this device, and the answer stays', () async {
+    final rig = await _openWebUi('synthetic-chat', messages: _answered);
+
+    await check(
+      regenerateHistoricalMessageById(rig.container, 'assistant-1'),
+    ).throws<FileRefusalException>(
+      (it) => it
+          .has((e) => e.refusal, 'refusal')
+          .equals(const FileRefusal(FileRefusalReason.notRegenerated)),
+    );
+
+    check(rig.requests).not(
+      (it) => it.any((path) => path.contains('completions')),
+    );
+    check(rig.container.read(chatMessagesProvider)).deepEquals(_answered);
   });
 
   // LibreChat holds only what was uploaded to it. Its own refusal names no
