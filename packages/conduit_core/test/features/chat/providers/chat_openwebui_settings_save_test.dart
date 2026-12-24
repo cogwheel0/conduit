@@ -717,12 +717,16 @@ void main() {
         active: _conversation('c1'),
         accessLoader: () => gate.future,
       );
+      final target = captureOpenWebUiReasoningPickTarget(c);
       final picking = selectReasoningEffortForModel(c, reasoner, 'high');
       await setReasoningEffortForModel(c.read, reasoner, 'medium');
       gate.complete(OpenWebUiChatSettingsAccess.denied);
 
       await check(picking).throws<OpenWebUiChatSettingsException>();
       check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+      // So does what a picker still open for that chat shows.
+      c.read(activeConversationProvider.notifier).set(_conversation('c2'));
+      check(await reasoningEffortSentTo(c, reasoner, target)).equals('low');
     });
 
     test('a pick that waited longer to be saved leaves a later one', () async {

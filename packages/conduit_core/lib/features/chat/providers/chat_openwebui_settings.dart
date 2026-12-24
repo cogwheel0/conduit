@@ -845,14 +845,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
-  Conversation? openCopy() {
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    return active != null &&
-            chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
-                token.ownerConversationId
-        ? active
-        : null;
-  }
+  Conversation? openCopy() => _openCopyOf(ref, token);
 
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
@@ -911,6 +904,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         .set(active.copyWith(chatParams: savedParams));
   }
   return saved;
+}
+
+/// The chat [token] names as it is open now, or null when another one is.
+Conversation? _openCopyOf(dynamic ref, ChatMutationOwnerToken token) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  return active != null &&
+          chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
+              token.ownerConversationId
+      ? active
+      : null;
 }
 
 /// The chat (or the draft for the next chat) and the account a reasoning pick
@@ -1041,7 +1044,31 @@ Future<Map<String, dynamic>> _paramsSentWith(
   } catch (_) {
     // An unreadable row: the copy in memory stands in.
   }
-  return conversation.chatParams;
+  return (_openCopyOf(ref, target._owner) ?? conversation).chatParams;
+}
+
+/// What a turn through [model] is sent in the chat or draft of [target],
+/// whichever chat is open now ([reasoningEffortSent]). Null once that can't be
+/// told: another account is in charge, or the draft is gone.
+Future<String?> reasoningEffortSentTo(
+  dynamic ref,
+  Model model,
+  OpenWebUiReasoningPickTarget target,
+) async {
+  if (!_reasoningPickIsSavedOnChat(ref, model)) {
+    return reasoningEffortForModel(ref.read, model);
+  }
+  bool known() => target._conversation == null
+      ? chatMutationTokenStillActive(ref, target._owner)
+      : _chatMutationAccountIsCurrent(ref, target._owner);
+  if (!known()) return null;
+  final params = await _paramsSentWith(ref, target);
+  if (!known()) return null;
+  return reasoningEffortSent(
+    model,
+    chatParams: params,
+    pick: reasoningEffortForModel(ref.read, model),
+  );
 }
 
 /// An explicit reasoning pick on an Open WebUI model also becomes the target

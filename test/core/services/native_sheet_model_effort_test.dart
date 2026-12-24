@@ -87,6 +87,16 @@ class _UnsavableApi extends ApiService {
   }) => Future.error(StateError('offline'));
 }
 
+/// The sign-in session, which [replace] ends.
+class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void replace() => state = Object();
+}
+
+final _session = NotifierProvider<_Session, Object>(_Session.new);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -374,48 +384,61 @@ void main() {
   group('in a chat with an effort of its own', () {
     const model = Model(id: 'gpt-5', name: 'GPT-5');
 
-    /// The model's own pick is High; the chat sends Low, and can't change it.
-    Future<ProviderContainer> chat() async {
+    Conversation conversation(String id, String effort) {
+      final now = DateTime.utc(2026, 12, 24);
+      return Conversation(
+        id: id,
+        title: 'Kiln notes',
+        createdAt: now,
+        updatedAt: now,
+        chatParams: {'reasoning_effort': effort},
+      );
+    }
+
+    /// The model's own pick is High; the chat sends [effort], and can't change
+    /// it once [access] says so.
+    Future<ProviderContainer> chat({
+      String effort = 'low',
+      Future<OpenWebUiChatSettingsAccess> Function()? access,
+    }) async {
       final api = _UnsavableApi();
       addTearDown(api.dispose);
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(api),
           authTokenProvider3.overrideWithValue(null),
-          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_session),
+          ),
           personalizationSettingsProvider.overrideWith(_NoPersonalization.new),
           appLocaleProvider.overrideWithValue(null),
           appSettingsProvider.overrideWithValue(const AppSettings()),
           openWebUiAccountAvailableProvider.overrideWithValue(true),
           appDatabaseProvider.overrideWith((ref) => throw StateError('unused')),
           openWebUiChatSettingsAccessProvider.overrideWith(
-            (ref) async => OpenWebUiChatSettingsAccess.denied,
+            (ref) async =>
+                await access?.call() ?? OpenWebUiChatSettingsAccess.denied,
           ),
         ],
       );
       addTearDown(container.dispose);
       await setReasoningEffortForModel(container.read, model, 'high');
-      final now = DateTime.utc(2026, 12, 24);
       container
           .read(activeConversationProvider.notifier)
-          .set(
-            Conversation(
-              id: 'chat-kiln',
-              title: 'Kiln notes',
-              createdAt: now,
-              updatedAt: now,
-              chatParams: const {'reasoning_effort': 'low'},
-            ),
-          );
+          .set(conversation('chat-kiln', effort));
       return container;
     }
 
-    test('a refused pick puts back what goes out', () async {
-      final container = await chat();
-      final shown = <String>[];
-      final row = container.read(
+    /// The row of a sheet opened now; [onShow] runs before each answer.
+    NativeSheetEffortRow openRow(
+      ProviderContainer container,
+      List<String> shown, {
+      void Function(NativeSheetEffortRow row)? onShow,
+    }) {
+      late final NativeSheetEffortRow row;
+      return row = container.read(
         Provider(
-          (ref) => NativeSheetEffortRow(ref, 'sheet', ({
+          (ref) => NativeSheetEffortRow(ref, model, 'sheet', ({
             required presentationId,
             required value,
             required options,
@@ -423,15 +446,71 @@ void main() {
             onReasoningEffortChanged,
           }) async {
             check(onReasoningEffortChanged).isNotNull();
+            check(options).contains('high');
             shown.add(value);
+            onShow?.call(row);
           }),
         ),
       );
-      check(row.shown(model, pick: 'max')).equals('low');
+    }
 
-      await check(row.pick(model, 'medium'))
-          .throws<OpenWebUiChatSettingsException>();
-      check(shown).deepEquals(['low']);
+    Future<void> refused(Future<void> pick) =>
+        check(pick).throws<OpenWebUiChatSettingsException>();
+
+    test('a refused pick puts back what its own chat sends', () async {
+      for (final (effort, shows) in [
+        ('low', 'low'),
+        // Saved elsewhere: not a value the sheet takes as it is.
+        ('Very High', 'very-high'),
+      ]) {
+        final container = await chat(effort: effort);
+        final shown = <String>[];
+        final row = openRow(container, shown);
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows]);
+
+        // Another chat came to the front while the sheet stayed open.
+        container
+            .read(activeConversationProvider.notifier)
+            .set(conversation('chat-glaze', 'minimal'));
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows, shows]);
+
+        // Another session: whose effort it is can't be told any more.
+        container.read(_session.notifier).replace();
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows, shows]);
+      }
+    });
+
+    test('a refused pick never replaces a newer one', () async {
+      final answer = Completer<OpenWebUiChatSettingsAccess>();
+      var access = answer.future;
+      final container = await chat(access: () => access);
+      // Kept in memory only, so a pick can be saved without a database.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(conversation('local:socket_kiln', 'low'));
+      final shown = <String>[];
+      Future<void>? crossing;
+      final row = openRow(
+        container,
+        shown,
+        // A tap on the sheet, accepted, as the refused picks are put back.
+        onShow: (row) {
+          if (crossing != null) return;
+          access = Future.value(OpenWebUiChatSettingsAccess.all);
+          container.invalidate(openWebUiChatSettingsAccessProvider);
+          crossing = row.pick('max');
+        },
+      );
+      final older = refused(row.pick('medium'));
+      final newer = refused(row.pick('minimal'));
+      answer.complete(OpenWebUiChatSettingsAccess.denied);
+      await older;
+      await newer;
+      await crossing;
+      check(shown).deepEquals(['low', 'max']);
     });
 
     testWidgets('the sheet opens with what goes out', (tester) async {
@@ -473,12 +552,8 @@ void main() {
             models: [model],
             selectedModelId: model.id,
           );
-      for (var i = 0; i < 10 && shown.isEmpty; i++) {
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump();
-      }
+      await tester.runAsync(() => opened);
       check(shown).deepEquals(['low']);
-      await opened;
     });
   });
 }
