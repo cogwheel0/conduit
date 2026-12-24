@@ -430,9 +430,21 @@ void main() {
         final blob = ChatBlobMapper.rowsToBlob(
           chatRowsFromDb(local, localMessages),
         );
+        // The server's copy has more than was sent: who wrote each message.
+        final history = blob['history'] as Map;
         final serverRows = ChatBlobMapper.blobToRows(
           chatId: serverId,
-          blob: blob,
+          blob: {
+            ...blob,
+            'history': {
+              ...history,
+              'messages': {
+                for (final MapEntry(:key, :value)
+                    in (history['messages'] as Map).entries)
+                  key: {...value as Map, 'user_id': 'user-1'},
+              },
+            },
+          },
           title: local.title,
           createdAt: 500,
           updatedAt: 600,

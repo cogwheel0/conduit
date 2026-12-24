@@ -96,11 +96,13 @@ const int kOpenRefreshDirectPullMaxPayloadLength = 64 * 1024;
 /// moved, and the open chat's message watch shows the result. Anything else
 /// takes the single-chat pull. Either way a change made before the open is
 /// seen, because the list is read after it. Awaiting this only sizes the chat.
+/// One its server has not made yet has nothing there to read.
 Future<void> scheduleOpenedChatRefresh(
   dynamic ref,
   String id, {
   OpenWebUiConversationReadSnapshot? ownership,
 }) async {
+  if (isTemporaryChat(id)) return;
   final effectiveOwnership = ownership ?? captureOpenWebUiConversationRead(ref);
   if (effectiveOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, effectiveOwnership)) {
