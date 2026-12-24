@@ -1,5 +1,7 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show folderOfAccount;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show isHermesSessionConversation;
 import 'package:conduit_core/models/chat_message.dart';
@@ -12,6 +14,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         temporaryChatIsTheDevices;
 import 'package:conduit_core/providers/app_providers.dart'
     show chatStorageKindOf, isTemporaryChat;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
 /// Conversations the server never stores.
 ///
@@ -69,6 +72,14 @@ final class TemporaryChats {
 
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
+
+  /// The folder [chatId] is in while the account in charge has it
+  /// ([folderOfAccount]). Kept while nobody can say: what uses it asks again.
+  Future<String?> folderOf(ProviderContainer container, String chatId) async {
+    final kept = _chats[chatId]?.folderId;
+    final folder = await folderOfAccount(container, kept);
+    return folder.known ? folder.id : kept;
+  }
 
   void start(String chatId) {
     if (isDeleted(chatId)) return;
