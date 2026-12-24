@@ -265,7 +265,12 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
         notificationThreadOfHermesSession(connectionId, id);
     final shown = await _timedReplies(_port(ref));
     if (!shown.any((push) => push.thread.startsWith(threadOf('')))) return;
-    if (!_mayAsk(ref)) return;
+    // Nor a client closed meanwhile: its request could open a web view that
+    // nothing closes.
+    if (!_mayAsk(ref) ||
+        !identical(ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
     final reads = ref.read(_hermesReadStateProvider);
     final asked = reads.ask();
     bool stillCounts(String thread) =>
@@ -277,7 +282,9 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
                 .captureSessionActionAdmission() !=
             null;
     await _clearReadBefore(ref, {
-      for (final session in await service.listSessions())
+      for (final session in await service.listSessions(
+        excludeScheduledRuns: true,
+      ))
         if (session case {'id': final String id, 'last_read_at': final num at})
           threadOf(id): at.floor(),
     }, stillCounts);
