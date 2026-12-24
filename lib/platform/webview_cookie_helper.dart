@@ -152,10 +152,21 @@ class WebViewCookieHelper {
       PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
       (SignInStoreMark.owed ?? SignInStoreDebt.none) != SignInStoreDebt.none;
 
+  /// Whether an earlier sign-in's data is still owed a clear now, after every
+  /// clean-up asked for before. A sign-in page asks before it uses the store
+  /// itself: what it owes later is its own.
+  static Future<bool> owesEarlierClear() => _serializeDataOperation(() async {
+    await SignInStoreMark.read();
+    return requiresSuccessfulFullClear;
+  });
+
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
-  /// or incomplete logout causes this method to purge them.
+  /// or incomplete logout causes this method to purge them. [wanted] says, as
+  /// its turn comes, whether whoever asked still wants it: if not, nothing is
+  /// purged, what is owed stays owed, and the answer is false.
   static Future<bool> ensurePendingLogoutDataCleared({
+    bool Function()? wanted,
     @visibleForTesting Future<bool> Function()? clearAllDataForTesting,
   }) {
     if (clearAllDataForTesting == null && !isWebViewSupported) {
@@ -169,6 +180,7 @@ class WebViewCookieHelper {
     return _serializeDataOperation(() async {
       await SignInStoreMark.read();
       if (!requiresSuccessfulFullClear) return true;
+      if (wanted != null && !wanted()) return false;
       clearGeneration ??= _claimFullClearRequirement();
       final success =
           await (clearAllDataForTesting ?? _clearAllWebViewDataUnlocked)();
@@ -256,19 +268,25 @@ class WebViewCookieHelper {
   ///
   /// Returns true if cookies were cleared, false if not supported or failed.
   /// Checks platform support internally, so safe to call on any platform.
-  static Future<bool> clearCookies() async {
+  /// [wanted] is asked as its turn comes: no longer, nothing is cleared.
+  static Future<bool> clearCookies({bool Function()? wanted}) async {
     // Only supported on mobile platforms
     if (!isWebViewSupported) return false;
 
-    return _serializeDataOperation(_clearCookiesUnlocked);
+    return _serializeDataOperation(
+      () async => (wanted?.call() ?? true) && await _clearCookiesUnlocked(),
+    );
   }
 
   /// Clears persistent website storage without changing the logout marker.
   /// Fresh SSO sessions use this together with verified cookie deletion so a
   /// prior identity cannot survive in local/session storage or IndexedDB.
-  static Future<bool> clearWebsiteData() async {
+  /// [wanted] is asked as for [clearCookies].
+  static Future<bool> clearWebsiteData({bool Function()? wanted}) async {
     if (!isWebViewSupported) return false;
-    return _serializeDataOperation(_clearWebsiteDataUnlocked);
+    return _serializeDataOperation(
+      () async => (wanted?.call() ?? true) && await _clearWebsiteDataUnlocked(),
+    );
   }
 
   static Future<bool> _clearWebsiteDataUnlocked() async {

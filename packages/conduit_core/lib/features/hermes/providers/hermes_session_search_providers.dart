@@ -117,18 +117,6 @@ final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
       }
     });
 
-/// The rows [list] holds when [service], the connection in use, listed
-/// them. A list that reloads for a new connection, or fails to, still holds
-/// the last connection's; a refresh that fails keeps this one's.
-List<HermesSessionSummary> _rowsOf(
-  HermesBackendService? service,
-  AsyncValue<List<HermesSessionSummary>> list,
-) {
-  final rows = list.value;
-  if (service == null || rows == null) return const [];
-  return identical(hermesSessionListOwner(rows), service) ? rows : const [];
-}
-
 /// The Hermes chats a search for [query] finds. The gateway's full-text
 /// search answers when the connection has one; otherwise the chats already
 /// listed are matched by title, and [HermesSessionSearchResult.kind] says
@@ -145,8 +133,12 @@ final hermesSessionSearchProvider = Provider.autoDispose
         appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
       );
       final listed = [
-        ..._rowsOf(service, ref.watch(hermesSessionsProvider)),
-        ..._rowsOf(service, ref.watch(hermesArchivedSessionsProvider)),
+        ...hermesSessionRowsOf(service, ref.watch(hermesSessionsProvider)),
+        ...hermesSessionRowsOf(
+          service,
+          ref.watch(hermesArchivedSessionsProvider),
+          archived: true,
+        ),
       ];
       final answer = ref.watch(
         _hermesGatewaySessionSearchProvider(query.trim()),

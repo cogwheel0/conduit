@@ -2829,7 +2829,10 @@ void main() {
       when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
       when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
           .thenAnswer((_) async {});
-      when(() => storage.clearAuthData()).thenAnswer((_) async {});
+      // The sign-in cannot finish the earlier sign-out: its commit lifts it.
+      final clears = [() => throw StateError('refused')];
+      when(() => storage.clearAuthData())
+          .thenAnswer((_) async => clears.isEmpty ? null : clears.removeLast()());
       _routeConditionalAuthClearToLegacyMock(storage);
       when(
         () => storage.captureServerSessionOwnership(
@@ -2895,9 +2898,7 @@ void main() {
 
         final notifier = container.read(authStateManagerProvider.notifier);
         final login = notifier.login('user', 'password');
-        // Attach the error handler before releasing the gated preference write;
-        // the superseding logout can now reject the login before its own
-        // remote request reaches the test gate.
+        // Handled before the gated write is released: the logout may reject it.
         final loginExpectation = expectLater(login, throwsA(isA<Exception>()));
         await clearEntered.future;
         final logout = notifier.logout();
@@ -2909,9 +2910,8 @@ void main() {
           container.read(authStateManagerProvider).requireValue.isAuthenticated,
         ).isFalse();
         // The sign-out set its marker after the older sign-in's delayed clear
-        // of it, cleared the session, and cleared the marker, all before
-        // asking the server: nothing is left pending while it answers.
-        verify(() => storage.clearAuthData()).called(1);
+        // of it, then cleared session and marker before asking the server.
+        verify(() => storage.clearAuthData()).called(2);
         check(PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence))
             .isNull();
 

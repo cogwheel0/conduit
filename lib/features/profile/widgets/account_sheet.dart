@@ -336,7 +336,12 @@ class _AccountSheetRootState extends ConsumerState<_AccountSheetRoot> {
                     Visibility(
                       visible: kind == _kind,
                       maintainState: true,
-                      child: _form(kind, request, scope.close),
+                      // A list item otherwise takes the form's texts, field
+                      // and button for one element of a screen reader.
+                      child: Semantics(
+                        explicitChildNodes: true,
+                        child: _form(kind, request, scope.close),
+                      ),
                     ),
               ],
             ),
