@@ -13,8 +13,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
-    show chatMainAnswerActiveProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -502,28 +501,25 @@ void main() {
     check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
-  test('of two answers written at once, the one asked for is stopped', () async {
-    final server = _Server()..tasks = ['task-1'];
-    serverAt(server);
+  test('Stop ends this account\'s answer and its request, though another '
+      'person\'s runs after it', () async {
+    serverAt(_Server()..tasks = ['task-1']);
     await request('a1', submitted: true);
     open('c1');
-    // The second is asked for on another device: no request here.
-    show(twoTurns);
+    show([
+      _answer('a1', author: 'me', task: 'task-1'),
+      _question('q2'),
+      _answer('b2', author: 'bo'),
+    ]);
     await pumpEventQueue();
-    check(
-      answersBeingWritten(
-        container.read(chatMessagesProvider),
-        container.read(openChatAnswersProvider)!,
-      ).map((m) => m.id),
-    ).deepEquals(['a2', 'a1']);
 
-    check(await container.read(stopAnswerProvider)('a1')).isNotNull();
+    await container.read(stopGenerationSettledProvider)();
 
+    check(await requests()).deepEquals({'a1': true});
     check({
       for (final message in container.read(chatMessagesProvider))
         if (message.role == 'assistant') message.id: message.isStreaming,
-    }).deepEquals({'a1': false, 'a2': true});
-    check(await requests()).deepEquals({'a1': true});
+    }).deepEquals({'a1': false, 'b2': true});
   });
 
   test('a message to a Direct model waits for an answer that waits, and is '
@@ -569,9 +565,22 @@ void main() {
         direct ? ComposerBusyReturn.queue : ComposerBusyReturn.send,
       );
       check(box.queue).equals(direct);
-      // A queued message goes once this ends, and there is nothing to stop.
-      check(page.read(chatMainAnswerActiveProvider)).equals(direct);
+      // Nothing runs: no Stop, nor Stop & Send.
       check(box.stop).isFalse();
+      check(page.read(chatMainAnswerActiveProvider)).isFalse();
+      if (!direct) continue;
+
+      final queue = page.read(chatDraftQueueProvider.notifier);
+      final draft = queue.enqueue('And egrets?')!;
+      await pumpEventQueue();
+      check(await queue.sendNow(draft.id))
+          .equals(ChatDraftSendNowOutcome.unavailable);
+      // It waits, whole, and leaves the request that waits alone.
+      check(page.read(activeChatDraftQueueProvider)!)
+        ..has((q) => q.drafts.map((d) => d.text), 'drafts')
+            .deepEquals(['And egrets?'])
+        ..has((q) => q.phase, 'phase').equals(ChatDraftQueuePhase.idle);
+      check(await requests()).deepEquals({'a1': false});
     }
   });
 

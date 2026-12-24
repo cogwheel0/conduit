@@ -1343,9 +1343,10 @@ impl ChatStore {
 
     /// A message typed now would be queued behind the running answer. Behind
     /// one that waits in the outbox (sent while offline) it is sent, and waits
-    /// there too, as on the phone.
+    /// there too, unless the daemon offers the queue then: to a Direct model it
+    /// would go at once.
     pub fn queue_offered(&self) -> bool {
-        self.queue.offer && (self.is_streaming() || self.question_held())
+        self.queue.offer && (self.is_streaming() || self.answer_queued() || self.question_held())
     }
 
     /// The newest message is a question the server holds until a reply
@@ -9002,7 +9003,9 @@ mod tests {
     /// is sent behind it. The one before it may be.
     #[gpui_kit::test]
     fn a_waiting_answer_is_not_the_one_being_written(cx: &mut TestAppContext) {
-        for written in [false, true] {
+        // The daemon offers the queue behind one that only waits for a message
+        // that would go at once, to a Direct model.
+        for (written, offer) in [(false, false), (true, true), (false, true)] {
             let mut stored = queued_answer();
             let messages = &mut stored.chat.as_mut().unwrap().messages;
             messages[1].streaming = written;
@@ -9012,13 +9015,13 @@ mod tests {
             cx.run_until_parked();
             store.update(cx, |s, cx| {
                 let mut queue = empty_queue("c1".into());
-                (queue.offer, queue.answering, queue.stop) = (written, written, written);
+                (queue.offer, queue.answering, queue.stop) = (offer, offer, written);
                 s.on_event(&Event::QueueChanged(queue), cx);
             });
             store.read_with(cx, |s, _| {
                 assert!(s.answer_queued() && !s.can_branch());
                 assert_eq!(s.is_streaming(), written);
-                assert_eq!(s.queue_offered(), written);
+                assert_eq!(s.queue_offered(), offer);
                 assert!(!s.answer_waits());
             });
         }

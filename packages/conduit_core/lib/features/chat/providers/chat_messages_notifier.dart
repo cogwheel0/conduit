@@ -2369,23 +2369,20 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _syncConversationStateAfterStreamingUpdate();
   }
 
-  /// Settles this account's answers still streaming in [stopped]'s turn, or the
-  /// last one, less those [waiting] to be sent ([settleStoppedSlotMessages]).
+  /// Settles this account's answers still streaming among [stopped], those a
+  /// Stop ends ([settleStoppedSlotMessages]).
   ///
-  /// In a chat shared with Allow replies the turn can hold another person's
+  /// In a chat shared with Allow replies they can include another person's
   /// answer, even as the one shown. Only they can stop it, so it runs on and
   /// is neither settled nor stored here. This account's answers among the
   /// turn's versions stop with the chat's tasks and are finished here.
-  Future<bool> settleAnswersOfTurn(
-    String? stopped, {
-    required Set<String> waiting,
-  }) {
+  Future<bool> settleAnswers(Set<String> stopped) {
     releaseAllSlotTransports();
     final userId = ref.read(currentUserProvider2)?.id;
     final ids = <String>[];
     final versions = <String>[];
-    for (final message in answersOfTurn(state, stopped)) {
-      if (waiting.contains(message.id)) continue;
+    for (final message in state.reversed) {
+      if (!stopped.contains(message.id)) continue;
       if (message.isStreaming && message.isWrittenBy(userId)) {
         ids.add(message.id);
       }

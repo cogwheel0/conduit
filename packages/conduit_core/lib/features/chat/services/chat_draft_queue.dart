@@ -79,7 +79,7 @@ part 'chat_draft_queue_model.dart';
 final chatMainAnswerActiveProvider = Provider<bool>(_chatMainAnswerActive);
 
 bool _chatMainAnswerActive(Ref ref) {
-  if (ref.watch(isNextMessageHeldProvider) ||
+  if (ref.watch(isChatStreamingProvider) ||
       ref.watch(
         chatMessagesProvider.select(
           (messages) => messages.lastOrNull?.isHeldByServer ?? false,
@@ -96,6 +96,13 @@ bool _chatMainAnswerActive(Ref ref) {
         ),
       );
 }
+
+/// Whether a message for the open chat is queued now, and the queue waits: an
+/// answer is active, or one waits that the message would not go out behind
+/// ([isNextMessageHeldProvider]), with nothing to stop.
+bool _queueWaits(dynamic read) =>
+    read(chatMainAnswerActiveProvider) as bool ||
+    read(isNextMessageHeldProvider) as bool;
 
 /// Who keeps a queue's chat.
 enum ChatDraftQueueChat {
@@ -179,7 +186,7 @@ bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
 final chatDraftQueueOfferProvider = Provider<bool>(_chatDraftQueueOffer);
 
 bool _chatDraftQueueOffer(Ref ref) {
-  if (!ref.watch(chatMainAnswerActiveProvider)) return false;
+  if (!_queueWaits(ref.watch)) return false;
   return _queueableRoute(ref.watch);
 }
 
@@ -329,6 +336,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ref.listen(activeConversationInPlaceRemapProvider, (_, remap) {
       if (remap != null) _moveQueue(remap.fromId, remap.toId);
     });
+    ref.listen(isNextMessageHeldProvider, reevaluate);
     ref.listen(primaryAccountKindProvider, reevaluate);
     ref.listen(activeLibreChatAccountProvider, reevaluate);
     ref.listen(hermesActiveConnectionIdProvider, reevaluate);
@@ -375,7 +383,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
     if ((trimmed.isEmpty && tray.isEmpty) ||
-        !ref.read(chatMainAnswerActiveProvider) ||
+        !_queueWaits(ref.read) ||
         !_queueableRoute(ref.read)) {
       return null;
     }
@@ -906,7 +914,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null ||
         queue.drafts.isEmpty ||
         queue.phase != ChatDraftQueuePhase.idle ||
-        ref.read(chatMainAnswerActiveProvider) ||
+        _queueWaits(ref.read) ||
         ref.read(isLoadingConversationProvider) ||
         !_canDrainRoute(ref.read)) {
       return;
@@ -1045,7 +1053,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // Nor is it sent into a chat opened meanwhile: the batch is its own
     // chat's, and waits for it. An answer that failed meanwhile holds it.
     if (_active?.id != queueId ||
-        ref.read(chatMainAnswerActiveProvider) ||
+        _queueWaits(ref.read) ||
         _holds(_active!)) {
       return _unfreeze(queueId);
     }
