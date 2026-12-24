@@ -74,6 +74,10 @@ impl ToolSignInsSection {
                     Ok(options) => {
                         s.tools = options.tools;
                         s.tools.retain(|t| t.signed_in);
+                        // A failure is of the sign-in it was asked for.
+                        let listed = |id: &String| s.tools.iter().any(|t| t.id == *id);
+                        s.asked
+                            .retain(|id, asked| *asked == SignOut::Pending || listed(id));
                         cx.notify();
                     }
                     Err(e) => log::warn!("composer.options: {e}"),
@@ -94,6 +98,8 @@ impl ToolSignInsSection {
         .destructive();
         let ask = present_sheet(window, spec, cx);
         let id = tool.id.clone();
+        let accounts = self.stores.accounts.clone();
+        let account = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
@@ -113,7 +119,12 @@ impl ToolSignInsSection {
             };
             let answer = call.await;
             match &answer {
-                Ok(_) => cx.update(|cx| cx.set_global(ToolSignedOut(id.clone()))),
+                // Another account's tool can have the same id.
+                Ok(_) => cx.update(|cx| {
+                    if accounts.read(cx).scope_key() == account {
+                        cx.set_global(ToolSignedOut(id.clone()));
+                    }
+                }),
                 Err(e) => log::warn!("composer.signOutTool: {e}"),
             }
             let _ = this.update(cx, |s, cx| {
@@ -201,6 +212,7 @@ mod tests {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
+        let accounts = stores.accounts.clone();
         let (view, vcx) = cx.add_window_view(move |_, cx| ToolSignInsSection::new(stores, cx));
         vcx.run_until_parked();
         // The tools listed, each with where its sign-out stands.
@@ -240,6 +252,27 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(rows(vcx), [failed]);
+        assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
+
+        // Signed out of elsewhere, then in again: a new sign-in, not failed.
+        for (signed_in, expected) in [(false, vec![]), (true, vec![row("ferry", None)])] {
+            offers(vec![tool("ferry", signed_in)]);
+            view.update(vcx, |s, cx| s.refresh(cx));
+            vcx.run_until_parked();
+            assert_eq!(rows(vcx), expected);
+        }
+
+        // Answered once another account is in charge: its tools stay on.
+        let held = daemon.hold_one::<methods::ComposerSignOutTool>(0);
+        sign_out("ferry", true, vcx);
+        accounts.update(vcx, |a, _| {
+            a.list = Some(conduit_protocol::AccountList {
+                active_account_id: Some("b".into()),
+                ..Default::default()
+            });
+        });
+        held.release();
+        vcx.run_until_parked();
         assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
     }
 }
