@@ -55,7 +55,13 @@ final class ChatVoiceSpeech {
 
   /// The call is over: the reply stops now. A pause would miss one the engine
   /// still prepares, which would then be heard.
-  Future<void> end() async {
+  Future<void> end() => ended ??= _end();
+
+  /// Completes once a stop by [end] is through: the engine answers another
+  /// stop meanwhile at once.
+  Future<void>? ended;
+
+  Future<void> _end() async {
     if (!_open) return;
     drop();
     await _engine.stop();

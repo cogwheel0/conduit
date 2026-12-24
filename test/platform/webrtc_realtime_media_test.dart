@@ -231,65 +231,6 @@ void main() {
     check(live).isEmpty();
   });
 
-  for (final again in [false, true]) {
-    test('released while its first microphone opens, the offer takes that one'
-        '${again ? ', and the call keeps it when given back' : ''}', () async {
-      final media = WebRtcRealtimeMedia();
-      addTearDown(media.close);
-      final gate = opening = Completer<void>();
-      final starting = media.openMicrophone();
-      await pumpEventQueue();
-      await media.releaseMicrophone();
-      final offering = media.createOffer();
-      await pumpEventQueue();
-      final back = again ? media.openMicrophone() : null;
-      await pumpEventQueue();
-      check(opened).equals(1);
-      gate.complete();
-      await Future.wait([starting, offering, ?back]);
-      await pumpEventQueue();
-      check(opened).equals(1);
-      check(live).deepEquals({if (again) 'mic-1'});
-      check(disposed).deepEquals([if (!again) 'mic-1']);
-      check(calls.first).equals('offer mic-1, open: true');
-    });
-  }
-
-  test('a released microphone that comes before the offer needs one is the '
-      'one it takes', () async {
-    final media = WebRtcRealtimeMedia();
-    addTearDown(media.close);
-    final gate = opening = Completer<void>();
-    final connected = connecting = Completer<void>();
-    final starting = media.openMicrophone();
-    await pumpEventQueue();
-    await media.releaseMicrophone();
-    final offering = media.createOffer();
-    await pumpEventQueue();
-    gate.complete();
-    await starting;
-    connected.complete();
-    await offering;
-    await pumpEventQueue();
-    check(opened).equals(1);
-    check(disposed).deepEquals(['mic-1']);
-  });
-
-  test('closed while a microphone and the offer wait for the same one, it is '
-      'let go once', () async {
-    final media = WebRtcRealtimeMedia();
-    final gate = opening = Completer<void>();
-    final starting = media.openMicrophone();
-    final offering = check(media.createOffer()).throws<StateError>();
-    await pumpEventQueue();
-    await media.close();
-    gate.complete();
-    await starting;
-    await offering;
-    check(opened).equals(1);
-    check(disposed).deepEquals(['mic-1']);
-  });
-
   test('the offer of a held call lets go of the microphone it needed',
       () async {
     final media = WebRtcRealtimeMedia();

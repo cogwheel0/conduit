@@ -729,11 +729,24 @@ void main() {
             voiceSays('the note.');
             async.elapse(quiet);
             check(engine.state.phase).equals(RealtimeCallPhase.live);
+            check(engine.state.ownReply).isFalse();
           }
           check(engine.state.answeredByVoice).isFalse();
         }, closeTimeout: const Duration(seconds: 15));
       });
     }
+
+    test('is told of a reply a space follows after a pause', () {
+      live((async) {
+        says(note);
+        async.elapse(const Duration(seconds: 2));
+        voiceSays('Done.');
+        async.elapse(const Duration(milliseconds: 1200));
+        voiceSays(' ');
+        async.elapse(quiet);
+        check(engine.state.answeredByVoice).isTrue();
+      });
+    });
 
     test('is taken back when the voice passes the words on after all', () {
       live((async) {
