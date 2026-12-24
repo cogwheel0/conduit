@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_chat_files.dart';
 import 'protocol_fixtures_computer.dart';
 import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_librechat.dart';
@@ -472,8 +473,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     provider: 'example-sso',
   ),
   'webSignInStarted': const WebSignInStarted(
-    approvalUrl:
-        'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',
+    approvalUrl: 'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',
     callbackPrefix: 'http://127.0.0.1:52817',
   ),
   'webSignInCallback': const WebSignInCallback(
@@ -676,16 +676,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-assistant-2',
   ),
   ...toolFixtures,
-  'chatFile': const ChatFileDto(
-    id: 'file-1',
-    name: 'diagram.png',
-    image: true,
-    contentType: 'image/png',
-  ),
-  'chatFileLibrary': const ChatFileDto(
-    name: 'Tide chart sketch',
-    libraryKind: 'canvas',
-  ),
+  ...chatFileFixtures,
   'chatUsage': const ChatUsageDto(
     generationPerSecond: 42.5,
     generationTokens: 85,
@@ -1607,7 +1598,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     selectedId: 't1',
   ),
   'terminalSelect': const TerminalSelect(serverId: 't1', scopeId: 'c1'),
-  'terminalAttach': const TerminalAttach(serverId: 't1', scopeId: 'c1'),
+  'terminalAttach': const TerminalAttach(
+    serverId: 't1',
+    scopeId: 'c1',
+    modelId: 'm1',
+  ),
   'terminalAttached': const TerminalAttached(
     handle: 'h1',
     cwd: '/home/ada',

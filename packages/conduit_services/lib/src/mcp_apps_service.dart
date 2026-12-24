@@ -37,6 +37,7 @@ final class McpAppsService {
     UiRequestsService? uiRequests,
     this.startTimeout = const Duration(seconds: 30),
     this.embedNetwork = WebEmbedNetwork.blocked,
+    this.embedReady,
   }) : _uiRequests = uiRequests {
     // Another account's apps are not this one's to run: a new client, or
     // a new sign-in on the same one.
@@ -64,6 +65,9 @@ final class McpAppsService {
   /// Whether an embed's page may reach the network
   /// ([ProtocolHostPorts.embedNetwork]).
   final WebEmbedNetwork embedNetwork;
+
+  /// [ProtocolHostPorts.embedReady].
+  final Future<bool> Function([Uri? page])? embedReady;
 
   late final ProviderSubscription<ApiService?> _session;
   late final ProviderSubscription<Object> _epoch;
@@ -240,8 +244,9 @@ final class McpAppsService {
     return const OkResult(ok: true);
   }
 
-  /// `embeds.document`: the page an HTML or web page embed is shown as.
-  EmbedDocument embedDocument(EmbedDocumentQuery request) {
+  /// `embeds.document`: the page an HTML or web page embed is shown as, once
+  /// it may load ([embedReady]).
+  Future<EmbedDocument> embedDocument(EmbedDocumentQuery request) async {
     final embed = request.embed;
     final source = embed.source ?? '';
     final page = switch (embed.kind) {
@@ -264,6 +269,15 @@ final class McpAppsService {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a ${embed.kind.name} embed with no page to show',
+      );
+    }
+    final remote = isRemoteWebEmbedSource(source)
+        ? resolveRemoteWebEmbedUri(source)
+        : null;
+    if (!(await embedReady?.call(remote) ?? true)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: 'the web views have no Tailscale rule for this embed',
       );
     }
     return EmbedDocument(html: page, baseUrl: webEmbedBaseUrl(source));
