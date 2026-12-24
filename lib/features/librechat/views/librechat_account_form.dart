@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -99,7 +100,9 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
     serverAt: (baseUrl) async =>
-        (await ref.read(libreChatRegistryProvider.future)).serverAt(baseUrl),
+        (await ref.read(
+          libreChatRegistryProvider.future,
+        )).asSaved(LibreChatServer(baseUrl: baseUrl)),
   );
 
   final _serverFocus = FocusNode();
@@ -799,6 +802,8 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           l10n.tailscaleAlwaysNotConnected,
         LibreChatSignInIssue.tailscaleAlwaysNotInBuild =>
           l10n.tailscaleAlwaysNotInBuild,
+        LibreChatSignInIssue.tailscaleAlwaysNoRoute =>
+          l10n.tailscaleAlwaysNoRoute,
         LibreChatSignInIssue.rejected =>
           _controller.serverMessage ?? l10n.errorMessage,
       };

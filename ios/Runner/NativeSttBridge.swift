@@ -1003,16 +1003,6 @@ final class NativeSttAudioAppendGate {
   }
 }
 
-private enum NativeSttAvailability {
-  static func available(_ engine: String) -> [String: Any] {
-    ["available": true, "engine": engine]
-  }
-
-  static func unavailable(_ reason: String) -> [String: Any] {
-    ["available": false, "reason": reason]
-  }
-}
-
 private enum NativeSttText {
   static func merge(_ committed: String, _ next: String) -> String {
     let trimmed = next.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1766,7 +1756,10 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
       }
       let analyzerMessage = speechAnalyzerFailure.map { "; SpeechAnalyzer: \($0.localizedDescription)" } ?? ""
-      return NativeSttAvailability.unavailable("\(error.localizedDescription)\(analyzerMessage)")
+      return NativeSttAvailability.unavailable(
+        "\(error.localizedDescription)\(analyzerMessage)",
+        code: (error as? NativeSttRecognizerUnavailable)?.code
+      )
     }
   }
 
@@ -3001,7 +2994,7 @@ private final class SFSpeechNativeSttSession: NativeSttSession {
   private func makeRecognizer() throws -> SFSpeechRecognizer {
     let locale = localeId
       .map { Locale(identifier: $0.replacingOccurrences(of: "-", with: "_")) } ?? Locale.current
-    guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+    guard let recognizer = SFSpeechRecognizer(locale: locale) else {
       throw NSError(
         domain: "NativeSttBridge",
         code: 3,
@@ -3015,6 +3008,7 @@ private final class SFSpeechNativeSttSession: NativeSttSession {
         userInfo: [NSLocalizedDescriptionKey: "SFSpeechRecognizer does not support on-device recognition for this locale"]
       )
     }
+    guard recognizer.isAvailable else { throw NativeSttRecognizerUnavailable() }
     return recognizer
   }
 

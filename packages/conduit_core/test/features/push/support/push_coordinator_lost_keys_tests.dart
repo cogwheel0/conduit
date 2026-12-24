@@ -24,6 +24,22 @@ void _lostKeysTests() {
           .deepEquals({_owui.scope, _hermes.scope});
     });
 
+    test('a sweep whose list comes after the coordinator is gone does '
+        'nothing', () async {
+      final platform = _Platform([]);
+      await platform.createSubscription(
+        _owui.scope,
+        age: const Duration(minutes: 5),
+      );
+      final listing = platform.listGate = Completer<void>();
+      final h = await _Harness.start(targets: [_owui], platform: platform);
+      await h.until(() => h.log.contains('list-waiting'));
+      h.dispose();
+      listing.complete();
+      await pumpEventQueue();
+      check(platform.subscriptions).length.equals(1);
+    });
+
     // A loss noticed in the minute after a recovery waits for that minute to
     // end, then is set up; another in the same minute adds no second setup.
     test('a key lost again within the minute is set up once the minute '

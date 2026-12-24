@@ -293,7 +293,9 @@ class _ImageAttachmentLoader {
         // negative cache entry.
         return _ImageLoadResult(error: error, isSvg: false);
       }
-      final fullUrl = api.baseUrl + attachmentId;
+      final fullUrl =
+          joinServerAddress(api.baseUrl, attachmentId) ??
+          api.baseUrl + attachmentId;
       final isSvgContent = _isSvgUrl(fullUrl);
       _cacheResolvedData(
         attachmentId,

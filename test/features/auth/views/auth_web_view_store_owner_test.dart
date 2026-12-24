@@ -24,16 +24,29 @@ void main() {
     isActive: true,
   );
 
-  final pages = <String, Widget Function()>{
-    'the proxy page': () =>
-        const ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
-    'the SSO page': () => const SsoAuthPage(serverConfig: server),
-    "the server's sign-in page": () =>
-        const OpenWebUiWebSignInPage(serverConfig: server),
-  };
+  final pages = <(String, bool, Widget Function())>[
+    (
+      'the proxy page',
+      true,
+      () => const ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
+    ),
+    (
+      'the proxy page a sign-in page opened',
+      false,
+      () => const ProxyAuthPage(
+        config: ProxyAuthConfig(serverConfig: server, storeIsOpeners: true),
+      ),
+    ),
+    ('the SSO page', true, () => const SsoAuthPage(serverConfig: server)),
+    (
+      "the server's sign-in page",
+      true,
+      () => const OpenWebUiWebSignInPage(serverConfig: server),
+    ),
+  ];
 
-  for (final MapEntry(key: name, value: page) in pages.entries) {
-    testWidgets('$name takes the store from a window closing', (tester) async {
+  for (final (name, takes, page) in pages) {
+    testWidgets('$name ${takes ? 'takes the store from a window closing' : 'leaves it the store'}', (tester) async {
       debugIsWebViewSupportedOverride = false;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       final closing = WebViewCookieHelper.claimSignInStore();
@@ -52,7 +65,7 @@ void main() {
       );
       await tester.pump();
 
-      check(WebViewCookieHelper.ownsSignInStore(closing)).isFalse();
+      check(WebViewCookieHelper.ownsSignInStore(closing)).equals(!takes);
     });
   }
 }

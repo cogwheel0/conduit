@@ -19,6 +19,7 @@ import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_date_time_picker.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
+import '../../../shared/widgets/avatar_initials.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../settings_pages.dart';
@@ -377,21 +378,16 @@ Future<String> _initialsAvatarDataUrl(String name) async {
     dimension / 2,
     Paint()..color = Color(initialsAvatarColorValue(name)),
   );
-  final painter = TextPainter(
-    text: TextSpan(
-      text: extractAvatarInitials(name),
-      style: const TextStyle(
-        color: Color(0xFFFFFFFF),
-        fontSize: 88,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.5,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-  )..layout();
-  painter.paint(
+  paintAvatarInitials(
     canvas,
-    Offset((dimension - painter.width) / 2, (dimension - painter.height) / 2),
+    Rect.fromCircle(center: center, radius: dimension / 2),
+    extractAvatarInitials(name),
+    const TextStyle(
+      color: Color(0xFFFFFFFF),
+      fontSize: 88,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.5,
+    ),
   );
   final image = await recorder.endRecording().toImage(dimension, dimension);
   final data = await image.toByteData(format: ui.ImageByteFormat.png);

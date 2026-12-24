@@ -101,6 +101,35 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// Ends each request of chat [chatId] that was made and whose answers have
+  /// all [finished] on the server and are stored so, as a pull finds them:
+  /// there is nothing left to ask for, retry or cancel. One under way is ended
+  /// too, and what comes of its try no longer matters. A held one is left to
+  /// its settle. Returns whether there was one.
+  Future<bool> settleAnswered(
+    String chatId,
+    Future<bool> Function(String answerId) finished,
+  ) => transaction(() async {
+    var settled = false;
+    for (final (op, payload) in await _completionOps(chatId)) {
+      final answers = requestCompletionAnswerIds(op.payload);
+      if (payload['held'] == true ||
+          _triedOf(op, payload) == null ||
+          answers.isEmpty) {
+        continue;
+      }
+      var all = true;
+      for (final id in answers) {
+        // Asked of each: it stores what it finds.
+        if (!await finished(id)) all = false;
+      }
+      if (!all) continue;
+      await markDone(op.seq);
+      settled = true;
+    }
+    return settled;
+  });
+
   /// The person asks for the failed request [seq] again: what a try came to is
   /// still looked for first, and where that cannot be told, the next request
   /// goes all the same, and uses this up. One that only waits is left to look.

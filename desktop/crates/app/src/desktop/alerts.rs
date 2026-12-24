@@ -18,7 +18,7 @@ use super::{
 use crate::l10n::ActiveL10n as _;
 use crate::shell::deep_link::OpenRequest;
 use crate::shell::notify::{self, Waiting};
-use crate::stores::connection::{ConnectionEvent, ConnectionStore};
+use crate::stores::connection::ConnectionStore;
 
 /// What notifies: `turn.finished` is unscoped (it comes for chats that are
 /// not open), `channels.posted` too (someone else posted in a channel not in
@@ -38,35 +38,6 @@ pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) 
             vec![],
         )
     });
-    let watched = connection.clone();
-    cx.subscribe(connection, move |_, event, cx| {
-        if matches!(event, ConnectionEvent::Gap) {
-            gap(&watched, cx);
-        }
-    })
-    .detach();
-}
-
-/// Events were lost in this session: a `notifications.waiting` close among
-/// them would leave its alert up. The subscription goes again, and the
-/// daemon puts every Open WebUI chat still waiting again before it answers;
-/// once it has, the told questions it did not put are over.
-fn gap(connection: &Entity<ConnectionStore>, cx: &mut App) {
-    let (rpc, subscription) = {
-        let c = connection.read(cx);
-        (c.rpc(), c.subscription())
-    };
-    let check = cx.default_global::<WaitingQuestions>().0.recheck();
-    let call = rpc.call::<methods::EventsSubscribe>(&subscription);
-    cx.spawn(async move |cx| match call.await {
-        Ok(_) => cx.update(|cx| {
-            for identifier in cx.default_global::<WaitingQuestions>().0.rechecked(check) {
-                withdraw(&identifier, cx);
-            }
-        }),
-        Err(e) => log::warn!("events.subscribe after a gap: {e}"),
-    })
-    .detach();
 }
 
 #[derive(Default)]

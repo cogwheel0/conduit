@@ -175,15 +175,28 @@ Future<String?> renewVaultedOpenWebUiSession(
       return null;
     }
     renewing = true;
-    final saved = await storage.replaceVaultedSessionIfCurrent(
-      accountId,
-      expectedToken: vaulted.token,
-      token: renewal.token,
-      savedSignIn: renewal.session.credentials(
-        serverId: accountId,
-        username: vaulted.savedSignIn['username'] ?? '',
-      ),
-    );
+    final manager = ref.read(authStateManagerProvider.notifier);
+    var saved = false;
+    var ended = false;
+    try {
+      saved = await storage.replaceVaultedSessionIfCurrent(
+        accountId,
+        expectedToken: vaulted.token,
+        token: renewal.token,
+        savedSignIn: renewal.session.credentials(
+          serverId: accountId,
+          username: vaulted.savedSignIn['username'] ?? '',
+        ),
+      );
+    } finally {
+      ended = manager.settleRenewal(
+        accountId,
+        config: config,
+        token: renewal.token,
+        saved: saved,
+      );
+    }
+    if (ended) return null;
     if (!saved) {
       // Another renewal of the session saved this rotation first.
       final now = await storage.vaultedSignInFor(accountId);

@@ -17,7 +17,7 @@ The native macOS app for Conduit: Rust on [GPUI Kit](https://gpui-kit.com)
 registry and committed:
 
 ```sh
-dart run packages/conduit_theme/bin/export_theme_json.dart   # from the repo root
+dart packages/conduit_theme/bin/export_theme_json.dart       # from the repo root
 ```
 
 `packages/conduit_theme/test/theme_json_test.dart` fails while it is stale.

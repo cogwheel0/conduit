@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart' show clock;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/models/hermes_job.dart'
-    show kMaxHermesJobDeliverCharacters;
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
@@ -28,13 +28,17 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide test;
+import 'package:test/test.dart' as real show test;
+
+import '../../support/on_fake_time.dart';
 
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
 part 'support/push_coordinator_waiting_tests.dart';
 part 'support/push_coordinator_lost_keys_tests.dart';
 part 'support/push_coordinator_plugin_update_tests.dart';
+part 'support/push_coordinator_restart_tests.dart';
 
 void main() {
   late _Harness h;
@@ -133,13 +137,12 @@ void main() {
             nonce: nonce,
           ),
         );
-      final started = DateTime.now();
+      final started = clock.now();
       await h.coordinator.setEnabled(true);
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      check(DateTime.now().difference(started))
-          .isLessThan(_Harness.timings.testTimeout);
+      check(clock.now()).equals(started); // Not even one look for the push.
     });
   });
 
@@ -829,25 +832,6 @@ void main() {
       ).deepEquals({'cc' * 32});
     });
 
-    test('a restart within a day checks only what is not on', () async {
-      h = await _Harness.start(targets: [_owui, _owui2]);
-      h.server(_owui2).probe = const PushProbe(
-        PushProbeOutcome.needsAdminSetup,
-      );
-      await h.coordinator.setEnabled(true);
-      h.dispose();
-
-      final platform = h.platform;
-      h = await _Harness.start(
-        targets: [_owui, _owui2],
-        keepPreferences: true,
-        platform: platform,
-      );
-      await h.until(() => h.log.contains('probe ${_owui2.scope}'));
-      await pumpEventQueue();
-      check(h.log).not((it) => it.contains('probe ${_owui.scope}'));
-      check(h.status(_owui.scope)).equals(PushStatus.on);
-    });
   });
 
   group('removing', () {
@@ -880,12 +864,12 @@ void main() {
       final sid = h.record(_owui.scope).sid!;
       h.server(_owui).unsubscribeHangs = true;
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
-          .isLessThan(const Duration(seconds: 2));
+      check(clock.now().difference(started))
+          .equals(_Harness.timings.unsubscribeTimeout);
       // The keys are gone anyway; the server copy is retried later.
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
       check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
@@ -1370,12 +1354,11 @@ void main() {
       final setup = h.coordinator.setEnabled(true);
       final sid = await waitForSubscribe(h.server(_owui));
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
-          .isLessThan(const Duration(seconds: 1));
+      check(clock.now()).equals(started);
       // The unsubscribe got the sign-out's time.
       check(h.server(_owui).unsubscribes).contains(sid);
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
@@ -1483,6 +1466,32 @@ void main() {
       );
       check(h.server(_owui).subscriptions[sid]?.endpoint)
           .equals('https://up.test/$sid/2');
+    });
+
+    test('nor is one reported gone as this device\'s id is first stored', () {
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], unifiedPush: true));
+        final storing = Completer<void>();
+        PreferencesStore.debugOverride(
+          PreferencesStore.instance,
+          writeInterceptor: (_, key, _) async {
+            if (key == PreferenceKeys.pushDeviceId) await storing.future;
+            return null;
+          },
+        );
+        unawaited(h.coordinator.setEnabled(true));
+        async.elapse(const Duration(seconds: 1));
+        final sid = h.record(_owui.scope).sid!;
+        check(h.record(_owui.scope).endpoint).equals('https://up.test/$sid/1');
+
+        h.platform.emit(PushUnregisteredEvent(sid));
+        async.elapse(const Duration(seconds: 1));
+        storing.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(h.server(_owui).subscriptions[sid]?.endpoint)
+            .equals('https://up.test/$sid/2');
+        check(h.status(_owui.scope)).equals(PushStatus.on);
+      });
     });
 
     test('a tombstone added while others are retried is kept', () async {
@@ -1830,6 +1839,7 @@ void main() {
   });
 
   _hermesWatchClientTests();
+  _restartTests();
   _hermesWaitingTests();
   _lostKeysTests();
   _pluginUpdateTests();

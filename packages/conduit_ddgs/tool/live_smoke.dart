@@ -2,7 +2,7 @@
 // results depend on the network, and repeated runs from one address earn
 // captchas.
 //
-//   cd packages/conduit_ddgs && dart run tool/live_smoke.dart [query]
+//   cd packages/conduit_ddgs && dart tool/live_smoke.dart [query]
 //
 // A captcha or rate limit (~) says nothing about the parsers. An empty
 // answer (∅) is ambiguous: Bing, for one, serves a real "no results" page to

@@ -57,15 +57,30 @@ final class LibreChatRegistryStore {
   }
 
   /// Applies [change] to the saved registry and saves the result, one change
-  /// at a time. One that only removes accounts is saved even when the Always
-  /// marker cannot be raised: a sign-out has cleared the session by then, and
-  /// must not leave the account behind.
+  /// at a time. A null result is a change refused: nothing is written, so an
+  /// account that could not be read stays saved. One that only removes
+  /// accounts is saved even when the Always marker cannot be raised: a
+  /// sign-out has cleared the session by then, and must not leave the account
+  /// behind.
+  ///
+  /// Accounts that could not be read are dropped, unless [keepUnread] is
+  /// given: each is then stored as it answers, after the others.
   Future<LibreChatRegistry> update(
-    LibreChatRegistry Function(LibreChatRegistry current) change,
-  ) => _lock.synchronized(() async {
+    LibreChatRegistry? Function(LibreChatRegistry current) change, {
+    Object? Function(Object? stored)? keepUnread,
+  }) => _lock.synchronized(() async {
     final current = await _read();
+    // Read before [change], which may refuse for what begins until then.
+    final stored =
+        keepUnread != null && SavedServersAlwaysMarker.wasReadInPart(current)
+        ? await _unread()
+        : const <Object?>[];
     final next = change(current);
-    final raw = jsonEncode(next.toJson());
+    if (next == null) return current;
+    final unread = [for (final account in stored) keepUnread!(account)];
+    final document = next.toJson();
+    document['accounts'] = [...document['accounts'] as List, ...unread];
+    final raw = jsonEncode(document);
     await SavedServersAlwaysMarker.storing(
       SavedServerList.libreChat,
       raw,
@@ -73,8 +88,26 @@ final class LibreChatRegistryStore {
       standing: () => _store.read(key: key),
       evenIfMarkerFails: _onlyRemoves(current, next),
     );
-    return next;
+    return unread.isEmpty
+        ? next
+        : SavedServersAlwaysMarker.markReadInPart(
+            next,
+            alwaysUrls: SavedServersAlwaysMarker.alwaysUrlsIn(raw),
+          );
   });
+
+  /// The stored accounts [_read] could not decode, as stored. Throws when
+  /// they are not found again: a write without them would lose them.
+  Future<List<Object?>> _unread() async {
+    final raw = await _store.read(key: key);
+    if (raw == null) throw StateError('The saved accounts cannot be read.');
+    final document = jsonDecode(raw);
+    return [
+      if (document case {'accounts': final List<Object?> stored})
+        for (final account in stored)
+          if (LibreChatAccount.fromJson(account) == null) account,
+    ];
+  }
 
   /// Whether [next] is [current] with accounts gone and no server changed.
   static bool _onlyRemoves(LibreChatRegistry current, LibreChatRegistry next) =>

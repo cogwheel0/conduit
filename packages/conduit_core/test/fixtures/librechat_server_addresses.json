@@ -1,0 +1,17 @@
+{
+  "about": "The saved base address of a LibreChat server for what somebody types or pastes: null for what is no http(s) address. Read by librechat_cookies_test.dart; the desktop's sign-in form, which shows a saved server's setting while its address is typed, runs the same cases.",
+  "cases": [
+    {"name": "no scheme means https", "typed": "chat.example.com", "baseUrl": "https://chat.example.com"},
+    {"name": "a port and a trailing slash", "typed": "http://localhost:3080/", "baseUrl": "http://localhost:3080"},
+    {"name": "spaces, capitals and the default port", "typed": "  https://Chat.Example.com:443// ", "baseUrl": "https://chat.example.com"},
+    {"name": "a link to a chat under a sub-path", "typed": "https://example.com/librechat/c/6f1d2c3a?x=1#y", "baseUrl": "https://example.com/librechat"},
+    {"name": "the sign-in page", "typed": "https://example.com/login", "baseUrl": "https://example.com"},
+    {"name": "a page with a trailing slash", "typed": "example.com/lc/agents/", "baseUrl": "https://example.com/lc"},
+    {"name": "an API route", "typed": "https://example.com/api/config", "baseUrl": "https://example.com"},
+    {"name": "a sub-path that only starts like a page", "typed": "https://example.com/apis", "baseUrl": "https://example.com/apis"},
+    {"name": "another scheme", "typed": "ftp://example.com", "baseUrl": null},
+    {"name": "a user in the address", "typed": "https://u:p@chat.example.com", "baseUrl": null},
+    {"name": "no host", "typed": "https://", "baseUrl": null},
+    {"name": "nothing", "typed": "  ", "baseUrl": null}
+  ]
+}
