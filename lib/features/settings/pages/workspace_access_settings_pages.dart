@@ -505,7 +505,10 @@ final class WorkspaceAccessPages {
       if (groups) {
         draft.groupQuery = '';
         await _applyAdd(l10n, draft, groups: true);
-        if (draft.groups == null) unawaited(_loadGroups(draft));
+        // One already under way answers for this visit too.
+        if (draft.groups == null && !draft.groupsLoading) {
+          unawaited(_loadGroups(draft));
+        }
       } else {
         draft
           ..userQuery = ''
@@ -621,7 +624,7 @@ final class WorkspaceAccessPages {
       draft.groupsFailed = true;
     }
     draft.groupsLoading = false;
-    await _applyAdd(l10n, draft, groups: true);
+    await _applyAdd(_l10n ?? l10n, draft, groups: true);
   }
 
   Future<void> _searchUsers(WorkspaceAccessDraft draft, String query) async {
