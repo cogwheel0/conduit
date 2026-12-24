@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart'
@@ -116,6 +117,20 @@ void main() {
     asked
       ..detail = null
       ..answer.complete();
+
+    check(await checking).isTrue();
+    check(auth.invalidations).equals(0);
+  });
+
+  test('a token past its time is the server\'s to refuse, not the clock\'s: '
+      'behind a proxy it stays', () async {
+    final expired = _RefusingApi(
+      accountId: 'acct-1',
+      token: 'e30.${base64Url.encode(utf8.encode('{"exp":1}'))}.c2ln',
+    )..detail = null;
+    container.read(currentApi.notifier).replace(expired);
+    final checking = recheckActiveAccountSession(container);
+    expired.answer.complete();
 
     check(await checking).isTrue();
     check(auth.invalidations).equals(0);

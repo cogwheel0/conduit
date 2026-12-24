@@ -168,6 +168,13 @@ void main() {
       check((await backend.probe()).outcome)
           .equals(PushProbeOutcome.signInNeeded);
     });
+
+    test('a sign-in proxy that turns it away is no session to sign in to '
+        'again', () async {
+      server.proxied = true;
+      check((await backend.probe()).outcome).equals(PushProbeOutcome.failed);
+      check((await _backendError(backend.install())).signInNeeded).isFalse();
+    });
   });
 
   group('install', () {
@@ -547,6 +554,9 @@ final class _OpenWebUi implements HttpClientAdapter {
   Map<String, dynamic>? function;
   Map<String, dynamic>? valves;
   bool authFailure = false;
+
+  /// Answered by a sign-in proxy in front of the server.
+  var proxied = false;
   bool adminOnlyWrites = false;
   int dropWrites = 0;
 
@@ -573,6 +583,7 @@ final class _OpenWebUi implements HttpClientAdapter {
     requests.add(options);
     if (options.method != 'GET') bodies.add(options.data);
     final path = options.uri.path;
+    if (proxied) return _json(const <String, Object?>{}, 401);
     if (authFailure) {
       return _json({
         'detail': 'Your session has expired or the token is invalid. Please sign in again.',

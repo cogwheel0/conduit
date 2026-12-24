@@ -333,13 +333,21 @@ JwtTokenProblem? jwtSignInTokenProblem(String? value) {
   return null;
 }
 
-/// Whether [response], an error, is Open WebUI's own: JSON with a `detail`,
-/// which it gives with every one. A sign-in proxy in front of it answers in
-/// its place with a page, plain text or JSON of its own, which says nothing
-/// of the account's session or password: neither is ever ended for it.
+/// Whether [response], an error, is Open WebUI's own: JSON with a reason as
+/// its `detail`, and nothing else, as FastAPI writes every one. A sign-in
+/// proxy in front of it answers in its place with a page, plain text or JSON
+/// of its own (RFC 9457's has a `detail` too, under a type of its own), which
+/// says nothing of the account's session or password: neither is ever ended
+/// for it.
 bool isOpenWebUiError(Response<dynamic>? response) {
   final data = response?.data;
-  return data is Map && data.containsKey('detail');
+  if (data is! Map || data.length != 1) return false;
+  final reason = data['detail'];
+  return reason is String &&
+      reason.isNotEmpty &&
+      !(response!.headers[Headers.contentTypeHeader] ?? const []).any(
+        (type) => type.toLowerCase().contains('problem+json'),
+      );
 }
 
 /// Whether [error] is the server refusing a session or a sign-in (401 or
