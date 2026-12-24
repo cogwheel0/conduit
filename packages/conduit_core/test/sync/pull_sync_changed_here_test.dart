@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
@@ -67,28 +69,49 @@ void main() {
     () => server.deleteChat('chat-kite'),
     () => db.chatsDao.hardDelete('chat-kite'),
   );
+  Future<void> foundGone() async {
+    server.deleteChat('chat-kite');
+    final check = DeletionReconcile(
+      client: client,
+      db: db,
+      locks: locks,
+      clock: const SystemSyncClock(),
+    );
+    await check.run(ReconcileReason.manualRefresh);
+  }
 
   for (final (how, fetch) in <(String, Future<void> Function())>[
     ('a pull of the chat', () => pull.pullChat('chat-kite')),
     ('a sync cycle', () => pull.run()),
   ]) {
-    test('$how that read a chat before it was deleted here does not bring '
-        'it back', () async {
-      seed();
-      await pull.run();
-      final readsBefore = client.chatFetchStarts.length;
-      final held = client.holdChat();
+    for (final (where, delete) in <(String, Future<void> Function())>[
+      ('here', deleteHere),
+      ('on another device, and found gone', foundGone),
+    ]) {
+      test('$how that read a chat before it was deleted $where does not '
+          'bring it back', () async {
+        seed();
+        await pull.run();
+        final readsBefore = client.chatFetchStarts.length;
+        final held = client.holdChat();
 
-      final pulling = fetch();
-      await held.taken;
-      await deleteHere();
-      held.release();
-      await pulling;
+        final pulling = fetch();
+        await held.taken;
+        await delete();
+        check(await db.chatsDao.getChat('chat-kite')).isNull();
+        held.release();
+        await pulling;
 
-      check(await db.chatsDao.getChat('chat-kite')).isNull();
-      // Nor asks for it again, which the server refuses.
-      check(client.chatFetchStarts.skip(readsBefore)).length.equals(1);
-    });
+        check(await db.chatsDao.getChat('chat-kite')).isNull();
+        // Nor asks for it again, which the server refuses.
+        check(client.chatFetchStarts.skip(readsBefore)).length.equals(1);
+
+        // Restored on the server, it is listed again.
+        seed(updatedAt: 200);
+        await pull.pullChat('chat-kite');
+        check(await db.chatsDao.getChat('chat-kite')).isNotNull();
+      });
+    }
 
     for (final (what, here, elsewhere, store)
         in <
