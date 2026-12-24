@@ -98,6 +98,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   static const _contextFragments = 80;
   static const _speechSettle = Duration(milliseconds: 1200);
 
+  /// GPT-Live opens a delegation within a few seconds of its reply, if at all
+  /// (Hermes's own time, `voice-live-utterance-hold.ts`).
+  static const _delegationWait = Duration(seconds: 3);
+
   final _states = StreamController<RealtimeCallState>.broadcast();
   var _state = const RealtimeCallState();
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -109,7 +113,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Timer? _speechTimer;
   _Delegation? _running;
   var _paused = false;
-  final _held = <(String, Map<String, Object?>)>[];
+  final _waiting = <(String, Map<String, Object?>)>[];
+
+  /// Whether the user's latest words went to nobody, so far.
+  var _wentToNobody = false;
+
+  /// Whether the voice was given a result and has said nothing since.
+  var _resultWaits = false;
+  Timer? _quietTimer;
 
   /// Replaced requests stopping, in order: the chat takes a new request only
   /// once every older answer has stopped.
@@ -127,8 +138,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> connect() async {
+  Future<void> connect(Future<void> audio) async {
     try {
+      await audio;
+      if (_ended) return;
       final offer = await _media.createOffer();
       // Hung up while the microphone opened: no session is opened for it.
       if (_ended) return;
@@ -160,6 +173,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       await _started.future.timeout(startTimeout);
       if (_ended) return;
       _update(_state.copyWith(phase: RealtimeCallPhase.live));
+      if (_state.held) _hush();
     } on TimeoutException {
       if (_ended) return;
       await _fail('Voice connection timed out.');
@@ -178,8 +192,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _send(String type, Map<String, Object?> fields) {
     if (_ended && type != 'session.close') return;
     // What the voice would say waits for the call to resume.
-    if (_paused && type == 'session.commentary.append') {
-      _held.add((type, fields));
+    if ((_paused || _state.held) && type == 'session.commentary.append') {
+      _waiting.add((type, fields));
       return;
     }
     _media.send(
@@ -240,7 +254,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _heard(Object? delta, {required bool user}) {
     if (delta is! String || delta.isEmpty) return;
     final last = _fragments.isEmpty ? null : _fragments.last;
-    if (last != null && last.user == user && !last.ended) {
+    final goesOn = last != null && last.user == user && !last.ended;
+    _follow(user: user, begins: !goesOn);
+    if (goesOn) {
       last
         ..text += delta
         ..at = _clock();
@@ -250,8 +266,16 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     final text = _fragments.last.text.trim();
     _update(
       user
-          ? _state.copyWith(userCaption: text, userSpeaking: true)
-          : _state.copyWith(assistantCaption: text, assistantSpeaking: true),
+          ? _state.copyWith(
+              userCaption: text,
+              userSpeaking: true,
+              ownReply: false,
+            )
+          : _state.copyWith(
+              assistantCaption: text,
+              assistantSpeaking: true,
+              ownReply: false,
+            ),
     );
     // Transcripts come without turn ends; quiet means the turn is over.
     _speechTimer?.cancel();
@@ -259,6 +283,23 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (_fragments.isNotEmpty) _fragments.last.ended = true;
       if (!_ended) {
         _update(_state.copyWith(userSpeaking: false, assistantSpeaking: false));
+      }
+    });
+  }
+
+  /// Follows whether the voice answers by itself, which it says in no event.
+  void _follow({required bool user, required bool begins}) {
+    if (!user) {
+      _resultWaits = false;
+    } else if (begins) {
+      final running = _running;
+      _wentToNobody =
+          !_resultWaits && (running == null || running.settled);
+    }
+    _quietTimer?.cancel();
+    _quietTimer = Timer(_delegationWait, () {
+      if (_wentToNobody && !_fragments.last.user) {
+        _update(_state.copyWith(ownReply: true));
       }
     });
   }
@@ -310,6 +351,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // A request that arrives while the call closes replaces nothing: the
     // answer still running goes on in the chat.
     if (_ended) return;
+    _wentToNobody = false;
+    _update(_state.copyWith(ownReply: false));
     final request = _latestRequest();
     final previous = _running;
     final delegation = _running = _Delegation(delegationId);
@@ -425,6 +468,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     delegation.settled = true;
     unawaited(delegation.subscription?.cancel());
     _dropHeldNotices(delegation);
+    _resultWaits = true;
     for (final chunk in chunkForCommentary(result)) {
       _send('session.commentary.append', {
         'delegation_id': delegation.id,
@@ -440,10 +484,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void setMuted(bool muted) {
     if (_state.muted == muted) return;
     _media.setMicrophoneEnabled(!muted);
-    _send(
-      muted ? 'session.input_audio.mute' : 'session.input_audio.unmute',
-      const {},
-    );
+    // The session of a held call is muted already, and stays so until then.
+    if (!_state.held) _sendMuted(muted);
     _update(
       _state.copyWith(
         muted: muted,
@@ -454,8 +496,16 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     );
   }
 
+  void _sendMuted(bool muted) => _send(
+    muted ? 'session.input_audio.mute' : 'session.input_audio.unmute',
+    const {},
+  );
+
   @override
   void interrupt() {
+    // A reply cut off is no answer.
+    _quietTimer?.cancel();
+    _wentToNobody = false;
     _send('session.instructions.append', {
       'delegation_id': null,
       'content': 'Stop speaking now and listen to the user.',
@@ -465,8 +515,56 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// Forgets what a paused call held about [delegation] waiting for the
   /// user, once it no longer waits: resuming must not say it still does.
   void _dropHeldNotices(_Delegation delegation) {
-    _held.removeWhere((held) => held.$2['delegation_id'] == delegation.id);
+    _waiting.removeWhere((held) => held.$2['delegation_id'] == delegation.id);
   }
+
+  @override
+  Future<void> openAudio() async {
+    if (_ended) return;
+    await _media.openMicrophone();
+    // Its end may still wait for the session, with the media open.
+    if (_ended) await _media.releaseMicrophone();
+  }
+
+  @override
+  void setHeld(bool held) {
+    if (_ended) return;
+    if (!held) return _takeAudioBack();
+    // First of all: nothing the session does keeps the microphone open.
+    unawaited(_media.releaseMicrophone().catchError(_logHoldFailure));
+    final hush = !_state.held && _state.phase == RealtimeCallPhase.live;
+    _update(
+      _state.copyWith(
+        held: true,
+        userSpeaking: false,
+        assistantSpeaking: false,
+        inputLevel: 0,
+        outputLevel: 0,
+      ),
+    );
+    if (hush) _hush();
+  }
+
+  /// Has the session of a held call stop listening and speaking.
+  void _hush() {
+    if (!_state.muted) _sendMuted(true);
+    if (!_paused) interrupt();
+  }
+
+  void _takeAudioBack() {
+    if (!_state.held) return;
+    _update(_state.copyWith(held: false));
+    if (!_state.muted) _sendMuted(false);
+    _sayHeld();
+  }
+
+  void _logHoldFailure(Object error, StackTrace stackTrace) =>
+      DebugLogger.error(
+        'hold-failed',
+        scope: 'realtime/gpt-live',
+        error: error,
+        stackTrace: stackTrace,
+      );
 
   @override
   void setPaused(bool paused) {
@@ -476,8 +574,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       interrupt();
       return;
     }
-    final held = List.of(_held);
-    _held.clear();
+    _sayHeld();
+  }
+
+  /// Says what waited, unless the call is still paused or held.
+  void _sayHeld() {
+    if (_paused || _state.held) return;
+    final held = List.of(_waiting);
+    _waiting.clear();
     for (final (type, fields) in held) {
       _send(type, fields);
     }
@@ -498,6 +602,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Future<void> _end() async {
     _ended = true;
     _speechTimer?.cancel();
+    _quietTimer?.cancel();
     // Nothing more is heard while the session confirms its close.
     _media.setMicrophoneEnabled(false);
     // A request still running finishes in the chat.

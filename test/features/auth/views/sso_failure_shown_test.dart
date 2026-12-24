@@ -158,6 +158,7 @@ class _FailingActions extends Fake implements AuthActions {
     bool rememberCredentials = false,
     String authType = 'token',
     ServerConfig? expectedServerConfig,
+    bool Function()? canCommit,
   }) async {
     askedFor = expectedServerConfig;
     throw failure;

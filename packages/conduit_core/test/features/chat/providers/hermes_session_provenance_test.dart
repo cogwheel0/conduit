@@ -1127,6 +1127,13 @@ void main() {
           ...shown,
         ]);
 
+        // No store keeps this chat, so the page is as it was once the resend
+        // has failed: what it showed meanwhile says that it was sent.
+        final sent = <String>{};
+        bound.container.listen(
+          chatMessagesProvider,
+          (_, messages) => sent.addAll(messages.map((m) => m.content)),
+        );
         try {
           await resendEditedUserMessage(
             bound.container,
@@ -1139,9 +1146,7 @@ void main() {
 
         check(bound.asked).deepEquals(<String>['Other agent']);
         check(bound.config.switchedTo).deepEquals(<String>[otherId]);
-        check(
-          bound.container.read(chatMessagesProvider).map((m) => m.content),
-        ).contains('Count the egrets');
+        check(sent).contains('Count the egrets');
       });
 
       test('unchanged, is offered nothing and does nothing', () async {

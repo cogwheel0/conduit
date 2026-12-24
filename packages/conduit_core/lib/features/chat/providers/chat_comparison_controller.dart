@@ -410,8 +410,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   // of this turn. Its own transcript is what it was composed from, never what
   // the screen holds now.
   if (chatMutationTokenStillActive(ref, sendMutationOwner) &&
-      (activeAtSendStart != null ||
-          ref.read(pendingFolderIdProvider) == draftFolderId)) {
+      (activeAtSendStart != null || _draftIsInFolder(ref, draftFolderId))) {
     messagesNotifier.addMessages([userMessage, ...placeholders]);
   }
   final durableOptimisticMessages = List<ChatMessage>.unmodifiable([
@@ -519,7 +518,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       // while it shows the project the send began in and this turn's own rows.
       final stillOwnsDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == draftFolderId &&
+          _draftIsInFolder(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );
@@ -533,14 +532,16 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         }
       }
       activeConversation = localConversation;
-      await chatLocks.runExclusive(localId, () async {
-        await db.chatsDao.insertLocalChatWithCreateOp(
-          chat: rows.chat,
-          messages: rows.messages,
-          blobRows: rows,
-          contentHash: contentHash,
-          completion: completionFor(draftChatParams, legacyChatSystem: null),
-        );
+      await _whileStored(ref, localConversation, () async {
+        await chatLocks.runExclusive(localId, () async {
+          await db.chatsDao.insertLocalChatWithCreateOp(
+            chat: rows.chat,
+            messages: rows.messages,
+            blobRows: rows,
+            contentHash: contentHash,
+            completion: completionFor(draftChatParams, legacyChatSystem: null),
+          );
+        });
       });
     } else {
       final chatId = activeConversation.id;

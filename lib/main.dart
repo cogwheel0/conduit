@@ -164,6 +164,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'features/hermes/services/hermes_dashboard_rest_bridge.dart';
 import 'features/hermes/widgets/hermes_connection_switcher.dart';
 import 'features/hermes/widgets/hermes_model_switch_prompt.dart';
+import 'features/notes/utils/note_delete_refused.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
@@ -594,6 +595,13 @@ void main() {
                   name,
                 ),
           ),
+          hostNoteDeleteRefusedProvider.overrideWith(
+            (ref) =>
+                (title) => showNoteDeleteRefused(
+                  ref.read(uiRequestPortProvider),
+                  title,
+                ),
+          ),
           hermesModelSwitchPromptProvider.overrideWith(
             (ref) =>
                 (held) => confirmHermesModelSwitch(
@@ -765,11 +773,13 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
   @override
   void initState() {
     super.initState();
-    ref.read(userScopedProviderCleanupProvider);
-    ref.read(openWebUiDuplicateAccountReconcilerProvider);
-    ref.read(openWebUiRouteResolverProvider);
-    ref.read(quickActionsCoordinatorProvider);
-    ref.read(chatWakelockCoordinatorProvider);
+    // Held, not only read: what is only read sleeps, and is not told of all
+    // it listens to (docs/internals/long-lived-providers.md).
+    ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
+    ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
+    ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
+    ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
+    ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.
@@ -789,6 +799,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
 
   void _initializeAppState() {
     DebugLogger.auth('init', scope: 'app');
+    ref.listenManual(appStartupFlowProvider, (_, _) {});
     ref.read(appStartupFlowProvider.notifier).start();
   }
 
