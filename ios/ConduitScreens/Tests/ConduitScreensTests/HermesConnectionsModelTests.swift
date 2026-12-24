@@ -356,6 +356,104 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(asked(), 4, "read: left alone")
   }
 
+  /// A list that could not be read says so above the rows it had, the
+  /// conversations' message for all of them, and is read again as the history
+  /// comes on screen: not by itself, and not once it was read.
+  func testListsThatCouldNotBeReadAreReadAgainAsTheHistoryComesOnScreen() async {
+    let conversations = HermesSessions(sessions: [session("a")])
+    host.answer(Methods.HermesBotsList.self, roster("wren", connection: "first"))
+    host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
+    let model = await opened("a")
+    let read = [
+      "header:bots", "bot:wren", "header:rooms", "room:r1", "header:conversations", "session:a",
+    ]
+    XCTAssertEqual(ids(model), read)
+
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    host.fail(Methods.HermesBotsList.self, .connectionFailed)
+    host.fail(Methods.HermesRoomsList.self, .connectionFailed)
+    await model.refresh()
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:bots", "bot:wren", "header:rooms", "room:r1", "sessionsFailed", "header:conversations",
+        "session:a",
+      ])
+    host.answer(Methods.HermesSessions.self, conversations)
+    await model.refresh()
+    XCTAssertEqual(
+      ids(model),
+      [
+        "header:bots", "botsFailed", "bot:wren", "header:rooms", "roomsFailed", "room:r1",
+        "header:conversations", "session:a",
+      ])
+
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    await model.refresh()
+    let asked = { [self.host.count(Methods.HermesSessions.self), self.host.count(Methods.HermesBotsList.self)] }
+    let before = asked()
+    clock.advance()
+    await settle()
+    model.onScreen = false
+    clock.advance()
+    await settle()
+    XCTAssertEqual(asked(), before)
+
+    host.answer(Methods.HermesSessions.self, conversations)
+    host.answer(Methods.HermesBotsList.self, roster("wren", connection: "first"))
+    host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
+    model.onScreen = true
+    await model.settled()
+    XCTAssertEqual(asked(), before.map { $0 + 1 })
+    XCTAssertEqual(ids(model), read)
+    model.onScreen = false
+    model.onScreen = true
+    await model.settled()
+    XCTAssertEqual(asked(), before.map { $0 + 1 }, "read: left alone")
+  }
+
+  /// Schedules ask on their own timer; once they can be read, the
+  /// conversations are read again too.
+  func testConversationsAreReadAgainOnceTheSchedulesCanBe() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "first"))
+    host.fail(Methods.HermesJobs.self, .connectionFailed)
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.onScreen = true
+    await model.settled()
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 1, "the schedules failed again")
+
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    clock.advance()
+    await settle()
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 2)
+    XCTAssertEqual(ids(model).last, "session:a")
+  }
+
+  /// A read on its way is not doubled, and none follows it once the history
+  /// has gone.
+  func testAReadOnItsWayIsTheOnlyOne() async {
+    let model = await opened("a")
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    await model.refresh()
+    let before = host.count(Methods.HermesSessions.self)
+    model.onScreen = false
+    host.hold(Methods.HermesSessions.self)
+    model.onScreen = true
+    await settle()
+    model.onScreen = false
+    model.onScreen = true
+    model.onScreen = false
+    host.release(Methods.HermesSessions.self)
+    await model.settled()
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), before + 1)
+  }
+
   func testTheListLoadsAnewForTheNewConnection() async {
     let model = await opened("a")
     XCTAssertEqual(ids(model), ["header:conversations", "session:a"])

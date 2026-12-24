@@ -177,9 +177,13 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
   case hiddenRuns(count: Int)
   /// The archived sessions could not be read, with Retry.
   case archivedFailed
-  /// The sessions could not be read, with Retry, where they would be: a
-  /// section above has something to show. Its refusal is part of the row,
-  /// so failing again for another reason draws it again.
+  /// The bots, or the rooms, could not be read, with Retry.
+  case botsFailed
+  case roomsFailed
+  /// The sessions could not be read, with Retry, above those listed before,
+  /// or where they would be when a section above has something to show. Its
+  /// refusal is part of the row, so failing again for another reason draws
+  /// it again.
   case sessionsFailed(refusal: AlwaysRefusal? = nil)
   /// No session to list.
   case empty
@@ -199,6 +203,8 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
     case .session(let line): "session:\(line.session.id)"
     case .hiddenRuns: "hiddenRuns"
     case .archivedFailed: "archivedFailed"
+    case .botsFailed: "botsFailed"
+    case .roomsFailed: "roomsFailed"
     case .sessionsFailed: "sessionsFailed"
     case .empty: "empty"
     case .titlesOnly: "titlesOnly"
@@ -210,7 +216,7 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
 /// A section of the Hermes sessions list, in the Flutter sidebar's order.
 public struct HermesListSection: Equatable, Identifiable, Sendable {
   public enum Kind: String, Hashable, Sendable {
-    case bots, rooms, scheduledAgents, pinned, conversations, hiddenRuns, archived, empty, search
+    case bots, rooms, scheduledAgents, failed, pinned, conversations, hiddenRuns, archived, empty, search
   }
 
   public let kind: Kind
@@ -307,6 +313,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       if onScreen {
         activate()
         if jobsFailed { readSchedules() }
+        readFailedAgain()
         readRooms()
       } else {
         unfollowRooms()
@@ -379,6 +386,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// Flutter's sidebar shares) and the taps on it here, and the pictures
   /// read, each asked once and kept for the drawer's life.
   private var roster: HermesBots?
+  /// The last read of the bots failed.
+  private var rosterFailed = false
   private var botsOpen = true
   private var botsTaps = 0
   /// The section's state was read for this host session: read with the
@@ -395,6 +404,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// none yet), whether the section is open (`AppPreferences.hermesShowRooms`)
   /// and the taps on it here, and whether this host session follows the list.
   private var rooms: HermesRooms?
+  /// The last read of the rooms failed.
+  private var roomsFailed = false
   private var roomsOpen = true
   private var roomsTaps = 0
   private var followingRooms = false
@@ -493,11 +504,20 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       client?.reconnect()
     default:
       relist()
+      // The sessions' failure spoke for these too.
+      if rosterFailed { readRoster() }
+      if roomsFailed { readRooms() }
     }
   }
 
   /// The archived sessions' Retry: Hermes reads both lists again.
   public func retryArchived() { relist() }
+
+  /// The bots' Retry.
+  public func retryBots() { readRoster() }
+
+  /// The rooms' Retry.
+  public func retryRooms() { readRooms() }
 
   // MARK: Listing
 
@@ -583,6 +603,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       guard asked == readsOf else { return }
       // Failed, it still holds the rows last read, where there are any.
       if !answer.listFailed || !answer.jobs.isEmpty { jobs = answer.jobs }
+      if jobsFailed, !answer.listFailed { readFailedAgain() }
       jobsFailed = answer.listFailed
       jobsRefusal = nil
     } catch {
@@ -604,6 +625,18 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       schedulesAgain = nil
       if jobsFailed, onScreen { readSchedules() }
     }
+  }
+
+  /// Reads the sessions, or their archived ones, the bots and the rooms again
+  /// where they could not be read, while the history is on screen: as it comes
+  /// there, and once the schedules, which ask on a timer, can be read again.
+  /// Nothing else tells that Hermes is back. One whose read is on its way is
+  /// left alone, so none is sent after the history has gone.
+  private func readFailedAgain() {
+    guard onScreen else { return }
+    if loadError != nil || list?.archivedFailed == true, listing == nil { relist() }
+    if rosterFailed, rostering == nil { readRoster() }
+    if roomsFailed, rooming == nil { readRooms() }
   }
 
   // MARK: Bots
@@ -629,10 +662,16 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     let asked = readsOf
     await preferencesFirst()
     guard let client else { return }
-    // A read that fails keeps the bots shown.
-    guard asked == readsOf, let answer = try? await client.call(Methods.HermesBotsList.self),
-      asked == readsOf
-    else { return }
+    guard asked == readsOf else { return }
+    let read = try? await client.call(Methods.HermesBotsList.self)
+    guard asked == readsOf else { return }
+    // A read that fails keeps the bots shown, and says so unless the gateway
+    // is known to have none.
+    rosterFailed = read == nil && roster?.available != false
+    guard let answer = read else {
+      republish()
+      return
+    }
     if answer.connection != roster?.connection {
       pictures.removeAll()
       picturesAsked.removeAll()
@@ -780,15 +819,22 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       return try? await client.call(Methods.HermesRoomsList.self)
     }
     calls.last = Task { _ = await call.value }
-    guard let answer = await call.value, asked == readsOf else { return }
+    let answer = await call.value
+    guard asked == readsOf else { return }
+    guard let answer else {
+      roomsFailed = rooms?.available != false
+      republish()
+      return
+    }
     showRooms(answer)
   }
 
   /// Shows `list`, unless it could not be read and the rooms shown are the
   /// same connection's: those stay, as a failed roster read keeps the bots.
   private func showRooms(_ list: HermesRooms) {
-    if list.failed, let rooms, rooms.connection == list.connection { return }
-    rooms = list
+    let kept = list.failed && rooms != nil && rooms?.connection == list.connection
+    roomsFailed = list.failed && !(kept && rooms?.available == false && !roomsFailed)
+    if !kept { rooms = list }
     republish()
     readPictures()
   }
@@ -877,7 +923,9 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     jobsFailed = false
     jobsRefusal = nil
     roster = nil
+    rosterFailed = false
     rooms = nil
+    roomsFailed = false
     pictures.removeAll()
     picturesAsked.removeAll()
     // The rows go, and an open picked from them with its spinner.
@@ -891,11 +939,11 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     let request = sent
     do {
       let answer = try await client.call(Methods.HermesSessions.self)
-      show(answer, answering: request)
-      if request >= shownAnswer, loadError != nil {
+      if request > shownAnswer, loadError != nil {
         loadError = nil
         loadRefusal = nil
       }
+      show(answer, answering: request)
     } catch {
       guard request > shownAnswer else { return }
       loadError = (error as? RpcError)?.code ?? .internal
@@ -922,10 +970,11 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     readRoster()
     readRooms()
     await settled()
-    // The rows stay (the list's, or a search's over a list that never
-    // loaded), and a failed read does not change them: say it over them,
-    // as the Archived panel does.
-    if content == .rows, loadError != nil { failure = loadRefusal.map { .refused($0) } ?? .refresh }
+    // The list says it above its rows. A search's hits have no place for it:
+    // say it over them, as the Archived panel does.
+    if searchState != .idle, content == .rows, loadError != nil {
+      failure = loadRefusal.map { .refused($0) } ?? .refresh
+    }
     if !query.isEmpty { await searchNow() }
   }
 
@@ -1199,16 +1248,20 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     return sections + [HermesListSection(kind: .conversations, rows: [.sessionsFailed(refusal: loadRefusal)])]
   }
 
-  /// Rooms, after Bots, while the gateway has some or one can be made, as
-  /// `HermesRoomsSection` shows them.
+  /// Rooms, after Bots, while the gateway has some or one can be made, or
+  /// while they could not be read, as `HermesRoomsSection` shows them. The
+  /// sessions' failure speaks for theirs.
   private func roomRows() -> [HermesListSection] {
-    guard let rooms, rooms.available else { return [] }
+    let failed = roomsFailed && loadError == nil
     var seen: Set<String> = []
-    let listed = rooms.rooms.filter { seen.insert($0.id).inserted }
-    guard !listed.isEmpty || rooms.canCreate else { return [] }
+    let shown = rooms?.available == true ? rooms : nil
+    let listed = (shown?.rooms ?? []).filter { seen.insert($0.id).inserted }
+    let adds = shown?.canCreate == true
+    guard !listed.isEmpty || adds || failed else { return [] }
     var rows: [HermesListRow] = [
-      .header(.rooms, count: listed.isEmpty ? nil : listed.count, open: roomsOpen, adds: rooms.canCreate)
+      .header(.rooms, count: listed.isEmpty ? nil : listed.count, open: roomsOpen, adds: adds)
     ]
+    if failed { rows.append(.roomsFailed) }
     if roomsOpen {
       rows += listed.map {
         .room(HermesRoomLine(room: $0, selected: $0.id == shownRoomId, faces: faces(of: $0)))
@@ -1234,8 +1287,11 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private func botRows() -> [HermesListSection] {
     var seen: Set<String> = []
     let bots = (roster?.bots ?? []).filter { seen.insert($0.name).inserted }
-    guard !bots.isEmpty else { return [] }
-    var rows: [HermesListRow] = [.header(.bots, count: bots.count, open: botsOpen)]
+    // The sessions' failure speaks for theirs.
+    let failed = rosterFailed && loadError == nil
+    guard !bots.isEmpty || failed else { return [] }
+    var rows: [HermesListRow] = [.header(.bots, count: bots.isEmpty ? nil : bots.count, open: botsOpen)]
+    if failed { rows.append(.botsFailed) }
     if botsOpen {
       rows += bots.map {
         .bot(
@@ -1267,7 +1323,9 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     let pinned = sessions.filter(\.pinned)
     let recent = sessions.filter { !$0.pinned }
     var sections: [HermesListSection] = []
-    if sessions.isEmpty, archived.isEmpty, !list.archivedFailed, list.hiddenScheduledRuns == 0 {
+    if loadError != nil {
+      sections.append(HermesListSection(kind: .failed, rows: [.sessionsFailed(refusal: loadRefusal)]))
+    } else if sessions.isEmpty, archived.isEmpty, !list.archivedFailed, list.hiddenScheduledRuns == 0 {
       return [HermesListSection(kind: .empty, rows: [.empty])]
     }
     if !pinned.isEmpty {
