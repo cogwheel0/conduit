@@ -17,6 +17,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'changed_elsewhere.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -231,7 +232,7 @@ final class DirectService {
     if (record != null || (edit.id == null && edit.openWebUi)) {
       return _saveToAccount(edit, record);
     }
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     try {
       await _container
@@ -244,10 +245,7 @@ final class DirectService {
             secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
           );
     } on DirectConnectionProfileConflictException {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'the connection changed elsewhere; reopen it',
-      );
+      throw connectionChangedElsewhere;
     } on FormatException catch (error) {
       // The core's validation: a missing name, a URL that is not http(s).
       throw RpcError(
@@ -339,7 +337,7 @@ final class DirectService {
 
   /// The connection as edited, tried without being saved.
   Future<DirectTestResult> test(DirectConnectionEdit edit) async {
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     final invalid = profile.validateOrNull();
     if (invalid != null) {
@@ -511,7 +509,12 @@ final class DirectService {
     return adapter as DirectModelLifecycleAdapter;
   }
 
-  Future<DirectConnectionProfile?> _existing(String? id) async {
+  /// An account's connection is known by its settings: one changed elsewhere
+  /// is not found, which is said to a window that showed it ([filledWith]).
+  Future<DirectConnectionProfile?> _existing(
+    String? id, {
+    DirectConnectionSummary? filledWith,
+  }) async {
     if (id == null) return null;
     if (await _accountRecord(id) case final record?) return record.profile;
     final profiles = await readSettled(
@@ -520,6 +523,7 @@ final class DirectService {
     );
     final found = profiles.where((profile) => profile.id == id).firstOrNull;
     if (found == null) {
+      if (filledWith != null) throw connectionChangedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no connection $id',
@@ -555,8 +559,9 @@ final class DirectService {
     DirectConnectionEdit edit,
     DirectConnectionProfile? previous,
   ) {
+    if (previous == null) return _apply(edit, null);
+    _refuseIfChanged(edit, previous);
     final applied = _apply(edit, previous);
-    if (previous == null) return applied;
     // Somewhere else, only what was typed again goes along: a header typed
     // again takes no saved key, and a key no saved header.
     final moved = previous.origin != applied.origin
@@ -570,6 +575,19 @@ final class DirectService {
       next: moved,
       secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
     );
+  }
+
+  /// Refuses [edit] once what its form can edit is not as it was filled with.
+  static void _refuseIfChanged(
+    DirectConnectionEdit edit,
+    DirectConnectionProfile saved,
+  ) {
+    DirectConnectionSummary editable(DirectConnectionSummary shown) => shown
+        .copyWith(hasApiKey: false, openWebUi: false, compatible: true);
+    final filled = edit.filledWith;
+    if (filled != null && editable(filled) != editable(_summarize(saved))) {
+      throw connectionChangedElsewhere;
+    }
   }
 
   static DirectConnectionProfile _apply(

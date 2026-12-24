@@ -1431,6 +1431,7 @@
   "channelLoadError": "無法載入頻道",
   "channelSendError": "無法傳送訊息",
   "channelDeleted": "此頻道已被刪除",
+  "channelLinkUnavailable": "無法檢視此頻道或訊息。",
   "searchChannels": "搜尋頻道...",
   "channelUnreadCount": "{count} 則未讀訊息",
   "channelCreateError": "無法建立頻道",

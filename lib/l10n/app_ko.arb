@@ -1209,6 +1209,7 @@
   "channelLoadError": "채널을 불러올 수 없습니다",
   "channelSendError": "메시지를 보내지 못했습니다",
   "channelDeleted": "이 채널이 삭제되었습니다",
+  "channelLinkUnavailable": "이 채널 또는 메시지를 볼 수 없습니다.",
   "searchChannels": "채널 검색...",
   "channelUnreadCount": "{count, plural, =1{읽지 않은 메시지 1개} other{읽지 않은 메시지 {count}개}}",
   "channelCreateError": "채널을 만들지 못했습니다",

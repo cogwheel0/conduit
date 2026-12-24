@@ -890,9 +890,11 @@ Future<void> runComparisonCompletion(
     inOpenChat: live,
     admitted: admittedToolServers,
   );
+  var titleGiven = false;
   requireOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: primary.assistantMessageId,
@@ -974,6 +976,7 @@ Future<void> runComparisonCompletion(
         admitted: admittedToolServers,
       );
     }
+    titleGiven = await _named(owner, primary.assistantMessageId);
     final activityMark = ref.read(activeChatIdsProvider.notifier).mark() as int;
     final ChatCompletionSession session;
     try {

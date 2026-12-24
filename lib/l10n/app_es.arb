@@ -1431,6 +1431,7 @@
   "channelLoadError": "No se pudieron cargar los canales",
   "channelSendError": "No se pudo enviar el mensaje",
   "channelDeleted": "Este canal ha sido eliminado",
+  "channelLinkUnavailable": "Este canal o mensaje no está disponible para ti.",
   "searchChannels": "Buscar canales...",
   "channelUnreadCount": "{count, plural, =1{1 mensaje sin leer} other{{count} mensajes sin leer}}",
   "channelCreateError": "No se pudo crear el canal",

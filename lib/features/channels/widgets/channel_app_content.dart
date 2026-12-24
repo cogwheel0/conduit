@@ -11,11 +11,11 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../../shared/widgets/user_avatar.dart';
+import '../../chat/services/message_link_opener.dart';
 import '../../workspace/widgets/workspace_export_controller.dart';
 import '../utils/channel_request_owner.dart';
 import 'channel_message_content.dart';
@@ -23,8 +23,7 @@ import 'channel_message_content.dart';
 // Cards, buttons and private replies of external apps in channels, as Open
 // WebUI 0.12.1 renders them in AppEmbed.svelte, AppChannelReply.svelte and
 // Messages.svelte. App content is untrusted: Markdown goes through the same
-// pipeline as channel messages, and links through the external link
-// allowlist.
+// pipeline as channel messages, and links open as those in messages do.
 
 const String _logScope = 'channels/apps';
 
@@ -190,7 +189,7 @@ String? _errorDetail(Object error) {
 
 /// The body of an app reply: title, text, cards, the fallback text of an
 /// error, a download button and the reply's buttons and links.
-class ChannelAppReplyBody extends StatelessWidget {
+class ChannelAppReplyBody extends ConsumerWidget {
   const ChannelAppReplyBody({
     super.key,
     required this.reply,
@@ -211,7 +210,7 @@ class ChannelAppReplyBody extends StatelessWidget {
   final ValueChanged<AppAction>? onAction;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     final children = <Widget>[
@@ -255,7 +254,7 @@ class ChannelAppReplyBody extends StatelessWidget {
           runSpacing: Spacing.xs,
           children: [
             for (final (index, action) in reply.actions.indexed)
-              _buildAction(action, isFirst: index == 0),
+              _buildAction(context, ref, action, isFirst: index == 0),
           ],
         ),
     ];
@@ -271,7 +270,12 @@ class ChannelAppReplyBody extends StatelessWidget {
     );
   }
 
-  Widget _buildAction(AppAction action, {required bool isFirst}) {
+  Widget _buildAction(
+    BuildContext context,
+    WidgetRef ref,
+    AppAction action, {
+    required bool isFirst,
+  }) {
     final url = action.url;
     if (url != null) {
       return ConduitButton(
@@ -279,7 +283,7 @@ class ChannelAppReplyBody extends StatelessWidget {
         isCompact: true,
         isSecondary: true,
         useNative: false,
-        onPressed: () => launchExternalLink(url, scope: _logScope),
+        onPressed: () => openMessageLink(context, ref, url, scope: _logScope),
       );
     }
     final onAction = this.onAction;
@@ -343,7 +347,7 @@ class _DownloadButton extends StatelessWidget {
 
 /// One app card: author, linked title, Markdown description, thumbnail,
 /// fields and footer, with an accent bar in the card's color.
-class AppEmbedCard extends StatelessWidget {
+class AppEmbedCard extends ConsumerWidget {
   const AppEmbedCard({
     super.key,
     required this.embed,
@@ -357,7 +361,7 @@ class AppEmbedCard extends StatelessWidget {
   static const double _thumbnailSize = 48;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.conduitTheme;
     final secondary = AppTypography.bodySmallStyle.copyWith(
       color: theme.textSecondary,
@@ -375,7 +379,7 @@ class AppEmbedCard extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: url == null
               ? null
-              : () => launchExternalLink(url, scope: _logScope),
+              : () => openMessageLink(context, ref, url, scope: _logScope),
           child: Text(
             embed.title,
             style: AppTypography.bodyMediumStyle.copyWith(
