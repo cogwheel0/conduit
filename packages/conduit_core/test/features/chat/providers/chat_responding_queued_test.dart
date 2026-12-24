@@ -579,7 +579,9 @@ void main() {
       check(page.read(activeChatDraftQueueProvider)!)
         ..has((q) => q.drafts.map((d) => d.text), 'drafts')
             .deepEquals(['And egrets?'])
-        ..has((q) => q.phase, 'phase').equals(ChatDraftQueuePhase.idle);
+        ..has((q) => q.phase, 'phase').equals(ChatDraftQueuePhase.idle)
+        // No send was tried.
+        ..has((q) => q.admissionFailed, 'admissionFailed').isFalse();
       check(await requests()).deepEquals({'a1': false});
     }
   });
