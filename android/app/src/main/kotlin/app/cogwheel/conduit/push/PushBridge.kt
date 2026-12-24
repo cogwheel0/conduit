@@ -219,6 +219,9 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
     override fun deliveredNotifications(callback: (Result<Map<String, String>>) -> Unit) =
         callback(runCatching { PushNotifier(context).delivered() })
 
+    override fun deliveredReplyTimes(callback: (Result<Map<String, Long>>) -> Unit) =
+        callback(runCatching { PushNotifier(context).deliveredReplyTimes() })
+
     override fun cancelDelivered(ids: List<String>) = PushNotifier(context).cancelDelivered(ids)
 
     override fun takeLaunchTap(): PlatformPushTap? = PushTaps.takeLaunchTap()

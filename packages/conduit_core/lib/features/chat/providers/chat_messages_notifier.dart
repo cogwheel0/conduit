@@ -109,6 +109,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Object? _activeOpenWebUiApi;
   SocketService? _activeOpenWebUiSocket;
   Object? _activeOpenWebUiAuthSessionEpoch;
+  _OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
@@ -467,6 +468,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _activeOpenWebUiApi,
     );
     _activeOpenWebUiAuthSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
+    _activeOpenWebUiOwner = _readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
     _activeOpenWebUiContextCoherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: _activeOpenWebUiDatabase,
@@ -517,7 +519,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = const <ChatMessage>[];
+    state = _messagesOutsideTheStore(active);
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {
