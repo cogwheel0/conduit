@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -240,8 +241,13 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    final capabilities = ref.watch(hermesRoomCapabilitiesProvider).value;
-    final roster = ref.watch(hermesBotsProvider).value ?? const [];
+    final service = ref.watch(hermesApiServiceProvider);
+    final capabilities = hermesStillRead(
+      service,
+      ref.watch(hermesRoomCapabilitiesProvider),
+    );
+    final roster =
+        hermesStillRead(service, ref.watch(hermesBotsProvider)) ?? const [];
     final bots = capabilities == null
         ? roster
         : hermesSeatableBots(roster, capabilities);

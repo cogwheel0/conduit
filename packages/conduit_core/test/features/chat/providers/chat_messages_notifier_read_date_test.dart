@@ -17,6 +17,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -95,14 +96,13 @@ class _UnreadableTools extends SelectedToolIds {
   List<String> build() => throw StateError('the tools could not be read');
 }
 
-/// Readable until [fail]: a send reads the tools before its settings and again
-/// after them.
-class _FailingTools extends SelectedToolIds {
+/// Readable until [fail]: a send reads the filters after its settings.
+class _FailingFilters extends SelectedFilterIds {
   bool _failed = false;
 
   @override
   List<String> build() =>
-      _failed ? throw StateError('the tools could not be read') : const [];
+      _failed ? throw StateError('the filters could not be read') : const [];
 
   void fail() {
     _failed = true;
@@ -117,7 +117,7 @@ ChatMessage _message(String id, String role, String content) => ChatMessage(
   timestamp: DateTime(2026),
 );
 
-/// The page over [api], where a send gives up after [_failTools].
+/// The page over [api], where a send gives up after [_failFilters].
 ProviderContainer _regenerating(AppDatabase db, _Api api) {
   final container = ProviderContainer(
     overrides: [
@@ -130,9 +130,13 @@ ProviderContainer _regenerating(AppDatabase db, _Api api) {
       apiServiceProvider.overrideWithValue(api),
       socketServiceProvider.overrideWithValue(null),
       selectedModelProvider.overrideWithValue(
-        const Model(id: 'model-0', name: 'Model 0'),
+        const Model(
+          id: 'model-0',
+          name: 'Model 0',
+          filters: [ToggleFilter(id: 'nests', name: 'Nests')],
+        ),
       ),
-      selectedToolIdsProvider.overrideWith(_FailingTools.new),
+      selectedFilterIdsProvider.overrideWith(_FailingFilters.new),
     ],
   );
   addTearDown(container.dispose);
@@ -140,8 +144,9 @@ ProviderContainer _regenerating(AppDatabase db, _Api api) {
   return container;
 }
 
-void _failTools(ProviderContainer container) =>
-    (container.read(selectedToolIdsProvider.notifier) as _FailingTools).fail();
+void _failFilters(ProviderContainer container) =>
+    (container.read(selectedFilterIdsProvider.notifier) as _FailingFilters)
+        .fail();
 
 // The page takes newer messages from the store, which the open chat's own
 // list does not follow. A change beside the messages carries that list on.
@@ -314,7 +319,7 @@ void main() {
           .equals(true);
       api.holdTasks!.complete();
       await pumpEventQueue();
-      _failTools(container);
+      _failFilters(container);
       api.holdSettings!.complete();
       await check(regenerating).throws<Object>();
       // The answer is back, and the earlier one shows finished at once.
@@ -365,7 +370,7 @@ void main() {
     check(container.read(chatMessagesProvider)[1].metadata ?? const {})
         .not((it) => it.containsKey(kMessageUnfinishedAnswersMetadataKey));
 
-    _failTools(container);
+    _failFilters(container);
     api.holdSettings!.complete();
     await regenerating.catchError((Object _) {});
   });
@@ -403,7 +408,7 @@ void main() {
       ),
     );
     check(answer()).equals('robin');
-    _failTools(container);
+    _failFilters(container);
     api.holdSettings!.complete();
     await check(regenerating).throws<Object>();
     check(answer()).equals('robin');

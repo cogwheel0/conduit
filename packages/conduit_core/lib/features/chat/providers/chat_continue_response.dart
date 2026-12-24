@@ -120,14 +120,18 @@ Future<void> continueOpenWebUiAnswer(
     api.endSend(messageId);
   }
 
+  // Picked once, as for Regenerate.
+  final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
+  final terminalIdForApi = terminalIdForModelRequest(
+    model,
+    selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+  );
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
     first: () => api.getUserSettings(),
-    toolIds: ref.read(selectedToolIdsProvider) as List<String>,
-    terminalId: terminalIdForModelRequest(
-      model,
-      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
-    ),
+    toolIds: selectedToolIds,
+    terminalId: terminalIdForApi,
+    stillOwned: requireOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -153,13 +157,8 @@ Future<void> continueOpenWebUiAnswer(
   );
   requireOwner();
 
-  final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedFilterIds = selectedFilterIdsForModel(ref, model);
-  final terminalIdForApi = terminalIdForModelRequest(
-    model,
-    selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
-  );
   final socketService = _readOpenWebUiSocketForApi(ref, api);
   final socketSessionId = await _ensureConnectedSocketSessionId(socketService);
   requireOwner();
@@ -171,9 +170,8 @@ Future<void> continueOpenWebUiAnswer(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: selectedToolIds,
-    terminalId: terminalIdForApi,
     inOpenChat: true,
     admitted: admittedToolServers,
   );
@@ -197,7 +195,7 @@ Future<void> continueOpenWebUiAnswer(
     variables = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(requestMessages, models: [model]),
     );
   } catch (_) {}

@@ -158,51 +158,105 @@ void main() {
 
   /// A new account on [owui] signed in with a pasted token while the server
   /// says 0.14.1, which takes one; then the server upgraded to 0.14.2,
-  /// which takes no token from before it.
+  /// which takes no token from before it. The sign-in is over by then: its
+  /// user is bound, and the version on record is 0.14.1.
   Future<String> signedInWithTokenThenUpgraded(String name) async {
     owui.version = '0.14.1';
-    final added = await accounts.add(
+    await accounts.add(
       AddAccount(
         server: ServerDraft(name: name, url: owui.url),
       ),
     );
+    // The account of Robin's earlier sign-in to this server, when there is
+    // one: the core takes the new one for it.
+    final signedInTo = bound.stream.first;
     final signedIn = await auth.loginWithApiKey(
       ApiKeyLogin(apiKey: await issuedToken()),
     );
     check(signedIn.isAuthenticated).isTrue();
+    final accountId = await signedInTo;
+    await serverChecked();
+    check(OpenWebUiServerVersions.versionOf(owui.url)).equals('0.14.1');
     owui
       ..version = '0.14.2'
       ..revokeSessions();
-    return added.accounts.activeAccountId!;
+    return accountId;
+  }
+
+  /// The session shown is no longer.
+  Future<void> refused() async {
+    final gone = Completer<void>();
+    final auth = runtime.container.listen(authStateManagerProvider, (_, next) {
+      final now = next.value;
+      if (now == null || now.isLoading || now.isAuthenticated) return;
+      if (!gone.isCompleted) gone.complete();
+    }, fireImmediately: true);
+    await gone.future;
+    auth.close();
   }
 
   Future<Map<String, String>?> savedSignIn() => runtime.container
       .read(optimizedStorageServiceProvider)
       .getSavedCredentials();
 
-  test('a saved pasted token the server refuses on 0.14.2 at start-up: the '
-      'core clears it, and the notice stays, for that account only', () async {
-    final tokenAccount = await signedInWithTokenThenUpgraded('Harbour start');
-    // The restore with the saved token is refused (401), and the core
-    // deletes the saved sign-in.
-    await auth.silentLogin();
+  // Either way the account's kept session is shown until the server refuses
+  // it, which is no sign-in.
+  for (final again in ['a switch away and back', 'another start']) {
+    test('a saved pasted token the server refuses on 0.14.2 at start-up: the '
+        'core clears it, and the notice stays after $again', () async {
+      final tokenAccount = await signedInWithTokenThenUpgraded('Harbour start');
+      // A sign-in and a refusal each make the core read `/api/config` on its
+      // own: none of those reads is answered before the first `auth.status`.
+      final config = owui.holdConfig = Completer<void>();
+      addTearDown(() {
+        owui.holdConfig = null;
+        if (!config.isCompleted) config.complete();
+      });
+      // The restore with the saved token is refused (401), and the core
+      // deletes the saved sign-in.
+      await auth.silentLogin();
+      check(await savedSignIn()).isNull();
+      // The Mac's order: `auth.status` first, while the version on record is
+      // still 0.14.1, then `servers.status`, which hears 0.14.2; the Mac then
+      // reads `auth.status` again.
+      check((await auth.status()).notice).isNull();
+      check(OpenWebUiServerVersions.versionOf(owui.url)).equals('0.14.1');
+      owui.holdConfig = null;
+      config.complete();
+      await serverChecked();
+      final status = await auth.status();
+      check(status.isAuthenticated).isFalse();
+      check(status.notice).equals('pastedTokenRetired');
+
+      final Future<String> shown;
+      if (again == 'another start') {
+        shown = bound.stream.first;
+        runtime.container.invalidate(authStateManagerProvider);
+      } else {
+        // Another account on the same server says nothing of the kind.
+        await addedAs('0.14.2', AuthTypes.credentials);
+        check((await auth.status()).notice).isNull();
+        shown = bound.stream.first;
+        await accounts.switchTo(AccountRef(accountId: tokenAccount));
+      }
+      check(await shown).equals(tokenAccount);
+      await refused();
+      await serverChecked();
+      check((await auth.status()).notice).equals('pastedTokenRetired');
+    });
+  }
+
+  test('a pasted token the server stops taking while signed in: the retry '
+      'after the refusal clears it, and the notice stays', () async {
+    final tokenAccount = await signedInWithTokenThenUpgraded('Harbour retry');
+    await runtime.container
+        .read(authStateManagerProvider.notifier)
+        .onTokenInvalidated();
     check(await savedSignIn()).isNull();
-    // The Mac's order: `auth.status` first, while the version on record is
-    // still 0.14.1, then `servers.status`, which hears 0.14.2; the Mac then
-    // reads `auth.status` again.
-    check((await auth.status()).notice).isNull();
     await serverChecked();
     final status = await auth.status();
     check(status.isAuthenticated).isFalse();
     check(status.notice).equals('pastedTokenRetired');
-
-    // Another account on the same server says nothing of the kind.
-    await addedAs('0.14.2', AuthTypes.credentials);
-    check((await auth.status()).notice).isNull();
-
-    await accounts.switchTo(AccountRef(accountId: tokenAccount));
-    await serverChecked();
-    check((await auth.status()).notice).equals('pastedTokenRetired');
 
     // Signed in again another way: the fact goes with that sign-in.
     final boundAgain = bound.stream.firstWhere((id) => id == tokenAccount);
@@ -216,18 +270,5 @@ void main() {
           .read(optimizedStorageServiceProvider)
           .lastSignedInWithPastedToken(tokenAccount),
     ).isFalse();
-  });
-
-  test('a pasted token the server stops taking while signed in: the retry '
-      'after the refusal clears it, and the notice stays', () async {
-    await signedInWithTokenThenUpgraded('Harbour retry');
-    await runtime.container
-        .read(authStateManagerProvider.notifier)
-        .onTokenInvalidated();
-    check(await savedSignIn()).isNull();
-    await serverChecked();
-    final status = await auth.status();
-    check(status.isAuthenticated).isFalse();
-    check(status.notice).equals('pastedTokenRetired');
   });
 }
