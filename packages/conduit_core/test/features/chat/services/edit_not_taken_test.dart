@@ -308,15 +308,16 @@ void main() {
     check(page()).deepEquals(['Robin?', 'robin']);
   });
 
-  test('an edit whose send ends in its answer\'s error is not taken, in a '
-      'stored chat with no server id yet', () async {
-    await _storeChat(db, 4, id: 'local:c2');
+  test('an edit in a stored chat with no server id yet is taken once it is '
+      'stored, and waits to be sent', () async {
+    const id = 'local:c2';
+    await _storeChat(db, 4, id: id);
     container
         .read(activeConversationProvider.notifier)
-        .set(await _chat(db, id: 'local:c2'));
+        .set(await _chat(db, id: id));
     await pumpEventQueue();
-    final before = container.read(chatMessagesProvider);
     var taken = 0;
+    // Only the drain that follows fails.
     await check(
       resendEditedUserMessage(
         container,
@@ -324,9 +325,13 @@ void main() {
         newText: 'Rook?',
         onTaken: () => taken += 1,
       ),
-    ).throws<Object>();
-    check(taken).equals(0);
-    check(container.read(chatMessagesProvider)).deepEquals(before);
+    ).throws<StateError>();
+    check(taken).equals(1);
+    check(page()).deepEquals(['Robin?', 'robin', 'Rook?', '']);
+    check((await db.messagesDao.getForChat(id)).map((row) => row.content))
+        .contains('Rook?');
+    check((await db.outboxDao.pendingForChat(id)).map((op) => op.kind))
+        .contains('requestCompletion');
   });
 
   test('a failed edit in a chat Hermes does not keep is taken back, though '
