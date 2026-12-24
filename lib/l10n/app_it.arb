@@ -5903,6 +5903,7 @@
   "commandLost": "Comando perso",
   "commandNoOutput": "Nessun output",
   "tailscaleAlwaysNotConnected": "Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.",
+  "serverTakesHttpsOnly": "Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.",
   "tailscaleAlwaysNotInBuild": "Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.",
   "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",
   "savedServersUnread": "Conduit non può connettersi perché non è riuscito a leggere l'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.",

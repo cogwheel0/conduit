@@ -18,7 +18,7 @@ import 'package:conduit_core/features/integrations/personal_connection_edits.dar
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show answerServerWords;
+    show AnswerErrorCode, AnswerFailure, answerServerWords;
 import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';

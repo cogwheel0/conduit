@@ -7,11 +7,14 @@ import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show redirectsToHttps;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
@@ -340,12 +343,16 @@ class OutboxDrainer {
   /// What a Tailscale refusal held is made due too: Tailscale may have
   /// become ready while another account's database was bound, which this
   /// drainer never heard (#1864). Still refused, it is held again, without
-  /// counting a try.
+  /// counting a try. So is what met a server that takes https only: another
+  /// address of it comes with another drainer.
   Future<void> _recoverStrandedOnce() async {
     if (_recovered) return;
     final reclaimed = await _db.outboxDao.resetInFlightToPending();
     _retries.addAll(await _db.outboxDao.retriesAfter(_clock.nowEpochSeconds()));
     await _db.outboxDao.releaseTailscaleRefused(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
+    await _db.outboxDao.releaseHttpsOnly(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
     _recovered = true;
@@ -701,7 +708,9 @@ class OutboxDrainer {
       if (await _db.outboxDao.opBySeq(op.seq) == null) return;
       if (await _handledAsStopped(op)) return;
     }
-    final message = error.toString();
+    final message = error is DioException && redirectsToHttps(error.response)
+        ? kHttpsOnlyError
+        : error.toString();
     // The server must go through Tailscale and the node is not ready: nothing
     // left the device. Paced as offline; the node connecting drains it.
     if (tailscaleRefusalIn(error) case final refusal?) {

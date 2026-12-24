@@ -80,6 +80,22 @@ RequestOptions? nextSameOriginRedirectRequest({
   return redirected;
 }
 
+/// Whether [response] sends an http request on to https on the same host.
+/// Only a read follows that ([nextSameOriginRedirectRequest]): whatever else
+/// is sent to such an address never arrives.
+bool redirectsToHttps(Response<dynamic>? response) {
+  if (response == null || !_redirectStatusCodes.contains(response.statusCode)) {
+    return false;
+  }
+  final from = response.requestOptions.uri;
+  final location = response.headers.value(HttpHeaders.locationHeader);
+  final to = location == null ? null : Uri.tryParse(location);
+  return to != null &&
+      from.isScheme('http') &&
+      to.isScheme('https') &&
+      to.host.toLowerCase() == from.host.toLowerCase();
+}
+
 /// Whether [options] replays a redirect [SameOriginRedirectInterceptor]
 /// followed.
 bool isSameOriginRedirectReplay(RequestOptions options) =>

@@ -10,6 +10,7 @@ import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_update_edits.dart'
     show kRefusedRunsAgain;
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -99,6 +100,10 @@ extension QueuedCompletionReason on QueuedCompletionShown {
   bool get settingsUnread =>
       (phase == QueuedCompletionPhase.failed || !isOffline) &&
       isSettingsUnreadError(lastError);
+
+  /// It waits because its server takes messages at its https address only.
+  bool get httpsOnly =>
+      phase == QueuedCompletionPhase.pending && lastError == kHttpsOnlyError;
 }
 
 /// Whether queued answer [info], replayed through [model], offers Retry
@@ -581,8 +586,8 @@ _queuedCompletionDisplayEntries(
 }
 
 /// A pending op that genuinely waits: offline-deferred, held until
-/// Tailscale connects ([isTailscaleHeld]), refused for settings that could not
-/// be read, put off because the server does not
+/// Tailscale connects ([isTailscaleHeld]), sent on to https by a server set
+/// to http ([kHttpsOnlyError]), refused for settings that could not be read, put off because the server does not
 /// say whether it took the request (`lookForSentTurn`), stalled across
 /// [_queuedCompletionStallAttempts] attempts, or tried and failed with the
 /// connection gone since ([queuedCompletionDisplayOf]). One being sent right
@@ -592,6 +597,7 @@ bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
     op.status == OutboxStatus.pending &&
     (op.lastError == 'offline' ||
         isTailscaleHeld(op.lastError) ||
+        op.lastError == kHttpsOnlyError ||
         isSettingsUnreadError(op.lastError) ||
         (op.lastError == kTimedDeferral &&
             !requestCompletionSubmitted(op.payload)) ||

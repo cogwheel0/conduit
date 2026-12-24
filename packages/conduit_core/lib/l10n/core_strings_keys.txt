@@ -254,6 +254,7 @@ answerErrorToolServer
 answerErrorTooManyTools
 answerErrorOptionsConflict
 answerErrorAccountBlocked
+serverTakesHttpsOnly
 answerErrorHermesReadOnly
 answerErrorHermesChatGone
 answerErrorHermesUnsure
