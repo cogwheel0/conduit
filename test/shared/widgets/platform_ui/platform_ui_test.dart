@@ -277,43 +277,57 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('toolbar icon buttons expose their semantic label', (
-    tester,
-  ) async {
-    // Disposed in finally: flutter_test checks for live handles before
-    // tear-downs run.
-    final semantics = tester.ensureSemantics();
-    try {
-      var taps = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ConduitAdaptiveAppBarIconButton(
-              icon: Icons.menu,
-              iosSymbol: 'line.3.horizontal',
-              semanticLabel: 'Sidebar',
-              onPressed: () => taps++,
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a named toolbar icon button is one node, which tells its '
+        'keyboard focus, on ${platform.name}', (tester) async {
+      // Disposed in finally: flutter_test checks for live handles before
+      // tear-downs run.
+      final semantics = tester.ensureSemantics();
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      try {
+        var taps = 0;
+        Future<void> pump({required bool enabled}) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ConduitAdaptiveAppBarIconButton(
+                icon: Icons.menu,
+                iosSymbol: 'line.3.horizontal',
+                semanticLabel: 'Sidebar',
+                onPressed: enabled ? () => taps++ : null,
+              ),
             ),
           ),
-        ),
-      );
+        );
+        final button = find.semantics.byLabel('Sidebar');
 
-      expect(
-        tester.getSemantics(find.byType(ConduitAdaptiveAppBarIconButton)),
-        matchesSemantics(
-          label: 'Sidebar',
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: true,
-          hasTapAction: true,
-        ),
-      );
-      tester.semantics.tap(find.semantics.byLabel('Sidebar'));
-      expect(taps, 1);
-    } finally {
-      semantics.dispose();
-    }
-  });
+        await pump(enabled: true);
+        expect(
+          button,
+          isSemantics(
+            label: 'Sidebar',
+            isButton: true,
+            isEnabled: true,
+            isFocusable: true,
+            isFocused: false,
+            hasTapAction: true,
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(button, isSemantics(isFocused: true));
+        tester.semantics.tap(button);
+        expect(taps, 1);
+
+        await pump(enabled: false);
+        expect(
+          button,
+          isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
 
   testWidgets('iOS switch is one labelled, toggleable control', (tester) async {
     // Disposed in finally: flutter_test checks for live handles before
