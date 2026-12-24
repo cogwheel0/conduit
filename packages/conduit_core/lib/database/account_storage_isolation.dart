@@ -37,6 +37,7 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openWebUiUserSettingsCacheProvider;
+import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
@@ -872,6 +873,8 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     ref.read(openWebUiDatabaseAccessProvider.notifier).beginPurge();
     ref.read(openWebUiCertifiedDatabaseServerProvider.notifier).clear();
     _clearOpenWebUiVisibleState();
+    // Another person's, as the data that goes now.
+    ref.read(pendingApprovalChatIdsProvider.notifier).forgetDropped();
     _ensurePurge(reason: reason);
   }
 
@@ -1230,7 +1233,9 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     try {
       final active = ref.read(activeConversationProvider);
       clearAccountChatState =
-          active == null || conversationUsesOpenWebUiStorage(active);
+          active == null ||
+          conversationUsesOpenWebUiStorage(active) ||
+          chatOwnerOf(active) == ChatOwner.openWebUi;
       if (clearAccountChatState && active != null) {
         ref.read(activeConversationProvider.notifier).set(null);
       }

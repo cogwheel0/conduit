@@ -52,6 +52,10 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
             message.metadata![kMessageMergedMetadataKey] as Map,
           )
         : null,
+    transport: switch (message.metadata?['transport']) {
+      final String transport => transport,
+      _ => null,
+    },
   );
 }
 
@@ -81,7 +85,10 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     return message.copyWith(isStreaming: false);
   }
   final completed = message.versions.last;
-  final metadata = <String, dynamic>{...?message.metadata};
+  final metadata = <String, dynamic>{...?message.metadata}..remove('transport');
+  if (completed.transport case final transport?) {
+    metadata['transport'] = transport;
+  }
   final modelName = completed.modelName?.trim();
   if (modelName != null && modelName.isNotEmpty) {
     metadata['modelName'] = modelName;
