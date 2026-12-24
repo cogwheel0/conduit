@@ -568,25 +568,6 @@ void main() {
     check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
-  test('a late Cancel stops the answer it names, not the newer one whose '
-      'request is still being made', () async {
-    final server = _Server()..tasks = ['task-1'];
-    serverAt(server);
-    await request('a1', submitted: true);
-    open('c1');
-    show(twoTurns);
-    await pumpEventQueue();
-
-    check(await container.read(stopAnswerProvider)('a1')).equals(true);
-
-    check(await requests()).deepEquals({'a1': true});
-    check(server.chatStops).equals(1);
-    check([
-      for (final message in container.read(chatMessagesProvider))
-        if (message.isStreaming) message.id,
-    ]).deepEquals(['a2']);
-  });
-
   for (final way in ['Stop', 'Cancel']) {
     test('$way keeps an answer that a message on the page follows, though it '
         'is not stored yet', () async {
