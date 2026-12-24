@@ -52,6 +52,9 @@ class ChatWeb implements HttpClientAdapter {
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
+  /// The question each answer was asked for with.
+  final questionsSent = <Object?>[];
+
   /// What each answer asked the server to do beside it.
   final tasksAsked = <Object?>[];
 
@@ -86,6 +89,9 @@ class ChatWeb implements HttpClientAdapter {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;
       answersAskedIn.add(chatId);
+      questionsSent.add(
+        ((options.data as Map)['user_message'] as Map?)?['content'],
+      );
       tasksAsked.add((options.data as Map)['background_tasks']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
