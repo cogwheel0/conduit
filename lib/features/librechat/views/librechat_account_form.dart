@@ -804,6 +804,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           l10n.tailscaleAlwaysNotInBuild,
         LibreChatSignInIssue.tailscaleAlwaysNoRoute =>
           l10n.tailscaleAlwaysNoRoute,
+        LibreChatSignInIssue.savedServersUnread => l10n.savedServersUnread,
         LibreChatSignInIssue.rejected =>
           _controller.serverMessage ?? l10n.errorMessage,
       };

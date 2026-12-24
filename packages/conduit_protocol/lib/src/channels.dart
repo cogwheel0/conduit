@@ -528,6 +528,30 @@ abstract class ChannelFocus with _$ChannelFocus {
       _$ChannelFocusFromJson(json);
 }
 
+/// Params for `channels.resolveLink`: a link as the message holds it.
+@freezed
+abstract class ChannelLinkRef with _$ChannelLinkRef {
+  const factory ChannelLinkRef({required String url}) = _ChannelLinkRef;
+
+  factory ChannelLinkRef.fromJson(Map<String, dynamic> json) =>
+      _$ChannelLinkRefFromJson(json);
+}
+
+/// Reply to `channels.resolveLink`.
+@freezed
+abstract class ChannelLinkTarget with _$ChannelLinkTarget {
+  const factory ChannelLinkTarget({
+    /// The channel to open; null for a link that opens as any other.
+    String? channelId,
+
+    /// The message whose thread opens in it, if the link names one.
+    String? threadId,
+  }) = _ChannelLinkTarget;
+
+  factory ChannelLinkTarget.fromJson(Map<String, dynamic> json) =>
+      _$ChannelLinkTargetFromJson(json);
+}
+
 /// Params for `channels.setMuted`.
 @freezed
 abstract class ChannelMute with _$ChannelMute {

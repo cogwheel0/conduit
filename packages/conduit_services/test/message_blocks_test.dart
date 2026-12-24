@@ -10,6 +10,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kHeldReplyUnresolvedMessage,
         kMessageNotSentMessage,
         kSettingsUnreadMessage,
+        kSavedServersUnreadMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
@@ -1181,6 +1182,7 @@ void main() {
         (kMessageNotSentMessage, 'messageNotSent'),
         (kSettingsUnreadMessage, 'settingsUnread'),
         (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
+        (kSavedServersUnreadMessage, 'savedServersUnread'),
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(error: ChatMessageError(content: text)),

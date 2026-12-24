@@ -77,7 +77,9 @@ typedef AddressCheckRoute = ({
 /// An edit that changes neither the routing nor where the address is goes by
 /// the app's own router, which knows what is saved at each request, whoever
 /// saved it. Only an address the edit began from as Always is named so still:
-/// its headers never go direct, even once another edit moved it away. Any
+/// its headers never go direct, even once another edit moved it away. One
+/// left at Direct only is not held back for a list that can't be read, for
+/// as long as it is saved so ([TailscaleRouter.forDirectOnly]). Any
 /// other edit names its routing, by a router that has this address saved so
 /// ([routerOnceSaved]). Without a [serverId] a new server is being signed in
 /// to, by the app's own router.
@@ -98,7 +100,11 @@ AddressCheckRoute addressCheckRoute(
       routing: routing == ServerTailscaleRouting.always
           ? routing
           : ServerTailscaleRouting.auto,
-      routerFor: null,
+      routerFor: routing == ServerTailscaleRouting.never
+          ? () => container
+                .read(tailscaleRouterProvider)
+                .forDirectOnly(Uri.parse(url))
+          : null,
     );
   }
   return (

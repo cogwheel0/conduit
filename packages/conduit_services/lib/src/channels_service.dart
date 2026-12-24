@@ -10,13 +10,17 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -319,6 +323,31 @@ final class ChannelsService {
       ),
       canManageMembers: management.canManage,
       moderator: user?.role == 'admin',
+    );
+  }
+
+  /// What a clicked link opens here ([readChannelLink]); neither id for a
+  /// link that opens as any other.
+  Future<ChannelLinkTarget> resolveLink(String url) async {
+    final session = _session();
+    final OpenWebUiChannelLink? link;
+    try {
+      link = await readChannelLink(_container, url);
+    } on ChannelLinkUnavailableException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: '$error',
+      );
+    } on OpenWebUiAccountChangedException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: '$error',
+      );
+    }
+    _sameAccount(session);
+    return ChannelLinkTarget(
+      channelId: link?.channelId,
+      threadId: link?.threadId,
     );
   }
 
