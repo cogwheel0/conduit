@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -147,6 +148,21 @@ void main() {
   });
 
   group('live terminal watches', () {
+    /// A window's bus, and what the watches tell it.
+    (EventBus, Stream<void>) watchedPorts() {
+      final ports = StreamController<void>.broadcast();
+      addTearDown(ports.close);
+      final events = EventBus()
+        ..attach('window', (e) {
+          if (e.event == ConduitEvents.terminalChanged) ports.add(null);
+        })
+        ..subscribe(
+          'window',
+          EventSubscription(events: <String>[ConduitEvents.terminalChanged]),
+        );
+      return (events, ports.stream);
+    }
+
     test('go through the sign-in proxy with its header and cookie', () async {
       final events = EventBus();
       final changed = Completer<TerminalChanged>();
@@ -181,9 +197,42 @@ void main() {
           .equals(8080);
     });
 
+    test('go on with the server\'s settings as they are now', () async {
+      final (events, ports) = watchedPorts();
+      final terminals = TerminalsService(container, events: events);
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'box'),
+      );
+      var live = ports.first;
+      terminals.watch(TerminalWatch(handle: attached.handle, path: '/srv'));
+      await live;
+      check(server.socketGates).deepEquals(['open', 'open']);
+
+      // The proxy asks for another header now, and the account has it.
+      final changed = ApiService(
+        serverConfig: api.serverConfig.copyWith(
+          customHeaders: {'X-Gate': 'renewed', 'Cookie': 'gate=pass'},
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'token-a',
+      );
+      addTearDown(changed.dispose);
+      server.gate = 'renewed';
+      live = ports.first;
+      signedIn = changed;
+      container
+        ..invalidate(apiServiceProvider)
+        ..read(terminalServiceProvider);
+      await live;
+      check(server.socketGates.skip(2)).deepEquals(['renewed', 'renewed']);
+      check(await server.eventsClosed.stream.take(2).length).equals(2);
+    });
+
     test('one that could not be opened starts over once the settings are put '
         'right', () async {
-      final terminals = TerminalsService(container);
+      final (events, ports) = watchedPorts();
+      final terminals = TerminalsService(container, events: events);
       addTearDown(terminals.dispose);
       final attached = await terminals.attach(
         const TerminalAttach(serverId: 'box'),
@@ -202,10 +251,17 @@ void main() {
       signedIn = broken;
       container.invalidate(apiServiceProvider);
       check(terminals.watch(watch).live).isFalse();
+      check(server.socketGates).isEmpty();
 
+      final live = ports.first;
       signedIn = api;
-      container.invalidate(apiServiceProvider);
+      container
+        ..invalidate(apiServiceProvider)
+        ..read(terminalServiceProvider);
+      // The window does not ask again.
+      await live;
       check(terminals.watch(watch).live).isTrue();
+      check(server.socketGates).length.equals(2);
     });
   });
 
@@ -798,9 +854,10 @@ final class _Box extends SelectedTerminalId {
 /// Open WebUI behind a sign-in proxy: every request, sockets included, must
 /// carry the proxy's header and cookie, or the proxy answers 401.
 final class _GatedServer {
-  _GatedServer._(this._server, this._gate, this._cookie);
+  _GatedServer._(this._server, this.gate, this._cookie);
 
-  final String _gate;
+  /// The header the proxy asks for.
+  String gate;
   final String _cookie;
 
   /// The proxy header every socket handshake came with (or null).
@@ -815,6 +872,9 @@ final class _GatedServer {
   Completer<void>? settingsHold;
   final Completer<void> perModelConfigAsked = Completer<void>();
   Completer<void>? perModelConfigHold;
+
+  /// An events socket that ended, kept for a test that asks later.
+  final StreamController<void> eventsClosed = StreamController<void>();
 
   final HttpServer _server;
   final Completer<void> refusedSocket = Completer<void>();
@@ -847,7 +907,7 @@ final class _GatedServer {
   Future<void> close() => _server.close(force: true);
 
   bool _let(HttpRequest request) =>
-      request.headers.value('x-gate') == _gate &&
+      request.headers.value('x-gate') == gate &&
       request.cookies.any((c) => c.name == 'gate' && c.value == _cookie);
 
   Future<void> _handle(HttpRequest request) async {
@@ -875,7 +935,7 @@ final class _GatedServer {
             }),
           );
         }
-      });
+      }, onDone: () => eventsClosed.add(null));
       return;
     }
     if (socket && path.startsWith('/api/v1/terminals/box/api/terminals/')) {
