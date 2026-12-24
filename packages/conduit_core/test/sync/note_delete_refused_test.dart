@@ -42,12 +42,16 @@ class _EndedSession extends FakeSyncApiClient {
 class _HoldsReads extends FakeSyncApiClient {
   _HoldsReads(super.server);
 
+  /// Names a note's owner only as its `user`.
+  var ownerAsUser = false;
+
   final held = <String, Completer<void>>{};
   final reached = Completer<void>();
 
   @override
   Future<Map<String, dynamic>?> getNoteRaw(String id) async {
     final raw = await super.getNoteRaw(id);
+    if (ownerAsUser) raw?['user'] = {'id': raw.remove('user_id')};
     if (held[id] case final gate?) {
       if (!reached.isCompleted) reached.complete();
       await gate.future;
@@ -250,13 +254,15 @@ void main() {
   });
 
   // A note with the same words, waiting to be created, was taken for it.
-  for (final (what, tried, owner, taken) in [
-    ('never sent', false, _me, false),
-    ('sent before', true, _me, true),
-    ("sent before, when it is somebody else's", true, 'user-b', false),
+  for (final (what, tried, owner, asUser, taken) in [
+    ('never sent', false, _me, false, false),
+    ('sent before', true, _me, false, true),
+    ('sent before, with its owner named as its user', true, _me, true, true),
+    ("sent before, when it is somebody else's", true, 'user-b', false, false),
   ]) {
     test('coming back, it is ${taken ? '' : 'not '}taken for a new note with '
         'the same words that was $what', () async {
+      client.ownerAsUser = asUser;
       final op = await deletedHere(owner: owner);
       client.terminalNoteWriteIds.add('n1');
       await adapterFor(client).pushOp(op);
