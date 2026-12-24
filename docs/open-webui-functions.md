@@ -53,7 +53,8 @@ reply = await __event_call__({
    "Switch to Code Assistant?", with **Start new chat** and **Stay here**.
 4. If they agree, and are still in that chat, opens a new chat with that
    model selected and puts `prompt` in the composer. Files the user had
-   attached and not sent stay attached, as with New Chat.
+   attached and not sent stay attached, as with New Chat, unless they had
+   switched that chat to a Hermes model.
 
 Conduit **never**:
 
