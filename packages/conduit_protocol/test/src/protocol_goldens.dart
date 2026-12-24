@@ -1469,7 +1469,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "terminal": {
     "serverId": "box",
     "path": "/home/demo/tides.pdf",
-    "page": 2
+    "page": 2,
+    "modelId": "nova-reply"
   }
 }''',
 
