@@ -18,6 +18,8 @@ use gpui_kit::{
     SharedString, Window, div, px, relative,
 };
 
+use crate::l10n::L10n;
+
 /// The placeholders of the fields [`input`] made, drawn by [`field`] in the
 /// tertiary label colour (macOS's placeholder colour). Kit draws its own
 /// placeholder in the secondary colour, which reads as a typed value, so
@@ -546,6 +548,21 @@ pub fn host_of(url: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_else(|| url.to_string())
+}
+
+/// Whether the address `typed` names another server than the one `saved`.
+pub fn another_server(typed: &str, saved: &str) -> bool {
+    let origin = |u: &str| {
+        url::Url::parse(u)
+            .ok()
+            .map(|u| u.origin().ascii_serialization())
+    };
+    normalize_url(typed).is_some_and(|t| origin(&t) != origin(saved))
+}
+
+/// What a form says of the saved secrets `names` another server does not get.
+pub fn not_sent(names: &[String], l10n: &L10n) -> Option<String> {
+    (!names.is_empty()).then(|| l10n.saved_headers_not_sent(&names.join(", ")))
 }
 
 /// Why custom headers were refused.

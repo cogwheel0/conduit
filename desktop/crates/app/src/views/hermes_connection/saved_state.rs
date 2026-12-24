@@ -1,9 +1,9 @@
 //! The editor when its connection is saved otherwise by something else than
-//! its own Save.
+//! its own Save, and what is saved for another server than the address typed.
 
 use conduit_daemon::RpcError;
 use conduit_protocol::ErrorCode;
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 
 use super::HermesConnectionSheet;
 use crate::l10n::ActiveL10n as _;
@@ -19,6 +19,28 @@ impl HermesConnectionSheet {
                 .hermes_admin
                 .update(cx, |a, cx| a.refresh_connections(cx));
         }
+    }
+
+    /// The saved headers and session token another server does not get: those
+    /// whose field is left blank, named as the form names them. The token goes
+    /// whichever sign-in is chosen now.
+    pub(crate) fn not_sent(&self, cx: &App) -> Vec<String> {
+        let url = forms::text(&self.url, cx);
+        let Some(saved) = self
+            .existing
+            .as_ref()
+            .filter(|c| forms::another_server(&url, &c.base_url))
+        else {
+            return vec![];
+        };
+        let token = saved.has_legacy_token && forms::text(&self.token, cx).is_empty();
+        self.headers
+            .iter()
+            .zip(&self.header_saved)
+            .filter(|(row, _)| forms::raw(&row.value, cx).is_empty())
+            .filter_map(|(_, saved)| saved.clone())
+            .chain(token.then(|| cx.l10n().hermes_legacy_session_token()))
+            .collect()
     }
 
     /// Signing out of Hermes took the saved token and headers along: that is

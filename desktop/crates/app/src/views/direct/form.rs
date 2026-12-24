@@ -557,30 +557,38 @@ impl DirectView {
         !self.busy && !self.testing && forms::filled(&[&self.base_url], cx)
     }
 
-    /// The saved connection has a key, a header or a PEM the daemon keeps.
-    fn has_saved_secrets(&self) -> bool {
-        self.editing.as_ref().is_some_and(|c| {
-            c.has_api_key || !c.custom_header_names.is_empty() || c.certificate_label.is_some()
-        })
+    /// Whether the address names another server than the saved one.
+    fn moved(&self, cx: &App) -> bool {
+        let typed = forms::text(&self.base_url, cx);
+        self.editing
+            .as_ref()
+            .is_some_and(|c| forms::another_server(&typed, &c.base_url))
     }
 
-    /// The address moved to another server: the saved secrets stay behind
-    /// unless typed again (the daemon's rule), and the form says so.
-    pub fn secrets_stay_behind(&self, cx: &App) -> bool {
-        let Some(saved) = &self.editing else {
-            return false;
+    /// The saved key and headers another server does not get: those not typed
+    /// again (the daemon's rule), named as the form names them.
+    pub fn not_sent(&self, cx: &App) -> Vec<String> {
+        let Some(saved) = self.editing.as_ref().filter(|_| self.moved(cx)) else {
+            return vec![];
         };
-        if !self.has_saved_secrets() {
-            return false;
-        }
-        let origin = |u: &str| {
-            url::Url::parse(u)
-                .ok()
-                .map(|u| u.origin().ascii_serialization())
+        let typed = |name: &String| {
+            self.headers.iter().any(|h| {
+                forms::text(&h.name, cx).eq_ignore_ascii_case(name)
+                    && !forms::text(&h.value, cx).is_empty()
+            })
         };
-        let typed = normalize_url(&forms::text(&self.base_url, cx));
-        let moved = typed.is_some_and(|t| origin(&t) != origin(&saved.base_url));
-        moved && forms::raw(&self.api_key, cx).is_empty() && self.headers.is_empty()
+        let key = saved.has_api_key
+            && self.auth != Auth::None
+            && forms::text(&self.api_key, cx).is_empty();
+        let headers = saved.custom_header_names.iter();
+        key.then(|| cx.l10n().desktop_api_key())
+            .into_iter()
+            .chain(
+                headers
+                    .filter(|n| !self.clear_headers && !typed(n))
+                    .cloned(),
+            )
+            .collect()
     }
 
     /// The edit to send, or why not (with the field to fix).
@@ -955,11 +963,7 @@ impl DirectView {
         }
         let url_help: SharedString =
             url_help(self.preset, l10n, crate::keymap::KeyOs::CURRENT).into();
-        let url_help = if self.secrets_stay_behind(cx) {
-            l10n.desktop_direct_secrets_stay_behind().into()
-        } else {
-            url_help
-        };
+        let url_help = forms::not_sent(&self.not_sent(cx), l10n).map_or(url_help, Into::into);
         rows.push(
             field_locked(
                 l10n.desktop_server_address(),
@@ -1142,7 +1146,7 @@ impl DirectView {
                 });
             })
         };
-        let configured = (!saved.is_empty() && !self.clear_headers).then(|| {
+        let configured = (!saved.is_empty() && !self.clear_headers && !self.moved(cx)).then(|| {
             let clear = self.listener(cx, |s, _, cx| {
                 s.clear_headers = true;
                 cx.notify();

@@ -346,12 +346,13 @@ final class HermesAdminService {
   ) {
     _refuseIfChanged(edit, saved);
     final name = edit.name;
-    final headers = edit.accessHeaders == null
+    final moved = hermesServerChanged(saved.baseUrl, edit.baseUrl);
+    final rows = edit.accessHeaders?.where((r) => !moved || r.value != null);
+    final headers = rows == null
         ? saved.accessHeaders
-        : _accessHeaders(edit.accessHeaders!, saved.accessHeaders);
+        : _accessHeaders(rows, saved.accessHeaders);
     final headersDirty =
-        edit.accessHeaders != null &&
-        !_sameHeaders(headers, saved.accessHeaders);
+        rows != null && (moved || !_sameHeaders(headers, saved.accessHeaders));
     return HermesConnectionForm(
       connectionId: edit.id,
       name: name ?? '',
@@ -381,7 +382,6 @@ final class HermesAdminService {
       sessionKeyDirty: edit.memoryKey != null,
       legacyToken: edit.legacyToken ?? '',
       desktopCredentialsDirty: edit.legacyToken != null || headersDirty,
-      initialAccessHeaders: saved.accessHeaders,
       accessHeaders: headers,
       accessHeadersDirty: headersDirty,
     );
@@ -391,7 +391,7 @@ final class HermesAdminService {
   /// of the header it was. A list the core refuses is `invalidParams`
   /// (`reason: accessHeader`, the `issue` and the `header`).
   static Map<String, String> _accessHeaders(
-    List<HermesAccessHeaderEdit> rows,
+    Iterable<HermesAccessHeaderEdit> rows,
     Map<String, String> saved,
   ) {
     String? savedValue(String name) => saved.entries

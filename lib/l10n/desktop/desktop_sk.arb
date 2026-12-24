@@ -1327,7 +1327,6 @@
   "desktopDirectHeaderNameRequired": "Pomenujte túto hlavičku alebo ju odstráňte.",
   "desktopDirectOllamaUrlHelp": "Ollama v tomto Macu počúva na adrese http://localhost:11434. Pre Ollama Cloud použite https://ollama.com s kľúčom API.",
   "desktopDirectOllamaUrlHelpPc": "Ollama v tomto počítači počúva na adrese http://localhost:11434. Pre Ollama Cloud použite https://ollama.com s kľúčom API.",
-  "desktopDirectSecretsStayBehind": "Toto je iný server: uložený kľúč a hlavičky zostávajú pri pôvodnom. Ak ich chcete použiť tu, zadajte ich znova.",
   "desktopDirectAuthentication": "Overovanie",
   "desktopCompletionApi": "API na dopĺňanie",
   "desktopDirectApiVersionHelp": "Voliteľné. Azure OpenAI tu vyžaduje svoju hodnotu api-version.",

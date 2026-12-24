@@ -1592,7 +1592,7 @@ impl Render for HermesConnectionSheet {
             forms::field(
                 l.hermes_server_url_title(),
                 &self.url,
-                None,
+                forms::not_sent(&self.not_sent(cx), &l).map(Into::into),
                 None,
                 window,
                 cx,

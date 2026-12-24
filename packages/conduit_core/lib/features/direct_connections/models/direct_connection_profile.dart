@@ -262,9 +262,6 @@ final class DirectConnectionProfile {
   bool get hasMutualTlsCredentials =>
       clientCertificate == DirectClientCertificate.ready;
 
-  bool get hasOriginBoundSecrets =>
-      (apiKey?.isNotEmpty ?? false) || customHeaders.isNotEmpty;
-
   bool get suppliesApiKeyHeader =>
       apiKeyAuthMode == DirectApiKeyAuthMode.apiKeyHeader &&
       (apiKey ?? '').trim().isNotEmpty;

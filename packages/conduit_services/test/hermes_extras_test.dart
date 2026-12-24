@@ -299,6 +299,18 @@ void main() {
       ),
     );
     expect(row(moved, id).accessHeaderNames, ['X-Typed']);
+    // Typed again, the same value goes along.
+    final back = await admin.saveConnection(
+      HermesConnectionEdit(
+        id: id,
+        baseUrl: api.baseUrl,
+        apiKey: api.key,
+        accessHeaders: const [
+          HermesAccessHeaderEdit(name: 'X-Typed', value: 'typed-here'),
+        ],
+      ),
+    );
+    expect(row(back, id).accessHeaderNames, ['X-Typed']);
   });
 
   test('a profile list that cannot load says why', () async {
