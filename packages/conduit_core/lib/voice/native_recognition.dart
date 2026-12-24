@@ -80,6 +80,7 @@ extension _NativeRecognition on VoiceCapture {
     if (_startingLocalStt != null) {
       await _startingLocalStt;
     }
+    final listenGeneration = _listenGeneration;
     final completer = Completer<void>();
     _startingLocalStt = completer.future;
     _localSttActive = false;
@@ -99,6 +100,11 @@ extension _NativeRecognition on VoiceCapture {
         allowOnlineFallback: allowOnlineFallback,
       );
       _localSttActive = true;
+      if (host == PhoneVoiceHost.android &&
+          _isListening &&
+          listenGeneration == _listenGeneration) {
+        onCaptureStarted();
+      }
     } catch (error) {
       _localSttActive = false;
       await _ensureLocalSttReset();
@@ -138,6 +144,34 @@ extension _NativeRecognition on VoiceCapture {
         }
       },
     );
+  }
+
+  Future<void> _stopNativeLocalStt() async {
+    final pendingStart = _startingLocalStt;
+    if (pendingStart != null) {
+      // Android's may be waiting for a headset, and is told not to listen.
+      if (host == PhoneVoiceHost.android) {
+        try {
+          await _nativeStt.stopListening();
+        } catch (_) {}
+      }
+      try {
+        await pendingStart;
+      } catch (_) {}
+    }
+
+    _localSttActive = false;
+    _usingNativeLocalStt = false;
+    _nativeCaptureDetachedForResponseWait = false;
+    final subscription = _nativeSttSub;
+    _nativeSttSub = null;
+    if (_recording == null) await subscription?.cancel();
+    try {
+      await _nativeStt.stopListening();
+    } catch (_) {
+    } finally {
+      await subscription?.cancel();
+    }
   }
 
   void _handleNativeSttEvent(NativeSttEvent event) {

@@ -1445,7 +1445,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         );
         break;
       case OutboxKind.noteDelete:
-        _require(payload.isEmpty, 'noteDelete payload must be empty');
+        _require(isNoteDeletePayload(payload), 'noteDelete names who asked');
         break;
       case OutboxKind.noteUpdate:
         // Carries the patch map; `title` is ALWAYS present (WARNING B: the
