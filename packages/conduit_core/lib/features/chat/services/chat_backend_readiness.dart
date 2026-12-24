@@ -200,7 +200,7 @@ bool _belongsToAccount(
 /// its request says, or else as the app's switch does.
 bool _isTemporary(dynamic ref, Conversation? conversation, bool? temporary) =>
     conversation != null
-    ? isTemporaryChat(conversation.id)
+    ? isUnstoredChat(conversation)
     : temporary ?? ref.read(temporaryChatEnabledProvider) == true;
 
 bool _onDevice(dynamic ref, Model model) =>

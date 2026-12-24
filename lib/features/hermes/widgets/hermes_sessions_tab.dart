@@ -9,6 +9,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 import '../../../shared/widgets/conduit_loading.dart';
+import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../navigation/providers/sidebar_search_providers.dart';
 import '../../navigation/providers/sidebar_tab_scroll_registry.dart';
@@ -24,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show HermesSchedulesSummaryKind, hermesJobsOffered, hermesSchedulesSummary;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
@@ -116,6 +118,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final caps = ref.watch(hermesCapabilitiesProvider).asData?.value;
     final showJobs = hermesJobsOffered(caps);
     final sessionsAsync = ref.watch(hermesSessionsProvider);
+    if (OnScreenScope.of(context)) ref.watch(hermesFailedListReadsProvider);
 
     // The sidebar tab host has no Material ancestor; provide a transparent one
     // so InkWell / IconButton / CustomizationTile work inside this tab.
@@ -219,8 +222,14 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
     final archivedAsync = ref.watch(hermesArchivedSessionsProvider);
-    // A failed refresh keeps the chats it last listed, and says it failed.
-    final archivedListed = archivedAsync.value ?? const [];
+    // A failed refresh keeps the chats it last listed for the connection in
+    // use, and says it failed.
+    final service = ref.watch(hermesApiServiceProvider);
+    final archivedListed = hermesSessionRowsOf(
+      service,
+      archivedAsync,
+      archived: true,
+    );
     final archived = hermesListedSessions(
       archivedListed,
       showScheduled: showScheduled,
@@ -228,96 +237,126 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // The archived list has its own loading and failure: neither reads as
     // having no archived chats.
     final archivedFailed = archivedAsync.hasError;
-    final archivedLoading = archivedAsync.isLoading && !archivedAsync.hasValue;
-    return sessionsAsync.when(
-      data: (listed) {
-        final sessions = hermesListedSessions(
-          listed,
-          showScheduled: showScheduled,
-        );
-        // Runs left out here rather than by the server, which cannot on
-        // every backend: they may be most of what it listed, so the list
-        // says so instead of reading as empty.
-        final hiddenRuns =
-            listed.length -
-            sessions.length +
-            archivedListed.length -
-            archived.length;
-        if (sessions.isEmpty &&
-            archived.isEmpty &&
-            !archivedFailed &&
-            hiddenRuns == 0) {
-          if (archivedLoading) return _loadingSlivers;
-          return [
-            SliverToBoxAdapter(
-              child: _message(
-                theme,
-                Icons.smart_toy_outlined,
-                l10n.hermesNoConversationsMessage,
-                theme.textSecondary,
-              ),
-            ),
-          ];
-        }
-        final pinned = [
-          for (final session in sessions)
-            if (session.pinned) session,
-        ];
-        final recent = [
-          for (final session in sessions)
-            if (!session.pinned) session,
-        ];
+    final archivedLoading =
+        archivedAsync.isLoading &&
+        switch (archivedAsync.value) {
+          final rows? => !identical(hermesSessionListOwner(rows), service),
+          null => true,
+        };
+    List<Widget> rows(List<HermesSessionSummary> listed) {
+      final sessions = hermesListedSessions(
+        listed,
+        showScheduled: showScheduled,
+      );
+      // Runs left out here rather than by the server, which cannot on
+      // every backend: they may be most of what it listed, so the list
+      // says so instead of reading as empty.
+      final hiddenRuns =
+          listed.length -
+          sessions.length +
+          archivedListed.length -
+          archived.length;
+      if (sessions.isEmpty &&
+          archived.isEmpty &&
+          !archivedFailed &&
+          hiddenRuns == 0) {
+        if (archivedLoading) return _loadingSlivers;
         return [
-          if (pinned.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(title: l10n.pinned, count: pinned.length),
+          SliverToBoxAdapter(
+            child: _message(
+              theme,
+              Icons.smart_toy_outlined,
+              l10n.hermesNoConversationsMessage,
+              theme.textSecondary,
             ),
-            _sessionList(pinned),
-          ],
-          if (recent.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: l10n.hermesConversationsTitle,
-                count: recent.length,
-              ),
-            ),
-            _sessionList(recent),
-          ],
-          if (hiddenRuns > 0)
-            SliverToBoxAdapter(
-              child: _HiddenScheduledRuns(
-                count: hiddenRuns,
-                onShow: () => ref
-                    .read(appSettingsProvider.notifier)
-                    .setHermesShowScheduledSessions(true),
-              ),
-            ),
-          if (archived.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                key: const ValueKey<String>('hermes-archived-sessions'),
-                title: l10n.archived,
-                count: archived.length,
-                expanded: _showArchived,
-                onToggle: () {
-                  ConduitHaptics.selectionClick();
-                  setState(() => _showArchived = !_showArchived);
-                },
-              ),
-            ),
-            if (_showArchived) _sessionList(archived),
-          ],
-          if (archivedFailed) ...[
-            if (archived.isEmpty)
-              SliverToBoxAdapter(child: _SectionHeader(title: l10n.archived)),
-            SliverToBoxAdapter(
-              child: _ArchivedLoadError(
-                onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
-              ),
-            ),
-          ],
+          ),
         ];
-      },
+      }
+      final pinned = [
+        for (final session in sessions)
+          if (session.pinned) session,
+      ];
+      final recent = [
+        for (final session in sessions)
+          if (!session.pinned) session,
+      ];
+      return [
+        if (pinned.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(title: l10n.pinned, count: pinned.length),
+          ),
+          _sessionList(pinned),
+        ],
+        if (recent.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(
+              title: l10n.hermesConversationsTitle,
+              count: recent.length,
+            ),
+          ),
+          _sessionList(recent),
+        ],
+        if (hiddenRuns > 0)
+          SliverToBoxAdapter(
+            child: _HiddenScheduledRuns(
+              count: hiddenRuns,
+              onShow: () => ref
+                  .read(appSettingsProvider.notifier)
+                  .setHermesShowScheduledSessions(true),
+            ),
+          ),
+        if (archived.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(
+              key: const ValueKey<String>('hermes-archived-sessions'),
+              title: l10n.archived,
+              count: archived.length,
+              expanded: _showArchived,
+              onToggle: () {
+                ConduitHaptics.selectionClick();
+                setState(() => _showArchived = !_showArchived);
+              },
+            ),
+          ),
+          if (_showArchived) _sessionList(archived),
+        ],
+        if (archivedFailed) ...[
+          if (archived.isEmpty)
+            SliverToBoxAdapter(child: _SectionHeader(title: l10n.archived)),
+          SliverToBoxAdapter(
+            child: _ListLoadError(
+              key: const ValueKey<String>('hermes-archived-sessions-error'),
+              message: l10n.hermesArchivedLoadError,
+              onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
+            ),
+          ),
+        ],
+      ];
+    }
+
+    void readAgain() {
+      ref.invalidate(hermesSessionsProvider);
+      if (archivedFailed) ref.invalidate(hermesArchivedSessionsProvider);
+    }
+
+    // A list that fails to reload keeps the chats of the connection in use,
+    // and the archived ones, which are read on their own.
+    final kept = hermesSessionRowsOf(service, sessionsAsync);
+    if (sessionsAsync.hasError &&
+        (kept.isNotEmpty || archivedListed.isNotEmpty)) {
+      return [
+        SliverToBoxAdapter(
+          child: _ListLoadError(
+            key: const ValueKey<String>('hermes-sessions-error'),
+            message: l10n.hermesConversationsLoadError,
+            onRetry: readAgain,
+          ),
+        ),
+        ...rows(kept),
+      ];
+    }
+    return sessionsAsync.when(
+      data: rows,
       loading: () => _loadingSlivers,
       error: (_, _) => [
         SliverToBoxAdapter(
@@ -326,6 +365,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             Icons.error_outline,
             l10n.hermesConversationsLoadError,
             theme.error,
+            onRetry: readAgain,
           ),
         ),
       ],
@@ -412,8 +452,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     ConduitThemeExtension theme,
     IconData icon,
     String text,
-    Color color,
-  ) {
+    Color color, {
+    VoidCallback? onRetry,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(top: 80, left: 24, right: 24),
       child: Column(
@@ -425,6 +466,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             textAlign: TextAlign.center,
             style: AppTypography.bodySmallStyle.copyWith(color: color),
           ),
+          if (onRetry != null) ...[
+            const SizedBox(height: Spacing.md),
+            _RetryButton(onPressed: onRetry),
+          ],
         ],
       ),
     );
@@ -586,19 +631,21 @@ class _HiddenScheduledRuns extends StatelessWidget {
   }
 }
 
-/// Section header with an optional count badge.
-/// The archived row when its list failed to load: says so, with a retry.
-class _ArchivedLoadError extends StatelessWidget {
-  const _ArchivedLoadError({required this.onRetry});
+/// The row of a list that failed to load: says so, with a retry.
+class _ListLoadError extends StatelessWidget {
+  const _ListLoadError({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
 
+  final String message;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final l10n = AppLocalizations.of(context)!;
     return Padding(
-      key: const ValueKey<String>('hermes-archived-sessions-error'),
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.md,
         vertical: Spacing.xs,
@@ -607,23 +654,33 @@ class _ArchivedLoadError extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              l10n.hermesArchivedLoadError,
+              message,
               style: AppTypography.bodySmallStyle.copyWith(color: theme.error),
             ),
           ),
           const SizedBox(width: Spacing.sm),
-          AdaptiveButton(
-            onPressed: onRetry,
-            label: l10n.retry,
-            style: AdaptiveButtonStyle.tinted,
-            size: AdaptiveButtonSize.small,
-          ),
+          _RetryButton(onPressed: onRetry),
         ],
       ),
     );
   }
 }
 
+class _RetryButton extends StatelessWidget {
+  const _RetryButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AdaptiveButton(
+    onPressed: onPressed,
+    label: AppLocalizations.of(context)!.retry,
+    style: AdaptiveButtonStyle.tinted,
+    size: AdaptiveButtonSize.small,
+  );
+}
+
+/// Section header with an optional count badge.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     super.key,

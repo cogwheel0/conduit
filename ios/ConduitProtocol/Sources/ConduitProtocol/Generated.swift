@@ -39008,21 +39008,28 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
   /// The address being edited; null adds one.
   public var endpointId: String?
   public var form: ServerAddressForm
+  /// The form as the editor was filled when it opened on [endpointId]. What
+  /// [form] holds alike was not changed, and stays as saved now: another
+  /// window may have changed it since. Null takes all of [form].
+  public var filledWith: ServerAddressForm?
 
   public init(
     serverId: String,
     endpointId: String? = nil,
-    form: ServerAddressForm
+    form: ServerAddressForm,
+    filledWith: ServerAddressForm? = nil
   ) {
     self.serverId = serverId
     self.endpointId = endpointId
     self.form = form
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case endpointId
     case form
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -39030,6 +39037,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
     self.form = try container.decode(ServerAddressForm.self, forKey: .form)
+    self.filledWith = try container.decodeIfPresent(ServerAddressForm.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39037,6 +39045,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
     try container.encode(self.form, forKey: .form)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -39092,6 +39101,9 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
   /// The address as it will be saved (a scheme added, a redirect to https
   /// followed).
   public var url: String?
+  /// The Tailscale setting it was checked with, which the proxy's sign-in
+  /// window takes too: it can be another window's, not the form's.
+  public var tailscaleRouting: String?
   public var problem: ServerAddressProblemCode?
   /// The error's own words, its secrets taken out, when no [problem]
   /// says it better.
@@ -39103,6 +39115,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     outcome: ServerAddressCheckOutcome,
     checkId: String? = nil,
     url: String? = nil,
+    tailscaleRouting: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     headerName: String? = nil
@@ -39110,6 +39123,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.checkId = checkId
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
     self.problem = problem
     self.errorText = errorText
     self.headerName = headerName
@@ -39119,6 +39133,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     case outcome
     case checkId
     case url
+    case tailscaleRouting
     case problem
     case errorText
     case headerName
@@ -39129,6 +39144,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressCheckOutcome.self, forKey: .outcome)
     self.checkId = try container.decodeIfPresent(String.self, forKey: .checkId)
     self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.headerName = try container.decodeIfPresent(String.self, forKey: .headerName)
@@ -39139,6 +39155,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.checkId, forKey: .checkId)
     try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.headerName, forKey: .headerName)
@@ -58344,8 +58361,8 @@ let wireEntries: [UInt64] = [
   0xee8a5854cb31, // dto SelectModel
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
-  0xe2089fd1522a, // dto ServerAddressCheckRequest
-  0xf2328abf6823, // dto ServerAddressCheckResult
+  0x4900cda6eef7, // dto ServerAddressCheckRequest
+  0x09ebcc6e94ef, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult
   0x855ac9621bc3, // dto ServerAddressForm

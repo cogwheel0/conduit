@@ -5,7 +5,7 @@ A copy of
 (hiennguyen92/flutter_callkit_incoming, MIT, see `LICENSE`), taken from its
 pub.dev archive (sha256
 `2d47db2e8d32d333e0352d37b0a4e643f606a54f8a541db17af7c42f18c58318`, the hash
-`pubspec.lock` recorded for 3.1.6), with two changes.
+`pubspec.lock` recorded for 3.1.6), with three changes.
 
 ## iOS: generic handles only
 
@@ -37,7 +37,8 @@ an Android call menu, and that report is unconfirmed.
 
 `android/src/main/kotlin/com/hiennv/flutter_callkit_incoming/CallkitConnection.kt`:
 `onDisconnect` and `onAbort` also call the new `broadcastEnded`, which sends the
-`ACTION_CALL_ENDED` broadcast the notification's hang-up button sends.
+`ACTION_CALL_ENDED` broadcast the notification's hang-up button sends. It does
+not for a call off the list of active calls (below): the app ended that itself.
 
 Upstream only closes the connection there, so the app went on with a call the
 system had ended. Telecom does that when a phone call is answered while ours
@@ -45,6 +46,27 @@ still dials, since a dialing call cannot be held (cogwheel0/conduit#2127), and
 when the user hangs up from a headset, a car or a watch.
 
 `TelecomCallBridgeFlowTest` in `android/app` covers it.
+
+## Android: a call that ended while it was starting
+
+In `android/src/main/kotlin/com/hiennv/flutter_callkit_incoming/`, a call off
+the plugin's list of active calls is over, also for what is still on its way:
+
+- `startCall` puts the call on the list before its broadcast, and
+  `CallkitIncomingBroadcastReceiver` does not start one that is off it by then.
+  Upstream lists it last, and not at all when Android refuses the service its
+  notification needs, after which the plugin cannot end it.
+- `CallkitIncomingBroadcastReceiver` does not mark one connected that is off it.
+  Upstream posts the ongoing notification then, which nothing takes down.
+- `CallkitConnectionService.onCreateOutgoingConnection` refuses it. Upstream
+  creates the connection, however late, and nothing ends it then.
+- `CallkitNotificationService.stopService` does nothing while a start is on its
+  way, and `onStartCommand` stops the service once it is in the foreground.
+  Upstream stops it at once, for which Android ends the app.
+
+`isCallActive` in `SharedPreferencesUtils.kt` asks that list
+(cogwheel0/conduit#2131). `TelecomCallBridgeFlowTest` in `android/app` covers
+it.
 
 ## What was left out
 
@@ -56,6 +78,7 @@ Conduit builds from is here unchanged apart from the changes above: `lib/`
 ## Updating
 
 If upstream stops registering phone-number and email handles for an app that
-asks for generic ones, and reports calls Telecom ends, delete this directory and
-depend on the published package again. Otherwise copy the new version from its
-pub.dev archive and apply the changes above.
+asks for generic ones, reports calls Telecom ends, and takes care of calls that
+end while they start, delete this directory and depend on the published package
+again. Otherwise copy the new version from its pub.dev archive and apply the
+changes above.
