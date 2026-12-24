@@ -290,7 +290,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     _validatePayload(kind, payload, contentHash);
     if (kind == OutboxKind.updateChat) {
       payload = {'v': 2, ...payload};
-      if (chatId != null) await reviveParkedUpdates(chatId);
+    } else if (kind == OutboxKind.deleteChat && chatId != null) {
+      // What it annihilates, should the server refuse the delete.
+      payload = (await pendingChatEdits(chatId)).named;
     }
 
     final decision = await _coalesce(
@@ -358,7 +360,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
   /// stream busy. The ops that [leaves] names are left, and hold up what is
-  /// behind them.
+  /// behind them. An update of a chat runs as the refused one before it
+  /// ([OutboxUpdateEdits.withRefusedUpdates]).
   Future<OutboxOp?> claimNextRunnable({
     required int nowEpochSeconds,
     required Set<String> busyChatIds,
@@ -383,12 +386,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
         if (candidates.isEmpty) return null;
 
-        for (final op in candidates) {
-          final busyKey = busyKeyFor(op);
-          if (busyChatIds.contains(busyKey) || leaves?.call(op) == true) {
+        for (final candidate in candidates) {
+          final busyKey = busyKeyFor(candidate);
+          if (busyChatIds.contains(busyKey) ||
+              leaves?.call(candidate) == true) {
             continue;
           }
 
+          final op = await withRefusedUpdates(candidate);
           if (!await _isChatHead(op)) continue;
 
           await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(

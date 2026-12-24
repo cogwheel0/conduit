@@ -9,8 +9,7 @@ import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/host_ports.dart'
-    show hostChatChangeRefusedProvider, hostNoteDeleteRefusedProvider;
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/interaction_activity.dart';
@@ -810,8 +809,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// dependency is missing.
   List<SyncEntityAdapter>? _buildAdapters() {
     final (db, locks) = (_boundDb, _boundChatLocks);
-    if (db == null || locks == null) return null;
-    final pull = _buildPullSync();
+    final pull = db == null || locks == null ? null : _buildPullSync();
     final push = _buildPushSync();
     final notePull = _buildNotePullSync();
     final notePush = _buildNotePushSync();
@@ -823,11 +821,13 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         pull: pull,
         push: push,
         refused: RefusedChatChanges(
-          db: db,
-          locks: locks,
+          db: db!,
+          locks: locks!,
           pull: pull,
+          session: () => ref.mounted && identical(_boundDb, db)
+              ? ref.read(openWebUiAuthSessionEpochProvider)
+              : null,
           tell: (refusal, title) {
-            if (!ref.mounted || !identical(_boundDb, db)) return;
             // An open folder's page reads no change of the database.
             final chats = conversationsProvider.notifier;
             ref.read(chats).refreshFolderConversations();

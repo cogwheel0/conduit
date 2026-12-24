@@ -39,8 +39,33 @@ class _Client extends FakeSyncApiClient {
 
   final readRefusals = <String, String>{};
 
+  /// Chats whose delete, and whose pin, is refused, and nothing else.
+  final deleteRefused = <String>{};
+  final pinRefused = <String>{};
+
+  /// While set, a read waits for it; [reading] says one does.
+  Completer<void>? holdRead;
+  Completer<void> reading = Completer<void>();
+
+  static const _refusal = SyncTerminalException(
+    statusCode: 401,
+    message: 'refused',
+  );
+
+  @override
+  Future<bool> deleteChat(String id) =>
+      deleteRefused.contains(id) ? throw _refusal : super.deleteChat(id);
+
+  @override
+  Future<Map<String, dynamic>?> togglePin(String id) =>
+      pinRefused.contains(id) ? throw _refusal : super.togglePin(id);
+
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    if (holdRead case final hold?) {
+      if (!reading.isCompleted) reading.complete();
+      await hold.future;
+    }
     final raw = await super.getChatRaw(id);
     final words = readRefusals[id];
     if (words == null) return raw;
@@ -89,6 +114,7 @@ void main() {
   late _Answers answers;
   late List<(ChatRefusal, String)> told;
   late PullSync pull;
+  late Object session;
   late OutboxDrainer drainer;
 
   setUp(() async {
@@ -100,6 +126,7 @@ void main() {
     clock = _Clock();
     answers = _Answers();
     told = [];
+    session = Object();
     final locks = ConversationLocks();
     pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
     drainer = OutboxDrainer(
@@ -123,6 +150,7 @@ void main() {
             db: db,
             locks: locks,
             pull: pull,
+            session: () => session,
             tell: (refusal, title) => told.add((refusal, title)),
           ),
         ),
@@ -270,24 +298,117 @@ void main() {
           .contains('heron-new');
     });
 
-    test('a chat deleted while the server is asked stays deleted', () async {
-      final asked = Completer<void>();
-      client.chatFetchGate = asked.future;
-      client.chatFetchStarts.clear();
+    /// Runs [meanwhile] while the server is asked about a refused rename.
+    Future<void> whileAsked(Future<void> Function() meanwhile) async {
+      final hold = client.holdRead = Completer<void>();
       await change(title: const Value('Nests'));
       final drained = drainer.drain();
-      while (client.chatFetchStarts.isEmpty) {
-        await pumpEventQueue();
-      }
-      await db.chatsDao.tombstoneWithOutbox('heron');
-      client.terminalWriteIds.clear();
-      asked.complete();
+      await client.reading.future;
+      await meanwhile();
+      client.holdRead = null;
+      hold.complete();
       await drained;
+    }
+
+    test('a chat deleted while the server is asked stays deleted', () async {
+      await whileAsked(() async {
+        await db.chatsDao.tombstoneWithOutbox('heron');
+        client.terminalWriteIds.clear();
+      });
 
       check(await chat()).isNull();
       check(server.getChatById('heron')).isNull();
       check(told).isEmpty();
     });
+
+    for (final again in [false, true]) {
+      test('a message written while the server is asked has the refused change '
+          'tried once more${again ? ', and no more than that' : ''}', () async {
+        await whileAsked(() async {
+          await writes('And in spring?');
+          await db.outboxDao.enqueue(
+            kind: OutboxKind.updateChat,
+            chatId: 'heron',
+          );
+          await ask();
+          if (!again) client.terminalWriteIds.clear();
+        });
+
+        check(client.updateChatCalls).equals(2);
+        check(answers.asked).deepEquals([if (!again) 'heron']);
+        check(await queued()).deepEquals([
+          if (again) ...['updateChat failed', 'requestCompletion pending'],
+        ]);
+        check((await chat())!.title).equals('Nests');
+        if (!again) {
+          check(server.getChatById('heron')!['title']).equals('Nests');
+        }
+      });
+    }
+
+    test('what one session is told settles nothing for the next', () async {
+      await whileAsked(() async => session = Object());
+
+      check(told).isEmpty();
+      check(await queued()).deepEquals(['updateChat pending']);
+    });
+  });
+
+  group('only the delete is refused', () {
+    setUp(() => client.deleteRefused.add('heron'));
+    Future<Object?> settings() async =>
+        (server.getChatById('heron')!['chat'] as Map)['params'];
+    Future<void> set() => db.chatsDao.patchChatParamsWithOutbox(
+      'heron',
+      set: const {'seed': 3},
+      updatedAt: 2,
+    );
+
+    test('settings changed before it still go', () async {
+      await set();
+      await db.chatsDao.tombstoneWithOutbox('heron');
+
+      await drainer.drain();
+
+      check((await chat())!.deleted).isFalse();
+      check(await settings()).isA<Map>()['seed'].equals(3);
+      check((await chat())!.dirty).isFalse();
+      check(await queued()).isEmpty();
+    });
+
+    test('settings the server refused before it still go, and no pull takes '
+        'them back', () async {
+      client.terminalWriteIds.add('heron');
+      await set();
+      await drainer.drain();
+      client.terminalWriteIds.clear();
+      await db.chatsDao.tombstoneWithOutbox('heron');
+      server.togglePin('heron');
+
+      await drainer.drain();
+      await pulls();
+
+      check(await settings()).isA<Map>()['seed'].equals(3);
+      check((await chat())!.rawExtra).contains('"seed":3');
+      check(await queued()).isEmpty();
+    });
+  });
+
+  test('a pin refused once the server took the messages holds up no reply, '
+      'and the next pull has the server\'s', () async {
+    client.pinRefused.add('heron');
+    await change(pinned: const Value(true));
+    await writes('And in spring?');
+    await ask();
+
+    await drainer.drain();
+    await pulls();
+    await drainer.drain();
+
+    check(answers.asked).deepEquals(['heron']);
+    check((await chat())!.pinned).isFalse();
+    check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+    check(await queued()).isEmpty();
   });
 
   test('a move into a folder that takes none is put back and told', () async {

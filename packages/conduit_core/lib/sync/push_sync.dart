@@ -489,6 +489,8 @@ class PushSync {
             );
           }
         }
+      } on SyncTerminalException catch (refused) {
+        throw ChatBodyTakenRefusal(refused);
       } finally {
         // Noted again however this ends: the folder move, pin and archive
         // above write too, and one may land before a later request fails, so

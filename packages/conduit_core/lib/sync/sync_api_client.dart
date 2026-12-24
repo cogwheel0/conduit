@@ -38,6 +38,12 @@ class SyncTerminalException implements Exception {
   String toString() => 'SyncTerminalException($statusCode): $message';
 }
 
+/// Open WebUI took a chat's body and refused its move, pin or archive.
+final class ChatBodyTakenRefusal extends SyncTerminalException {
+  ChatBodyTakenRefusal(SyncTerminalException refused)
+    : super(statusCode: refused.statusCode, message: refused.message);
+}
+
 /// Open WebUI refused to create a chat in its folder (404): the folder is
 /// gone, or no longer one the account may write to.
 final class ChatFolderGoneException implements Exception {
