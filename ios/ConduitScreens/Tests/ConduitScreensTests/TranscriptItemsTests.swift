@@ -44,6 +44,21 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertEqual(Set(items.map(\.id)).count, items.count)
   }
 
+  /// Two sections with the second open, then the answer's files arrive above
+  /// them: the same one is open, and only the files are new.
+  func testAnOpenBlockStaysOpenWhenTheAnswersFilesArriveAboveIt() {
+    let sections = ["First the moon.", "Then the wind."].map { MessageBlockDto(kind: .reasoning, body: $0) }
+    let parts: [TranscriptRow.Part] = [.block(sections[0]), .block(sections[1]), .markdown("Six.")]
+    let files = MessageBlockDto(
+      kind: .files,
+      files: [ChatFileDto(name: "tides.html", terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/tides.html"))])
+    let before = TranscriptItems.items([row("a1", .answer, parts)], open: ["a1/p1"])
+    let after = TranscriptItems.items([row("a1", .answer, [.block(files)] + parts)], open: ["a1/p1"])
+    XCTAssertTrue(before.contains { $0.content == .block(sections[1], open: true) })
+    XCTAssertEqual(after.first?.content, .block(files, open: false))
+    XCTAssertEqual(Array(after.dropFirst()), before)
+  }
+
   func testAClosedBlockShowsOneRowAndAnUnfinishedAnswerNoBar() {
     let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
     var answer = row("a1", .answer, [.block(reasoning), .markdown("Soon.")], bar: true)
@@ -171,7 +186,7 @@ final class TranscriptItemsTests: XCTestCase {
           changed.allSatisfy { $0 == liveBefore.last?.id }, "\(changed) at tick \(tick)",
           file: file, line: line)
         XCTAssertEqual(
-          added, (liveBefore.count..<change.count).map { TranscriptItems.chunkId("a1", part: 0, chunk: $0) },
+          added, (liveBefore.count..<change.count).map { TranscriptItems.chunkId(row("a1", .answer, [.markdown("")]), part: 0, chunk: $0) },
           file: file, line: line)
         XCTAssertEqual(change.from, max(0, liveBefore.count - 1), file: file, line: line)
         // The change carries the chunks from `from` on, and only those.

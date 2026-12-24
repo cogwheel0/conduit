@@ -146,6 +146,11 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     String? privateKeyPem,
     String? privateKeyLabel,
     String? privateKeyPassword,
+
+    /// The connection as the window was given it when its form was filled.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
+    DirectConnectionSummary? filledWith,
   }) = _DirectConnectionEdit;
 
   factory DirectConnectionEdit.fromJson(Map<String, dynamic> json) =>
