@@ -21,14 +21,8 @@ mixin _ChannelsApi on _ApiServiceBase {
       if (data is List) {
         _traceApi('Found ${data.length} channels');
         return (data.cast<Map<String, dynamic>>(), true);
-      } else {
-        DebugLogger.warning(
-          'unexpected-type',
-          scope: 'api/channels',
-          data: {'type': data.runtimeType},
-        );
-        return (const <Map<String, dynamic>>[], true);
       }
+      throw const FormatException('channels: expected a list');
     } on DioException catch (e) {
       // 401/403 indicates channels feature is disabled server-side or user lacks permission
       final statusCode = e.response?.statusCode;
@@ -202,7 +196,8 @@ mixin _ChannelsApi on _ApiServiceBase {
         data.cast<Map<String, dynamic>>(),
       );
     }
-    return [];
+    // As from a sign-in proxy's page: not an empty channel.
+    throw const FormatException('channel messages: expected a list');
   }
 
   Future<Map<String, dynamic>> postChannelMessage(
@@ -384,7 +379,7 @@ mixin _ChannelsApi on _ApiServiceBase {
         data.cast<Map<String, dynamic>>(),
       );
     }
-    return [];
+    throw const FormatException('channel thread: expected a list');
   }
 
   /// Pins or unpins a message.
