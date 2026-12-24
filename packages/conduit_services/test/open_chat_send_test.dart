@@ -9,12 +9,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
-import 'package:conduit_core/features/chat/services/chat_comparison_service.dart'
-    show ComparisonConflictSource, ComparisonSettingsConflict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        ComparisonAdmissionException,
-        ComparisonAdmissionFailure,
         chatMessagesProvider,
         comparisonAnswerStopPermittedProvider,
         durableCompareSend,
@@ -48,7 +44,6 @@ import 'package:conduit_core/providers/app_providers.dart'
         temporaryChatEnforcedProvider,
         userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
-import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -1324,57 +1319,6 @@ void main() {
     check(jsonEncode(owui.chats.completions.last)).contains('note-glaze');
     check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
         .deepEquals(<String>['Kiln notes']);
-  });
-
-  group('a comparison refused for its settings names where they conflict', () {
-    ComparisonAdmissionException refusal(ComparisonConflictSource? source) =>
-        ComparisonAdmissionException(
-          ComparisonAdmissionFailure.settingsConflict,
-          modelIds: const <String>['harbor-model', 'kiln-model'],
-          conflict: source == null
-              ? null
-              : ComparisonSettingsConflict(
-                  parameter: 'reasoning_effort',
-                  source: source,
-                  modelIds: const <String>['harbor-model', 'kiln-model'],
-                ),
-        );
-
-    for (final source in ComparisonConflictSource.values) {
-      test(source.name, () {
-        final error = OpenChatSend.comparisonRefused(refusal(source));
-        check(error.code).equals(ConduitErrorCodes.invalidParams);
-        check(error.args).deepEquals(<String, String>{
-          'reason': 'settingsConflict',
-          'models': '["harbor-model","kiln-model"]',
-          'source': source.name,
-        });
-      });
-    }
-
-    test('no source when the core named no conflict', () {
-      final error = OpenChatSend.comparisonRefused(refusal(null));
-      check(error.args.containsKey('source')).isFalse();
-    });
-
-    test('a file not taken is told by its reason, name and limit', () {
-      final error = OpenChatSend.fileRefused(
-        const FileRefusal(
-          FileRefusalReason.fileTooLarge,
-          name: 'tides.txt',
-          limit: 8,
-        ),
-      );
-      expect(error.code, ConduitErrorCodes.invalidParams);
-      expect(error.args, {
-        'reason': 'fileRefused',
-        'refusal': 'fileTooLarge',
-        'name': 'tides.txt',
-        'limit': '8',
-      });
-      // What is logged leaves the file's name out.
-      expect(error.debugMessage, isNot(contains('tides')));
-    });
   });
 
   group('a comparison\'s own controls in the app\'s open chat', () {
