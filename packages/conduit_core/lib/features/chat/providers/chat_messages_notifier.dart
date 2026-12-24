@@ -2379,11 +2379,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Future<bool> settleAnswers(Set<String> stopped) {
     releaseAllSlotTransports();
     final userId = ref.read(currentUserProvider2)?.id;
+    final ownerId = ref.read(activeConversationProvider)?.userId;
     final ids = <String>[];
     final versions = <String>[];
     for (final message in state.reversed) {
       if (!stopped.contains(message.id)) continue;
-      if (message.isStreaming && message.isWrittenBy(userId)) {
+      if (message.isStreaming &&
+          message.isWrittenBy(userId, ownerId: ownerId)) {
         ids.add(message.id);
       }
       versions.addAll(_answersThisAccountRuns(inMessage: message.id));
