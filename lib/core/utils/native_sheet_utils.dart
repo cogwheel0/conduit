@@ -1357,7 +1357,7 @@ const nativeVoiceProviderFieldIds = {
 
 /// [voiceProviderCandidates] are the connections that can be the Voice
 /// provider. [serverOffersVoiceChoice] hides the server voice picker for
-/// backends that speak with their own voice.
+/// backends that speak with their own voice. [autoSend] is that switch's row.
 NativeAudioSheetParts buildNativeAudioSheetParts(
   AppLocalizations l10n,
   AppSettings appSettings, {
@@ -1365,6 +1365,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
   List<DirectConnectionProfile> voiceProviderCandidates =
       const <DirectConnectionProfile>[],
   bool serverOffersVoiceChoice = true,
+  NativeSheetItemConfig? autoSend,
   NativeVoiceEngineAvailability availability =
       const NativeVoiceEngineAvailability(),
 }) {
@@ -1519,6 +1520,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       sttLanguageField,
       silenceSlider,
     ],
+    ?autoSend,
     NativeSheetItemConfig(
       id: 'voice-barge-in',
       title: l10n.voiceBargeIn,

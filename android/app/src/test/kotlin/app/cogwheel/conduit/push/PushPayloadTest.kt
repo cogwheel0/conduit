@@ -20,6 +20,7 @@ class PushPayloadTest {
             assertEquals(name, expected.getString("t"), payload.title)
             assertEquals(name, expected.getString("b"), payload.body)
             assertEquals(name, expected.getLong("ts"), payload.timestamp)
+            assertEquals(name, if (case.isNull("reply_time")) null else case.getLong("reply_time"), payload.replyTime)
             assertEquals(name, expected.getString("dk"), payload.dedupKey)
             assertEquals(name, expected.optString("g").ifEmpty { null }, payload.group)
             assertEquals(name, expected.optString("a").ifEmpty { null }, payload.author)

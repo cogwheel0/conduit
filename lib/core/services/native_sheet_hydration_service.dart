@@ -17,6 +17,7 @@ import '../../features/chat/services/voice_input_service.dart'
         localVoiceRecognitionAvailableProvider,
         serverVoiceRecognitionAvailableProvider;
 
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -115,6 +116,7 @@ import '../utils/account_display.dart';
 import '../../shared/utils/model_picker_subtitles.dart';
 
 part 'native_notification_sections.dart';
+part 'native_voice_pages.dart';
 
 final nativeSheetHydrationServiceProvider =
     Provider<NativeSheetHydrationService>(NativeSheetHydrationService.new);
@@ -362,10 +364,14 @@ class NativeSheetHydrationService {
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
+        _stopFollowingAutoSend();
+      } else if (event is NativeSheetDetailLeft) {
+        stopFollowing(event.detailId);
       }
     });
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
+    _ref.onDispose(_stopFollowingAutoSend);
     // The native sheet keeps the rows it was handed, so a language chosen
     // inside it left every label in the old language until the sheet was
     // reopened. Hand it rows built in the new language: the root, where the
@@ -383,6 +389,10 @@ class NativeSheetHydrationService {
 
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
+
+  /// The Auto-Send switch that counts, followed while Voice is on screen.
+  ProviderSubscription<AutoSendSwitch>? _autoSend;
+  var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
   _NativeProfileRoot? _profileRoot;
   final NativeSheetHydrationGeneration _notificationsHydration =
@@ -873,6 +883,18 @@ class NativeSheetHydrationService {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  /// Fills in page [detailId] as it comes on screen. Only this starts to
+  /// follow what a page shows: [hydrateDetail] alone can finish a change after
+  /// the page has closed.
+  Future<void> openDetail(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) {
+      _voiceOnScreen = true;
+    } else {
+      _stopFollowingAutoSend();
+    }
+    return hydrateDetail(detailId);
   }
 
   Future<void> hydrateDetail(String detailId) async {
@@ -1584,81 +1606,6 @@ class NativeSheetHydrationService {
     );
   }
 
-  /// The Voice pages, with [detailId] as the one patched: iOS redraws only
-  /// the page a patch is for, so the page on screen must be that one.
-  ///
-  /// The Voice provider page shows no speech voices, so it is patched alone
-  /// and at once: waiting for the voices would let the patch land over text
-  /// the user is typing. The Voice page redraws itself when it reappears.
-  Future<void> _hydrateNativeVoiceDetail(
-    AppLocalizations l10n, {
-    required String detailId,
-  }) async {
-    final appSettings = _ref.read(appSettingsProvider);
-    final providerOnly = detailId == NativeSheetRoutes.voiceProvider;
-    var ttsVoices = const <Map<String, dynamic>>[];
-    if (!providerOnly) {
-      ttsVoices = await _loadNativeTtsVoices(appSettings);
-    }
-    final nativeAudio = buildNativeAudioSheetParts(
-      l10n,
-      appSettings,
-      ttsVoices: ttsVoices,
-      voiceProviderCandidates:
-          (_ref.read(directConnectionProfilesProvider).value ?? const [])
-              .where(canBeVoiceProvider)
-              .toList(growable: false),
-      serverOffersVoiceChoice:
-          _ref.read(serverSpeechProviderProvider)?.offersVoiceChoice ?? false,
-      // The provider's page shows no engines.
-      availability: providerOnly
-          ? const NativeVoiceEngineAvailability()
-          : readNativeVoiceEngineAvailability(_ref.read),
-    );
-    if (providerOnly) {
-      await _applyNativeDetail(nativeAudio.voiceProviderDetail);
-      return;
-    }
-    final pages = [
-      NativeSheetDetailConfig(
-        id: NativeSheetRoutes.voice,
-        title: l10n.voice,
-        discardPrompt: nativeDiscardPrompt(l10n),
-        sections: nativeAudio.mainSections,
-      ),
-      nativeAudio.voicePickerDetail,
-      nativeAudio.voiceProviderDetail,
-    ];
-    final patched = pages.firstWhere(
-      (page) => page.id == detailId,
-      orElse: () => pages.first,
-    );
-    await _applyNativeDetail(
-      patched,
-      detailSheets: [
-        for (final page in pages)
-          if (page.id != patched.id) page,
-      ],
-    );
-  }
-
-  Future<List<Map<String, dynamic>>> _loadNativeTtsVoices(
-    AppSettings appSettings,
-  ) async {
-    try {
-      final ttsService = _ref.read(textToSpeechServiceProvider);
-      await ttsService.updateSettings(engine: appSettings.ttsEngine);
-      return await ttsService.getAvailableVoices();
-    } catch (error, stackTrace) {
-      DebugLogger.warning(
-        'native-tts-voices-load-failed',
-        scope: 'native-sheet',
-        data: {'error': error, 'stackTrace': stackTrace},
-      );
-      return const <Map<String, dynamic>>[];
-    }
-  }
-
   Future<void> _applyNativeAppearanceDetail(AppLocalizations l10n) async {
     try {
       final themeMode = _ref.read(appThemeModeProvider);
@@ -2203,6 +2150,7 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;
