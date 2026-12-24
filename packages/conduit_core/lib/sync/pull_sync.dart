@@ -798,7 +798,15 @@ class PullSync {
       since: readStateSince,
       scope: 'sync/pull',
     );
-    _onListedReads?.call(listedReadStates);
+    if (_onListedReads case final told?) {
+      // As this device ends up with them: a chat marked unread here is not
+      // read, though the server still lists the read before that.
+      final stored = await _db.chatsDao.serverChatLastReadAts();
+      told({
+        for (final MapEntry(key: id, value: listed) in listedReadStates.entries)
+          if (stored[id] case final read?) id: math.min(listed, read),
+      });
+    }
 
     // 6. Watermark advance rule (REQ 5).
     final success = !archivedListFailed && failedFetches == 0;

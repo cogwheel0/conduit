@@ -490,10 +490,11 @@ void main() {
           'after': 300,
         });
 
-      await clearRepliesReadElsewhere(container, 'acct-a', {
+      container.read(Provider((ref) => repliesReadElsewhereClearer(ref)!))({
         'c1': 200,
         'c3': 0,
       });
+      await pumpEventQueue();
       check(port.shown.keys).unorderedEquals([
         'same-second',
         'after',
@@ -506,26 +507,57 @@ void main() {
       ]);
     });
 
-    test('a read elsewhere clears only while its account is in use', () async {
-      port
-        ..shown['seen'] = 'owui:acct-a|chat:c1'
-        ..builtAt['seen'] = 100;
-      final clear = container.read(
-        Provider((ref) => repliesReadElsewhereClearer(ref)!),
-      );
-      final account =
-          container.read(settledActiveAccountIdProvider.notifier) as _Account;
+    for (final (name, change) in <(String, void Function(_Account account))>[
+      ('another account is in use', (account) => account.settle('acct-b')),
+      (
+        'its account signed in anew',
+        (account) => container
+          ..invalidate(openWebUiAuthSessionEpochProvider)
+          ..read(openWebUiAuthSessionEpochProvider),
+      ),
+      ('nothing changed', (_) {}),
+    ]) {
+      test('a read elsewhere, with the alerts listed slowly, clears '
+          '${name == 'nothing changed' ? '' : 'nothing '}when $name by '
+          'then', () async {
+        port
+          ..shown['seen'] = 'owui:acct-a|chat:c1'
+          ..builtAt['seen'] = 100
+          ..listing = Completer<void>();
+        final clear = container.read(
+          Provider((ref) => repliesReadElsewhereClearer(ref)!),
+        );
+        clear({'c1': 200});
+        await pumpEventQueue();
+        change(
+          container.read(settledActiveAccountIdProvider.notifier) as _Account,
+        );
+        port.listing!.complete();
+        await pumpEventQueue();
+        check(port.shown.isEmpty).equals(name == 'nothing changed');
+      });
+    }
 
-      account.settle('acct-b');
-      clear({'c1': 200});
-      await pumpEventQueue();
-      check(port.shown).isNotEmpty();
-
-      account.settle('acct-a');
-      clear({'c1': 200});
-      await pumpEventQueue();
-      check(port.shown).isEmpty();
-    });
+    test(
+      'an alert replaced by a newer one while they are listed stays',
+      () async {
+        port
+          ..shown['reply'] = 'owui:acct-a|chat:c1'
+          ..builtAt['reply'] = 100
+          ..listing = Completer<void>();
+        final clear = container.read(
+          Provider((ref) => repliesReadElsewhereClearer(ref)!),
+        );
+        clear({'c1': 200});
+        await pumpEventQueue();
+        // The same id, as a success that replaces its failure has.
+        port
+          ..builtAt['reply'] = 300
+          ..listing!.complete();
+        await pumpEventQueue();
+        check(port.shown).isNotEmpty();
+      },
+    );
 
     test('a system that never lists its notifications is given up on', () {
       fakeAsync((async) {

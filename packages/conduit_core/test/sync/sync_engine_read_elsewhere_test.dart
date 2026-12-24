@@ -19,8 +19,11 @@ import '../support/on_fake_time.dart';
 final class _Port extends NoDeliveredNotifications {
   final builtAt = {'before': 100, 'after': 300};
 
+  /// While set, no alert has arrived yet.
+  bool away = false;
+
   @override
-  Future<Map<String, int>> replyTimes() async => {...builtAt};
+  Future<Map<String, int>> replyTimes() async => away ? {} : {...builtAt};
 
   @override
   Future<List<DeliveredNotification>> delivered() async => [
@@ -38,58 +41,70 @@ final class _Account extends SettledActiveAccountId {
 }
 
 void main() {
-  test(
-    'a sync clears the replies a chat had when it was read on another '
-    'device',
-    () => onFakeTime(() async {
-      final db = AppDatabase(NativeDatabase.memory());
-      final server = FakeOpenWebUiServer(nowEpochSeconds: () => 200)
-        ..seedChat(
-          id: 'c1',
-          blob: {'title': 'Herons'},
-          createdAt: 1,
-          updatedAt: 99,
-        )
-        ..markChatRead('c1');
-      final port = _Port();
-      final container = ProviderContainer(
-        overrides: [
-          ...openWebUiStorageOpenOverrides(database: db),
-          isAuthenticatedProvider2.overrideWithValue(true),
-          reviewerModeProvider.overrideWithValue(false),
-          currentUserProvider2.overrideWithValue(
-            const User(
-              id: FakeOpenWebUiServer.userId,
-              username: 'ada',
-              email: 'ada@example.com',
-              role: 'user',
+  for (final markedUnread in [false, true]) {
+    test(
+      markedUnread
+          ? 'a chat marked unread here keeps its alerts while the server still '
+                'lists the read before it'
+          : 'a sync clears the replies a chat had when it was read on another '
+                'device',
+      () => onFakeTime(() async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final server = FakeOpenWebUiServer(nowEpochSeconds: () => 200)
+          ..seedChat(
+            id: 'c1',
+            blob: {'title': 'Herons'},
+            createdAt: 1,
+            updatedAt: 99,
+          )
+          ..markChatRead('c1');
+        final port = _Port();
+        final container = ProviderContainer(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            reviewerModeProvider.overrideWithValue(false),
+            currentUserProvider2.overrideWithValue(
+              const User(
+                id: FakeOpenWebUiServer.userId,
+                username: 'ada',
+                email: 'ada@example.com',
+                role: 'user',
+              ),
             ),
-          ),
-          settledActiveAccountIdProvider.overrideWith(_Account.new),
-          socketServiceProvider.overrideWithValue(null),
-          syncApiClientProvider.overrideWith(
-            (ref) => FakeSyncApiClient(server),
-          ),
-          isOnlineProvider.overrideWith((ref) => true),
-          deliveredNotificationsPortProvider.overrideWithValue(port),
-          legacyConversationCachePurgerProvider.overrideWith(
-            (ref) => () async {},
-          ),
-        ],
-      );
-      container.listen(syncEngineProvider, (_, _) {});
-      try {
-        await container
-            .read(syncEngineProvider.notifier)
-            .requestPull(reason: 'test');
-        await Future<void>.delayed(Duration.zero);
+            settledActiveAccountIdProvider.overrideWith(_Account.new),
+            socketServiceProvider.overrideWithValue(null),
+            syncApiClientProvider.overrideWith(
+              (ref) => FakeSyncApiClient(server),
+            ),
+            isOnlineProvider.overrideWith((ref) => true),
+            deliveredNotificationsPortProvider.overrideWithValue(port),
+            legacyConversationCachePurgerProvider.overrideWith(
+              (ref) => () async {},
+            ),
+          ],
+        );
+        container.listen(syncEngineProvider, (_, _) {});
+        try {
+          final sync = container.read(syncEngineProvider.notifier);
+          if (markedUnread) {
+            port.away = true;
+            await sync.requestPull(reason: 'test');
+            port.away = false;
+            // Its request is still on the way.
+            await db.chatsDao.markUnread('c1');
+          }
+          await sync.requestPull(reason: 'test');
+          await Future<void>.delayed(Duration.zero);
 
-        check(port.builtAt.keys).deepEquals(['after']);
-      } finally {
-        container.dispose();
-        await Future<void>.delayed(Duration.zero);
-        await db.close();
-      }
-    }),
-  );
+          check(port.builtAt.keys)
+              .deepEquals([if (markedUnread) 'before', 'after']);
+        } finally {
+          container.dispose();
+          await Future<void>.delayed(Duration.zero);
+          await db.close();
+        }
+      }),
+    );
+  }
 }
