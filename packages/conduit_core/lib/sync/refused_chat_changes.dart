@@ -53,25 +53,41 @@ class RefusedChatChanges {
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     final chatId = op.chatId!;
     final session = _session();
-    final gone = await _isGone(chatId, refused);
+    final server = await _serverCopy(chatId, refused);
     await _locks.runExclusive(chatId, () async {
+      final chat = await _db.chatsDao.getChat(chatId);
       if (session == null || !identical(_session(), session)) {
         throw _Waits(refused);
       }
-      final chat = await _db.chatsDao.getChat(chatId);
       // Deleted here since.
       if (chat == null || chat.deleted) return;
-      _tell?.call(gone ? ChatRefusal.gone : ChatRefusal.changed, chat.title);
-      if (gone || refused is! ChatBodyTakenRefusal) throw refused;
-      // What waits behind the update has what it needs on the server. The next
-      // pull brings the pin, the archive or the folder as they are there.
-      final owed = await _db.outboxDao.hasUnconfirmedUpdate(
-        chatId,
-        exceptSeq: op.seq,
-      );
-      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-        ChatsCompanion(dirty: Value(owed)),
-      );
+      if (server == null || refused is! ChatBodyTakenRefusal) {
+        _tell?.call(
+          server == null ? ChatRefusal.gone : ChatRefusal.changed,
+          chat.title,
+        );
+        throw refused;
+      }
+      // What waits behind the update has what it needs on the server. The pin,
+      // the archive and the folder are as they are there: no pull may look at
+      // the chat again, as its date can be the one stored here.
+      await _db.transaction(() async {
+        final owed = await _db.outboxDao.hasUnconfirmedUpdate(
+          chatId,
+          exceptSeq: op.seq,
+        );
+        await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(dirty: Value(owed)),
+        );
+        await _db.chatsDao.applyServerPinAndArchive(
+          chatId,
+          pinned: server['pinned'] == true,
+          archived: server['archived'] == true,
+          folderId: Value(server['folder_id'] as String?),
+        );
+      });
+      if (!identical(_session(), session)) return;
+      _tell?.call(ChatRefusal.changed, chat.title);
     });
   }
 
@@ -85,13 +101,17 @@ class RefusedChatChanges {
     };
   }
 
-  Future<bool> _isGone(String chatId, SyncTerminalException refused) async {
+  /// The chat as the server has it now; null when it says that it is gone.
+  Future<Map<String, dynamic>?> _serverCopy(
+    String chatId,
+    SyncTerminalException refused,
+  ) async {
     Object? cause;
     try {
       // Open WebUI has no 404 (null) for a chat: this is somebody else's.
-      if (await _pull.fetchChatRaw(chatId) != null) return false;
+      if (await _pull.fetchChatRaw(chatId) case final copy?) return copy;
     } on DioException catch (error) {
-      if (saysChatIsGone(error.response)) return true;
+      if (saysChatIsGone(error.response)) return null;
       cause = error;
     } on SyncTerminalException {
       // Refused as the change was.

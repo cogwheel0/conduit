@@ -51,6 +51,13 @@ class _Client extends FakeSyncApiClient {
         : super.moveChatToFolder(id, folderId);
   }
 
+  /// Chats whose archive is refused, and nothing else.
+  final archiveRefused = <String>{};
+
+  @override
+  Future<Map<String, dynamic>?> toggleArchive(String id) =>
+      archiveRefused.contains(id) ? throw _refusal : super.toggleArchive(id);
+
   /// Chats whose move is refused, and nothing else.
   final moveRefused = <String>{};
 
@@ -367,10 +374,15 @@ void main() {
     check(await queued()).isEmpty();
   });
 
-  for (final piece in ['pin', 'move']) {
+  for (final piece in ['pin', 'archive', 'move']) {
     test('a refused $piece keeps no other part of the update from the server, '
         'and what the server took is no longer unsent', () async {
-      (piece == 'pin' ? client.pinRefused : client.moveRefused).add('heron');
+      final refuses = switch (piece) {
+        'pin' => client.pinRefused,
+        'archive' => client.archiveRefused,
+        _ => client.moveRefused,
+      };
+      refuses.add('heron');
       await change(
         pinned: const Value(true),
         archived: const Value(true),
@@ -381,21 +393,21 @@ void main() {
       await drainer.drain();
 
       final sent = server.getChatById('heron')!;
-      check(sent['archived']).equals(true);
+      check(sent['archived']).equals(piece != 'archive');
       check(sent['pinned']).equals(piece != 'pin');
-      check(sent['folder_id']).equals(piece == 'pin' ? 'marsh' : null);
+      check(sent['folder_id']).equals(piece == 'move' ? null : 'marsh');
       check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
       check((await db.messagesDao.getForChat('heron')).any((m) => m.dirty))
           .isFalse();
 
-      await pulls();
+      // At once: a pull looks at the chat again only for a newer date.
       check(await chat()).isNotNull()
         ..has((c) => c.pinned, 'pinned').equals(piece != 'pin')
         ..has(
           (c) => c.folderId,
           'folderId',
-        ).equals(piece == 'pin' ? 'marsh' : null)
-        ..has((c) => c.archived, 'archived').isTrue();
+        ).equals(piece == 'move' ? null : 'marsh')
+        ..has((c) => c.archived, 'archived').equals(piece != 'archive');
       check(await queued()).isEmpty();
     });
   }

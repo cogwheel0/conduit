@@ -2,11 +2,13 @@
 library;
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountRef, primaryAccountProvider;
+    show PrimaryAccountRef, chatRefusalOwnerProvider, primaryAccountProvider;
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
@@ -24,6 +26,15 @@ final class _Account extends Notifier<String> {
 
 final _account = NotifierProvider<_Account, String>(_Account.new);
 
+final class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void end() => state = Object();
+}
+
+final _session = NotifierProvider<_Session, Object>(_Session.new);
+
 /// A change of a chat its server refused: the windows are told, once.
 void main() {
   late ProviderContainer container;
@@ -36,6 +47,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         ...window.overrides(),
+        openWebUiAuthSessionEpochProvider.overrideWith(
+          (ref) => ref.watch(_session),
+        ),
         primaryAccountProvider.overrideWith(
           (ref) => PrimaryAccountRef(
             PrimaryAccountKind.openWebUi,
@@ -54,7 +68,7 @@ void main() {
 
   void attach() => window.chatRefusals.attach(
     events,
-    inCharge: () => container.read(primaryAccountProvider),
+    inCharge: () => container.read(chatRefusalOwnerProvider),
   );
 
   void open(String id, {List<String> wanted = const <String>[]}) {
@@ -82,6 +96,24 @@ void main() {
     check(said).deepEquals(both);
     open('two');
     check(said).deepEquals(both);
+  });
+
+  test('one from before the services were there reaches a window that listens '
+      'already', () {
+    open('one');
+    refuse(ChatRefusal.moved, 'Tide tables');
+    check(said).isEmpty();
+    attach();
+    check(said).deepEquals([(ChatRefusalKind.moved, 'Tide tables')]);
+  });
+
+  test('one that waited is not said once its session has ended, the account '
+      'still selected', () {
+    attach();
+    refuse(ChatRefusal.changed, 'Tide tables');
+    container.read(_session.notifier).end();
+    open('one');
+    check(said).isEmpty();
   });
 
   for (final early in [false, true]) {

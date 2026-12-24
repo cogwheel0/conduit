@@ -13,7 +13,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show chatRefusalOwnerProvider;
 import 'package:riverpod/misc.dart' show Override;
 
 import 'apple_models_service.dart' show AppleModelsBridge, appleModelsOverrides;
@@ -120,7 +120,7 @@ final class WindowPorts {
             (refusal, title) => chatRefusals.refused(
               refusal,
               title,
-              account: ref.read(primaryAccountProvider),
+              owner: ref.read(chatRefusalOwnerProvider),
             ),
       ),
       // A voice call listens through the window (dictation's engines), and
