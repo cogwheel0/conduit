@@ -500,6 +500,7 @@ class IdRemapper {
       // serverId FTS rows on insert.
       await _insertNoteCopy(
         from: local,
+        edited: await noteEditWaits(localId),
         newId: serverId,
         serverCreatedAt: serverCreatedAt,
         serverUpdatedAt: serverUpdatedAt,
@@ -527,6 +528,13 @@ class IdRemapper {
 
   // ---- note helpers ----
 
+  /// Whether an edit of note [id] waits to be sent after its create.
+  Future<bool> noteEditWaits(String id) async =>
+      (await _db.outboxDao.pendingForChat(
+        id,
+        domainKind: OutboxKind.noteUpdate,
+      )).any((op) => op.kind == OutboxKind.noteUpdate.name);
+
   Future<NoteRow?> _getNote(String id) {
     return (_db.select(
       _db.notes,
@@ -535,6 +543,7 @@ class IdRemapper {
 
   Future<void> _insertNoteCopy({
     required NoteRow from,
+    required bool edited,
     required String newId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
@@ -551,10 +560,11 @@ class IdRemapper {
             createdAt: serverCreatedAt,
             updatedAt: serverUpdatedAt,
             serverUpdatedAt: Value(serverUpdatedAt),
-            // Create acknowledged: clear the title/data dirty axes. Keep the
-            // pin axis dirty if it was — a pending pin still owes its /pin push.
-            dirtyTitle: const Value(false),
-            dirtyData: const Value(false),
+            // Create acknowledged: clear the title/data dirty axes, unless an
+            // edit made since waits behind it. Keep the pin axis dirty if it
+            // was — a pending pin still owes its /pin push.
+            dirtyTitle: Value(edited && from.dirtyTitle),
+            dirtyData: Value(edited && from.dirtyData),
             dirtyPinned: Value(from.dirtyPinned),
             deleted: Value(from.deleted),
             rawExtra: Value(from.rawExtra),

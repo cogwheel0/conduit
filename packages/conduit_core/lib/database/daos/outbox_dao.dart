@@ -1255,13 +1255,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // contentHash too; crash-heal matches the server-created note against
         // the CURRENT row content that pushNoteCreate will POST.
         //
-        // As for chats: not a create whose note already has its server id.
-        // It reached the server, and run again it sends nothing
-        // (`NotePushSync.pushNoteCreate`), so the edit needs its own update.
+        // As for chats: not a create that was tried, or whose note has its
+        // server id. It may have reached the server, so its fingerprint stays
+        // what it sent, and the edit needs its own update.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.noteCreate)
             : null;
-        if (create != null) {
+        if (create != null && create.attempts == 0) {
           final note = await attachedDatabase.notesDao.getNote(chatId);
           if (note == null) {
             throw StateError('pending noteCreate without note row: $chatId');

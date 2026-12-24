@@ -150,6 +150,16 @@ class NotePullSync {
       await _db.outboxDao.markDone(op.seq);
       return false;
     }
+    // The note here under its server id would take the place of the edited one.
+    if (await _db.notesDao.getNote(serverId) != null &&
+        await remapper.noteEditWaits(localId)) {
+      await _db.outboxDao.markDeferred(
+        op.seq,
+        error: 'edited since the note came',
+        nextAttemptAt: 0,
+      );
+      return false;
+    }
 
     DebugLogger.log(
       'note-create-crash-heal',
