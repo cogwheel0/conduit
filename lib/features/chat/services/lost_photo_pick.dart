@@ -7,6 +7,9 @@ import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show selectedModelProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -129,7 +132,17 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
     await pick.shown(ref);
     if (!ref.mounted || !pick.isNoted) break;
     // The list may have been read again since the chat was opened.
-    final model = await modelForId(ref.read, pick.modelId);
+    Model? model;
+    try {
+      model = await modelForId(ref.read, pick.modelId);
+    } catch (error) {
+      // Nobody can say now, which is not a model gone: the box goes by the
+      // model it shows, as for a photo picked now.
+      _logFailure('lost-photo-model-unread', error);
+      if (!ref.mounted) return;
+      if (!pick.isShown(ref.read)) continue;
+      model = ref.read(selectedModelProvider);
+    }
     final taken = model != null && await modelTakesPictures(ref.read, model);
     if (!ref.mounted) return;
     // The service is that of the model shown, which may be another by now.
