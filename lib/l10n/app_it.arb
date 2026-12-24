@@ -5874,5 +5874,10 @@
   "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",
   "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto.",
   "toolSignInNotSetUp": "L'accesso a questo strumento non è configurato correttamente sul server. Rivolgiti a un amministratore.",
-  "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento."
+  "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento.",
+  "toolSignInsTitle": "Accessi agli strumenti",
+  "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
+  "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
+  "toolSignOutConfirm": "Uscire da {tool}? Per usarlo di nuovo dovrai accedere.",
+  "toolSignOutFailed": "Impossibile uscire. Riprova."
 }

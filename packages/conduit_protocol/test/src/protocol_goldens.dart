@@ -1397,7 +1397,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Ferry desk",
   "description": "Timetables and tickets",
   "device": false,
-  "needsSignIn": true
+  "needsSignIn": true,
+  "signedIn": false
+}''',
+
+  'toolSummarySignedIn': r'''
+{
+  "id": "server:mcp:ferry",
+  "name": "Ferry desk",
+  "device": false,
+  "needsSignIn": false,
+  "signedIn": true
 }''',
 
   'toolSignInStart': r'''
@@ -1422,7 +1432,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools",
   "name": "Studio Mac · Garage tools",
   "device": true,
-  "needsSignIn": false
+  "needsSignIn": false,
+  "signedIn": false
 }''',
 
   'chatFile': r'''
@@ -6532,7 +6543,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "weather",
       "name": "Weather",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "mcpTools": [
@@ -6540,7 +6552,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "local_mcp:mcp-1",
       "name": "Docs",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "filters": [
@@ -6549,7 +6562,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Tidy Up",
       "description": "Fix spacing",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "filterDefaults": [

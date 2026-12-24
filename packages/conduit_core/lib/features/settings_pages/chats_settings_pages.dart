@@ -17,6 +17,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'chat_model_settings_pages.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
+import 'tool_sign_ins_settings_page.dart' show settingsToolSignInsPageId;
 
 export 'settings_page_parts.dart' show SettingsLoad, settingsLoadOf;
 
@@ -236,6 +237,14 @@ SettingsPage buildChatsPage(
               opens: settingsQuickPillsPageId,
             ),
           messageActions,
+          if (tools.any((tool) => tool.signedIn))
+            SettingsRow(
+              id: settingsToolSignInsPageId,
+              title: strings.toolSignInsTitle,
+              subtitle: strings.toolSignInsDescription,
+              symbol: SettingsSymbol.key,
+              opens: settingsToolSignInsPageId,
+            ),
         ],
       ),
       ...behavior,

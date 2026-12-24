@@ -24,6 +24,7 @@ import 'preference_settings_pages.dart';
 import 'settings_page_parts.dart';
 import 'settings_row_fallback.dart';
 import 'tailscale_settings_pages.dart';
+import 'tool_sign_ins_settings_page.dart';
 
 export 'chat_data_settings_page.dart' show settingsChatDataPageId;
 export 'chat_model_settings_pages.dart'
@@ -48,6 +49,7 @@ export 'preference_settings_pages.dart'
         settingsThemeProvider;
 export 'settings_page_parts.dart' show SettingsWindowVisit;
 export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
+export 'tool_sign_ins_settings_page.dart' show settingsToolSignInsPageId;
 
 /// One Settings page as it is now, or null for a page the core does not
 /// describe.
@@ -90,6 +92,7 @@ SettingsPage? _describe(
   final page =
       preferenceSettingsPage(ref, request.pageId, strings) ??
       chatsSettingsPage(ref, request.pageId, request.client, strings) ??
+      toolSignInsSettingsPage(ref, request.pageId, strings) ??
       chatModelSettingsPage(ref, request.pageId, strings) ??
       chatDataSettingsPage(ref, request.pageId, strings, window) ??
       tailscaleSettingsPage(ref, request.pageId, strings, window: window);
@@ -170,6 +173,8 @@ final class SettingsPages {
           await actOnPreferenceSettingsPage(_ref, pageId, rowId, value);
         } else if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        } else if (pageId == settingsToolSignInsPageId) {
+          await actOnToolSignInsSettingsPage(_ref, rowId);
         } else if (isTailscaleSettingsPage(pageId)) {
           await actOnTailscaleSettingsPage(
             _ref,

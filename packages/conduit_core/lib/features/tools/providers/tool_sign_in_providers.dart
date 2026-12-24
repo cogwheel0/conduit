@@ -172,6 +172,26 @@ class ToolSignIns extends Notifier<String?> {
     return true;
   }
 
+  /// Signs the user out of [toolId] on the server, and switches it off in
+  /// the app's chat. Completes once the tools were read again; throws when
+  /// the server did not take it.
+  Future<void> signOut(String toolId) async {
+    final serverId = toolSignInServerId(toolId);
+    if (serverId == null) return;
+    final (:owner, :auth) = _owner();
+    await owner.api.endToolSignIn(serverId, authSnapshot: auth);
+    if (!ref.mounted || !openWebUiCacheOwnershipIsCurrent(ref, owner)) return;
+    // A tool still picked is asked for, and answered without.
+    final selected = ref.read(selectedToolIdsProvider);
+    if (selected.contains(toolId)) {
+      ref.read(selectedToolIdsProvider.notifier).set([
+        for (final id in selected)
+          if (id != toolId) id,
+      ]);
+    }
+    await ref.read(toolsListProvider.notifier).refresh();
+  }
+
   void _end() {
     _waiting = null;
     state = null;
