@@ -1269,56 +1269,58 @@ void main() {
       );
     });
 
-    testWidgets('Save stops when sign-in changes while it asks', (
-      tester,
-    ) async {
-      // Its saved header is what Save asks about at another server.
-      final snapshot = _snapshot(
-        ['https://old.example/v1'],
-        keys: ['old'],
-        configs: [
-          {
-            'auth_type': 'bearer',
-            'headers': {'X-Tenant': 'ada'},
-          },
-        ],
-      );
-      final remote = DirectTestMutableOpenWebUiConnections(snapshot);
-      final epoch = NotifierProvider<DirectTestMutableAuthEpoch, Object>(
-        DirectTestMutableAuthEpoch.new,
-      );
-      final rig = await _pump(
+    // Test asks about the unencrypted address, Save about the saved header.
+    for (final (action, url, question) in [
+      ('test', 'http://new.example/v1', 'Send credentials without encryption?'),
+      ('save', 'https://new.example/v1', 'Edit Connection'),
+    ]) {
+      testWidgets('$action stops when sign-in changes while it asks', (
         tester,
-        overrides: serverOverrides(remote, epoch: epoch),
-      );
-      final id = snapshot.records.single.profile.id;
-      final key = _key(_server, id);
-      await rig.open(_editor(_server, id));
-      await rig.until(() => rig.rows(_editor(_server, id)).length > 1);
-      await rig.change(
-        directConnectionRowId('url', key),
-        'https://new.example/v1',
-      );
-      await rig.change(directConnectionRowId('api-key', key), 'new-secret');
-      rig.surface.onAsk = (_) async {
-        rig.container.read(epoch.notifier).rotate();
-        return 'save';
-      };
+      ) async {
+        final snapshot = _snapshot(
+          ['https://old.example/v1'],
+          keys: ['old'],
+          configs: [
+            {
+              'auth_type': 'bearer',
+              'headers': {'X-Tenant': 'ada'},
+            },
+          ],
+        );
+        final remote = DirectTestMutableOpenWebUiConnections(snapshot);
+        final local = DirectTestStaticDirectProfiles(const []);
+        final epoch = NotifierProvider<DirectTestMutableAuthEpoch, Object>(
+          DirectTestMutableAuthEpoch.new,
+        );
+        final rig = await _pump(
+          tester,
+          overrides: serverOverrides(
+            remote,
+            epoch: epoch,
+            extra: [directConnectionProfilesProvider.overrideWith(() => local)],
+          ),
+        );
+        final id = snapshot.records.single.profile.id;
+        final key = _key(_server, id);
+        await rig.open(_editor(_server, id));
+        await rig.until(() => rig.rows(_editor(_server, id)).length > 1);
+        await rig.change(directConnectionRowId('url', key), url);
+        await rig.change(directConnectionRowId('api-key', key), 'new-secret');
+        rig.surface.onAsk = (_) async {
+          rig.container.read(epoch.notifier).rotate();
+          return action == 'test' ? 'send' : 'save';
+        };
 
-      await rig.change(directConnectionRowId('save', key));
+        await rig.change(directConnectionRowId(action, key));
 
-      expect(rig.surface.asked, ['Edit Connection']);
-      expect(remote.updateCalls, 0);
-      expect(
-        rig.titles(_editor(_server, id)),
-        contains('Open WebUI connections are unavailable.'),
-      );
-      expect(
-        rig.titles(_editor(_server, id)),
-        isNot(contains('Could not save this connection.')),
-      );
-      expect(rig.closed, isEmpty);
-    });
+        expect(rig.surface.asked, [question]);
+        expect((local.probeCalls, remote.updateCalls), (0, 0));
+        final titles = rig.titles(_editor(_server, id));
+        expect(titles, contains('Open WebUI connections are unavailable.'));
+        expect(titles, isNot(contains('Could not save this connection.')));
+        expect(rig.closed, isEmpty);
+      });
+    }
 
     testWidgets('a draft survives a reindex and saves to the new record', (
       tester,

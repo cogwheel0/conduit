@@ -234,6 +234,11 @@ void main() {
     form.baseUrl.text = 'http://box.example/other';
     check(await may()).isTrue();
     check(asked, because: 'agreed for this server').equals(2);
+    form.baseUrl.text = 'http://den.example/v1';
+    check(await may()).isTrue();
+    form.baseUrl.text = 'http://box.example/v1';
+    check(await may()).isTrue();
+    check(asked, because: 'both are remembered').equals(3);
 
     for (final url in ['https://box.example', 'http://localhost:1234/v1']) {
       form.baseUrl.text = url;
@@ -242,7 +247,28 @@ void main() {
     form.baseUrl.text = 'http://10.0.0.7/v1';
     form.setAuthentication(DirectAuthenticationMode.none);
     check(await may()).isTrue();
-    check(asked, because: 'nothing secret goes there').equals(2);
+    check(asked, because: 'nothing secret goes there').equals(3);
+  });
+
+  test('a saved key of spaces is no consent to send a real one', () async {
+    final editor = _EditorHarness(isNew: false);
+    addTearDown(editor.dispose);
+    editor.form.hydrate(
+      DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'http://box.example/v1',
+        apiKey: '  ',
+      ),
+    );
+    editor.form.apiKey.text = 'new-key';
+    var asked = false;
+    await editor.workflow.mayUsePlainHttp(
+      messages: _messages,
+      () async => asked = true,
+    );
+    check(asked).isTrue();
   });
 
   test('a saved address that cannot be read keeps its headers from others', () {

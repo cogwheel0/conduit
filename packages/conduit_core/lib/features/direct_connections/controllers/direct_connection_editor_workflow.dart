@@ -433,7 +433,7 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         _gateway.ownerIsCurrent(state.owner);
   }
 
-  String? _plainHttpAgreed;
+  final _plainHttpAgreed = <String>{};
 
   /// Whether the draft may be tested or saved: [ask]s before its credentials
   /// go unencrypted to a server they are not saved for yet, once for each.
@@ -449,12 +449,12 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         .profile
         ?.plainHttpOrigin;
     if (origin == null ||
-        origin == _plainHttpAgreed ||
+        _plainHttpAgreed.contains(origin) ||
         origin == form.savedProfile?.plainHttpOrigin) {
       return true;
     }
     if (!await ask()) return false;
-    _plainHttpAgreed = origin;
+    _plainHttpAgreed.add(origin);
     return true;
   }
 

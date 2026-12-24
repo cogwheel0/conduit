@@ -276,7 +276,8 @@ final class DirectConnectionProfile {
   /// HTTP on another device.
   String? get plainHttpOrigin {
     final uri = Uri.tryParse(baseUrl);
-    return hasOriginBoundSecrets &&
+    // A key of spaces alone is not sent.
+    return ((apiKey ?? '').trim().isNotEmpty || customHeaders.isNotEmpty) &&
             uri?.scheme == 'http' &&
             !isLoopbackHost(uri!.host)
         ? origin
