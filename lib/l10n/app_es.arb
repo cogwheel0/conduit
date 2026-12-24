@@ -5782,6 +5782,8 @@
   "answerErrorHermesTooOld": "Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.",
   "answerErrorHermesSavedMessage": "Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.",
   "answerErrorUnknown": "Algo salió mal con esta respuesta. Inténtalo de nuevo.",
+  "answerErrorCallCutOff": "La llamada se cortó. Inicia otra para seguir.",
+  "answerErrorCallRefused": "El servicio de voz no aceptó la llamada. Comprueba sus modelos y su voz en Ajustes.",
   "answerErrorServerSays": "{name} dice: «{words}»",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",

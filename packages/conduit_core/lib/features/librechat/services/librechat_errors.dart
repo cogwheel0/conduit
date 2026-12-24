@@ -13,7 +13,12 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.cause,
     this.said = false,
     this.reason,
+    this.sent = const [],
   });
+
+  /// What the request carried that [message] must not be shown or stored
+  /// with. Another session, or none, can be in charge once it is read.
+  final List<String> sent;
 
   /// Why, where Conduit knows it without the server's words: there was no
   /// answer, or none it could use.
@@ -38,6 +43,7 @@ class LibreChatApiException implements Exception, KeepsCause {
   static LibreChatApiException fromResponse(
     Response<dynamic>? response, {
     String fallback = 'The LibreChat server refused the request.',
+    List<String> sent = const [],
   }) {
     final status = response?.statusCode;
     final body = _decode(response?.data);
@@ -65,6 +71,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       statusCode: status,
       code: code,
       said: said,
+      sent: sent,
     );
   }
 

@@ -3964,6 +3964,12 @@ pub enum CallErrorKind {
     Timeout,
     #[serde(rename = "noSpeech")]
     NoSpeech,
+    /// The call was cut off: its connection was lost or its time was up.
+    #[serde(rename = "callCutOff")]
+    CallCutOff,
+    /// The voice provider set up in the app did not take the call.
+    #[serde(rename = "callRefused")]
+    CallRefused,
     #[serde(rename = "message")]
     Message,
     #[serde(rename = "other")]
@@ -33930,7 +33936,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
     0x663c207125f9, // enum CallCommandKind
-    0xe48be7d9b1f1, // enum CallErrorKind
+    0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
     0xa863fa3520e9, // enum CallNotice

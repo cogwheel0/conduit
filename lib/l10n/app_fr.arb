@@ -5782,6 +5782,8 @@
   "answerErrorHermesTooOld": "Cette version de Hermes est trop ancienne pour cela. Mettez Hermes à jour, puis réessayez.",
   "answerErrorHermesSavedMessage": "Hermes a enregistré votre message et le traitera à son retour. Ne le renvoyez pas.",
   "answerErrorUnknown": "Un problème est survenu avec cette réponse. Réessayez.",
+  "answerErrorCallCutOff": "L'appel a été coupé. Lancez-en un nouveau pour poursuivre.",
+  "answerErrorCallRefused": "Le service vocal n'a pas accepté l'appel. Vérifiez ses modèles et sa voix dans les réglages.",
   "answerErrorServerSays": "{name} indique : « {words} »",
   "labsTitle": "Labo",
   "labsArchivedChats": "Discussions archivées natives",

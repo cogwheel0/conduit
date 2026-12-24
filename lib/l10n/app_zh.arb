@@ -5782,6 +5782,8 @@
   "answerErrorHermesTooOld": "此 Hermes 版本过旧，不支持此操作。请更新 Hermes，然后重试。",
   "answerErrorHermesSavedMessage": "Hermes 已保存您的消息，恢复后会执行。请勿再次发送。",
   "answerErrorUnknown": "此回答出了点问题。请重试。",
+  "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
+  "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
