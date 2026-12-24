@@ -165,13 +165,15 @@ bool chatQuietForTurnNow(
 /// transcript, so the caller goes on in the same moment.
 ///
 /// [waitedOut] holds the stored copies already given their time: one set for
-/// a caller that asks again after a refused admission.
+/// a caller that asks again after a refused admission. [givenUp] ends the wait
+/// whatever holds the chat: its caller needs it no more.
 Future<void>? untilChatQuietForTurn(
   dynamic ref, {
   bool ownPending = false,
   Set<Future<void>>? waitedOut,
+  Future<void>? givenUp,
 }) {
-  final gate = _Gate.of(ref);
+  final gate = _Gate.of(ref, givenUp: givenUp);
   waitedOut ??= <Future<void>>{};
   if (gate.settings.quiet == Duration.zero &&
       gate.quietNow(ownPending: ownPending, waitedOut: waitedOut)) {
@@ -190,24 +192,36 @@ Future<void> settleChatTranscript(dynamic ref) => _Gate.of(ref).settle();
 /// The rule over one chat scope, its settings and host read once: the scope
 /// may close while it waits, and is not read after that.
 final class _Gate {
-  _Gate(this.ref, this.settings, this.host);
+  _Gate(this.ref, this.settings, this.host, this.givenUp) {
+    givenUp?.whenComplete(() => _over = true).ignore();
+  }
 
-  factory _Gate.of(dynamic ref) => _Gate(
+  factory _Gate.of(dynamic ref, {Future<void>? givenUp}) => _Gate(
     ref,
     ref.read(chatTurnGateSettingsProvider) as ChatTurnGateSettings,
     ref.read(chatTurnHostHoldsProvider) as ChatTurnHostHolds?,
+    givenUp,
   );
 
   final dynamic ref;
   final ChatTurnGateSettings settings;
   final ChatTurnHostHolds? host;
+  final Future<void>? givenUp;
+  bool _over = false;
 
-  /// The host's scope is gone, or the provider asking was disposed.
+  /// The wait was given up, the host's scope is gone, or the provider asking
+  /// was disposed.
   bool get closed =>
-      (host?.closed ?? false) || (ref is Ref && !(ref as Ref).mounted);
+      _over ||
+      (host?.closed ?? false) ||
+      (ref is Ref && !(ref as Ref).mounted);
   DateTime now() => (settings.now ?? DateTime.now)();
   Future<void> pause(Duration duration) =>
       (settings.pause ?? Future<void>.delayed)(duration);
+
+  /// Not for [pause]: every race leaves a listener on [givenUp].
+  Future<void> _orGivenUp(Future<void> wait) =>
+      givenUp == null ? wait : Future.any(<Future<void>>[wait, givenUp!]);
 
   Future<void>? get storedCopy =>
       settings.waitForStoredCopy ? host?.storedCopy : null;
@@ -230,13 +244,13 @@ final class _Gate {
     while (!closed) {
       final answer = host?.answer(ownPending: ownPending);
       if (answer != null) {
-        await answer;
+        await _orGivenUp(answer);
         continue;
       }
       final stored = storedCopy;
       if (stored != null && !waitedOut.contains(stored)) {
         waitedOut.add(stored);
-        await _atMost(stored, settings.storedCopyLimit);
+        await _orGivenUp(_atMost(stored, settings.storedCopyLimit));
         continue;
       }
       if (held(ownPending: ownPending)) {
