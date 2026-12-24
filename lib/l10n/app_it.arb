@@ -4012,6 +4012,7 @@
     }
   },
   "chatBranchWaitForResponse": "Attendi che questa risposta finisca.",
+  "chatBranchWaitForSend": "Un messaggio in questa chat non è ancora stato inviato. Attendi l'invio o annullalo, poi riprova.",
   "chatBranchUnavailable": "I rami di questa chat non possono essere modificati qui.",
   "chatBranchOwnerChanged": "L'account connesso è cambiato, quindi non è stato modificato nulla.",
   "chatBranchMessageMissing": "Quella versione non è più disponibile.",
