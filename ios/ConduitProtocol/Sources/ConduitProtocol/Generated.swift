@@ -8945,9 +8945,8 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
   }
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; [CallState.error] keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 public enum CallRefusal: Codable, Hashable, Sendable {
   case modelRequired
   case hermesLoading
@@ -9031,7 +9030,7 @@ public struct CallState: Codable, Equatable, Sendable {
   /// Why a call that could have been realtime runs Standard.
   public var standardReason: CallStandardReason?
   /// With [errorKind] `message`: why core would not start the call, when
-  /// that is the error ([error] is its English).
+  /// that is the error ([error] is then null).
   public var refusal: CallRefusal?
 
   public init(
@@ -23092,9 +23091,8 @@ public enum HermesCadenceKind: Codable, Hashable, Sendable {
   }
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// [HermesJobDto.scheduleText] says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 public struct HermesCadenceDto: Codable, Equatable, Sendable {
   public var kind: HermesCadenceKind
   /// The step of `everyMinutes` and `everyHours`.
@@ -23162,10 +23160,8 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
   public var prompt: String
   /// Cron, or Hermes's own words for it (`every 1h`).
   public var schedule: String
-  /// The schedule in words, when it could be read.
-  public var scheduleText: String?
-  /// [scheduleText] as data, when core read the schedule: the window
-  /// words it in its own language (the English is the fallback).
+  /// [schedule] as data, when core could read it; else it is shown as
+  /// written.
   public var cadence: HermesCadenceDto?
   public var enabled: Bool
   public var lastStatus: String?
@@ -23202,7 +23198,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     name: String? = nil,
     prompt: String = "",
     schedule: String = "",
-    scheduleText: String? = nil,
     cadence: HermesCadenceDto? = nil,
     enabled: Bool = true,
     lastStatus: String? = nil,
@@ -23223,7 +23218,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.name = name
     self.prompt = prompt
     self.schedule = schedule
-    self.scheduleText = scheduleText
     self.cadence = cadence
     self.enabled = enabled
     self.lastStatus = lastStatus
@@ -23246,7 +23240,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     case name
     case prompt
     case schedule
-    case scheduleText
     case cadence
     case enabled
     case lastStatus
@@ -23270,7 +23263,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.prompt = try container.decodeIfPresent(String.self, forKey: .prompt) ?? ""
     self.schedule = try container.decodeIfPresent(String.self, forKey: .schedule) ?? ""
-    self.scheduleText = try container.decodeIfPresent(String.self, forKey: .scheduleText)
     self.cadence = try container.decodeIfPresent(HermesCadenceDto.self, forKey: .cadence)
     self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     self.lastStatus = try container.decodeIfPresent(String.self, forKey: .lastStatus)
@@ -23294,7 +23286,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encode(self.prompt, forKey: .prompt)
     try container.encode(self.schedule, forKey: .schedule)
-    try container.encodeIfPresent(self.scheduleText, forKey: .scheduleText)
     try container.encodeIfPresent(self.cadence, forKey: .cadence)
     try container.encode(self.enabled, forKey: .enabled)
     try container.encodeIfPresent(self.lastStatus, forKey: .lastStatus)
@@ -58082,7 +58073,7 @@ let wireEntries: [UInt64] = [
   0x61c478941a2e, // dto HermesGatewayTasksChange
   0x0e732996b237, // dto HermesGatewayTasksDto
   0x1ef34841b7df, // dto HermesGatewayTasksReset
-  0x0e8f5a268423, // dto HermesJobDto
+  0x5df3bc851df2, // dto HermesJobDto
   0x39a62e2d2bfa, // dto HermesJobEdit
   0x3ae081f721bd, // dto HermesJobNotice
   0x6ee955e5b87e, // dto HermesJobRef

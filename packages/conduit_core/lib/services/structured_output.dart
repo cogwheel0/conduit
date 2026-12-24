@@ -341,8 +341,10 @@ final class ShownTerminalFile {
   String get name {
     final parts = path
         .split(RegExp(r'[/\\]'))
-        .where((part) => part.trim().isNotEmpty);
-    return undisguisedName(parts.isEmpty ? path : parts.last).trim();
+        .where((part) => part.isNotEmpty);
+    final name = undisguisedName(parts.isEmpty ? path : parts.last);
+    // A name of blanks would leave the chip empty.
+    return name.trim().isEmpty ? '_' * name.length : name.trim();
   }
 
   @override

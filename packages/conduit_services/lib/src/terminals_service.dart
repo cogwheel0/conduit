@@ -12,7 +12,6 @@ import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -20,7 +19,6 @@ import 'package:crypto/crypto.dart' show sha1;
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
-import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'event_bus.dart';
@@ -32,17 +30,13 @@ import 'terminal_model_scope.dart';
 const String _pageScope = 'sidebar-terminal';
 
 /// What one operation's sockets use, read once at its start: the account
-/// session, its terminal service (which gives the address) and, for the
-/// server's own terminals, the sign-in proxy's headers and cookies and the
-/// server's TLS client. The address and the credentials therefore always
-/// come from the same account.
+/// session and its terminal service, which gives the address and what the
+/// handshake carries. The two therefore always come from the same account.
 final class _Link {
-  _Link(this.account, this.service, this.headers, this.client);
+  _Link(this.account, this.service);
 
   final Object account;
   final TerminalService service;
-  final Map<String, String> headers;
-  final HttpClient? client;
 }
 
 /// One terminal server in one scope, as a window refers to it.
@@ -118,10 +112,6 @@ final class TerminalsService {
   late final ProviderSubscription<Object?> _accountWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
   final Random _random = Random.secure();
-
-  /// The client the server's own terminals' sockets go through, made for
-  /// the server's settings it was made with.
-  (ServerConfig, HttpClient)? _systemClient;
 
   TerminalService _service() =>
       _container.read(terminalServiceProvider) ??
@@ -454,7 +444,7 @@ final class TerminalsService {
       h.watchers.first.watchPath(path);
       return TerminalWatching(live: h.watchers.any((w) => w.active));
     }
-    final link = _link(h.server);
+    final link = _link();
     final token = _token(h.server);
     if (token == null && h.server.isSystem) return const TerminalWatching();
     // Read at each connection: a reconnect after a renewal signs in with it.
@@ -485,7 +475,11 @@ final class TerminalsService {
     for (final w in h.watchers) {
       w.start();
     }
-    return TerminalWatching(live: h.watchers.any((w) => w.active));
+    final live = h.watchers.any((w) => w.active);
+    // Neither could be opened at all (an unreadable client certificate): the
+    // next watch starts over.
+    if (!live) h.watchers.clear();
+    return TerminalWatching(live: live);
   }
 
   void _changed(String handle, TerminalEvent event) {
@@ -509,52 +503,19 @@ final class TerminalsService {
     await _handles.remove(handle)?.close();
   }
 
-  /// The [_Link] for an operation on [server], read now.
-  _Link _link(TerminalServerInfo server) {
-    final account = _session();
-    final service = _service();
-    if (!server.isSystem) {
-      return _Link(account, service, const <String, String>{}, null);
-    }
-    final cookies = service.proxyCookiesForServer(server);
-    return _Link(account, service, <String, String>{
-      ...service.computerProxyHeadersForServer(server),
-      if (cookies.isNotEmpty)
-        HttpHeaders.cookieHeader: <String>[
-          for (final e in cookies.entries) '${e.key}=${e.value}',
-        ].join('; '),
-    }, _clientFor(service.api.serverConfig));
-  }
+  /// The [_Link] for an operation, read now.
+  _Link _link() => _Link(_session(), _service());
 
-  /// A socket to [server] at [uri], which [link]'s service gave. A direct
-  /// terminal's goes straight to it. The server's own terminals' go as every
-  /// other request to that server does: with [link]'s sign-in proxy cookies
-  /// and headers (never Open WebUI's own cookies: the socket's first frame
-  /// carries the account's token) and its TLS client. Refused once another
-  /// account session is in use than [link]'s.
+  /// A socket to [server] at [uri], which [link]'s service gave
+  /// ([terminalChannelConnectorProvider]). Refused once another account
+  /// session is in use than [link]'s.
   WebSocketChannel _connect(TerminalServerInfo server, Uri uri, _Link link) {
     _requireSession(link.account);
-    if (!server.isSystem) {
-      return _container.read(terminalChannelConnectorProvider)(
-        uri,
-        kind: server.kind,
-      );
-    }
-    return IOWebSocketChannel.connect(
+    return _container.read(terminalChannelConnectorProvider)(
       uri,
-      headers: link.headers,
-      customClient: link.client,
+      kind: server.kind,
+      service: link.service,
     );
-  }
-
-  HttpClient _clientFor(ServerConfig config) {
-    final kept = _systemClient;
-    if (kept != null && kept.$1 == config) return kept.$2;
-    kept?.$2.close();
-    final client = ServerTlsHttpClientFactory.createHttpClient(config)
-      ..userAgent = ConduitUserAgent.value;
-    _systemClient = (config, client);
-    return client;
   }
 
   /// The credential the daemon adds for [server]: Open WebUI's token for
@@ -609,7 +570,7 @@ final class TerminalsService {
     final opened = _token(h.server);
     WebSocketChannel? upstream;
     try {
-      final link = _link(h.server);
+      final link = _link();
       final session = await link.service.createSession(
         h.server,
         sessionScopeId: h.scopeId,
@@ -769,8 +730,6 @@ final class TerminalsService {
     _disposed = true;
     _accountWatch.close();
     await _closeHandles();
-    _systemClient?.$2.close();
-    _systemClient = null;
   }
 
   /// The account session now in use.

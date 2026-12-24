@@ -39,7 +39,13 @@ const _finch = Model(id: 'finch', name: 'Finch');
 const _blind = Model(
   id: 'heron',
   name: 'Heron',
-  capabilities: {'vision': false},
+  metadata: {
+    'info': {
+      'meta': {
+        'capabilities': {'vision': false},
+      },
+    },
+  },
 );
 
 class _Active extends ActiveConversationNotifier {
