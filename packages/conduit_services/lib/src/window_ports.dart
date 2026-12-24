@@ -19,6 +19,7 @@ import 'calls_service.dart' show CallPorts;
 import 'hermes_dashboard_cookies.dart';
 import 'location_bridge.dart';
 import 'ports/handoff.dart';
+import 'ports/note_refusals.dart';
 import 'ports/open_url.dart';
 import 'ports/ui_requests.dart';
 
@@ -73,6 +74,10 @@ final class WindowPorts {
   /// their handoff service once there is one.
   final DaemonHandoffPort handoff;
 
+  /// Notes whose delete a server refused; the notes service attaches once
+  /// there is one.
+  final NoteRefusalsPort noteRefusals = NoteRefusalsPort();
+
   /// A voice call's microphone and realtime audio: the window, through the
   /// calls service, which attaches once there is one.
   final CallPorts calls;
@@ -103,6 +108,7 @@ final class WindowPorts {
       // A server's `chat:handoff` is asked of the windows, which open the
       // new chat themselves; a phone's coordinator asks its screen.
       chatHandoffCoordinatorProvider.overrideWith(handoff.coordinator),
+      hostNoteDeleteRefusedProvider.overrideWithValue(noteRefusals.refused),
       // A voice call listens through the window (dictation's engines), and
       // for a realtime voice runs the window's echo-cancelled audio, or its
       // WebRTC peer for Hermes GPT-Live.

@@ -341,7 +341,14 @@ abstract class NoteBody with _$NoteBody {
 /// Payload of `notes.changed`. [noteId] says which, when it was one.
 @freezed
 abstract class NotesChanged with _$NotesChanged {
-  const factory NotesChanged({String? noteId}) = _NotesChanged;
+  const factory NotesChanged({
+    String? noteId,
+
+    /// The title (empty: none) of a note its server refused to delete. Sent
+    /// once for each refusal; a window says so. The note is gone from the
+    /// list: a pull brings it back if the account may still read it.
+    String? deleteRefused,
+  }) = _NotesChanged;
 
   factory NotesChanged.fromJson(Map<String, dynamic> json) =>
       _$NotesChangedFromJson(json);
