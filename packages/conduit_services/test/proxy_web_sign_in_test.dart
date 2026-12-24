@@ -84,13 +84,14 @@ void main() {
   Future<String> turnedAway([
     Map<String, String>? cookies,
     String? refusal,
+    String? address,
   ]) async {
     try {
       await begin(cookies, refusal);
     } on RpcError catch (error) {
       expect(error.code, ConduitErrorCodes.signInFailed);
       expect(error.args['reason'], 'proxySignInRequired');
-      expect(error.args['address'], owui.url);
+      expect(error.args['address'], address ?? owui.url);
       return error.args['refusal']!;
     }
     fail('the proxy let it through');
@@ -191,19 +192,21 @@ void main() {
       for (final config in await storage.getServerConfigsStrict())
         config.id == account ? config.copyWith(url: elsewhere.url) : config,
     ]);
-    late String second;
-    try {
-      await begin();
-    } on RpcError catch (error) {
-      expect(error.args['address'], elsewhere.url);
-      second = error.args['refusal']!;
-    }
+    owui.requests.clear();
 
-    await expectLater(begin(passed, first), expired);
+    // Its refusal still waits: only the address stands in the way.
+    await expectLater(
+      begin(passed, first, elsewhere.url),
+      refused(ConduitErrorCodes.invalidParams, null),
+    );
+    // It goes on at the new address without the cookies, whose proxy, which
+    // would take them, asks in its turn.
+    final second = await turnedAway(passed, first, elsewhere.url);
     await expectLater(
       begin(passed, second),
       refused(ConduitErrorCodes.invalidParams, null),
     );
+    expect(owui.requests, isEmpty);
     expect(elsewhere.webSignInsAccepted, isEmpty);
     await begin(passed, second, elsewhere.url);
     expect(elsewhere.webSignInsAccepted, hasLength(1));
@@ -271,6 +274,9 @@ void main() {
   for (final (what, cookies) in [
     ('only Open WebUI\'s own cookies', {'owui-session': 'browser-session'}),
     ('a cookie no request can carry', {'_gate_0': 'not a cookie'}),
+    // As a cookie store keeps one: whole, in its quotes.
+    ('a cookie that reads as several', {'_gate': '"x; made=up; y"'}),
+    ('a value that would add a cookie', {'_gate': 'x; made=up'}),
   ]) {
     test('a window left early with $what leaves no old one behind', () async {
       owui.proxyOpen = true;

@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart' show InterceptorsWrapper;
 
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
-    show webSignInProxyCookies, withFreshProxyCookies;
+    show withFreshProxyCookies;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
@@ -181,12 +181,16 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
 
     // A server with sessions for apps refuses an app that sends a browser's,
     // so none of those is kept. What stays is checked in its turn: it alone
-    // has to get through.
-    final checked = cookiesFromHeaders(configWithCookies.customHeaders);
+    // has to get through. Told from the cookies as captured: in a header, one
+    // whose value holds a `;` reads as several.
+    final checked = capture.cookies.isEmpty
+        ? cookiesFromHeaders(serverConfig.customHeaders)
+        : capture.cookies;
+    final kept = withFreshProxyCookies(serverConfig, checked);
     if (backendConfig.hasAppSessions &&
-        webSignInProxyCookies(configWithCookies).length != checked.length) {
+        cookiesFromHeaders(kept.customHeaders).length != checked.length) {
       return await prevalidateProxySession(
-        serverConfig: withFreshProxyCookies(serverConfig, checked),
+        serverConfig: kept,
         capture: ProxyAuthCapture(cookies: const {}, token: capture.token),
         workerManager: workerManager,
         createApi: createApi,
