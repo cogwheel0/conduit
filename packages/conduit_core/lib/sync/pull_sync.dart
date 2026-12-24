@@ -235,6 +235,17 @@ class PullFetchMemo {
     }
   }
 
+  final _missing = <String, int>{};
+
+  /// Whether chat [id], listed at [updatedAt] and answered with a 404, is so
+  /// for the first time. Open WebUI answers 401 for a chat it does not have: a
+  /// 404 can be a proxy's, for a moment, so the chat is asked for once more.
+  bool firstMissing(String id, int updatedAt) {
+    if (_missing[id] == updatedAt) return false;
+    _missing[id] = updatedAt;
+    return true;
+  }
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's
@@ -720,7 +731,7 @@ class PullSync {
             // provably holds this exact server state already.
             continue;
           }
-          // Server-deleted counts as success; no local change in Phase 1
+          // A chat that is gone counts as success; no local change in Phase 1
           // (deletion reconcile is Phase 3). Neither it nor a chat whose
           // every copy predated a push of it is recorded as fetched: nothing
           // of it was stored.
@@ -735,7 +746,11 @@ class PullSync {
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
               staleFetches++;
-            case _ChatFetch.gone:
+            // Once: a date held for good would have every sync read all since.
+            case _ChatFetch.missing
+                when _fetchMemo?.firstMissing(item.id, item.updatedAt) ?? false:
+              staleFetches++;
+            case _ChatFetch.missing || _ChatFetch.gone:
               // Or every cycle would ask for it again.
               await _db.chatsDao.forgetHeldText(item.id);
           }
@@ -983,7 +998,7 @@ class PullSync {
   }) async {
     for (var read = 1; read <= _readsWhenStale; read++) {
       final resp = await fetchChatRaw(id);
-      if (resp == null) return _ChatFetch.gone;
+      if (resp == null) return _ChatFetch.missing;
       final merged = await _mergeChatResponse(
         resp,
         listLastReadAt: listLastReadAt,
@@ -1354,7 +1369,10 @@ enum _ChatFetch {
   /// A copy was stored.
   stored,
 
-  /// The server no longer has the chat, or it was deleted here meanwhile.
+  /// The server answered 404 for the chat.
+  missing,
+
+  /// The chat was deleted here meanwhile.
   gone,
 
   /// Every copy read predated a push of the chat or a turn stored here.
