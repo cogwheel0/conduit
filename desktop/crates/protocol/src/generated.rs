@@ -4961,6 +4961,25 @@ pub struct ChannelFocus {
     pub id: Option<String>,
 }
 
+/// Params for `channels.resolveLink`: a link as the message holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLinkRef {
+    pub url: String,
+}
+
+/// Reply to `channels.resolveLink`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLinkTarget {
+    /// The channel to open; null for a link that opens as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    /// The message whose thread opens in it, if the link names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+}
+
 /// Params for `channels.setMuted`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6417,8 +6436,9 @@ pub struct QueuedCompletionDto {
     #[serde(default)]
     pub parent_gone: bool,
     /// Why it waits, when that is its server being set to always use
-    /// Tailscale while Tailscale can't reach it: the refusal's `reason`
-    /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
+    /// Tailscale while Tailscale can't reach it, or a list of saved servers
+    /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
+    /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
     /// `net.tailscaleNotConnected` names it. A screen then says that instead
     /// of waiting for the server to be reachable. Null otherwise, and while
     /// the refusal is still pending (the node starting).
@@ -16119,6 +16139,9 @@ pub enum ServerAddressProblemCode {
     /// to its address.
     #[serde(rename = "tailscaleAlwaysNoRoute")]
     TailscaleAlwaysNoRoute,
+    /// Not tried: a list of saved servers could not be read.
+    #[serde(rename = "savedServersUnread")]
+    SavedServersUnread,
     #[serde(rename = "notOpenWebUi")]
     NotOpenWebUi,
     #[serde(rename = "serverUnavailable")]
@@ -18734,8 +18757,8 @@ pub struct TerminalChanged {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with `serverId`, the open chat's id and the answer's
-/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `terminal.attach` with `serverId`, the open chat's id and `modelId`,
+/// then `terminal.read` with `path`. The first and last are a tool's word: a
 /// `serverId` the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18746,6 +18769,10 @@ pub struct ChatFileTerminalDto {
     /// For a document, the 1-based page to open at; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
+    /// The model of the answer that shows it, for a terminal made per model:
+    /// a window needs to look for none, also while the answer is made again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Params for `turns.send`.
@@ -20813,7 +20840,8 @@ pub enum ErrorCode {
     /// tailnet address while inbuilt Tailscale is on) and the node is not
     /// ready, or has no route to a server set to Always, so the request was not
     /// sent. `args.reason` says why: starting, needsLogin, error, off,
-    /// notInBuild or noRoute.
+    /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+    /// servers that may hold a server set to Always could not be read.
     ///
     /// `net.tailscaleNotConnected`
     TailscaleNotConnected,
@@ -25464,6 +25492,21 @@ pub mod methods {
         type Result = super::ChannelDetails;
     }
 
+    /// The channel, and the thread in it, that a link clicked in a message
+    /// opens, for the account in charge. Only reads: opening it is
+    /// `channels.open`. Refused with `resource.notFound` when the account may
+    /// not see what the link names.
+    ///
+    /// `channels.resolveLink`: ChannelLinkRef -> ChannelLinkTarget.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsResolveLink;
+
+    impl RpcMethod for ChannelsResolveLink {
+        const NAME: &'static str = "channels.resolveLink";
+        type Params = super::ChannelLinkRef;
+        type Result = super::ChannelLinkTarget;
+    }
+
     /// The channel in front of the user now, or none: its new messages are
     /// read as they come, and it neither counts as unread nor notifies.
     ///
@@ -29278,6 +29321,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChannelDetails"),
     },
     MethodSpec {
+        name: "channels.resolveLink",
+        params: Some("ChannelLinkRef"),
+        result: Some("ChannelLinkTarget"),
+    },
+    MethodSpec {
         name: "channels.focus",
         params: Some("ChannelFocus"),
         result: Some("OkResult"),
@@ -31282,6 +31330,8 @@ pub mod conformance {
         "ChannelEdit",
         "ChannelFileDto",
         "ChannelFocus",
+        "ChannelLinkRef",
+        "ChannelLinkTarget",
         "ChannelList",
         "ChannelMemberChange",
         "ChannelMemberDto",
@@ -32150,6 +32200,8 @@ pub mod conformance {
             "ChannelEdit" => roundtrip::<super::ChannelEdit>(json),
             "ChannelFileDto" => roundtrip::<super::ChannelFileDto>(json),
             "ChannelFocus" => roundtrip::<super::ChannelFocus>(json),
+            "ChannelLinkRef" => roundtrip::<super::ChannelLinkRef>(json),
+            "ChannelLinkTarget" => roundtrip::<super::ChannelLinkTarget>(json),
             "ChannelList" => roundtrip::<super::ChannelList>(json),
             "ChannelMemberChange" => roundtrip::<super::ChannelMemberChange>(json),
             "ChannelMemberDto" => roundtrip::<super::ChannelMemberDto>(json),
@@ -33023,6 +33075,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3e73f6dfebb3, // dto ChannelEdit
     0x992670c32817, // dto ChannelFileDto
     0x5a515aa28ceb, // dto ChannelFocus
+    0x30338195e754, // dto ChannelLinkRef
+    0xc0c0b35b0ebb, // dto ChannelLinkTarget
     0x53f8cc7f2153, // dto ChannelList
     0x0616eb836805, // dto ChannelMemberChange
     0x4bcbc17d1f67, // dto ChannelMemberDto
@@ -33060,7 +33114,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
     0x57c733a6d73b, // dto ChatFileDto
-    0x865b85f29ce2, // dto ChatFileTerminalDto
+    0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
@@ -33826,7 +33880,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x027c505b0b19, // enum ServerAddressChangeOutcome
     0x429edb4e4a1f, // enum ServerAddressCheckOutcome
     0x04ce5f581eea, // enum ServerAddressConfirmation
-    0xb8f1e34bac27, // enum ServerAddressProblemCode
+    0x2aefc8283b96, // enum ServerAddressProblemCode
     0x70925fd4cc34, // enum ServerReachability
     0xbebd540032cc, // enum ServerWrittenKind
     0xf014df815a68, // enum SettingsKeyboard
@@ -34020,6 +34074,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7316e10c88c8, // method channels.post
     0x908064437e84, // method channels.react
     0x3f2f457f96a4, // method channels.removeMember
+    0x4d7c9b1b2c5a, // method channels.resolveLink
     0x8942059f39ac, // method channels.save
     0x5566f07c1cc4, // method channels.setMuted
     0x7ffe0978c04c, // method channels.typing
@@ -34662,6 +34717,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xcc2e04be5e2e, // name ConduitMethods.channelsPrefix
     0x09131f1e7fa1, // name ConduitMethods.channelsReact
     0x017d387b65fc, // name ConduitMethods.channelsRemoveMember
+    0x81f7d26a6be4, // name ConduitMethods.channelsResolveLink
     0x11f3b21baa91, // name ConduitMethods.channelsSave
     0xc13d9ecebdf8, // name ConduitMethods.channelsSetMuted
     0xc41c127121ba, // name ConduitMethods.channelsTyping

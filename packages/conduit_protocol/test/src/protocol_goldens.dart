@@ -1448,7 +1448,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "terminal": {
     "serverId": "box",
     "path": "/home/demo/tides.pdf",
-    "page": 2
+    "page": 2,
+    "modelId": "nova-reply"
   }
 }''',
 
@@ -2967,6 +2968,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   'channelFocus': r'''
 {
   "id": "c1"
+}''',
+
+  'channelLinkRef': r'''
+{
+  "url": "https://garden.example.test/channels/c1?thread=m1"
+}''',
+
+  'channelLinkTarget': r'''
+{
+  "channelId": "c1",
+  "threadId": "m1"
 }''',
 
   'channelMute': r'''

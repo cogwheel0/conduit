@@ -83,6 +83,8 @@ enum ServerAddressProblem {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+  /// Not tried: a list of saved servers could not be read.
+  savedServersUnread,
 
   /// The server does not answer as an Open WebUI server.
   notOpenWebUi,

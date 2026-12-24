@@ -106,6 +106,35 @@ void main() {
         .deepEquals({'reason': 'starting'});
   });
 
+  // #1864: no server set to Always is known here, so nothing says so.
+  test(
+    'a call refused for a saved-server list not read names the list',
+    () async {
+      final router = TailscaleRouter()
+        ..setServerOverrides(const [], heldBack: true);
+      final call = withTailscaleRefusals(() async {
+        final decision = router.decide(
+          Uri.parse('https://notes.example.com/api'),
+          waited: true,
+        );
+        if (decision is TailscaleRefusedRoute) {
+          throw TailscaleRouteRefused(decision.reason, always: decision.always);
+        }
+      });
+      await check(call).throws<RpcError>(
+        (it) => it
+          ..has(
+            (it) => it.code,
+            'code',
+          ).equals(ConduitErrorCodes.tailscaleNotConnected)
+          ..has(
+            (it) => it.args,
+            'args',
+          ).deepEquals({'reason': 'savedServersUnread'}),
+      );
+    },
+  );
+
   group('a call whose service told a refusal as its own failure', () {
     final router = TailscaleRouter()
       ..updateState(

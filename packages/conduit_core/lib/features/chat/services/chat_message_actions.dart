@@ -68,7 +68,8 @@ enum ChatMessageDeleteOutcome {
   /// Nothing matched the ids; no state changed.
   nothingToDelete,
 
-  /// Removed locally, and on the server when the chat is server-backed.
+  /// Removed locally. The server has deleted them too, or, for a chat stored
+  /// here, is still to be told by the outbox and may refuse.
   deleted,
 
   /// The server rejected a delete. The transcript, active conversation and
@@ -99,10 +100,12 @@ final class ChatViewClosedException implements Exception {
 /// confirmation.
 ///
 /// Ids are applied bottom-up so each removal only reparents rows already
-/// visited. A removed streaming message has its transport stopped first. For
-/// a server-backed chat each id is deleted on the server; a failure restores
-/// the state captured before the delete, minus the ids the server confirmed,
-/// so the transcript never shows a message the server no longer has.
+/// visited. A removed streaming message has its transport stopped first. In a
+/// chat stored here the messages are gone at once, and the outbox tells the
+/// server. In any other server-backed chat each id is deleted on the server
+/// first; a failure restores the state captured before the delete, minus the
+/// ids the server confirmed, so the transcript never shows a message the server
+/// no longer has.
 ///
 /// [isStillCurrent] is checked after the server round trip: a view no longer
 /// current is neither rolled back nor touched (the Flutter page passes its
@@ -170,24 +173,27 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   ref.read(conversationsProvider.notifier).recordActivity(updatedConversation);
 
   final api = ref.read(apiServiceProvider);
-  // Stored here under an id the server does not know yet.
-  final unsent =
-      isTemporaryChat(updatedConversation.id) &&
-      chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi;
-  if (!unsent && (api == null || isTemporaryChat(updatedConversation.id))) {
+  final isTemporary = isTemporaryChat(updatedConversation.id);
+  final mayBeStored = isTemporary
+      ? chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi
+      : api != null && conversationUsesOpenWebUiStorage(updatedConversation);
+  if (!mayBeStored && (api == null || isTemporary)) {
     return ChatMessageDeleteOutcome.deleted;
   }
   final deletedOnServer = <String>[];
   var chatId = updatedConversation.id;
   try {
-    if (unsent) {
-      chatId = await deleteUnsentOpenWebUiMessages(
-        ref,
-        chatId,
-        orderedIds,
-        shown: removedIds,
-      );
-    } else {
+    final here = mayBeStored
+        ? await deleteOpenWebUiMessagesHere(
+            ref,
+            chatId,
+            orderedIds,
+            shown: removedIds,
+          )
+        : null;
+    if (here != null) {
+      chatId = here;
+    } else if (!isTemporary) {
       for (final id in orderedIds) {
         await api.deleteConversationMessage(chatId, id);
         deletedOnServer.add(id);
@@ -225,7 +231,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     // The server may have made the chat meanwhile: it keeps its new id.
     final open = ref.read(activeConversationProvider) as Conversation?;
     final moved =
-        unsent &&
+        isTemporary &&
         isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
     final before = moved ? open! : activeConversation;
     final restoredConversation =
@@ -242,8 +248,8 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         .recordActivity(restoredConversation);
     return ChatMessageDeleteOutcome.persistFailed;
   }
-  // Deleted on the server. A view closed meanwhile (an account change closes
-  // its chat's) is not touched: its providers are gone.
+  // A view closed meanwhile (an account change closes its chat's) is not
+  // touched: its providers are gone.
   if (isStillCurrent == null || isStillCurrent()) {
     ref.read(conversationsProvider.notifier).trustConversation(chatId);
   }

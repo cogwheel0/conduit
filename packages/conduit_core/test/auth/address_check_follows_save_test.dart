@@ -438,6 +438,41 @@ void main() {
     refused(found);
   });
 
+  // What the refusal tells the user to choose, already chosen.
+  test('an address saved as Direct only is checked directly while a list that '
+      'may hold a server set to Always is unread, for as long as it is saved '
+      'so', () async {
+    await PreferencesStore.instance.setBool(
+      SavedServersAlwaysMarker.keyOf(SavedServerList.direct),
+      true,
+    );
+    final unread = Completer<List<DirectConnectionProfile>>();
+    final container = await run(direct: unread.future);
+    TailscaleRouter.instance.stopWaitingForServers();
+    await savedElsewhere(container, ServerTailscaleRouting.never);
+    check(TailscaleRouter.instance.decide(Uri.parse(_lab), waited: true))
+        .isA<TailscaleRefusedRoute>();
+    final server = await lab();
+    Future<ServerAddressCheck> checked() => _dialing(
+      dials,
+      () => checkServerAddressDraft(
+        container,
+        serverId: server.id,
+        endpointId: server.endpoints.first.id,
+        draft: ServerAddressDraft.of(server.endpoints.first),
+      ),
+    );
+
+    check(await checked()).isA<ServerAddressAnswered>();
+
+    asked.clear();
+    onHealth = () => savedElsewhere(container, ServerTailscaleRouting.always);
+    final found = await checked();
+    check(asked).deepEquals(['/health']);
+    dials.dialed.clear();
+    refused(found);
+  });
+
   test('an address opened as Always is not asked directly once another editor '
       'has moved it away', () async {
     final container = await run();

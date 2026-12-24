@@ -5,6 +5,9 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// An answer: the mark of how it came, if it has one, and the marks of the
@@ -92,6 +95,33 @@ void main() {
   ]) {
     test('answered by $what: the ${owner.name}\'s', () {
       check(chatOwnerOf(chat(answers))).equals(owner);
+    });
+  }
+
+  for (final (what, answers, left, owner)
+      in <(String, List<_Answer>, List<_Answer>, ChatOwner)>[
+        ('Open WebUI\'s deleted', [server, direct], [direct], .openWebUi),
+        ('all deleted', [server, direct], [], .openWebUi),
+        ('Direct\'s deleted', [direct], [], .device),
+      ]) {
+    test('open, with $what: the ${owner.name}\'s', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final open = container.read(activeConversationProvider.notifier)
+        ..set(chat(answers))
+        ..set(chat(left));
+      Conversation shown() => container.read(activeConversationProvider)!;
+      check(chatOwnerOf(shown())).equals(owner);
+
+      // Whatever is said or changed in it later.
+      open
+        ..set(shown().copyWith(title: 'Egrets'))
+        ..set(chat([direct]));
+      check(chatOwnerOf(shown())).equals(owner);
+
+      // Not the chat opened next.
+      open.set(chat([direct]).copyWith(id: 'local:next'));
+      check(chatOwnerOf(shown())).equals(ChatOwner.device);
     });
   }
 }

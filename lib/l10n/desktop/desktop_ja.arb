@@ -589,6 +589,7 @@
   "desktopEmbedClose": "プレビューを閉じる",
   "desktopEmbedLoadFailed": "このコンテンツを表示できませんでした。",
   "desktopEmbedNeedsTailscale": "このページには Tailscale が必要ですが、Tailscale が接続されていません。",
+  "desktopEmbedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、このページを表示できません。Conduit を再起動してください。",
   "desktopImageViewerZoomIn": "拡大",
   "desktopImageViewerZoomOut": "縮小",
   "desktopImageViewerActualSize": "実際のサイズ",
