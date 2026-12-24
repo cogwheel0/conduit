@@ -291,13 +291,18 @@ final class HermesAdminService {
   );
 
   /// The stored connection [id] (with its secrets), or a blank one for a
-  /// new connection.
-  Future<HermesConfig> _saved(String? id) async {
+  /// new connection. A [form] filled with one gone since is refused as such.
+  Future<HermesConfig> _saved(String? id, [HermesConnectionEdit? form]) async {
     await _config.waitForSecretsHydration();
     if (id == null) return const HermesConfig();
     try {
       return await _config.settledConnectionConfig(id);
     } on StateError {
+      // Not one whose secrets can't be read: that is still saved.
+      final there = _container
+          .read(hermesConnectionsProvider)
+          .any((connection) => connection.id == id);
+      if (form?.filledWith != null && !there) throw connectionChangedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         args: <String, String>{'connectionId': id},
@@ -486,7 +491,7 @@ final class HermesAdminService {
   /// the backend already in use, or becoming it when there is none.
   Future<HermesConnections> saveConnection(HermesConnectionEdit edit) async {
     final existing = edit.id;
-    final saved = await _saved(existing);
+    final saved = await _saved(existing, edit);
     final hadActive = _container.read(hermesConfigProvider).connectionId;
     final String? id;
     try {
@@ -526,7 +531,7 @@ final class HermesAdminService {
   Future<HermesConnectionTestResult> testConnection(
     HermesConnectionEdit edit,
   ) async {
-    final saved = await _saved(edit.id);
+    final saved = await _saved(edit.id, edit);
     final HermesConfig config;
     try {
       config = _draft(edit, saved).config;
@@ -627,7 +632,7 @@ final class HermesAdminService {
   /// the form is the one in use, unchanged, else through one made for the
   /// form. When none can be listed, why (the form keeps its profile).
   Future<HermesProfiles> profiles(HermesConnectionEdit edit) async {
-    final saved = await _saved(edit.id);
+    final saved = await _saved(edit.id, edit);
     final draft = buildHermesConnectionDraft(
       saved,
       _form(edit, saved),
