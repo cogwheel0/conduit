@@ -1088,6 +1088,7 @@
   "moreSignInOptions": "Altre opzioni di accesso",
   "ldapNotEnabled": "L'autenticazione LDAP non è abilitata su questo server",
   "openWebUiAppSessionsDisabled": "Questo server non consente l’accesso dalle app. Un amministratore può attivarlo con ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "L'accesso è proseguito su {host}, che richiede Tailscale. Questo dispositivo non può aprirlo così in una finestra di accesso.",
   "webSignInNotFinished": "L'accesso non è stato completato. Riprova.",
   "earlierSignInNotCleared": "Conduit non è riuscito a rimuovere un accesso precedente da questo dispositivo. Riprova o riavvia Conduit.",
   "openWebUiPastedTokenRetired": "Questo server non accetta più token incollati. Scegli un altro metodo di accesso.",

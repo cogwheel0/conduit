@@ -563,11 +563,12 @@ extension on ChatRequestCompletionRunner {
     // A comparison is sent with a socket session or not at all.
     Future<bool> settledOrNoted() async {
       if (await settledIfStopped(slotIds)) return true;
-      await db.outboxDao.noteCompletionTry(
+      final stands = await db.outboxDao.noteCompletionTry(
         owner.chatId,
         decoded.assistantMessageId,
         listed: true,
       );
+      if (!stands) throw CompletionBusyException(chatId);
       return false;
     }
 
