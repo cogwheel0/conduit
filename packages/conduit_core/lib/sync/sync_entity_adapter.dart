@@ -280,20 +280,19 @@ Future<AdapterPullResult> runPullFor(
 
   final success = failedFetches == 0;
   final advances = success && !asksAgain;
-  final watermarkAdvanced = advances && maxSeen > watermark;
-  if (advances) {
-    await _writeWatermark(
-      db,
-      adapter.watermarkKey,
-      maxSeen,
-      readAt: watermark,
-    );
-  }
+  final written =
+      advances &&
+      await _writeWatermark(
+        db,
+        adapter.watermarkKey,
+        maxSeen,
+        readAt: watermark,
+      );
   return AdapterPullResult(
     success: success,
     changed: toFetch.length,
     failedFetches: failedFetches,
-    watermarkAdvanced: watermarkAdvanced,
+    watermarkAdvanced: written && maxSeen > watermark,
     maxSeen: maxSeen,
   );
 }
@@ -304,13 +303,14 @@ Future<int> _readWatermark(AppDatabase db, String key) async {
 }
 
 /// Not over one set back since the pull read it ([NotesDao.dropRefusedDelete]):
-/// the next pull is to look back that far.
-Future<void> _writeWatermark(
+/// the next pull is to look back that far. Whether it was written.
+Future<bool> _writeWatermark(
   AppDatabase db,
   String key,
   int value, {
   required int readAt,
 }) => db.transaction(() async {
-  if (await _readWatermark(db, key) < readAt) return;
+  if (await _readWatermark(db, key) < readAt) return false;
   await db.syncMetaDao.setValue(key, '$value');
+  return true;
 });
