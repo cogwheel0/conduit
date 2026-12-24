@@ -207,6 +207,14 @@ Future<NewChatStart> _startNewChat(
             .where((candidate) => candidate.id == current?.id)
             .firstOrNull ??
         candidates.firstOrNull;
+    if (model == null && usable.isNotEmpty) {
+      // Only Direct models are on offer: the default decides, and the chat
+      // asks for a model where there is none.
+      chat.startNewChat(ref);
+      NavigationService.router.go(Routes.chat);
+      _closeSidebarIfNeeded(context);
+      return NewChatStart.started;
+    }
     if (model == null) {
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(

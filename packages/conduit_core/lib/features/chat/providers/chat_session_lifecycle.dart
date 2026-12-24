@@ -260,10 +260,16 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
       identical(ref.read(apiServiceProvider), api) &&
       ref.read(pendingFolderIdProvider) == folderId &&
       ref.read(activeConversationProvider) == null;
-  bool untouched() =>
-      sameDraft() &&
-      !(ref.read(isManualModelSelectionProvider) as bool) &&
-      identical(ref.read(selectedModelProvider), selectedAtStart);
+  bool untouched() {
+    if (!sameDraft() || ref.read(isManualModelSelectionProvider) as bool) {
+      return false;
+    }
+    // Cleared with nothing picked is no edit of the user's: the default's own
+    // resolution drops the last chat's model so.
+    final selected = ref.read(selectedModelProvider);
+    return selected == null || identical(selected, selectedAtStart);
+  }
+
 
   final saved = await _folderSavedModelIds(
     ref,

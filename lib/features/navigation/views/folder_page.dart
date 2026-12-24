@@ -458,6 +458,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   void _pickSingleModel(Model? model) {
     ref.read(folderDraftComparisonProvider.notifier).clear();
     ref.read(selectedModelProvider.notifier).set(model);
+    ref.read(isManualModelSelectionProvider.notifier).set(model != null);
   }
 
   Future<void> _showModelSelector() async {
@@ -626,14 +627,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       return true;
     }
 
-    try {
-      final model = await modelForUnpickedSend(container.read);
-      if (model == null) return false;
-      container.read(selectedModelProvider.notifier).set(model);
-      return true;
-    } catch (_) {
+    final model = await modelForUnpickedSend(container.read);
+    if (model == null) {
+      if (await _isBack() && mounted) showNoModelToSendWith(context);
       return false;
     }
+    container.read(selectedModelProvider.notifier).set(model);
+    return true;
   }
 
   Future<chat.ChatSendPlaceholderHandle?> _handleDraftSend(

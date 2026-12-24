@@ -14,6 +14,8 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart';
+
 final class _Catalog extends Models {
   static List<core.Model> _offers(bool images, [String name = 'A']) => [
     core.Model(
@@ -30,6 +32,17 @@ final class _Catalog extends Models {
 
   @override
   Future<List<core.Model>> build() async => _offers(false);
+
+  bool none = false;
+
+  @override
+  bool get openWebUiHasNone => none;
+
+  /// The same list, of a server that now says that it has none of its own.
+  void sayNone() {
+    none = true;
+    state = AsyncData(_offers(false));
+  }
 
   void rename(String name) => state = AsyncData(_offers(false, name));
 
@@ -94,7 +107,7 @@ void main() {
 
   test('stable ids announce image support and model name changes', () async {
     final container = ProviderContainer(
-      overrides: [modelsProvider.overrideWith(_Catalog.new)],
+      overrides: [...signedOut, modelsProvider.overrideWith(_Catalog.new)],
     );
     addTearDown(container.dispose);
     final bus = EventBus();
@@ -120,6 +133,11 @@ void main() {
     expect(await offered(), isFalse);
     changes.clear();
     catalog.rename('Tide');
+    expect(changes, [ConduitEvents.modelsChanged]);
+    catalog.rename('A');
+    changes.clear();
+    // The default can change with it, though the list does not.
+    catalog.sayNone();
     expect(changes, [ConduitEvents.modelsChanged]);
   });
 }

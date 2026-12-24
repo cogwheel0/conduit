@@ -415,6 +415,7 @@ void main() {
     final profileLoadStarted = Completer<void>();
     final container = ProviderContainer(
       overrides: [
+        ...signedOut,
         directModelRegistryProvider.overrideWithValue(registry),
         directConnectionProfilesProvider.overrideWith(
           () => _ReloadingDirectProfiles(reload.future, profileLoadStarted),

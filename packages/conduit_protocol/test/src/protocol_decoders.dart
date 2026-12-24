@@ -579,6 +579,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'queueFileRef': QueueFileRef.fromJson,
       'syncState': SyncState.fromJson,
       'chatsChanged': ChatsChanged.fromJson,
+      'chatChangeRefused': ChatChangeRefused.fromJson,
       'openChat': OpenChat.fromJson,
       'openChatNew': OpenChat.fromJson,
       'routeRemap': RouteRemap.fromJson,

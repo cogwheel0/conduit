@@ -1,0 +1,490 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing/fake_user_settings_server.dart';
+import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// Read again as for another route, which leaves it loading.
+final _serverReads = NotifierProvider<_ServerReads, int>(_ServerReads.new);
+
+class _ServerReads extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void again() => state++;
+}
+
+void main() {
+  group('the shared cases', () {
+    final file = File('test/fixtures/dictation_auto_send.json');
+    final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      test(row['name'], () {
+        check(
+          sendsDictation(
+            base: row['base'] as String?,
+            text: row['text'] as String,
+            cancelled: row['cancelled'] as bool,
+            autoSend: row['autoSend'] as bool,
+          ),
+        ).equals(row['sends'] as bool);
+      });
+    }
+  });
+
+  group('a dictation that ended', () {
+    final session = Object();
+    final conversation = Object();
+    ComposerDraftContext draft({String chatId = 'c1', Object? signIn}) =>
+        ephemeralComposerDraftContext(
+          scope: 'chat',
+          chatId: chatId,
+          session: signIn ?? session,
+        );
+    final spokenFor = (
+      draft: draft(),
+      conversation: conversation,
+      modelId: 'heron' as String?,
+      service: ModelService.of(
+        const Model(id: 'heron', name: 'Heron'),
+      ) as ModelService?,
+    );
+
+    Future<ComposerDictation> dictated({bool taken = true}) async {
+      final run = ComposerDictation(
+        origin: spokenFor.draft,
+        base: 'Tomorrow:',
+        baseText: 'Tomorrow:',
+        apply: (_, _, _) async => taken,
+        target: spokenFor,
+      );
+      await run.write('any herons?', (text) => text);
+      return run;
+    }
+
+    const said = 'Tomorrow: any herons?';
+
+    test('is sent, and not once it broke off', () async {
+      final run = await dictated();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isTrue();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: false))
+          .isFalse();
+      run.noteFailure();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isFalse();
+    });
+
+    test('is not sent while words were still being recognized', () async {
+      final run = await dictated();
+      check(run.sends(spokenFor, text: said, complete: false, autoSend: true))
+          .isFalse();
+    });
+
+    test('is not sent when the box holds something else by now', () async {
+      final run = await dictated();
+      check(
+        run.sends(
+          spokenFor,
+          text: '$said Or egrets?',
+          complete: true,
+          autoSend: true,
+        ),
+      ).isFalse();
+      // Its words were not taken, as the box had been edited.
+      final late = await dictated(taken: false);
+      check(late.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isFalse();
+    });
+
+    DictationTarget elsewhere({
+      ComposerDraftContext? to,
+      Object? opened,
+      String modelId = 'heron',
+      ModelService? service,
+    }) => (
+      draft: to ?? spokenFor.draft,
+      conversation: opened ?? conversation,
+      modelId: modelId,
+      service: service ?? spokenFor.service,
+    );
+    for (final (what, now) in [
+      ('chat', elsewhere(to: draft(chatId: 'c2'))),
+      ('account or sign-in', elsewhere(to: draft(signIn: Object()))),
+      (
+        'empty chat, a temporary one closed meanwhile',
+        elsewhere(opened: Object()),
+      ),
+      ('model', elsewhere(modelId: 'egret')),
+      (
+        'model of the same id',
+        elsewhere(service: ModelService.of(hermesSyntheticModel())),
+      ),
+    ]) {
+      test('is not sent to another $what', () async {
+        final run = await dictated();
+        check(run.sends(now, text: said, complete: true, autoSend: true))
+            .isFalse();
+      });
+    }
+  });
+
+  group('the setting', () {
+    late FakeUserSettingsServer server;
+    var kind = PrimaryAccountKind.openWebUi;
+    var signedIn = true;
+
+    setUp(() {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      kind = PrimaryAccountKind.openWebUi;
+      signedIn = true;
+      server = FakeUserSettingsServer({
+        'ui': {'speechAutoSend': true, 'theme': 'dark'},
+      });
+    });
+
+    const account = Model(id: 'heron', name: 'Heron');
+    final registry = DirectModelRegistry();
+    Model direct(DirectModelSource source) => registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: source.name,
+            name: 'Rig',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://models.example.test/v1',
+          ),
+          [DirectRemoteModel(id: 'reef', name: 'Reef')],
+          source: source,
+          openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
+        )
+        .single;
+
+    // An Open WebUI account is there, unless [configured] is false. The
+    // models and connections are still loading unless they are [listed].
+    ProviderContainer open({
+      Model? model = account,
+      Conversation? chat,
+      List<Model>? listed,
+      bool configured = true,
+      HttpClientAdapter? adapter,
+    }) {
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      const config = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://chat.example',
+      );
+      final api = ApiService(
+        serverConfig: config,
+        workerManager: workers,
+        authToken: 'token',
+      )..dio.httpClientAdapter = adapter ?? server;
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          selectedModelProvider.overrideWithValue(model),
+          activeConversationProvider.overrideWithBuild((_, _) => chat),
+          directModelRegistryProvider.overrideWithValue(registry),
+          reviewerModeProvider.overrideWithValue(false),
+          modelsProvider.overrideWith(() => _Models(listed)),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery(listed)),
+          defaultModelProvider.overrideWith((ref) async => null),
+          activeServerProvider.overrideWith((ref) async {
+            ref.watch(_serverReads);
+            return configured ? config : null;
+          }),
+          apiServiceProvider.overrideWithValue(configured ? api : null),
+          isAuthenticatedProvider2.overrideWith((ref) => signedIn),
+          primaryAccountKindProvider.overrideWith((ref) => kind),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(dictationAutoSendProvider, (_, _) {});
+      return container;
+    }
+
+    bool on(ProviderContainer container) =>
+        container.read(dictationAutoSendProvider);
+    Future<void> turnedOn(ProviderContainer container) {
+      final seen = Completer<void>();
+      container.listen(dictationAutoSendProvider, (_, on) {
+        if (on && !seen.isCompleted) seen.complete();
+      }, fireImmediately: true);
+      return seen.future;
+    }
+
+    bool here(ProviderContainer container) =>
+        container.read(appSettingsProvider).voiceAutoSendFinal;
+
+    test(
+      "is the account's, off until it is known, and written there",
+      () async {
+        final container = open();
+        check(on(container)).isFalse();
+        await turnedOn(container);
+
+        await container.read(dictationAutoSendProvider.notifier).set(false);
+        check(on(container)).isFalse();
+        check(server.settings['ui'] as Map)
+            .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
+        check(here(container)).isFalse();
+      },
+    );
+
+    test('is the server\'s default where the account has none', () async {
+      server
+        ..settings = {'ui': <String, dynamic>{}}
+        ..interfaceDefaults = {'speechAutoSend': true};
+      await turnedOn(open());
+    });
+
+    test('stays off when the account\'s cannot be read', () async {
+      final container = open(adapter: _Down());
+      await container
+          .read(appSettingsProvider.notifier)
+          .setVoiceAutoSendFinal(true);
+      await check(container.read(rawUserSettingsProvider.future)).throws();
+      await pumpEventQueue();
+      check(on(container)).isFalse();
+    });
+
+    test(
+      'is not taken from this device while the account is not signed in yet',
+      () async {
+        signedIn = false;
+        for (final model in [account, null]) {
+          final container = open(model: model);
+          await container
+              .read(appSettingsProvider.notifier)
+              .setVoiceAutoSendFinal(true);
+          check(on(container)).isFalse();
+          await pumpEventQueue();
+          check(on(container)).isFalse();
+          await check(
+            container.read(dictationAutoSendProvider.notifier).set(false),
+          ).throws<StateError>();
+          check(here(container)).isTrue();
+        }
+      },
+    );
+
+    test("is the account's in a chat with a connection of its server, and "
+        'with no model chosen', () async {
+      for (final model in [direct(DirectModelSource.openWebUi), null]) {
+        await turnedOn(open(model: model));
+      }
+    });
+
+    final rig = direct(DirectModelSource.device);
+    test('words are spoken for a model of one service, in one conversation, '
+        'however often the server list is read', () async {
+      final container = open(model: rig);
+      await container.read(activeServerProvider.future);
+      final target = dictationTarget(container.read);
+      check(
+            dictationTarget(
+              open(
+                model: Model(id: rig.id, name: 'Reef'),
+              ).read,
+            ),
+          )
+          .has((it) => (it.modelId, it.service), 'model')
+          .not((it) => it.equals((target.modelId, target.service)));
+
+      container.read(_serverReads.notifier).again();
+      check(dictationTarget(container.read)).equals(target);
+      await container.read(activeServerProvider.future);
+      check(dictationTarget(container.read)).equals(target);
+      container.read(chatPicksSessionProvider.notifier).newConversation();
+      check(dictationTarget(container.read)).not((it) => it.equals(target));
+    });
+
+    // The selected model can still be the last chat's.
+    Conversation opened(String? model, ChatStorageKind storage) =>
+        annotateConversationStorage(
+          Conversation(
+            id: 'c1',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: model,
+          ),
+          storage,
+        );
+    final accountRig = direct(DirectModelSource.openWebUi);
+    final accountChat = opened('heron', ChatStorageKind.openWebUi);
+    final rigChat = opened(rig.id, ChatStorageKind.directLocal);
+    for (final (what, chat, selected, listed, picked, accounts) in [
+      (
+        "the account's, the last chat's model still selected",
+        accountChat,
+        rig,
+        [account],
+        false,
+        true,
+      ),
+      (
+        "the account's, its models still loading",
+        accountChat,
+        rig,
+        null,
+        false,
+        true,
+      ),
+      (
+        "the account's, with a model of this device picked in it",
+        accountChat,
+        rig,
+        [account],
+        true,
+        false,
+      ),
+      (
+        "a connection's of this device, the last chat's model still selected",
+        rigChat,
+        account,
+        [rig],
+        false,
+        false,
+      ),
+      (
+        "a connection's of this device, its models still loading",
+        rigChat,
+        account,
+        null,
+        false,
+        false,
+      ),
+      (
+        "a connection's of this device, with a model of the account's picked "
+            'in it',
+        rigChat,
+        account,
+        [account],
+        true,
+        true,
+      ),
+      (
+        "a connection's of this device, its model gone",
+        opened(null, ChatStorageKind.directLocal),
+        null,
+        <Model>[],
+        false,
+        false,
+      ),
+      (
+        "with a connection of the account's",
+        opened(accountRig.id, ChatStorageKind.openWebUi),
+        accountRig,
+        [accountRig],
+        false,
+        true,
+      ),
+    ]) {
+      test('is ${accounts ? "the account's" : "this device's"} in an open chat '
+          'that is $what', () async {
+        final container = open(model: selected, chat: chat, listed: listed);
+        if (picked) {
+          container.read(isManualModelSelectionProvider.notifier).set(true);
+        }
+        if (accounts) return turnedOn(container);
+        await pumpEventQueue();
+        check(on(container)).isFalse();
+        final asked = server.log.length;
+        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await pumpEventQueue();
+        check(on(container)).isTrue();
+        check(server.log).length.equals(asked);
+      });
+    }
+
+    for (final (what, model, configured, primary) in [
+      (
+        'its own connection in the chat, beside an account',
+        direct(DirectModelSource.device),
+        true,
+        PrimaryAccountKind.openWebUi,
+      ),
+      (
+        'a Hermes chat beside an account',
+        hermesSyntheticModel(),
+        true,
+        PrimaryAccountKind.openWebUi,
+      ),
+      ('no account', null, false, PrimaryAccountKind.openWebUi),
+      ('LibreChat', null, true, PrimaryAccountKind.libreChat),
+    ]) {
+      test("is this device's with $what", () async {
+        kind = primary;
+        final container = open(model: model, configured: configured);
+        await pumpEventQueue();
+        check(on(container)).isFalse();
+        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await pumpEventQueue();
+        check(on(container)).isTrue();
+        check(here(container)).isTrue();
+        check(server.log).isEmpty();
+      });
+    }
+  });
+}
+
+final class _Models extends Models {
+  _Models(this.listed);
+
+  final List<Model>? listed;
+
+  @override
+  Future<List<Model>> build() async =>
+      listed ?? await Completer<Never>().future;
+}
+
+final class _Discovery extends DirectModelDiscoveryController {
+  _Discovery(this.listed);
+
+  final List<Model>? listed;
+
+  @override
+  Future<DirectModelDiscoveryState> build() async => listed == null
+      ? await Completer<Never>().future
+      : DirectModelDiscoveryState(
+          models: listed!.where(hasReservedDirectIdentity),
+        );
+}
+
+final class _Down implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(_, _, _) async =>
+      throw const SocketException('down');
+
+  @override
+  void close({bool force = false}) {}
+}
