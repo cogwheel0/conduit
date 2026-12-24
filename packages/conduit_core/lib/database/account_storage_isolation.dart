@@ -59,7 +59,9 @@ bool conversationUsesOpenWebUiStorage(Conversation? conversation) {
   }
   if (isNativeHermesConversation(conversation)) return false;
   if (conversation.metadata['backend'] != kDirectTransport) return true;
+  // Marked as Direct and not answered yet, it holds nothing of the account's.
   return isTemporaryChat(conversation.id) &&
+      conversation.messages.any((message) => message.role == 'assistant') &&
       !temporaryChatIsTheDevices(conversation.messages);
 }
 

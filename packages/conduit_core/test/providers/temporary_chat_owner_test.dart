@@ -64,7 +64,7 @@ void main() {
   final _Answer fromDirect = (kDirectTransport, direct, const []);
   final _Answer fromServer = ('taskSocket', server, const []);
   for (final (what, answers, owner) in <(String, List<_Answer>, ChatOwner)>[
-    ('no answer yet', [], ChatOwner.openWebUi),
+    ('nothing yet', [], ChatOwner.device),
     ('Direct', [fromDirect], ChatOwner.device),
     ('Apple', [(kDirectTransport, apple, [])], ChatOwner.device),
     (
