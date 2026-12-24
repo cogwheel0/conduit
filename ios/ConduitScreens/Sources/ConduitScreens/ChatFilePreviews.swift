@@ -41,22 +41,24 @@
       return opening == ChatFileWay(file)
     }
 
-    /// `model` is the answer's, which a terminal made per model is used for.
-    func open(_ file: ChatFileDto, model: String? = nil) {
+    /// `model` is the answer's, which a terminal made per model is used for,
+    /// and `shown` whether the page still shows that answer.
+    func open(_ file: ChatFileDto, model: String? = nil, shown: @escaping () -> Bool = { true }) {
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
         show(data, name: file.name, contentType: file.contentType)
       case .server, .terminal:
         guard let files else { return stepAside() }
-        // One at a time: the chip of the file arriving shows it.
-        guard task == nil else { return }
+        // One at a time, the last one tapped: its chip shows it.
+        guard !isOpening(file) else { return }
+        task?.task.cancel()
         tickets += 1
         let ticket = tickets
         task = (
           ticket,
           Task { [weak self] in
-            let opened = await files.open(file, model: model)
+            let opened = await files.open(file, model: model, shown: shown)
             guard let self else { return }
             if self.task?.ticket == ticket { self.task = nil }
             switch opened {

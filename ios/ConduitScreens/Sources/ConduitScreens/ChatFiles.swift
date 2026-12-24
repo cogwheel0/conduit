@@ -78,7 +78,8 @@ enum ChatFileWay: Equatable {
 
 /// Opens a message's file held by a server, through the host's byte route
 /// for the account in use, or by a terminal, through `terminal.*`: its
-/// bytes, for the chat and account the page shows. One at a time: a tap while one arrives sends nothing.
+/// bytes, for the chat, answer and account the page shows. One at a time, and
+/// the last tap wins: the file it replaces shows and says nothing.
 @MainActor
 final class ChatFiles {
   enum Opened: Equatable {
@@ -90,8 +91,8 @@ final class ChatFiles {
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
     case failed
-    /// Asked for a chat or account the page no longer shows, or cancelled
-    /// (the page left): nothing is shown or said.
+    /// Asked for a chat, answer or account the page no longer shows, before
+    /// a later tap, or cancelled (the page left): nothing is shown or said.
     case ignored
   }
 
@@ -104,6 +105,8 @@ final class ChatFiles {
   private var account: (changes: Int, id: String)?
   /// The file being fetched.
   private(set) var opening: ChatFileWay?
+  /// Which tap that is: another one, also on the same file, is another.
+  private var taps = 0
   /// `opening` changed.
   var onChange: (() -> Void)?
 
@@ -113,25 +116,31 @@ final class ChatFiles {
     accounts = AccountChanges(client)
   }
 
-  /// Nil when nothing was sent: no file to fetch, or one is arriving.
-  /// `model` is the answer's, for a terminal made per model.
-  func open(_ file: ChatFileDto, model: String? = nil) async -> Opened? {
+  /// Nil when nothing was sent: no file to fetch, or it is arriving.
+  /// `model` is the answer's, for a terminal made per model, and `shown`
+  /// whether the page still shows that answer.
+  func open(_ file: ChatFileDto, model: String? = nil, shown: () -> Bool = { true }) async -> Opened? {
     let way = ChatFileWay(file)
-    guard opening == nil else { return nil }
+    guard opening != way else { return nil }
     switch way {
     case .server, .terminal: break
     case .inline, .standardPage, .nameOnly: return nil
     }
     let conversation = current().conversation
     let changes = accounts.count
+    taps += 1
+    let tap = taps
     opening = way
     onChange?()
     defer {
-      opening = nil
-      onChange?()
+      if tap == taps {
+        opening = nil
+        onChange?()
+      }
     }
     func still() -> Bool {
-      !Task.isCancelled && current().conversation == conversation && accounts.count == changes
+      !Task.isCancelled && tap == taps && shown() && current().conversation == conversation
+        && accounts.count == changes
     }
     if case .terminal(let place) = way {
       let read = await readTerminal(place, model: model)

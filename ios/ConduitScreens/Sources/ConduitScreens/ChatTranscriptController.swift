@@ -875,7 +875,10 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        openFile: { [weak self] file in self?.filePreviews?.open(file, model: self?.model.shownModel(rowId)) },
+        openFile: { [weak self, weak model] file in
+          let answer = model?.shownAnswer(rowId)
+          self?.filePreviews?.open(file, model: model?.shownModel(rowId)) { model?.shownAnswer(rowId) == answer }
+        },
         fileOpening: { [weak self] file in self?.filePreviews?.isOpening(file) ?? false },
         regenerate: { [weak self] in self?.regenerate(rowId) },
         followUp: { [weak self] text in self?.onFollowUp?(text) },

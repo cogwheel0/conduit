@@ -6,6 +6,12 @@ extension TranscriptModel {
     stored.first { $0.id == id }.flatMap { Shown($0, version: activeVersions[id]).model } ?? live[id]?.model
   }
 
+  /// Which of its answers row `id` shows: another once one is chosen, or a
+  /// new one came.
+  func shownAnswer(_ id: String) -> [Int] {
+    [activeVersions[id] ?? -1, stored.first { $0.id == id }?.versions.count ?? 0]
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

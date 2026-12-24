@@ -174,9 +174,9 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertTrue(host.fetches.isEmpty)
   }
 
-  /// A second tap while the first file arrives sends nothing, nor a tap on
-  /// another file; once it is in, the next tap opens.
-  func testASecondTapWhileOneArrivesSendsNothing() async {
+  /// A second tap on a file that arrives sends nothing. One on another file
+  /// takes its place: the first then shows nothing, and leaves the newer.
+  func testTheLastFileTappedOpens() async {
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
     host.fetchAnswers[path] = [.success(FetchedBytes(body: Data("tides".utf8), contentType: "application/pdf"))]
     let files = files()
@@ -190,17 +190,30 @@ final class ChatFilesTests: XCTestCase {
     // rather than waiting. The first stays held until it is let go.
     host.unhold(path: path)
     let again = await files.open(report)
-    let other = await files.open(ChatFileDto(id: "file-heron", name: "heron.png", image: true))
     XCTAssertNil(again)
-    XCTAssertNil(other)
     XCTAssertEqual(host.fetches.count, 1)
+
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
+    host.hold(Methods.TerminalRead.self)
+    defer { host.unhold(Methods.TerminalRead.self) }
+    let later = Task { await files.open(tides) }
+    let laterHeld = await host.untilHeld(Methods.TerminalRead.self)
+    XCTAssertTrue(laterHeld)
     host.release(path: path)
-    let opened = await first.value
-    XCTAssertEqual(opened, .file(Data("tides".utf8), contentType: "application/pdf"))
+    let replaced = await first.value
+    XCTAssertEqual(replaced, .ignored)
+    XCTAssertEqual(files.opening, ChatFileWay(tides))
+
+    // The first file again, with its first read long gone.
+    let last = await files.open(report)
+    XCTAssertEqual(last, .file(Data("tides".utf8), contentType: "application/pdf"))
+    host.release(Methods.TerminalRead.self)
+    let laterOpened = await later.value
+    XCTAssertEqual(laterOpened, .ignored)
     XCTAssertNil(files.opening)
   }
 
-  /// The bytes asked for while another chat opens, or another account signs
+  /// The bytes asked for while another chat or answer shows, or another account signs
   /// in, are not shown; nor once the page left (its task is cancelled).
   func testAReplyAfterTheChatOrAccountChangedIsIgnored() async {
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
@@ -209,9 +222,11 @@ final class ChatFilesTests: XCTestCase {
     defer { host.unhold(path: path) }
 
     /// Opens the report with its fetch held, does `meanwhile`, lets it go.
-    func open(meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void) async -> ChatFiles.Opened? {
+    func open(
+      shown: @escaping () -> Bool = { true }, meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void
+    ) async -> ChatFiles.Opened? {
       host.hold(path: path)
-      let opening = Task { await files.open(report) }
+      let opening = Task { await files.open(report, shown: shown) }
       let held = await host.untilHeld(path: path)
       XCTAssertTrue(held)
       meanwhile(opening)
@@ -225,6 +240,9 @@ final class ChatFilesTests: XCTestCase {
       host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
     }
     XCTAssertEqual(otherAccount, .ignored)
+    var answerShown = true
+    let otherAnswer = await open(shown: { answerShown }) { _ in answerShown = false }
+    XCTAssertEqual(otherAnswer, .ignored)
     let left = await open { $0.cancel() }
     XCTAssertEqual(left, .ignored)
   }
