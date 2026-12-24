@@ -873,6 +873,7 @@ void main() {
         bool app = false,
         bool? temporary,
         bool certified = false,
+        Conversation? open,
       }) async {
         final container = await signingIn(
           model: model,
@@ -889,6 +890,7 @@ void main() {
         final wait = accountStoreForTurn(
           container,
           model,
+          conversation: open,
           temporary: temporary,
         );
         opens(container);
@@ -911,6 +913,22 @@ void main() {
       check(await asked(chat, app: true, temporary: false, certified: true))
           .isTrue();
       check(await asked(device, temporary: true)).isFalse();
+      // An open chat goes by the store it is kept in: one its server has not
+      // made yet has a temporary chat's id.
+      final unsent = Conversation(
+        id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+        title: 'Tides',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      check(await asked(chat, open: unsent, certified: true)).isFalse();
+      check(
+        await asked(
+          chat,
+          open: withChatStorageProvenance(unsent, ChatStorageKind.openWebUi),
+          certified: true,
+        ),
+      ).isTrue();
     });
   });
 

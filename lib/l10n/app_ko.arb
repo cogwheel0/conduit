@@ -2969,6 +2969,8 @@
   "notificationWaitingTitle": "사용자 응답 대기",
   "notificationWaitingDescription": "채팅에 승인이나 답변이 필요하면 알립니다. Hermes는 Conduit가 닫혀 있어도 알릴 수 있고, 다른 백엔드는 Conduit가 실행 중일 때만 알립니다.",
   "notificationTargetUnavailable": "이 알림의 계정 또는 연결이 더 이상 이 기기에 없습니다.",
+  "notificationDeviceChatGone": "이 채팅은 더 이상 이 기기에 없습니다.",
+  "notificationTemporaryChatGone": "이 채팅은 임시 채팅이어서 더 이상 남아 있지 않습니다.",
   "notificationsEnabledDescription": "앱이 백그라운드에 있을 때와 앱 내에서 알림을 받습니다.",
   "notificationsEnabledTitle": "알림 사용",
   "notificationsPermissionDenied": "알림이 시스템 설정에서 꺼져 있습니다.",
@@ -4919,6 +4921,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "새 알림",
+  "appIntentStartVoiceCallTitle": "음성 통화 시작",
+  "appIntentSendTextTitle": "Conduit로 보내기",
+  "appIntentSendLinkTitle": "링크를 Conduit로 보내기",
+  "appIntentSendImageTitle": "이미지를 Conduit로 보내기",
+  "appIntentAskDescription": "선택적 프롬프트로 Conduit 채팅을 시작합니다.",
+  "appIntentStartVoiceCallDescription": "Conduit와 실시간 음성 통화를 시작합니다.",
+  "appIntentSendTextDescription": "제공된 텍스트로 Conduit 채팅을 시작합니다.",
+  "appIntentSendLinkDescription": "요약 또는 분석을 위해 URL을 Conduit로 보냅니다.",
+  "appIntentSendImageDescription": "분석을 위해 이미지를 Conduit로 보냅니다.",
+  "appIntentPromptField": "프롬프트",
+  "appIntentTextField": "텍스트",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "이미지",
+  "appIntentAskPrompt": "Conduit가 무엇에 답해야 하나요?",
+  "appIntentSendTextPrompt": "Conduit가 무엇을 처리해야 하나요?",
+  "appIntentSendLinkPrompt": "Conduit가 어떤 링크를 분석해야 하나요?",
+  "appIntentSendImagePrompt": "Conduit에 사용할 이미지를 선택하세요.",
+  "appIntentAppNotReady": "앱이 준비되지 않았습니다",
+  "appIntentOnlyImagesSupported": "이미지 파일만 지원됩니다.",
+  "appIntentImageTooLarge": "이미지가 너무 큽니다(최대 20MB).",
+  "appIntentOpeningChat": "채팅 여는 중",
+  "appIntentStartingVoiceCall": "음성 통화 시작 중",
+  "appIntentSentText": "Conduit로 보냄",
+  "appIntentSentLink": "링크를 Conduit로 보냄",
+  "appIntentSentImage": "이미지를 Conduit로 보냄",
+  "appIntentUnableOpenChat": "Conduit 채팅을 열 수 없습니다",
+  "appIntentUnableStartVoiceCall": "음성 통화를 시작할 수 없습니다",
+  "appIntentUnableSendText": "텍스트를 보낼 수 없습니다",
+  "appIntentUnableSendLink": "링크를 보낼 수 없습니다",
+  "appIntentUnableSendImage": "이미지를 보낼 수 없습니다",
+  "iosProfileAvatar": "아바타",
+  "iosChooseModel": "모델 선택",
+  "iosClear": "지우기",
+  "iosProfileCustomGender": "사용자 지정 성별",
+  "iosProfileDateOfBirth": "생년월일",
+  "iosDone": "완료",
+  "iosProfileEdit": "프로필 편집",
+  "iosProfileGenderPreferNotToSay": "밝히지 않음",
+  "iosKeepServerDetails": "서버 정보 유지",
+  "iosMessage": "메시지",
+  "iosDropdownNoOptions": "드롭다운 옵션이 없습니다",
+  "iosProfileNoEmail": "이메일 없음",
+  "iosOk": "OK",
+  "iosProfileSave": "프로필 저장",
+  "iosSelect": "선택",
+  "iosSelectDateTitle": "날짜 선택",
+  "iosStatusSearches": "검색",
+  "iosStatusSources": "출처",
+  "iosDropdownUnavailable": "네이티브 드롭다운을 표시할 수 없습니다",
+  "iosProfileUpload": "업로드",
+  "iosPushFallbackBody": "새 알림",
+  "iosWidgetDescription": "채팅, 카메라, 사진, 음성을 빠르게 이용하세요.",
+  "voiceShortcut": "음성",
+  "homeWidgetClipboard": "클립보드",
+  "iosRecordingAudio": "오디오 녹음 중",
+  "iosRecordingInterrupted": "녹음이 중단됨",
+  "iosRecordingSecondsSaved": "{seconds}초 저장됨",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "녹음 중지",
+  "iosRecordingInterruptedDetail": "녹음이 중단되었습니다. 저장된 오디오를 복구하려면 Conduit을 여세요.",
+  "carPlayUpdateIos": "CarPlay에서 Conduit을 사용하려면 iOS를 업데이트하세요",
+  "carPlayRequiresIos": "CarPlay에는 iOS 26.4가 필요합니다",
+  "carPlayStarting": "Conduit 시작 중",
+  "carPlayStartingShort": "시작 중",
+  "carPlayListening": "Conduit이 듣고 있습니다",
+  "carPlayListeningShort": "듣는 중",
+  "carPlayPaused": "대화 일시 정지됨",
+  "carPlayOpenOnPhone": "iPhone에서 Conduit을 여세요",
+  "carPlayUnavailable": "Conduit을 사용할 수 없음",
+  "carPlayStart": "시작",
+  "carPlayEnd": "종료",
+  "shareExtensionTimedOut": "모든 첨부 파일을 불러오기 전에 가져오기 시간이 초과되었습니다.",
+  "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "공유한 항목 중 처음 {count}개만 처리했습니다.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "공유 콘텐츠를 저장할 공간을 확보할 수 없습니다.",
+  "shareExtensionImageOverLimit": "공유한 이미지가 크기 제한을 초과합니다.",
+  "shareExtensionImageTooLarge": "공유한 이미지가 너무 커서 가져올 수 없습니다.",
+  "shareExtensionAttachmentFailedReason": "공유한 첨부 파일을 가져올 수 없음: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "공유한 파일을 가져올 수 없습니다.",
+  "shareExtensionTextTooLarge": "공유한 텍스트가 너무 길어서 가져올 수 없습니다.",
+  "shareExtensionTextUnreadable": "공유한 텍스트를 읽을 수 없습니다.",
+  "shareExtensionUrlTooLarge": "공유한 URL이 너무 길어서 가져올 수 없습니다.",
+  "shareExtensionTotalOverLimit": "공유한 첨부 파일이 전체 크기 제한을 초과합니다.",
+  "shareExtensionFileOverLimit": "파일이 크기 제한을 초과함: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "가져올 수 없음: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "새 응답",
   "pushReplyFailedTitle": "응답 실패",
   "pushReplyFailedBody": "응답을 완료하지 못했습니다.",
