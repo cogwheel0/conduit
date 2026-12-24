@@ -6,6 +6,8 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -95,16 +97,23 @@ void clearHermesSessionThread(
 /// read was made for, taken before it was stored: a switch meanwhile does
 /// not move the clear to another account. A read that waited on the server
 /// passes [among], asked for at the press ([notificationsDeliveredNow]).
+/// A LibreChat chat, which has no Mark as Read, clears in
+/// [libreChatAccountId] as it comes to show.
 /// [ref] is a `Ref` or a `ProviderContainer`.
 void clearReadChatThreads(
   dynamic ref,
   Iterable<String> chatIds,
   String? openWebUiAccountId, {
+  String? libreChatAccountId,
   Future<List<DeliveredNotification>>? among,
 }) {
   _clear(ref, {
     for (final id in chatIds)
-      ...notificationThreadsOfChat(id, openWebUiAccountId: openWebUiAccountId),
+      ...notificationThreadsOfChat(
+        id,
+        openWebUiAccountId: openWebUiAccountId,
+        libreChatAccountId: libreChatAccountId,
+      ),
   }, among: among);
 }
 
@@ -129,6 +138,7 @@ final notificationThreadClearerProvider = Provider<void>((ref) {
       ref,
       cameToShow(previous, next),
       ref.read(settledActiveAccountIdProvider),
+      libreChatAccountId: ref.read(activeLibreChatAccountProvider)?.id,
     );
   }, fireImmediately: true);
 

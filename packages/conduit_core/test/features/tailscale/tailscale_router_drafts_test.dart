@@ -353,6 +353,15 @@ void main() {
     given(saved: const [(url: 'https://chat.example:8443', routing: always)]);
     says(null, own, routing: never);
     says(unread, provider);
+    // Also for one saved there as Automatic.
+    given(
+      saved: const [
+        (url: 'https://chat.example:8443', routing: always),
+        (url: 'https://chat.example', routing: auto),
+      ],
+    );
+    says(null, own);
+    says(unread, provider);
 
     // Tailscale is on and not signed in: the tailnet needs it, others don't.
     given(config: on, status: needsLogin);

@@ -225,6 +225,7 @@ async fn given(dir: &Path, cx: &mut AsyncApp) -> bool {
         (ChatShareUnavailable::OnDevice, "share-on-device"),
         (ChatShareUnavailable::Temporary, "share-temporary"),
         (ChatShareUnavailable::Hermes, "share-hermes"),
+        (ChatShareUnavailable::Unsent, "share-unsent"),
     ] {
         let Some(sheet) = open("given", cx) else {
             return ok("Share Chat opens", false);
