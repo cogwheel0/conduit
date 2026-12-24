@@ -93,6 +93,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
           apiService.updateAuthToken(next);
         }
       });
+      keepOpenWebUiUserSettings(ref.container, apiService);
       ref.onDispose(apiService.dispose);
       return apiService;
     },
