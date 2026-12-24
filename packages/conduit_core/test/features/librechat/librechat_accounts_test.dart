@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_manager.dart';
-import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';

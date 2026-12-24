@@ -11,7 +11,7 @@ import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/database_opener.dart';
-import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endVoiceCallsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';

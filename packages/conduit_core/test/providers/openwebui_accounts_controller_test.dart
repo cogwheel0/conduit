@@ -5,7 +5,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
-import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;

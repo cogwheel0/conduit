@@ -43,7 +43,7 @@ class VoiceCallLauncher {
   Future<void> launch({required bool startNewConversation}) async {
     // Another account can come in charge during the waits below: the call is
     // the one's it was asked for under.
-    final accounts = chatAccountsNow(_ref);
+    final accounts = chatAccountsNow(_ref.read);
     _refuseOpenLibreChatChat(startNewConversation);
     final eligibility = await resolveVoiceCallEligibility(_ref);
     if (!eligibility.canStart) {

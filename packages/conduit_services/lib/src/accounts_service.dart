@@ -6,6 +6,10 @@ import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show AccountChange;
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -751,6 +755,8 @@ final class AccountsService {
         return true;
       }
     }
+    // Before the wait for the answers: a call listens on meanwhile.
+    _container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
   }

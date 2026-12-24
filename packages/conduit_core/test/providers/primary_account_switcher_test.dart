@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
-import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';

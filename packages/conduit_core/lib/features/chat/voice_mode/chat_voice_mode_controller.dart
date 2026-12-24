@@ -21,8 +21,6 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/providers/account_change_chats.dart'
-    show AccountChange;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -152,35 +150,6 @@ final chatVoiceModeControllerProvider =
     NotifierProvider<ChatVoiceModeController, ChatVoiceModeSnapshot>(
       ChatVoiceModeController.new,
     );
-
-/// Ends every voice call, whoever's chat it is in: signing out of everything
-/// deletes the chats of all of them.
-final endVoiceCallsProvider = Provider<void Function()>(
-  (ref) =>
-      () => _forEachCall(ref, (controller) => controller._accountGone()),
-);
-
-/// Ends the voice calls whose account a change the user confirmed is about to
-/// leave ([VoiceCallAccount.leave]): at once, as the change can wait seconds
-/// for a server first.
-final endAccountCallsProvider = Provider<void Function(AccountChange)>(
-  (ref) =>
-      (change) => _forEachCall(
-        ref,
-        (controller) => controller._account?.leave(change),
-      ),
-);
-
-void _forEachCall(Ref ref, void Function(ChatVoiceModeController) act) {
-  for (final container in [
-    ref.container,
-    for (final scope in ref.read(chatSessionRegistryProvider).scopes)
-      if (!scope.isDisposed) scope.container,
-  ]) {
-    if (!container.read(chatVoiceModeControllerProvider.exists)) continue;
-    act(container.read(chatVoiceModeControllerProvider.notifier));
-  }
-}
 
 /// What a chat session scope makes afresh for a call in its chat: the
 /// controller, and the admission and realtime voice it reads, which follow

@@ -18,7 +18,7 @@ import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
-import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show

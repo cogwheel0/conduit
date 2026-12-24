@@ -353,7 +353,7 @@ void _accountCases() {
     for (final kind in _CallKind.values) {
       final call = _AccountCall(kind);
       final result = await call.begin(
-        accounts: (openWebUi: 'token-bittern', libreChat: null),
+        accounts: {ChatOwner.openWebUi: 'token-bittern'},
       );
       check(result).equals(ChatVoiceModeStartResult.cancelled);
       check(call.input.beginCalls).equals(0);
@@ -422,6 +422,28 @@ void _accountCases() {
       ),
     );
     await call.checkGoesOn();
+  });
+
+  // Riverpod pauses what a provider listens to while nobody watches it.
+  test('a call whose page is not on screen follows its account too', () async {
+    final call = _AccountCall(
+      _CallKind.ordinary,
+      kind: PrimaryAccountKind.libreChat,
+    );
+    final page = call.container.listen(
+      chatVoiceModeControllerProvider,
+      (_, _) {},
+    );
+    await call.start(chat: _chatIn(ChatStorageKind.libreChat));
+    page.pause();
+    await pumpEventQueue();
+    call.container
+        .read(call.primary.notifier)
+        .set(const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'fen'));
+    await pumpEventQueue();
+    check(call.listens).isFalse();
+    page.resume();
+    await call.checkEnded();
   });
 
   test('a call goes on while the server is only out of reach', () async {
@@ -502,6 +524,46 @@ void _accountCases() {
       await (ends ? call.checkEnded() : call.checkGoesOn());
     }
   });
+
+  test('leaving an account cancels a call that is still starting, though its '
+      'server has not answered yet', () async {
+    for (final before in [true, false]) {
+      final call = _AccountCall(_CallKind.ordinary);
+      final gate = call.input.initializeGate = Completer<bool>();
+      call.container.listen(authStateManagerProvider, (_, _) {});
+      await call.container.read(authStateManagerProvider.future);
+      final accounts = chatAccountsNow(call.container.read);
+      void leave() => call.container.read(endAccountCallsProvider)(
+        AccountChange.openWebUiSession,
+      );
+      // Between the press and the start, or while it starts.
+      if (before) leave();
+      final starting = call.begin(accounts: accounts);
+      await pumpEventQueue();
+      if (!before) leave();
+      gate.complete(true);
+      check(await starting).equals(ChatVoiceModeStartResult.cancelled);
+      check(call.input.beginCalls).equals(0);
+    }
+  });
+
+  test(
+    'a new chat that turns out not to be a temporary one is the account\'s',
+    () async {
+      final call = _AccountCall(
+        _CallKind.ordinary,
+        directHistory: DirectHistoryPolicy.syncWithOpenWebUI,
+      );
+      void temporary(bool on) =>
+          call.container.read(temporaryChatEnabledProvider.notifier).set(on);
+      call.container.listen(temporaryChatEnabledProvider, (_, _) {});
+      temporary(true);
+      await call.start(model: _directModel(DirectModelSource.device));
+      temporary(false);
+      call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      await call.checkEnded();
+    },
+  );
 
   test('an account that goes while the call starts ends the start', () async {
     final call = _AccountCall(_CallKind.realtime);

@@ -24,6 +24,7 @@ import 'support/scripted_openai.dart';
 void main() {
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
+  late EventBus events;
   late AccountsService accounts;
   late AuthService auth;
   late CallsService calls;
@@ -47,7 +48,7 @@ void main() {
     addTearDown(owui.close);
     provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
-    final events = EventBus();
+    events = EventBus();
     final turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     accounts = AccountsService(runtime.container, events: events, turns: turns);
@@ -165,6 +166,33 @@ void main() {
     await accounts.switchTo(AccountRef(accountId: bob));
     await window.until(() => window.last?.phase == CallPhase.ended);
     expect(window.stopped, contains(heard));
+  });
+
+  test('a switch made during an answer ends the call before the answer has '
+      'stopped', () async {
+    final bob = await signIn('bob@example.com', 'pw-bob');
+    final ada = await signIn('ada@example.com', 'pw-ada');
+    await direct.setHistory(localOnly: false);
+    await listening(directModel);
+    window.say(window.listens.last.listen, 'hold:tide The tide is');
+    await window.until(() => window.last!.reply.contains('The tide is'));
+    final order = <String>[];
+    events.attach('order', (envelope) {
+      if (envelope.event == ConduitEvents.callsChanged &&
+          const [
+            CallPhase.ending,
+            CallPhase.ended,
+          ].contains(CallState.fromJson(envelope.payload).phase)) {
+        order.add('call');
+      }
+      if (envelope.event == ConduitEvents.turnFinished) order.add('answer');
+    });
+    await accounts.switchTo(
+      AccountRef(accountId: bob, force: true, askedOver: ada),
+    );
+    await window.until(() => window.last?.phase == CallPhase.ended);
+    expect(order.first, 'call');
+    events.detach('order');
   });
 
   test(
