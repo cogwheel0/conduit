@@ -94,7 +94,7 @@ pub fn install(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_components::announce::AnnouncementLog;
+    use conduit_components::announce::{AnnouncementLog, Priority};
     use conduit_protocol::{AccountsChanged, NotesChanged};
     use gpui_kit::TestAppContext;
 
@@ -174,6 +174,15 @@ mod tests {
         }
         let untitled = crate::l10n::L10n::new("en").untitled();
         let mut lines = ["Tide tables", "Tide tables", &untitled, "Bread starter"].map(sentence);
+        // The first interrupts VoiceOver, the others wait their turn.
+        let urgent = cx.update(|cx| {
+            let log = cx.global::<AnnouncementLog>();
+            log.0
+                .iter()
+                .map(|a| a.priority == Priority::High)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(urgent, [true, false, false, false]);
         let heard = cx.update(|cx| AnnouncementLog::texts(cx));
         assert_eq!(
             heard.iter().map(|t| t.to_string()).collect::<Vec<_>>(),

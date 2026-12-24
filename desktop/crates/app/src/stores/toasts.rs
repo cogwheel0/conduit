@@ -159,7 +159,8 @@ impl ToastStore {
     }
 
     /// Adds `line` on top of the one notice about `about`, which stays until
-    /// it is dismissed ([`Toast::stays`]). VoiceOver hears the line alone.
+    /// it is dismissed ([`Toast::stays`]). VoiceOver hears the line alone,
+    /// and each after the first in its turn. The notice keeps its id.
     pub fn add_line(
         &mut self,
         level: NoticeLevel,
@@ -167,13 +168,15 @@ impl ToastStore {
         line: &str,
         cx: &mut Context<Self>,
     ) {
-        let at = (self.toasts.iter()).position(|t| t.about.as_deref() == Some(about));
-        let message = match at.map(|at| self.toasts.remove(at).message) {
-            Some(said) => format!("{line}\n{said}"),
-            None => line.to_string(),
-        };
+        let held = (self.toasts.iter_mut()).find(|t| t.about.as_deref() == Some(about));
+        if let Some(toast) = held {
+            toast.message = format!("{line}\n{}", toast.message);
+            announce(line.to_string(), Priority::Medium, cx);
+            cx.notify();
+            return;
+        }
         announce(line.to_string(), priority(level), cx);
-        self.put(level, message, None, Some(about.into()), true, cx);
+        self.put(level, line.into(), None, Some(about.into()), true, cx);
     }
 
     /// Shows a notice for its time, and says it.

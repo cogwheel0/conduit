@@ -66,8 +66,8 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// Takes in the store's toasts: gone ones stay in their place, leaving,
-    /// and new ones join at the end. A new one about the same thing as one
+    /// Takes in the store's toasts, each as it is now: gone ones stay in their
+    /// place, leaving, and new ones join at the end. A new one about the same thing as one
     /// that is leaving replaced it: it takes its slot, with no fade between,
     /// unless that one only made room ([`ToastStore::pushed_out`]).
     fn sync(&mut self, live: &[Toast], pushed_out: &[u64]) {
@@ -75,7 +75,8 @@ impl Drawn {
             drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
         }
         for toast in live {
-            if self.toasts.iter().any(|d| d.toast.id == toast.id) {
+            if let Some(drawn) = self.toasts.iter_mut().find(|d| d.toast.id == toast.id) {
+                drawn.toast = toast.clone();
                 continue;
             }
             let replaced = self.toasts.iter_mut().find(|d| {
@@ -374,6 +375,25 @@ mod tests {
         // Two about one thing at once (two notifications of one chat) are two.
         drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], &[]);
         assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));
+    }
+
+    /// A line more is the same toast: drawn in its place under its id, so
+    /// what is scrolled in it stays scrolled.
+    #[gpui_kit::test]
+    fn a_line_more_keeps_the_toast(cx: &mut gpui_kit::TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let mut drawn = Drawn::default();
+        store.update(cx, |t, cx| {
+            t.add_line(NoticeLevel::Warning, "garden", "First", cx);
+            t.show(NoticeLevel::Info, "Copied", cx);
+            drawn.sync(&t.toasts, &t.pushed_out);
+            t.add_line(NoticeLevel::Warning, "garden", "Second", cx);
+            drawn.sync(&t.toasts, &t.pushed_out);
+        });
+        let now: Vec<_> = (drawn.toasts.iter())
+            .map(|d| (d.toast.id, d.toast.message.as_str(), d.leaving))
+            .collect();
+        assert_eq!(now, [(1, "Second\nFirst", false), (2, "Copied", false)]);
     }
 
     /// One that only made room is not replaced: the new one joins at the
