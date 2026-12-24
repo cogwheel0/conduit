@@ -652,6 +652,9 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
         rememberCredentials: true,
         authType: 'sso', // Mark as SSO-obtained token for traceability
         expectedServerConfig: _account,
+        // A window stopped meanwhile signs nobody in. One left does not count:
+        // the router takes the page away as the sign-in is shown.
+        canCommit: () => !window.replaced,
       );
 
       if (!mounted) return;

@@ -9,6 +9,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
@@ -317,17 +318,13 @@ final class TailscaleWebViewGate {
 /// Whether the web view rule for [router] names [host]: what it refuses
 /// while the node is not ready, or sends through the node once it is, less
 /// what it leaves out. For iOS a domain names its host and the hosts under
-/// it; for Android the host alone, and only a wildcard those under it.
+/// it; for Android as Chromium reads the rule.
 bool _ruleCovers(TailscaleRouter router, String host) {
   // Held back, a page with no rule in force could go on to any host.
   if (router.webViewsHeldBack) return true;
   final rule = webViewRuleDomains(router);
   if (defaultTargetPlatform == TargetPlatform.android) {
-    return rule.androidProxied!.any(
-      (domain) => domain.startsWith('*.')
-          ? host.endsWith(domain.substring(1))
-          : host == domain || '[$host]' == domain,
-    );
+    return chromiumRulesName(rule.androidProxied!, host);
   }
   bool names(String domain) {
     final name = domain.startsWith('*.') ? domain.substring(1) : domain;

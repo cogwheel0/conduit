@@ -900,6 +900,54 @@ void main() {
       });
     }
 
+    // Until the switch is read, or while the node is not ready, Android's rule
+    // also names the tailnet's address ranges, and wildcards with a Direct
+    // only server cut out of them.
+    test('covers on Android what a rule with ranges and cut wildcards would, '
+        'switch read or not', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final read in [true, false]) {
+        for (final (url, stops) in [
+          ('https://pi.tail1234.ts.net/', true),
+          ('https://app.nas.tail1234.ts.net/', true),
+          ('https://nas.tail1234.ts.net/', false),
+          ('https://100.101.102.103/', true),
+          ('https://100.64.0.9/', false),
+          ('https://[fd7a:115c:a1e0::5]/', true),
+          ('https://101.1.1.1/', false),
+          ('https://example.org/', false),
+        ]) {
+          fakeAsync((time) {
+            final router = read ? loading() : TailscaleRouter();
+            router.setServerOverrides(const [
+              (
+                url: 'https://nas.tail1234.ts.net',
+                routing: ServerTailscaleRouting.never,
+              ),
+              (
+                url: 'https://100.64.0.9',
+                routing: ServerTailscaleRouting.never,
+              ),
+            ]);
+            final gate = TailscaleWebViewGate(
+              'https://own.example.com',
+              ServerTailscaleRouting.auto,
+              router: router,
+              sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+            );
+            expect(
+              stopping(time, gate, url).$1(),
+              stops,
+              reason: '$url, switch read $read',
+            );
+            gate.dispose();
+            time.flushMicrotasks();
+          });
+        }
+      }
+    });
+
     test('its own server set to Always is stopped too once no rule is in '
         'force, and every host while the servers are held back', () {
       fakeAsync((time) {

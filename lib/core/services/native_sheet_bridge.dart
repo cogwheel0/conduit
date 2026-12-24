@@ -806,7 +806,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   final Map<
     String,
     ({
-      FutureOr<bool> Function(String url) allowsNavigation,
+      FutureOr<bool?> Function(String url) allowsNavigation,
       bool Function(String url) checksPage,
     })
   >
@@ -814,8 +814,8 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   int _webSignInCount = 0;
 
   /// Opens [url] over the Settings it began over, once [mayLoad] (a gate's
-  /// `ready`) allows: [allowsNavigation] judges each main-frame page; on one
-  /// [checksPage] names, [checkScript] runs with [checkUrl]. True: signed in.
+  /// `ready`) allows: [allowsNavigation] judges each main-frame page (null
+  /// ends it); on one [checksPage] names, [checkScript] runs. True: signed in.
   Future<bool> presentWebSignIn({
     required Future<bool> Function() mayLoad,
     required String title,
@@ -823,7 +823,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     required String checkScript,
     required String checkUrl,
     required String loadFailedMessage,
-    required FutureOr<bool> Function(String url) allowsNavigation,
+    required FutureOr<bool?> Function(String url) allowsNavigation,
     required bool Function(String url) checksPage,
     String cancelLabel = 'Cancel',
     String reloadLabel = 'Reload',
@@ -859,19 +859,19 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }
 
   @override
-  Future<bool> webSignInAllowsNavigation(String sessionId, String url) async {
+  Future<bool?> webSignInAllowsNavigation(String sessionId, String url) async {
     // A sign-in no longer waited for loads nothing more.
     final session = _webSignIns[sessionId];
     if (session == null) return false;
     try {
-      return await session.allowsNavigation(url);
+      final allowed = await session.allowsNavigation(url);
+      // Closed, or ended by another answer, while this one was waited for.
+      if (!_webSignIns.containsKey(sessionId)) return false;
+      if (allowed == null) _webSignIns.remove(sessionId);
+      return allowed;
     } catch (error, stackTrace) {
       // Refused: a navigation that cannot be judged is not loaded.
-      _logNativeSheetBridgeError(
-        'webSignInAllowsNavigation',
-        error,
-        stackTrace,
-      );
+      _logNativeSheetBridgeError('webSignInNavigation', error, stackTrace);
       return false;
     }
   }

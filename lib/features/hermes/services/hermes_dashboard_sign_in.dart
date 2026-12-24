@@ -118,7 +118,8 @@ class HermesDashboardSignIn {
       loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
-        if (target == null || await stops(target)) return false;
+        if (target == null) return false;
+        if (await stops(target)) return null;
         final transition = hermesDashboardNavigationTransition(
           target: target,
           dashboardRoot: root,

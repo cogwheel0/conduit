@@ -10,6 +10,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../auth/utils/sign_in_windows.dart';
+import '../../auth/utils/web_view_load_failure.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -223,6 +224,12 @@ final class _HermesWindowState extends State<_HermesWindow>
                     scope: 'hermes/desktop/auth',
                     data: {'errorType': error.type.toString()},
                   );
+                  // This page cancels a load itself, to send it again with its
+                  // access headers or without them.
+                  if (webViewLoadInterrupted(request, error)) {
+                    return setState(() => _loading = false);
+                  }
+                  if (!webViewLoadFailed(request, error)) return;
                   stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
                 },
                 shouldOverrideUrlLoading: (controller, action) async {

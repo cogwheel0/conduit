@@ -245,6 +245,68 @@ void main() {
       expect(find.byType(InAppWebView), findsOneWidget);
     });
 
+    testWidgets('the SSO window\'s token, still being checked, signs nobody in '
+        'any more', (tester) async {
+      final held = hold();
+      final actions = _Finishing(held.future);
+      await tester.pumpWidget(
+        rig.app(const SsoAuthPage(serverConfig: server), actions: actions),
+      );
+      await wait(tester);
+      final page = _Controller((_) => 'header.${'a' * 60}.signature')
+        ..url = WebUri('$url/auth');
+      final window = show(tester, page);
+      view(tester).onLoadStop!(window, page.url);
+      await wait(tester);
+      check(actions.canCommit!()).isTrue();
+
+      await stop(tester, window);
+      check(actions.canCommit!()).isFalse();
+      await wait(tester, 1);
+      await tester.tap(find.text('Retry'));
+      await wait(tester);
+      check(actions.canCommit!()).isFalse();
+      held.complete();
+      await wait(tester);
+      expect(find.byType(InAppWebView), findsOneWidget);
+    });
+
+    // Another load took over, or the window cancelled one to send it again
+    // with its headers: the sign-in goes on.
+    for (final (name, page) in [
+      (
+        'proxy',
+        const ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
+      ),
+      (
+        'Hermes',
+        const HermesDashboardAuthPage(config: HermesConfig(baseUrl: url)),
+      ),
+    ]) {
+      testWidgets('the $name window goes on after a load that gave way, and '
+          'stops at one that failed', (tester) async {
+        await tester.pumpWidget(rig.app(page));
+        await wait(tester);
+        final window = show(tester, _Controller());
+        void fail(WebResourceErrorType type, String description) =>
+            view(tester).onReceivedError!(
+              window,
+              WebResourceRequest(url: WebUri(url), isForMainFrame: true),
+              WebResourceError(type: type, description: description),
+            );
+        fail(WebResourceErrorType.CANCELLED, 'cancelled');
+        fail(
+          WebResourceErrorType.UNKNOWN,
+          'domain=WebKitErrorDomain, code=102, interrupted',
+        );
+        await wait(tester, 1);
+        expect(find.byType(InAppWebView), findsOneWidget);
+        fail(WebResourceErrorType.HOST_LOOKUP, 'no such host');
+        await wait(tester, 1);
+        expect(find.byType(InAppWebView), findsNothing);
+      });
+    }
+
     testWidgets('the LibreChat window\'s cookie read neither closes the page '
         'nor clears the next one\'s cookies', (tester) async {
       final held = hold();
@@ -401,6 +463,22 @@ final class _Finishing extends Fake implements AuthActions {
   _Finishing(this._answer);
 
   final Future<void> _answer;
+
+  /// Whether the last token sign-in may still sign in.
+  bool Function()? canCommit;
+
+  @override
+  Future<bool> loginWithApiKey(
+    String apiKey, {
+    bool rememberCredentials = false,
+    String authType = 'token',
+    ServerConfig? expectedServerConfig,
+    bool Function()? canCommit,
+  }) async {
+    this.canCommit = canCommit;
+    await _answer;
+    return false;
+  }
 
   @override
   Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) async {
