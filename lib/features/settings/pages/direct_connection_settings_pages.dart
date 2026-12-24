@@ -861,24 +861,6 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     await _applyAdvanced(l10n, key, editor);
   }
 
-  Future<bool> _confirmCredentialTransfer(AppLocalizations l10n) async =>
-      await _surface.ask(
-        title: l10n.directConnectionCredentialTransferTitle,
-        message: l10n.directConnectionCredentialTransferMessage,
-        actions: [
-          NativeSheetAlertAction(
-            'cancel',
-            l10n.cancel,
-            style: NativeSheetAlertStyle.cancel,
-          ),
-          NativeSheetAlertAction(
-            'send',
-            l10n.directConnectionCredentialTransferConfirm,
-          ),
-        ],
-      ) ==
-      'send';
-
   Future<void> _test(
     AppLocalizations l10n,
     String key,
@@ -889,7 +871,6 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     try {
       await editor.workflow.testConnection(
         messages: directEditorMessages(l10n),
-        confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
       );
     } finally {
       editor.running = DirectEditorOperation.idle;
@@ -926,7 +907,6 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
       } else {
         result = await editor.workflow.save(
           messages: messages,
-          confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
         );
       }
     } finally {

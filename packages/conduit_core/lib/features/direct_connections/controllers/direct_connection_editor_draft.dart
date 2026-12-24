@@ -254,14 +254,6 @@ DirectConnectionProfile secureDirectDraftForEditedOrigin({
   );
 }
 
-bool requiresDirectOriginCredentialConfirmation({
-  required DirectConnectionProfile? previous,
-  required DirectConnectionProfile draft,
-}) {
-  if (previous == null || previous.origin == draft.origin) return false;
-  return previous.hasOriginBoundSecrets && draft.hasOriginBoundSecrets;
-}
-
 bool directOriginSecretsReviewed({
   required DirectConnectionProfile? saved,
   required bool originChanged,

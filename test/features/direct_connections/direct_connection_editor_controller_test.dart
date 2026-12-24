@@ -233,14 +233,12 @@ void main() {
 
       final testFuture = editor.workflow.testConnection(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       check(editor.workflow.state.operation)
           .equals(DirectEditorOperation.testing);
 
       final concurrentSave = await editor.workflow.save(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       check(concurrentSave.outcome).equals(DirectEditorActionOutcome.cancelled);
 
@@ -265,7 +263,6 @@ void main() {
 
     final result = await editor.workflow.save(
       messages: _messages,
-      confirmCredentialTransfer: (_) async => true,
     );
 
     check(result.outcome).equals(DirectEditorActionOutcome.succeeded);
@@ -348,7 +345,6 @@ void main() {
 
       final result = editor.workflow.save(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       await Future<void>.delayed(Duration.zero);
       editor.dispose();

@@ -1269,47 +1269,20 @@ void main() {
       );
     });
 
-    testWidgets('Test stops when the account changes while it asks', (
-      tester,
-    ) async {
-      final accountA = _snapshot(
-        ['https://old.example/v1'],
-        accountId: 'account-a',
-        keys: ['old-secret'],
-      );
-      final remote = DirectTestMutableOpenWebUiConnections(accountA);
-      final local = DirectTestStaticDirectProfiles(const []);
-      final rig = await _pump(
-        tester,
-        overrides: serverOverrides(
-          remote,
-          extra: [directConnectionProfilesProvider.overrideWith(() => local)],
-        ),
-      );
-      final id = accountA.records.single.profile.id;
-      final key = _key(_server, id);
-      await rig.open(_editor(_server, id));
-      await rig.until(() => rig.rows(_editor(_server, id)).length > 1);
-      await rig.change(
-        directConnectionRowId('url', key),
-        'https://new.example/v1',
-      );
-      await rig.change(directConnectionRowId('api-key', key), 'new-secret');
-      rig.surface.onAsk = (_) async {
-        remote.setSnapshot(_snapshot([], accountId: 'account-b'));
-        return 'send';
-      };
-
-      await rig.change(directConnectionRowId('test', key));
-
-      expect(rig.surface.asked, ['Use credentials with new server?']);
-      expect(local.probeCalls, 0);
-    });
-
     testWidgets('Save stops when sign-in changes while it asks', (
       tester,
     ) async {
-      final snapshot = _snapshot(['https://old.example/v1'], keys: ['old']);
+      // Its saved header is what Save asks about at another server.
+      final snapshot = _snapshot(
+        ['https://old.example/v1'],
+        keys: ['old'],
+        configs: [
+          {
+            'auth_type': 'bearer',
+            'headers': {'X-Tenant': 'ada'},
+          },
+        ],
+      );
       final remote = DirectTestMutableOpenWebUiConnections(snapshot);
       final epoch = NotifierProvider<DirectTestMutableAuthEpoch, Object>(
         DirectTestMutableAuthEpoch.new,
@@ -1329,11 +1302,12 @@ void main() {
       await rig.change(directConnectionRowId('api-key', key), 'new-secret');
       rig.surface.onAsk = (_) async {
         rig.container.read(epoch.notifier).rotate();
-        return 'send';
+        return 'save';
       };
 
       await rig.change(directConnectionRowId('save', key));
 
+      expect(rig.surface.asked, ['Edit Connection']);
       expect(remote.updateCalls, 0);
       expect(
         rig.titles(_editor(_server, id)),

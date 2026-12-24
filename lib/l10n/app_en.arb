@@ -6257,18 +6257,6 @@
   "@directConnectionHeaderNameRequired": {
     "description": "Validation error shown when a pending direct provider header has a value but no name."
   },
-  "directConnectionCredentialTransferTitle": "Use credentials with new server?",
-  "@directConnectionCredentialTransferTitle": {
-    "description": "Title of the confirmation dialog shown before sending saved direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferMessage": "This sends the API key and complete custom-header map to the new server. Only continue if you trust it.",
-  "@directConnectionCredentialTransferMessage": {
-    "description": "Security warning shown before sending direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferConfirm": "Use Credentials",
-  "@directConnectionCredentialTransferConfirm": {
-    "description": "Action that confirms sending direct provider credentials to a new origin."
-  },
   "directConnectionSaveFailed": "Could not save this connection.",
   "@directConnectionSaveFailed": {
     "description": "Error shown when a direct connection profile cannot be saved."

@@ -11,6 +11,7 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -21,8 +22,6 @@ import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-
-import '../direct_connections/direct_connections_ui_test_support.dart';
 
 final _l10n = AppLocalizationsEn();
 const _agent = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -55,6 +54,7 @@ Future<void> _moves(
   required String advanced,
   required String Function(String field, [String? extra]) row,
   bool signsIn = false,
+  _Profiles? saves,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -152,6 +152,50 @@ Future<void> _moves(
   await change('url', 'https://old.example');
   expect(shown(advanced), isNot(contains('X-Tenant.')));
   expect(shown(advanced), contains(row('header-remove', 'X-Tenant')));
+
+  if (saves != null) {
+    // One question before all that is saved, and it says what is.
+    await change('url', 'https://new.example');
+    _Surface.asked.clear();
+    await change('test');
+    expect(saves.probed?.customHeaders, {'X-Gate': 'old-gate'});
+    expect(_Surface.asked, isEmpty, reason: 'nothing saved goes along');
+    _Surface.answer = 'save';
+    await change('save');
+    expect(_Surface.asked, [_l10n.savedHeadersNotSent('X-Tenant')]);
+    expect(saves.kept?.baseUrl, 'https://new.example');
+    expect(saves.kept?.apiKey, 'new-key');
+    expect(saves.kept?.customHeaders, {'X-Gate': 'old-gate'});
+  }
+}
+
+/// Keeps what is tested, and what a save leaves stored.
+final class _Profiles extends DirectConnectionProfilesController {
+  _Profiles(this.profiles);
+
+  final List<DirectConnectionProfile> profiles;
+  DirectConnectionProfile? probed;
+  DirectConnectionProfile? kept;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() async => profiles;
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async {
+    probed = profile;
+    return const DirectConnectionProbe(reachable: true);
+  }
+
+  @override
+  Future<void> upsert(
+    DirectConnectionProfile profile, {
+    DirectConnectionProfile? expectedPrevious,
+    bool secretsConfirmedForNewOrigin = false,
+  }) async => kept = DirectConnectionProfile.secureUpdate(
+    previous: profiles.single,
+    next: profile,
+    secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
+  );
 }
 
 void main() {
@@ -210,21 +254,20 @@ void main() {
       'get', (tester) async {
     const source = DirectConnectionEditorSource.local;
     final key = directConnectionEditorKey(source, 'provider');
+    final profiles = _Profiles([
+      DirectConnectionProfile(
+        id: 'provider',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://old.example',
+        apiKey: 'old-key',
+        customHeaders: const {'X-Gate': 'old-gate', 'X-Tenant': 'ada'},
+      ),
+    ]);
     await _moves(
       tester,
       overrides: [
-        directConnectionProfilesProvider.overrideWith(
-          () => DirectTestStaticDirectProfiles([
-            DirectConnectionProfile(
-              id: 'provider',
-              name: 'Provider',
-              adapterKey: kOpenAiCompatibleAdapterKey,
-              baseUrl: 'https://old.example',
-              apiKey: 'old-key',
-              customHeaders: const {'X-Gate': 'old-gate', 'X-Tenant': 'ada'},
-            ),
-          ]),
-        ),
+        directConnectionProfilesProvider.overrideWith(() => profiles),
       ],
       module: (container) => container
           .read(settingsPageModulesProvider)
@@ -233,6 +276,7 @@ void main() {
       editor: directConnectionPageId(source, 'provider'),
       advanced: '$directConnectionAdvancedPagePrefix$key',
       row: (field, [extra]) => directConnectionRowId(field, key, extra),
+      saves: profiles,
     );
   });
 }
