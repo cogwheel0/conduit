@@ -497,27 +497,28 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     }
   }
 
-  /// Retry: a session again where the host refused one, else the list.
+  /// Retry: a session again where the host refused one, else the list. Here
+  /// and below, a read on its way is waited for, not followed by another.
   public func retry() {
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
       client?.reconnect()
     default:
-      relist()
+      retryArchived()
       // The sessions' failure spoke for these too.
-      if rosterFailed { readRoster() }
-      if roomsFailed { readRooms() }
+      if rosterFailed { retryBots() }
+      if roomsFailed { retryRooms() }
     }
   }
 
   /// The archived sessions' Retry: Hermes reads both lists again.
-  public func retryArchived() { relist() }
+  public func retryArchived() { if listing == nil { relist() } }
 
   /// The bots' Retry.
-  public func retryBots() { readRoster() }
+  public func retryBots() { if rostering == nil { readRoster() } }
 
   /// The rooms' Retry.
-  public func retryRooms() { readRooms() }
+  public func retryRooms() { if rooming == nil { readRooms() } }
 
   // MARK: Listing
 
@@ -1034,6 +1035,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       results = HermesSessionSearchResults()
       if searchState != .idle { searchState = .idle }
       republish()
+      // The lists are on screen again.
+      readFailedAgain()
       return
     }
     if searchState == .idle {

@@ -431,6 +431,39 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(ids(model), failed)
   }
 
+  /// Retry reads only what failed, and once, however often it is tapped;
+  /// leaving a search reads it too.
+  func testRetryReadsWhatFailedOnce() async {
+    host.answer(Methods.HermesBotsList.self, roster("wren", connection: "first"))
+    host.fail(Methods.HermesRoomsList.self, .connectionFailed)
+    let model = await opened("a")
+    XCTAssertTrue(ids(model).contains("roomsFailed"))
+    let asked = {
+      [
+        self.host.count(Methods.HermesSessions.self), self.host.count(Methods.HermesBotsList.self),
+        self.host.count(Methods.HermesRoomsList.self),
+      ]
+    }
+    let before = asked()
+    host.hold(Methods.HermesRoomsList.self)
+    model.retryRooms()
+    model.retryRooms()
+    let held = await host.untilHeld(Methods.HermesRoomsList.self)
+    XCTAssertTrue(held)
+    model.retryRooms()
+    host.unhold(Methods.HermesRoomsList.self)
+    host.release(Methods.HermesRoomsList.self)
+    await model.settled()
+    XCTAssertEqual(asked(), [before[0], before[1], before[2] + 1])
+
+    model.search("harbour")
+    host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
+    model.search("")
+    await model.settled()
+    XCTAssertEqual(asked(), [before[0], before[1], before[2] + 2])
+    XCTAssertFalse(ids(model).contains("roomsFailed"))
+  }
+
   /// Schedules ask on their own timer; once they can be read, the
   /// conversations are read again too.
   func testConversationsAreReadAgainOnceTheSchedulesCanBe() async {
