@@ -184,6 +184,35 @@ void main() {
     });
   });
 
+  test('asked for now, it does not wait for the pause, and knows no more of '
+      'another client than that it was not asked', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      ProxySignInNeeded proxy() =>
+          process.container.read(proxySignInNeededProvider.notifier);
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path == '/api/models');
+      check(await proxy().asksNow()).isFalse();
+
+      server.held = Completer<void>();
+      server.proxied = null;
+      final asked = proxy().asksNow();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await use(process, account.copyWith(url: 'https://moved.example'));
+      server.proxy = null;
+      server.held!.complete();
+      check(await asked).isTrue();
+      check(needed(process)).isNull();
+
+      server
+        ..held = null
+        ..proxy = proxyAnswers['a 401 with an empty object'];
+      check(await proxy().asksNow()).isTrue();
+      check(needed(process)).equals('a');
+    });
+  });
+
   test('an address the proxy lets through does not end it: asked again only '
       'after a while', () {
     onFakeTime(() async {

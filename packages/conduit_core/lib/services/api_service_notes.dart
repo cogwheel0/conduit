@@ -195,7 +195,7 @@ mixin _NotesApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'getNoteRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
@@ -223,7 +223,7 @@ mixin _NotesApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'createNoteRaw');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -250,7 +250,7 @@ mixin _NotesApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'updateNoteRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
@@ -280,7 +280,7 @@ mixin _NotesApi on _ApiServiceBase {
       );
       return response.data == true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
@@ -311,7 +311,7 @@ mixin _NotesApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'togglePinNoteRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(

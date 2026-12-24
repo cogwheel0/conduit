@@ -81,7 +81,7 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
-    bool Function(Object error)? neverArrived,
+    Future<bool> Function()? proxyAsks,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -93,7 +93,7 @@ class OutboxDrainer {
        _completion = completion,
        _adapters = adapters,
        _isTerminal = terminalClassifier ?? _defaultTerminal,
-       _neverArrived = neverArrived ?? ((_) => false);
+       _proxyAsks = proxyAsks;
 
   /// §7.2 pool of 2, matching legacy parallelism.
   static const int kPoolSize = 2;
@@ -129,9 +129,10 @@ class OutboxDrainer {
   final RequestCompletionRunner _completion;
   final TerminalErrorClassifier _isTerminal;
 
-  /// Whether an attempt failed before its server: paced as offline, whatever
-  /// the connection.
-  final bool Function(Object error) _neverArrived;
+  /// Whether a sign-in proxy in front of the server asks for its sign-in now.
+  /// It answers in the server's place, which refuses nothing: asked before an
+  /// op is parked, or a try of a completion counted.
+  final Future<bool> Function()? _proxyAsks;
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -426,6 +427,11 @@ class OutboxDrainer {
   /// again on a later drain after a backoff, at most [kParkedRecheckLimit]
   /// times.
   Future<void> _rearmRecoverableParked() async {
+    if (!_isOnline()) {
+      // Nothing is asked either: on the next drain.
+      _parkedRecheckAt ??= _clock.nowEpochSeconds();
+      return;
+    }
     _parkedWhileRearming = false;
     var undecided = false;
     for (final adapter in _adapters) {
@@ -704,7 +710,7 @@ class OutboxDrainer {
       );
       return;
     }
-    if (error is OfflineOutboxDeferral || _neverArrived(error)) {
+    if (error is OfflineOutboxDeferral) {
       await _db.outboxDao.markOfflineDeferred(
         op.seq,
         nextAttemptAt: _retryAt(
@@ -748,6 +754,22 @@ class OutboxDrainer {
       return;
     }
 
+    final terminalStatus = _isTerminal(error);
+    // A completion's terminal error has settled its answer: never sent again.
+    final mayBeProxys = kind == OutboxKind.requestCompletion
+        ? terminalStatus == null
+        : terminalStatus == 401 || terminalStatus == 403;
+    if (mayBeProxys && await (_proxyAsks?.call() ?? Future.value(false))) {
+      await _db.outboxDao.markOfflineDeferred(
+        op.seq,
+        nextAttemptAt: _retryAt(
+          op,
+          _clock.nowEpochSeconds() + _offlineRetrySeconds,
+        ),
+      );
+      return;
+    }
+
     final newAttempts = op.attempts + 1;
 
     DebugLogger.error(
@@ -765,7 +787,6 @@ class OutboxDrainer {
       return;
     }
 
-    final terminalStatus = _isTerminal(error);
     if (terminalStatus != null) {
       await _handleTerminal(op, kind, terminalStatus, message);
       if (error is SyncTerminalException && error.mayRecover) {

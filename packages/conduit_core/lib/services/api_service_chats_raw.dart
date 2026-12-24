@@ -284,7 +284,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'createChatRaw');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404 && folderId != null) {
         throw ChatFolderGoneException(folderId);
       }
@@ -317,7 +317,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'updateChatRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -346,7 +346,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _chatTaskIds(response.data, chatId);
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -373,7 +373,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -396,7 +396,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -421,7 +421,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return response.data == true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -452,7 +452,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'togglePinRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -483,7 +483,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'toggleArchiveRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -511,7 +511,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return _requireResponseMap(response.data, 'moveChatToFolderRaw $id');
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
@@ -545,7 +545,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
       );
       return true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(

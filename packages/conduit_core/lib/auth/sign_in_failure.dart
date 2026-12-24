@@ -379,11 +379,6 @@ bool _redirectsElsewhere(Response<dynamic> redirect) {
       !sameUrlPath(asked, asked.resolveUri(location));
 }
 
-/// The status Open WebUI answered with; null too when a sign-in proxy
-/// answered in its place, which settles nothing a request asked for.
-int? serverStatusOf(DioException error) =>
-    turnedAwayByProxy(error) ? null : error.response?.statusCode;
-
 /// Whether [error] is the server refusing a session or a sign-in (401 or
 /// 403), not a connection that failed, nor a proxy turning the app away
 /// ([isOpenWebUiError]).

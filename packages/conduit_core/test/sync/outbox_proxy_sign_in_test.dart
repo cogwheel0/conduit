@@ -1,198 +1,568 @@
 /// A sign-in proxy in front of the server that turns the app away has refused
 /// no change: the outbox keeps it, without counting a failed try, asks nothing
-/// more while the proxy is known to ask, and sends it once let through (#2312).
+/// more while the proxy asks, and sends it once let through (#2312). Any other
+/// refusal is the server's last word, as without a proxy.
 library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/primary_sync.dart';
+import 'package:conduit_core/sync/primary_sync_provider.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
-import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../support/behind_proxy.dart';
 import '../support/on_fake_time.dart';
 
-/// Which account the proxy asks, as the core would find out.
-final class _Asked extends Notifier<String?> {
+const _chatId = 'chat-heron';
+const _completions = '/api/chat/completions';
+const _whoIsSignedIn = '/api/v1/auths/';
+
+Map<String, Object?> _stored(String id, {bool question = false}) => {
+  'id': id,
+  'parentId': question ? null : 'q1',
+  'childrenIds': question ? ['a1', 'a2'] : <String>[],
+  'role': question ? 'user' : 'assistant',
+  'content': question ? 'Do herons fly?' : '',
+  'timestamp': 1,
+};
+
+final _chat = {
+  'id': _chatId,
+  'user_id': FakeOpenWebUiServer.userId,
+  'title': 'Herons',
+  'updated_at': 1,
+  'created_at': 1,
+  'chat': {
+    'title': 'Herons',
+    'history': {
+      'currentId': 'a1',
+      'messages': {
+        'q1': _stored('q1', question: true),
+        'a1': _stored('a1'),
+        'a2': _stored('a2'),
+      },
+    },
+  },
+};
+
+/// Open WebUI, and what stands in front of it.
+final class _Server implements HttpClientAdapter {
+  /// The proxy asks for its sign-in from a request to this path on: the first,
+  /// or the one after [before].
+  String? asksFrom;
+  int before = 0;
+  int asksWith = 401;
+  bool proxyAsks = false;
+
+  /// What the proxy, or anything else in front, refuses for good.
+  String? refused;
+  String refusal = '{}';
+
+  /// Every request, and those Open WebUI answered itself.
+  final requests = <String>[];
+  final arrived = <String>[];
+
   @override
-  String? build() => null;
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    requests.add(path);
+    if (path == asksFrom && before-- == 0) proxyAsks = true;
+    if (proxyAsks) {
+      return asksWith == 200
+          ? _answer('<html>Sign in</html>', 200, 'text/html')
+          : _answer('{}', asksWith);
+    }
+    if (path == refused) return _answer(refusal, 403);
+    arrived.add('${options.method} $path');
+    return switch (path) {
+      _whoIsSignedIn => _answer(
+        jsonEncode({
+          'id': FakeOpenWebUiServer.userId,
+          'email': 'ada@example.com',
+          'name': 'ada',
+          'role': 'user',
+        }),
+      ),
+      '/api/v1/users/user/settings' => _answer('{"ui":{}}'),
+      '/api/v1/chats/$_chatId' => _answer(
+        options.method == 'DELETE' ? 'true' : jsonEncode(_chat),
+      ),
+      _completions => _answer('{"choices":[{"message":{"content":"Yes"}}]}'),
+      '/api/tasks/chat/$_chatId' => _answer('{"task_ids":[]}'),
+      _ => _answer('[]'),
+    };
+  }
 
-  void say(String? account) => state = account;
+  ResponseBody _answer(
+    String body, [
+    int status = 200,
+    String type = 'application/json',
+  ]) => ResponseBody.fromString(
+    body,
+    status,
+    headers: {
+      Headers.contentTypeHeader: [type],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
-
-final _asked = NotifierProvider<_Asked, String?>(_Asked.new);
 
 /// The client in use; none while the account's server is read again.
-final class _Client extends Notifier<SyncApiClient?> {
+final class _Client extends Notifier<ApiService?> {
   @override
-  SyncApiClient? build() => FakeSyncApiClient(FakeOpenWebUiServer());
+  ApiService? build() => null;
 
-  void use(SyncApiClient? client) => state = client;
+  void use(ApiService? client) => state = client;
 }
 
-final _client = NotifierProvider<_Client, SyncApiClient?>(_Client.new);
+final _client = NotifierProvider<_Client, ApiService?>(_Client.new);
 
-final class _Runner implements RequestCompletionRunner {
-  bool turnedAway = true;
-  int runs = 0;
-
-  @override
-  Future<void> run({
-    required String chatId,
-    required Map<String, dynamic> payload,
-  }) async {
-    runs++;
-    if (turnedAway) throw _refusal(const {});
-  }
-}
-
-DioException _refusal(Object body) {
-  final options = RequestOptions(path: '/api/v1/chats/new');
-  return DioException.badResponse(
-    statusCode: 401,
-    requestOptions: options,
-    response: Response(requestOptions: options, statusCode: 401, data: body),
-  );
-}
-
-void main() {
-  test('a message turned away waits, and goes once the proxy lets the app '
-      'through', () {
-    onFakeTime(() async {
-      final db = AppDatabase(NativeDatabase.memory());
-      final runner = _Runner();
-      final container = ProviderContainer(
-        overrides: [
-          ...openWebUiStorageOpenOverrides(database: db),
-          isAuthenticatedProvider2.overrideWithValue(true),
-          reviewerModeProvider.overrideWithValue(false),
-          currentUserProvider2.overrideWithValue(
-            const User(
-              id: FakeOpenWebUiServer.userId,
-              username: 'ada',
-              email: 'ada@example.com',
-              role: 'user',
-            ),
-          ),
-          socketServiceProvider.overrideWithValue(null),
-          proxySignInNeededProvider.overrideWithBuild(
-            (ref, _) => ref.watch(_asked),
-          ),
-          syncApiClientProvider.overrideWith((ref) => ref.watch(_client)),
-          isOnlineProvider.overrideWith((ref) => true),
-          requestCompletionRunnerProvider.overrideWithValue(runner),
-          legacyConversationCachePurgerProvider.overrideWith(
-            (ref) => () async {},
-          ),
-        ],
-      );
-      Future<void> settled() =>
-          Future<void>.delayed(const Duration(seconds: 1));
-      Future<OutboxOp> waiting() async =>
-          (await db.outboxDao.pendingForChat('chat-heron')).single;
-      try {
-        container.listen(syncTriggersProvider, (_, _) {});
-        container.listen(syncEngineProvider, (_, _) {});
-        await settled();
-        await db.outboxDao.enqueue(
-          kind: OutboxKind.requestCompletion,
-          chatId: 'chat-heron',
-          payload: const RequestCompletionPayload(
-            assistantMessageId: 'a1',
-            model: 'model-0',
-          ).toJson(),
-        );
-
-        // Before the app knows who turned it away.
-        final engine = container.read(syncEngineProvider.notifier);
-        await engine.drainOutbox();
-        check(runner.runs).isGreaterThan(0);
-        check((await waiting()).attempts).equals(0);
-
-        container.read(_asked.notifier).say('a');
-        await settled();
-        final before = runner.runs;
-        for (var i = 0; i < 8; i++) {
-          await Future<void>.delayed(const Duration(minutes: 1));
-          await engine.drainNow();
-        }
-        check(runner.runs).equals(before);
-        check((await waiting()).attempts).equals(0);
-
-        // Signing in there brings a new client, a moment later.
-        runner.turnedAway = false;
-        container.read(_client.notifier).use(null);
-        container.read(_asked.notifier).say(null);
-        await settled();
-        container
-            .read(_client.notifier)
-            .use(FakeSyncApiClient(FakeOpenWebUiServer()));
-        await settled();
-        check(runner.runs).equals(before + 1);
-        check(await db.outboxDao.pendingForChat('chat-heron')).isEmpty();
-      } finally {
-        container.dispose();
-        await Future<void>.delayed(Duration.zero);
-        await db.close();
-      }
-    });
-  });
-
-  // Said as final, a change is set aside and only Retry sends it.
-  final writes = <String, Future<Object?> Function(ApiSyncApiClient)>{
-    'a new chat': (it) => it.createChat(const {}),
-    'a changed chat': (it) => it.updateChat('c', const {}),
-    'a pinned chat': (it) => it.togglePin('c'),
-    'a new folder': (it) => it.createFolder(name: 'f'),
-    'a deleted folder': (it) => it.deleteFolder('f'),
-    'a new note': (it) => it.createNote(title: 'n', data: const {}),
-    'a deleted note': (it) => it.deleteNote('n'),
-  };
-  for (final MapEntry(key: what, value: write) in writes.entries) {
-    test('$what is refused for good by the server, never by a proxy', () async {
-      final workers = WorkerManager(maxConcurrentTasks: 1);
-      addTearDown(workers.dispose);
-      final transport = BehindProxy();
-      final api = ApiService(
+final class _Socket extends SocketService {
+  _Socket()
+    : super(
         serverConfig: const ServerConfig(
           id: 'a',
           name: 'A',
           url: 'https://a.example',
         ),
-        workerManager: workers,
-        authToken: 'invented-token',
-      )..dio.httpClientAdapter = transport;
-      addTearDown(api.dispose);
-      final client = ApiSyncApiClient(api, ownsDatabase: (_) => true);
-      for (final body in ['{}', '{"detail":"Not yours"}']) {
-        transport.proxy = (
-          status: 403,
-          type: 'application/json',
-          location: null,
-          body: body,
+      );
+
+  @override
+  bool get isConnected => true;
+  @override
+  String? get sessionId => 'socket-1';
+  @override
+  Future<bool> ensureConnected({
+    Duration timeout = const Duration(seconds: 2),
+  }) async => true;
+}
+
+final class _Recovery implements SyncEntityAdapter, ParkedOpRecovery {
+  int looks = 0;
+
+  @override
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    looks++;
+    return false;
+  }
+
+  @override
+  bool ownsKind(OutboxKind kind) => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+final class _NoCompletion implements RequestCompletionRunner {
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) => throw UnimplementedError();
+}
+
+final class _Open extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => withChatStorageProvenance(
+    Conversation(
+      id: _chatId,
+      title: 'Herons',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      messages: _transcript,
+    ),
+    ChatStorageKind.openWebUi,
+  );
+}
+
+final class _Transcript extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => _transcript;
+}
+
+final _transcript = [
+  ChatMessage(
+    id: 'q1',
+    role: 'user',
+    content: 'Do herons fly?',
+    timestamp: DateTime.utc(2026),
+  ),
+  ChatMessage(
+    id: 'a1',
+    role: 'assistant',
+    content: '',
+    timestamp: DateTime.utc(2026),
+    model: 'model-0',
+    isStreaming: true,
+  ),
+];
+
+/// LibreChat has the Chats tab.
+final class _LibreChat implements PrimarySync {
+  @override
+  bool get canSync => true;
+  @override
+  Future<PullResult?> requestPull({required String reason}) async => null;
+  @override
+  Future<void> drainNow() async {}
+  @override
+  Future<void> drainOutbox() async {}
+  @override
+  Future<void> reconcileNow() async {}
+  @override
+  Future<Conversation?> pullChatNow(String chatId) async => null;
+}
+
+const _slots = [
+  ComparisonSlotSnapshot(
+    assistantMessageId: 'a1',
+    model: 'model-0',
+    modelIdx: 0,
+  ),
+  ComparisonSlotSnapshot(
+    assistantMessageId: 'a2',
+    model: 'model-1',
+    modelIdx: 1,
+  ),
+];
+
+Map<String, dynamic> _message({bool compared = false}) =>
+    RequestCompletionPayload(
+      assistantMessageId: 'a1',
+      model: 'model-0',
+      comparison: compared
+          ? const ComparisonGroupSnapshot(userMessageId: 'q1', slots: _slots)
+          : null,
+    ).toJson();
+
+void main() {
+  /// Queues [kind] with a proxy's cookie on [server], and drains once.
+  void queued(
+    String what,
+    Future<void> Function(
+      _Server server,
+      Future<OutboxOp?> Function() op,
+      Future<void> Function() drain,
+      Future<void> Function() signInAtProxy,
+    )
+    body, {
+    required void Function(_Server server) given,
+    OutboxKind kind = OutboxKind.requestCompletion,
+    Map<String, dynamic>? payload,
+    bool shownInPlace = true,
+    bool proxyCookie = true,
+    bool libreChat = false,
+    bool open = false,
+  }) {
+    test(what, () {
+      onFakeTime(() async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final workers = WorkerManager(maxConcurrentTasks: 1);
+        final server = _Server();
+        final clients = <ApiService>[];
+        ApiService client(String cookie) {
+          final api = ApiService(
+            serverConfig: ServerConfig(
+              id: 'a',
+              name: 'A',
+              url: 'https://a.example',
+              customHeaders: {
+                if (proxyCookie) 'Cookie': 'proxy_session=$cookie',
+              },
+            ),
+            workerManager: workers,
+            authToken: 'invented-token',
+          )..dio.httpClientAdapter = server;
+          clients.add(api);
+          return api;
+        }
+
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: _chatId,
+                title: 'Herons',
+                createdAt: 1,
+                updatedAt: 1,
+                bodySynced: const Value(true),
+              ),
+            );
+        for (final (index, id) in ['q1', 'a1', 'a2'].indexed) {
+          await db
+              .into(db.messages)
+              .insert(
+                MessagesCompanion.insert(
+                  id: id,
+                  chatId: _chatId,
+                  parentId: Value(index == 0 ? null : 'q1'),
+                  role: index == 0 ? 'user' : 'assistant',
+                  content: index == 0 ? 'Do herons fly?' : '',
+                  createdAt: 1,
+                  orderIndex: index,
+                  payload: '{}',
+                ),
+              );
+        }
+
+        final container = ProviderContainer(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            reviewerModeProvider.overrideWithValue(false),
+            currentUserProvider2.overrideWithValue(
+              const User(
+                id: FakeOpenWebUiServer.userId,
+                username: 'ada',
+                email: 'ada@example.com',
+                role: 'user',
+              ),
+            ),
+            socketServiceProvider.overrideWithValue(_Socket()),
+            proxySignInShownInPlaceProvider.overrideWithValue(shownInPlace),
+            apiServiceProvider.overrideWith((ref) => ref.watch(_client)),
+            isOnlineProvider.overrideWith((ref) => true),
+            requestCompletionRunnerProvider.overrideWith(
+              (ref) => ref.watch(chatRequestCompletionRunnerProvider),
+            ),
+            if (open) ...[
+              activeConversationProvider.overrideWith(_Open.new),
+              chatMessagesProvider.overrideWith(_Transcript.new),
+            ],
+            if (libreChat) primarySyncProvider.overrideWithValue(_LibreChat()),
+            legacyConversationCachePurgerProvider.overrideWith(
+              (ref) => () async {},
+            ),
+          ],
         );
-        final outcome = await write(client)
-            .then<Object?>((it) => it, onError: (Object e) => e);
-        body == '{}'
-            ? check(outcome).isA<DioException>()
-            : check(outcome).isA<SyncTerminalException>();
+        Future<void> settled() =>
+            Future<void>.delayed(const Duration(seconds: 2));
+        try {
+          container.read(_client.notifier).use(client('old'));
+          container.listen(proxySignInNeededProvider, (_, _) {});
+          container.listen(syncTriggersProvider, (_, _) {});
+          container.listen(syncEngineProvider, (_, _) {});
+          await Future<void>.delayed(const Duration(minutes: 1));
+          given(server);
+          await db.outboxDao.enqueue(
+            kind: kind,
+            chatId: _chatId,
+            payload: payload ?? const {},
+          );
+          final engine = container.read(syncEngineProvider.notifier);
+          Future<void> drain() async {
+            await engine.drainNow();
+            await settled();
+          }
+
+          await drain();
+          await body(
+            server,
+            () async => (await db.select(db.outboxOps).get()).singleOrNull,
+            drain,
+            () async {
+              // It brings a new client, a moment later.
+              server
+                ..asksFrom = null
+                ..proxyAsks = false
+                ..arrived.clear();
+              container.read(_client.notifier).use(null);
+              await settled();
+              container.read(_client.notifier).use(client('new'));
+              await settled();
+            },
+          );
+        } finally {
+          container.dispose();
+          for (final it in clients) {
+            it.dispose();
+          }
+          workers.dispose();
+          await Future<void>.delayed(Duration.zero);
+          await db.close();
+        }
+      });
+    });
+  }
+
+  final changes = <String, (OutboxKind, Map<String, dynamic>?, String, String)>{
+    'a message': (
+      OutboxKind.requestCompletion,
+      _message(),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message in the open chat': (
+      OutboxKind.requestCompletion,
+      _message(),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message met by a page': (
+      OutboxKind.requestCompletion,
+      _message(),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message to two models': (
+      OutboxKind.requestCompletion,
+      _message(compared: true),
+      _completions,
+      'POST $_completions',
+    ),
+    'a message whose settings are not read': (
+      OutboxKind.requestCompletion,
+      _message(),
+      '/api/v1/users/user/settings',
+      'POST $_completions',
+    ),
+    'a deleted chat': (
+      OutboxKind.deleteChat,
+      null,
+      '/api/v1/chats/$_chatId',
+      'DELETE /api/v1/chats/$_chatId',
+    ),
+  };
+  for (final MapEntry(key: what, value: (kind, payload, from, sent))
+      in changes.entries) {
+    queued(
+      '$what waits while the proxy asks, and goes once it lets the app '
+      'through, whoever has the Chats tab',
+      kind: kind,
+      payload: payload,
+      libreChat: true,
+      open: what.contains('open chat'),
+      given: (server) => server
+        ..asksFrom = from
+        ..asksWith = switch (what) {
+          'a deleted chat' => 403,
+          'a message met by a page' => 200,
+          _ => 401,
+        },
+      (server, op, drain, signInAtProxy) async {
+        final waiting = (await op())!;
+        check(waiting.status).equals('pending');
+        check(waiting.attempts).equals(0);
+        check(waiting.lastError).equals('offline');
+
+        server.requests.clear();
+        for (var i = 0; i < 8; i++) {
+          await Future<void>.delayed(const Duration(minutes: 1));
+          await drain();
+        }
+        check(server.requests).isEmpty();
+        check((await op())!.attempts).equals(0);
+
+        await signInAtProxy();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.arrived.where((it) => it == sent)).length.equals(1);
+      },
+    );
+  }
+
+  queued(
+    'a message whose refusal its answer already shows is not sent again as the '
+    'proxy asks after that',
+    payload: _message(),
+    given: (server) => server
+      ..refused = _completions
+      ..asksFrom = _whoIsSignedIn
+      ..before = 1,
+    (server, op, drain, _) async {
+      check((await op())!.status).equals('failed');
+    },
+  );
+
+  test('changes set aside are looked at again only once something can go', () {
+    onFakeTime(() async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final recovery = _Recovery();
+      var goes = false;
+      final drainer = OutboxDrainer(
+        db: db,
+        clock: const SystemSyncClock(),
+        backoff: Backoff(jitter: () => 0),
+        isOnline: () => goes,
+        completion: _NoCompletion(),
+        adapters: [recovery],
+      );
+      try {
+        await drainer.drain();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        await drainer.drain();
+        check(recovery.looks).equals(0);
+        goes = true;
+        await drainer.drain();
+        check(recovery.looks).equals(1);
+      } finally {
+        await db.close();
       }
     });
+  });
+
+  // Nobody can sign in there: a message or a change waits for Retry.
+  for (final MapEntry(key: what, value: (kind, payload, path, _))
+      in changes.entries.where(
+        (it) => !it.key.contains('settings') && !it.key.contains('page'),
+      )) {
+    for (final (why, body, shown, cookie) in [
+      ('a firewall refuses that one request', '{}', true, true),
+      ('the server refuses it', '{"detail":"Not yours"}', true, true),
+      ('nothing of a proxy is kept', '{}', true, false),
+      ('the host has no place to say it', '{}', false, true),
+    ]) {
+      queued(
+        '$what is set aside where $why',
+        kind: kind,
+        payload: payload,
+        open: what.contains('open chat'),
+        shownInPlace: shown,
+        proxyCookie: cookie,
+        given: (server) => server
+          ..refused = path
+          ..refusal = body,
+        (server, op, drain, _) async {
+          check((await op())!.status).equals('failed');
+        },
+      );
+    }
   }
 }

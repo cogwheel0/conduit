@@ -7,7 +7,6 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/auth/sign_in_failure.dart' show serverStatusOf;
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -484,7 +483,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
           authSnapshot: authSnapshot,
         );
       } on DioException catch (e) {
-        final code = serverStatusOf(e);
+        final code = e.response?.statusCode;
         if (code == 404) continue;
         if (code == 401 || code == 403) {
           // Open WebUI 0.13.4 also answers 401 for a delete whose write
@@ -525,7 +524,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     } on DioException catch (e) {
       // Open WebUI answers 401 for a chat the session may not read
       // (routers/chats.py:1477).
-      return switch (serverStatusOf(e)) {
+      return switch (e.response?.statusCode) {
         401 || 403 || 404 => ChatOwnership.notOwner,
         _ => ChatOwnership.unknown,
       };
@@ -566,7 +565,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
         meta: meta,
       );
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -607,7 +606,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       }
       return resp;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
@@ -625,7 +624,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       await api.updateFolderParent(id, parentId, authSnapshot: _session);
       return true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
@@ -643,7 +642,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       await api.updateFolderExpanded(id, isExpanded, authSnapshot: _session);
       return true;
     } on DioException catch (e) {
-      final code = serverStatusOf(e);
+      final code = e.response?.statusCode;
       if (code == 404) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(

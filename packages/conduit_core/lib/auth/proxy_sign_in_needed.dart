@@ -32,7 +32,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// Some proxies guard a few addresses only, or let a few through.
   static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  Object? _question;
+  Future<void>? _question;
   Timer? _pause;
 
   /// What another answer said since the last question: that a proxy gave it.
@@ -59,33 +59,61 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// without a proxy's cookie to renew, where the page can be anybody's, a
   /// hotel's say.
   bool ask({bool byProxy = true}) {
-    final api = ref.read(apiServiceProvider);
-    if (!ref.read(proxySignInShownInPlaceProvider) ||
-        api == null ||
-        (api.authToken ?? '').isEmpty ||
-        !serverConfigHasProxyCookie(api.serverConfig)) {
-      return false;
-    }
+    final api = _askable();
+    if (api == null) return false;
     // The server's own answer is news only while the proxy is known to ask.
     if (byProxy || state != null) _seen = byProxy;
     _putQuestion(api).ignore();
     return true;
   }
 
-  Future<void> _putQuestion(ApiService api) async {
-    if (_question != null || _pause != null) return;
-    if (_seen == null || _seen == (state != null)) return;
+  /// Whether the proxy asks for its sign-in, by an answer had now: for a caller
+  /// that would otherwise take a refusal as the server's last word. It waits
+  /// for no pause. Another client by then has not been refused: true, to try
+  /// again through it.
+  Future<bool> asksNow() async {
+    if (state != null) return true;
+    final api = _askable();
+    if (api == null) return false;
+    if (_question == null) {
+      _pause?.cancel();
+      _pause = null;
+      _seen = true;
+    }
+    await _putQuestion(api);
+    return !ref.mounted ||
+        !identical(api, ref.read(apiServiceProvider)) ||
+        state != null;
+  }
+
+  ApiService? _askable() {
+    final api = ref.read(apiServiceProvider);
+    return ref.read(proxySignInShownInPlaceProvider) &&
+            api != null &&
+            (api.authToken ?? '').isNotEmpty &&
+            serverConfigHasProxyCookie(api.serverConfig)
+        ? api
+        : null;
+  }
+
+  Future<void> _putQuestion(ApiService api) {
+    if (_question case final question?) return question;
+    if (_pause != null || _seen == null || _seen == (state != null)) {
+      return Future.value();
+    }
     _seen = null;
-    final question = _question = Object();
     _pause = Timer(_pauseAfterQuestion, () {
       _pause = null;
       _putQuestion(api).ignore();
     });
-    final needed = await _isAskedFor(api);
-    if (!identical(question, _question)) return;
-    _question = null;
-    if (needed != null) state = needed ? api.serverConfig.id : null;
-    await _putQuestion(api);
+    late final Future<void> question;
+    return question = _question = () async {
+      final needed = await _isAskedFor(api);
+      if (!identical(question, _question)) return;
+      _question = null;
+      if (needed != null) state = needed ? api.serverConfig.id : null;
+      _putQuestion(api).ignore();
+    }();
   }
 
   /// Null without an answer that tells: none, or a server in trouble. Open

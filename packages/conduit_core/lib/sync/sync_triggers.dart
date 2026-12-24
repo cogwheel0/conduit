@@ -18,6 +18,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/tailscale_release_sync.dart';
 
 part 'sync_triggers.g.dart';
@@ -204,7 +205,8 @@ class SyncTriggers extends _$SyncTriggers {
     _runEngineOperation(
       'drain-now',
       reason: 'proxy-sign-in',
-      run: (sync) => sync.drainNow(),
+      // The engine whose changes waited, whichever account has the Chats tab.
+      run: (_) => ref.read(syncEngineProvider.notifier).drainNow(),
     );
   }
 

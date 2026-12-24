@@ -311,6 +311,7 @@ Future<void> runQueuedCompletion(
       return;
     } on ChatCompletionHttpException catch (refusal) {
       if (refusal.mayPassLater) rethrow;
+      await _deferIfProxyRefused(ref, refusal);
       await _settleRefusedOpenWebUiCompletion(
         ref,
         owner: owner,
@@ -678,6 +679,7 @@ Future<void> runHeadlessCompletion(
     return;
   } on ChatCompletionHttpException catch (refusal) {
     if (refusal.mayPassLater) rethrow;
+    await _deferIfProxyRefused(ref, refusal);
     await _settleRefusedOpenWebUiCompletion(
       ref,
       owner: owner,
@@ -967,6 +969,22 @@ Future<void> settleStoppedOpenWebUiCompletion(
       api.endSend(id);
     }
   }
+}
+
+/// A sign-in proxy refused a completion in the server's place: nothing
+/// reached a model, and the outbox sends it once the proxy lets the app through.
+final class _RefusedByProxy implements OfflineOutboxDeferral {
+  const _RefusedByProxy();
+}
+
+Future<void> _deferIfProxyRefused(
+  dynamic ref,
+  ChatCompletionHttpException refusal,
+) async {
+  if (!refusal.mayRejectSession || refusal.relay != null) return;
+  final proxy =
+      ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
+  if (await proxy.asksNow()) throw const _RefusedByProxy();
 }
 
 /// Without this a refusal went back to the outbox as a transient failure:

@@ -56,7 +56,6 @@ import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
-import 'package:conduit_core/auth/sign_in_failure.dart' show turnedAwayByProxy;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -909,7 +908,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _authEpoch == drainerAuthEpoch &&
           ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
-      neverArrived: turnedAwayByProxy,
+      proxyAsks: () async =>
+          !ref.mounted ||
+          await ref.read(proxySignInNeededProvider.notifier).asksNow(),
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {
