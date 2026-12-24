@@ -28,6 +28,7 @@ use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::named_sentence::{LINES, named_sentence};
 use conduit_protocol::{
     CallErrorKind, CallListenFailure, CallMode, CallPhase, CallRefusal, CallStandardReason,
     CallState,
@@ -215,8 +216,13 @@ fn mark(store: &CallStore, size: f32, cx: &App) -> AnyElement {
 /// the user said. The end of a long one. In a Realtime call the core says
 /// which words of the voice show, by sending no others: its phase is `Muted`
 /// while the voice goes on, and an answer of its own stays once it was said.
+/// Nothing once the call is over, which can take a moment to wind up.
 fn caption(state: &CallState) -> Option<(String, bool)> {
-    let replies = state.phase == CallPhase::Speaking || state.mode == Some(CallMode::Realtime);
+    let realtime = state.mode == Some(CallMode::Realtime);
+    if realtime && matches!(state.phase, CallPhase::Ending | CallPhase::Ended) {
+        return None;
+    }
+    let replies = realtime || state.phase == CallPhase::Speaking;
     let (text, reply) = if replies && !state.reply.trim().is_empty() {
         (state.reply.as_str(), true)
     } else if !state.transcript.trim().is_empty() {
@@ -383,7 +389,6 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
         .filter(|_| state.answered_by_voice)
         .map(|model| {
             let text = l10n.voice_call_answered_by_voice(model);
-            // A long name is cut, so that the sentence is read to its end.
             const NAME: &str = "\u{1}";
             let around = l10n.voice_call_answered_by_voice(NAME);
             let (before, after) = around.split_once(NAME).unwrap_or((&around, ""));
@@ -396,23 +401,12 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
                 .text_size(px(m.small))
                 .line_height(px(m.small * 1.4))
                 .text_color(r.text_subtle)
-                .flex()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(div().flex_none().child(SharedString::from(before)))
-                .child(
-                    div()
-                        .debug_selector(|| "call-own-answer-model".into())
-                        .min_w_0()
-                        .truncate()
-                        .child(SharedString::from(model.to_string())),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "call-own-answer-end".into())
-                        .flex_none()
-                        .child(SharedString::from(after)),
-                )
+                .child(named_sentence(
+                    before,
+                    model.to_string(),
+                    after,
+                    m.small * 1.4,
+                ))
         });
     let note = takes_turns(state.standard_reason).then(|| {
         div()
@@ -478,12 +472,12 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
         )
         .map(|strip| {
             if realtime {
-                // Room for two lines of words and who answered, so that
-                // nothing moves as they come and go.
+                // Room for two lines of words and two of who answered, so
+                // that nothing moves as they come and go.
                 strip.child(
                     div()
                         .pl(px(42.))
-                        .h(px(m.body * 1.4 * 2. + 4. + m.small * 1.4))
+                        .h(px(m.body * 1.4 * 2. + 4. + m.small * 1.4 * LINES as f32))
                         .flex()
                         .flex_col()
                         .gap(px(4.))
@@ -692,6 +686,14 @@ mod tests {
                 Some(("I've created the note.".into(), true))
             );
         }
+        for phase in [CallPhase::Ending, CallPhase::Ended] {
+            let over = CallState {
+                phase,
+                mode: Some(CallMode::Realtime),
+                ..said.clone()
+            };
+            assert_eq!(caption(&over), None);
+        }
         let heard = CallState {
             mode: Some(CallMode::Realtime),
             reply: String::new(),
@@ -721,8 +723,8 @@ mod tests {
         let call = stores.call.clone();
         let (_, vcx) = vcx.add_window_view(|_, _| Strip(call));
         let width = px(640.);
-        vcx.simulate_resize(gpui_kit::size(width, px(320.)));
-        let mut show = |state: serde_json::Value| {
+        let mut show = |width, state: serde_json::Value| {
+            vcx.simulate_resize(gpui_kit::size(width, px(320.)));
             daemon.returns::<conduit_protocol::methods::CallsGet>(
                 serde_json::from_value(state).unwrap(),
             );
@@ -734,22 +736,27 @@ mod tests {
                 "call-words",
                 "call-own-answer",
                 "call-words-all",
-                "call-own-answer-model",
-                "call-own-answer-end",
+                "named-sentence",
             ]
             .map(|s| vcx.debug_bounds(s))
         };
-        let quiet = show(serde_json::json!({
-            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1"
-        }));
+        let quiet = show(
+            width,
+            serde_json::json!({
+                "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1"
+            }),
+        );
         assert!(quiet[1].is_none() && quiet[2].is_none());
-        let own = show(serde_json::json!({
-            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
-            "modelName": "Kestrel 8B", "transcript": "Create a note",
-            "reply": "I've created the note about the shelf. ".repeat(8),
-            "answeredByVoice": true
-        }));
-        let [strip, words, line, all, _, _] = own.map(|b| b.expect("not drawn"));
+        let own = show(
+            width,
+            serde_json::json!({
+                "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
+                "modelName": "Kestrel 8B", "transcript": "Create a note",
+                "reply": "I've created the note about the shelf. ".repeat(8),
+                "answeredByVoice": true
+            }),
+        );
+        let [strip, words, line, all, _] = own.map(|b| b.expect("not drawn"));
         assert!(strip.size.height < px(200.), "stretched");
         assert_eq!(Some(strip), quiet[0], "the strip moved");
         for shown in [words, line] {
@@ -761,17 +768,21 @@ mod tests {
         assert!(all.size.height > words.size.height, "not a long reply");
         assert_eq!(all.bottom(), words.bottom());
 
-        // Of a long name the end is cut, not of the sentence.
-        let long = show(serde_json::json!({
-            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
-            "modelName": "Kestrel 8B Instruct Preview ".repeat(8),
-            "reply": "Done.", "answeredByVoice": true
-        }));
-        let [strip, _, line, _, name, end] = long.map(|b| b.expect("not drawn"));
-        assert_eq!(Some(strip), quiet[0], "the strip moved");
-        assert!(name.size.width > px(100.) && end.size.width > px(40.));
-        assert!(name.right() <= end.left() && end.right() <= line.right());
-        assert!(line.right() <= strip.right());
+        // Beside the side pane, a long name: the sentence takes both its lines
+        // and no more, and the strip is as high as in a wide window.
+        let long = show(
+            px(356.),
+            serde_json::json!({
+                "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
+                "modelName": "Kestrel 8B Instruct Preview ".repeat(8),
+                "reply": "Done.", "answeredByVoice": true
+            }),
+        );
+        let [narrow, _, line, _, sentence] = long.map(|b| b.expect("not drawn"));
+        assert_eq!(narrow.size.height, strip.size.height, "the strip moved");
+        // Each line is snapped to whole pixels.
+        assert!((sentence.size.height - line.size.height).abs() < px(1.));
+        assert!(sentence.right() <= narrow.right() && line.bottom() <= narrow.bottom());
     }
 
     #[test]
