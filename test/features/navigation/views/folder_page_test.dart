@@ -100,6 +100,7 @@ import '../../../support/temporary_folder.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_project_api.dart';
 part 'folder_page_temporary_chat.dart';
+part 'folder_page_webpage.dart';
 
 /// Lets what the page asked of [db] finish, such as the open chat's saved draft:
 /// it waits on the test's clock, and holds back whatever is asked after it.
@@ -860,6 +861,7 @@ void main() {
 
   hermesFileTests();
   temporaryChatTests();
+  webpageTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.

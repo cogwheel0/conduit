@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
@@ -11,20 +12,24 @@ import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
 /// Asks for the address of a web page or a YouTube video, and attaches what the
-/// server reads there to the folder's draft.
-Future<void> promptFolderWebpage(BuildContext context, WidgetRef ref) async {
-  final api = ref.read(apiServiceProvider);
-  if (api == null) {
-    return;
-  }
+/// server reads there to the folder's draft. It waits for an account's client
+/// on its way, and is dropped once [draftIsCurrent] says that the draft it was
+/// asked for has gone, or its account's session has ended.
+Future<void> promptFolderWebpage(
+  BuildContext context, {
+  required bool Function() draftIsCurrent,
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (openWebUiAccountGone(container)) return;
+  final session = container.read(openWebUiAuthSessionEpochProvider);
 
   final l10n = AppLocalizations.of(context)!;
   String url = '';
   bool submitting = false;
+  String? errorText;
   await ThemedDialogs.showCustom<void>(
     context: context,
     builder: (dialogContext) {
-      String? errorText;
       return StatefulBuilder(
         builder: (innerContext, setState) {
           void setError(String? message) {
@@ -82,43 +87,52 @@ Future<void> promptFolderWebpage(BuildContext context, WidgetRef ref) async {
                 onPressed: submitting
                     ? null
                     : () async {
-                        final parsed = Uri.tryParse(url.trim());
-                        if (parsed == null ||
-                            !(parsed.isScheme('http') ||
-                                parsed.isScheme('https'))) {
-                          setError(l10n.invalidHttpUrl);
-                          return;
-                        }
                         setState(() {
                           submitting = true;
                           errorText = null;
                         });
-                        try {
-                          final trimmedUrl = url.trim();
-                          final page = await readUrlContext(api, trimmedUrl);
-                          if (page.content.isEmpty) {
-                            setError(
-                              page.youtube
-                                  ? l10n.youtubeTranscriptFetchFailed
-                                  : l10n.webpageNoReadableContent,
-                            );
-                            return;
-                          }
-                          ref
+                        final refusal = await attachUrlContext(
+                          url,
+                          ownerIsCurrent: () =>
+                              identical(
+                                session,
+                                container.read(
+                                  openWebUiAuthSessionEpochProvider,
+                                ),
+                              ) &&
+                              draftIsCurrent(),
+                          read: (url) => sendInOpenWebUiSession(
+                            container,
+                            session,
+                            (api) => readUrlContext(api, url),
+                          ),
+                          attach: container
                               .read(contextAttachmentsProvider.notifier)
-                              .addUrlContext(page);
-
-                          if (!context.mounted || !dialogContext.mounted) {
-                            return;
-                          }
-                          Navigator.of(dialogContext).pop();
-                        } catch (_) {
-                          setError(l10n.failedToAttachContent);
-                        } finally {
-                          if (context.mounted) {
-                            setState(() => submitting = false);
-                          }
+                              .addUrlContext,
+                        );
+                        // Closed meanwhile: there is nothing to say it in.
+                        if (!dialogContext.mounted ||
+                            ModalRoute.of(dialogContext)?.isCurrent != true) {
+                          return;
                         }
+                        if (refusal == null) {
+                          Navigator.of(dialogContext).pop();
+                          return;
+                        }
+                        setState(() {
+                          submitting = false;
+                          errorText = switch (refusal) {
+                            UrlContextRefusal.ownerChanged =>
+                              l10n.attachmentOwnerChanged,
+                            UrlContextRefusal.invalidUrl => l10n.invalidHttpUrl,
+                            UrlContextRefusal.noTranscript =>
+                              l10n.youtubeTranscriptFetchFailed,
+                            UrlContextRefusal.noReadableContent =>
+                              l10n.webpageNoReadableContent,
+                            UrlContextRefusal.failed =>
+                              l10n.failedToAttachContent,
+                          };
+                        });
                       },
                 child: submitting
                     ? const SizedBox(

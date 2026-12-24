@@ -1193,6 +1193,21 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     } catch (_) {}
   }
 
+  Future<void> _promptAttachWebpage() {
+    final folderId = widget.folderId;
+    final draft = _composerResetNonce;
+    return promptFolderWebpage(
+      context,
+      draftIsCurrent: () =>
+          mounted &&
+          widget.folderId == folderId &&
+          _composerResetNonce == draft &&
+          // Neither sent, nor left for a new chat or another one.
+          ref.read(pendingFolderIdProvider) == folderId &&
+          ref.read(activeConversationProvider) == null,
+    );
+  }
+
   Future<void> _showEditFolderSheet(Folder folder) async {
     if (Platform.isIOS) {
       final l10n = AppLocalizations.of(context)!;
@@ -1559,7 +1574,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                   onImageAttachment: _handleImageAttachment,
                   onCameraCapture: () =>
                       _handleImageAttachment(fromCamera: true),
-                  onWebAttachment: () => promptFolderWebpage(context, ref),
+                  onWebAttachment: _promptAttachWebpage,
                   onPastedAttachments: _handlePastedAttachments,
                   placeholder: placeholder,
                 ),
