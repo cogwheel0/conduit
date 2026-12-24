@@ -7,7 +7,7 @@ use conduit_daemon::RpcError;
 use conduit_protocol::{ErrorCode, ToolSignInStart, WebSignInCallback, methods};
 use conduit_protocol::{ToolSignInCancel, ToolSignInStarted, ToolSummary};
 use futures::channel::oneshot;
-use gpui_kit::{App, AsyncApp, Context, Global, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Global, Subscription, Task, WeakEntity};
 
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
@@ -36,6 +36,8 @@ struct Attempt {
     composer: WeakEntity<ComposerStore>,
     /// The window closes when this goes.
     _page: oneshot::Sender<()>,
+    /// Ends it when its composer goes.
+    _released: Subscription,
 }
 
 /// What came of a tool's sign-in.
@@ -104,12 +106,17 @@ impl ComposerStore {
         let sign_ins = cx.default_global::<ToolSignIns>();
         sign_ins.last += 1;
         let id = sign_ins.last;
-        sign_ins.open = Some(Attempt {
+        let released = cx.on_release(move |_, cx| {
+            let open = &mut cx.default_global::<ToolSignIns>().open;
+            drop(open.take_if(|attempt| attempt.id == id));
+        });
+        cx.default_global::<ToolSignIns>().open = Some(Attempt {
             id,
             daemon,
             tool_id: tool.id.clone(),
             composer,
             _page: page_open,
+            _released: released,
         });
         let page = self.tool_sign_in_page;
         let rpc = self.rpc.clone();
@@ -510,13 +517,33 @@ mod tests {
             store.update(cx, |s, cx| s.reconnected(cx));
             cx.run_until_parked();
         };
+        for pid in [8, 7] {
+            connected(7, cx);
+            store.update(cx, |s, _| s.options.tools = vec![ferry(true)]);
+            choose(&store, cx);
+            connected(pid, cx);
+            let kept = pid == 7;
+            assert_eq!((OPEN.get(), picked(&store, cx)), (kept as usize, kept));
+        }
+        // Its answer counts too, when it comes after the connection is back.
+        let late = daemon.hold_one::<methods::ComposerCompleteToolSignIn>(0);
+        end_page(caught(), cx);
+        store.update(cx, |s, _| s.tool_ids.clear());
         connected(7, cx);
-        store.update(cx, |s, _| s.options.tools = vec![ferry(true)]);
+        late.release();
+        cx.run_until_parked();
+        assert!(is_on(&store, cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_composer_that_goes_takes_its_sign_in_with_it(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
         choose(&store, cx);
-        connected(7, cx);
-        assert_eq!((OPEN.get(), picked(&store, cx)), (1, true));
-        connected(8, cx);
-        assert_eq!((OPEN.get(), picked(&store, cx)), (0, false));
+        assert_eq!(OPEN.get(), 1);
+        cx.update(|_| drop(store));
+        cx.run_until_parked();
+        assert_eq!(OPEN.get(), 0);
+        assert_eq!(cancelled(&daemon), ["attempt-1"]);
     }
 
     /// `composer.options` offers no tools when they can't be read.
