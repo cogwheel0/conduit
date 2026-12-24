@@ -397,7 +397,7 @@ class BackgroundStreamingService : Service() {
         // Create a minimal, silent notification (required for foreground service)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Conduit")
-            .setContentText("Background service active")
+            .setContentText(getString(R.string.background_service_active))
             .setSmallIcon(R.drawable.ic_hub)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -414,14 +414,19 @@ class BackgroundStreamingService : Service() {
 
         val manager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val name = getString(R.string.background_channel_name)
+        val channelDescription = getString(R.string.background_channel_description)
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) {
+            manager.renameChannel(CHANNEL_ID, name, channelDescription)
+            return
+        }
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Background Service",
+            name,
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Background service for Conduit"
+            description = channelDescription
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)

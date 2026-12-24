@@ -136,9 +136,9 @@ abstract interface class SyncApiClient {
   ///   * throws — any OTHER error (network/5xx); the caller skips this
   ///     candidate this run (best-effort, re-runs).
   ///
-  /// BINDING: the 401-means-gone interpretation lives ONLY here, never in the
-  /// shared pull path (`getChatRaw` keeps 401 as an error so an expired token
-  /// never reads as a mass delete on the pull side).
+  /// BINDING: the 401-means-gone interpretation ([saysChatIsGone]) is never in
+  /// the shared pull path (`getChatRaw` keeps 401 as an error so an expired
+  /// token never reads as a mass delete on the pull side).
   Future<bool> probeChatExists(String id);
 
   /// GET `/api/v1/folders/` plus `/api/v1/folders/shared` (or, from Open
@@ -386,44 +386,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       final resp = await api.getChatRaw(id, authSnapshot: _session);
       return resp != null;
     } on DioException catch (e) {
-      final status = e.response?.statusCode;
-      if (status == 401 && _isVendoredNotFound401(e.response?.data)) {
-        return false;
-      }
+      if (saysChatIsGone(e.response)) return false;
       rethrow;
     }
-  }
-
-  bool _isVendoredNotFound401(Object? data) {
-    return _responseErrorStrings(data).any(_looksLikeNotFound);
-  }
-
-  Iterable<String> _responseErrorStrings(Object? data) sync* {
-    if (data is Map) {
-      for (final key in const ['detail', 'error', 'message']) {
-        final value = data[key];
-        if (value != null) yield value.toString();
-      }
-      return;
-    }
-    if (data is List<int>) {
-      yield* _responseErrorStrings(utf8.decode(data, allowMalformed: true));
-      return;
-    }
-    if (data is String) {
-      try {
-        yield* _responseErrorStrings(jsonDecode(data));
-      } on FormatException {
-        // Fall through and inspect the raw text below.
-      }
-      yield data;
-    }
-  }
-
-  bool _looksLikeNotFound(String value) {
-    final lower = value.toLowerCase();
-    return lower.contains('not found') ||
-        lower.contains("could not find what you're looking for");
   }
 
   @override
@@ -753,4 +718,39 @@ SyncApiClient? syncApiClient(Ref ref) {
               captureOpenWebUiConversationRead(ref, database: db, api: api) !=
               null,
         );
+}
+
+/// Whether [response], to a read of one chat, is Open WebUI's 401 for a chat
+/// that is gone or not the account's (`ERROR_MESSAGES.NOT_FOUND`), and not one
+/// for want of a session.
+bool saysChatIsGone(Response<dynamic>? response) =>
+    response?.statusCode == 401 &&
+    _responseErrorStrings(response!.data).any(_looksLikeNotFound);
+
+Iterable<String> _responseErrorStrings(Object? data) sync* {
+  if (data is Map) {
+    for (final key in const ['detail', 'error', 'message']) {
+      final value = data[key];
+      if (value != null) yield value.toString();
+    }
+    return;
+  }
+  if (data is List<int>) {
+    yield* _responseErrorStrings(utf8.decode(data, allowMalformed: true));
+    return;
+  }
+  if (data is String) {
+    try {
+      yield* _responseErrorStrings(jsonDecode(data));
+    } on FormatException {
+      // Fall through and inspect the raw text below.
+    }
+    yield data;
+  }
+}
+
+bool _looksLikeNotFound(String value) {
+  final lower = value.toLowerCase();
+  return lower.contains('not found') ||
+      lower.contains("could not find what you're looking for");
 }
