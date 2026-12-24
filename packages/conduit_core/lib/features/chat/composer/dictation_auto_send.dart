@@ -1,5 +1,8 @@
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart'
+    show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -27,18 +30,23 @@ bool sendsDictation({
 
 /// What words are spoken for: the draft with its account and chat, the
 /// conversation on screen (two empty ones have the same draft), and the
-/// model that would answer.
+/// model that would answer, by its service too: two may use one id.
 typedef DictationTarget = ({
   ComposerDraftContext draft,
   Object conversation,
   String? modelId,
+  ModelService? service,
 });
 
-DictationTarget dictationTarget(ComposerDraftRead read) => (
-  draft: read(composerDraftContextProvider),
-  conversation: read(chatPicksSessionProvider),
-  modelId: read(selectedModelProvider)?.id,
-);
+DictationTarget dictationTarget(ComposerDraftRead read) {
+  final model = read(selectedModelProvider);
+  return (
+    draft: read(composerDraftContextProvider),
+    conversation: read(chatPicksSessionProvider.notifier).conversation,
+    modelId: model?.id,
+    service: model == null ? null : ModelService.of(model),
+  );
+}
 
 /// The Open WebUI account's Interface settings, null while it is not signed in.
 final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
@@ -55,12 +63,22 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
 });
 
 /// Whether the open chat, or a new one with the model chosen for it, is an
-/// Open WebUI account's, signed in yet or not. With no model chosen it is the
-/// Chats tab's account that counts, if there is one or may be.
+/// Open WebUI account's, signed in yet or not. The open chat's own model says
+/// so: the selected one is still the last chat's while this one's loads. With
+/// neither it is the Chats tab's account that counts, if there is one or may
+/// be.
 bool _isAccountChat(FeatureAvailabilityReader read) {
-  if (read(selectedModelProvider) case final model?) {
-    return answeredByOpenWebUi(read, model);
+  final chat = read(activeConversationProvider);
+  final model = read(selectedModelProvider);
+  if (chat != null) {
+    final service = ModelService.saved(chat.model?.trim() ?? '', chat);
+    if (service.isOpenWebUi) return conversationUsesOpenWebUiStorage(chat);
+    // The account may have a connection of its own: its model says so.
+    return model != null &&
+        ModelService.of(model) == service &&
+        answeredByOpenWebUi(read, model);
   }
+  if (model != null) return answeredByOpenWebUi(read, model);
   if (read(primaryAccountKindProvider) != PrimaryAccountKind.openWebUi) {
     return false;
   }

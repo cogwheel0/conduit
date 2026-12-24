@@ -1088,7 +1088,7 @@ void main() {
       check(samplesOf(uploads.single))
           .deepEquals([for (final sample in moreWords) pcm(sample)]);
       check(texts).deepEquals(['still talking']);
-      check(done).isTrue();
+      check([done, voice.heardToTheEnd]).deepEquals([true, true]);
     });
 
     test('scores the audio it was already handed before stopping', () async {
@@ -1133,7 +1133,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await pumpEventQueue();
 
-      check(voice.isListening).isFalse();
+      check([voice.isListening, voice.heardToTheEnd]).deepEquals([false, false]);
       check(samplesOf(uploads.single)).length.equals(moreWords.length);
       check(texts).deepEquals(['still talking']);
     });

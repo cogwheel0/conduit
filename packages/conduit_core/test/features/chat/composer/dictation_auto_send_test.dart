@@ -7,17 +7,21 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -25,6 +29,16 @@ import 'package:conduit_core/testing/fake_user_settings_server.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+/// Read again as for another route, which leaves it loading.
+final _serverReads = NotifierProvider<_ServerReads, int>(_ServerReads.new);
+
+class _ServerReads extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void again() => state++;
+}
 
 void main() {
   group('the shared cases', () {
@@ -57,6 +71,9 @@ void main() {
       draft: draft(),
       conversation: conversation,
       modelId: 'heron' as String?,
+      service: ModelService.of(
+        const Model(id: 'heron', name: 'Heron'),
+      ) as ModelService?,
     );
 
     Future<ComposerDictation> dictated({bool taken = true}) async {
@@ -106,30 +123,28 @@ void main() {
           .isFalse();
     });
 
+    DictationTarget elsewhere({
+      ComposerDraftContext? to,
+      Object? opened,
+      String modelId = 'heron',
+      ModelService? service,
+    }) => (
+      draft: to ?? spokenFor.draft,
+      conversation: opened ?? conversation,
+      modelId: modelId,
+      service: service ?? spokenFor.service,
+    );
     for (final (what, now) in [
-      (
-        'chat',
-        (
-          draft: draft(chatId: 'c2'),
-          conversation: conversation,
-          modelId: 'heron',
-        ),
-      ),
-      (
-        'account or sign-in',
-        (
-          draft: draft(signIn: Object()),
-          conversation: conversation,
-          modelId: 'heron',
-        ),
-      ),
+      ('chat', elsewhere(to: draft(chatId: 'c2'))),
+      ('account or sign-in', elsewhere(to: draft(signIn: Object()))),
       (
         'empty chat, a temporary one closed meanwhile',
-        (draft: spokenFor.draft, conversation: Object(), modelId: 'heron'),
+        elsewhere(opened: Object()),
       ),
+      ('model', elsewhere(modelId: 'egret')),
       (
-        'model',
-        (draft: spokenFor.draft, conversation: conversation, modelId: 'egret'),
+        'model of the same id',
+        elsewhere(service: ModelService.of(hermesSyntheticModel())),
       ),
     ]) {
       test('is not sent to another $what', () async {
@@ -174,6 +189,7 @@ void main() {
     // An Open WebUI account is there, unless [configured] is false.
     ProviderContainer open({
       Model? model = account,
+      Conversation? chat,
       bool configured = true,
       HttpClientAdapter? adapter,
     }) {
@@ -193,10 +209,12 @@ void main() {
         retry: (_, _) => null,
         overrides: [
           selectedModelProvider.overrideWithValue(model),
+          activeConversationProvider.overrideWithBuild((_, _) => chat),
           directModelRegistryProvider.overrideWithValue(registry),
-          activeServerProvider.overrideWith(
-            (ref) async => configured ? config : null,
-          ),
+          activeServerProvider.overrideWith((ref) async {
+            ref.watch(_serverReads);
+            return configured ? config : null;
+          }),
           apiServiceProvider.overrideWithValue(configured ? api : null),
           isAuthenticatedProvider2.overrideWith((ref) => signedIn),
           primaryAccountKindProvider.overrideWith((ref) => kind),
@@ -278,6 +296,84 @@ void main() {
         await turnedOn(open(model: model));
       }
     });
+
+    final rig = direct(DirectModelSource.device);
+    test('words are spoken for a model of one service, in one conversation, '
+        'however often the server list is read', () async {
+      final container = open(model: rig);
+      await container.read(activeServerProvider.future);
+      final target = dictationTarget(container.read);
+      check(
+            dictationTarget(
+              open(
+                model: Model(id: rig.id, name: 'Reef'),
+              ).read,
+            ),
+          )
+          .has((it) => (it.modelId, it.service), 'model')
+          .not((it) => it.equals((target.modelId, target.service)));
+
+      container.read(_serverReads.notifier).again();
+      check(dictationTarget(container.read)).equals(target);
+      await container.read(activeServerProvider.future);
+      check(dictationTarget(container.read)).equals(target);
+      container.read(chatPicksSessionProvider.notifier).newConversation();
+      check(dictationTarget(container.read)).not((it) => it.equals(target));
+    });
+
+    // The selected model can still be the last chat's.
+    Conversation opened(String? model, ChatStorageKind storage) =>
+        annotateConversationStorage(
+          Conversation(
+            id: 'c1',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: model,
+          ),
+          storage,
+        );
+    for (final (what, chat, model, accounts) in [
+      (
+        "the account's, whatever is still selected",
+        opened('heron', ChatStorageKind.openWebUi),
+        rig,
+        true,
+      ),
+      (
+        "a connection's of this device, while its model loads",
+        opened(rig.id, ChatStorageKind.directLocal),
+        account,
+        false,
+      ),
+      (
+        "a connection's of this device, its model gone",
+        opened(null, ChatStorageKind.directLocal),
+        null,
+        false,
+      ),
+      (
+        "a connection's of the account's",
+        opened(
+          direct(DirectModelSource.openWebUi).id,
+          ChatStorageKind.directLocal,
+        ),
+        direct(DirectModelSource.openWebUi),
+        true,
+      ),
+    ]) {
+      test('is ${accounts ? "the account's" : "this device's"} in an open chat '
+          'that is $what', () async {
+        final container = open(model: model, chat: chat);
+        if (accounts) return turnedOn(container);
+        await pumpEventQueue();
+        check(on(container)).isFalse();
+        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await pumpEventQueue();
+        check(on(container)).isTrue();
+        check(server.log).isEmpty();
+      });
+    }
 
     for (final (what, model, configured, primary) in [
       (
