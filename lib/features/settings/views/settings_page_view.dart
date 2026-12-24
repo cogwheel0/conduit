@@ -556,8 +556,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       _committedText.addAll(changes);
       _controlEdits = true;
     });
-    for (final MapEntry(:key, :value) in changes.entries) {
-      _send(key, value);
+    // In the page's order, not the one they were typed in: a key belongs to
+    // the address above it.
+    for (final item in _items) {
+      if (changes[item.id] case final value?) _send(item.id, value);
     }
     return true;
   }

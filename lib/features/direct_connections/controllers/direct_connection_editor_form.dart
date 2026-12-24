@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/edited_headers.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
@@ -59,6 +60,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
   bool _enabled = true;
   bool _apiKeyDirty = false;
+  var _key = SecretsByServer<({String text, bool dirty})>();
   bool _showApiKey = false;
   bool _showAdvancedSettings = false;
   bool _originSecretsConfirmed = false;
@@ -154,6 +156,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     DirectConnectionProfile? profile, {
     DirectAuthenticationMode? authentication,
   }) {
+    _key = SecretsByServer();
     _updateTextFields(() {
       _savedProfile = profile;
       _savedAuthentication = authentication;
@@ -359,6 +362,12 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   void _baseUrlTextChanged() {
     if (_updatingTextFields) return;
     _originSecretsConfirmed = false;
+    final typed = _key.follow(
+      another: originChanged,
+      now: (text: apiKey.text, dirty: _apiKeyDirty),
+    );
+    _updateTextFields(() => apiKey.text = typed.text);
+    _apiKeyDirty = typed.dirty;
     _followBaseUrlApiMode();
     _generalTextChanged();
   }

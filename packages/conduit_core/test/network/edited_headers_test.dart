@@ -51,4 +51,13 @@ void main() {
     expect(replaced.toSend(another: false)['X-Gate'], 'newer');
     expect(replaced.asking(another: true), ['X-Tenant']);
   });
+
+  test('a secret typed for one server is not in the field for the other', () {
+    final key = SecretsByServer<String>();
+    expect(key.follow(another: false, now: 'typed first'), 'typed first');
+    expect(key.follow(another: true, now: 'typed first'), 'typed first');
+    expect(key.follow(another: false, now: 'for new'), 'typed first');
+    expect(key.follow(another: true, now: 'for old'), 'for new');
+    expect(key.follow(another: false, now: 'for new'), 'for old');
+  });
 }

@@ -14,6 +14,14 @@ export 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
 
 export 'package:conduit_core/features/hermes/controllers/hermes_connection_workflow.dart';
 
+typedef _TypedSecrets = ({
+  String apiKey,
+  bool apiKeyDirty,
+  String sessionKey,
+  bool sessionKeyDirty,
+  String legacyToken,
+});
+
 /// Owns the Hermes connection draft, validation, and ordered workflow.
 ///
 /// Edits the saved connection named by `initialConfig.connectionId`, or a new
@@ -61,6 +69,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
   String? _plainHttpConsentOrigin;
   String _savedUrl;
   EditedHeaders _accessHeaders;
+  var _secrets = SecretsByServer<_TypedSecrets>();
 
   HermesConnectionNameSource get nameSource => _nameSource;
   HermesBackendMode get mode => _mode;
@@ -119,7 +128,23 @@ final class HermesConnectionController extends HermesConnectionWorkflow
       name.text = HermesConnectionProfile.deriveName(url.text);
     }
     _previousUrl = url.text;
-    markDraftChanged();
+    final typed = _secrets.follow(
+      another: connectionId != null && serverChanged,
+      now: (
+        apiKey: apiKey.text,
+        apiKeyDirty: apiKeyDirty,
+        sessionKey: sessionKey.text,
+        sessionKeyDirty: sessionKeyDirty,
+        legacyToken: desktopLegacyToken.text,
+      ),
+    );
+    apiKey.text = typed.apiKey;
+    sessionKey.text = typed.sessionKey;
+    desktopLegacyToken.text = typed.legacyToken;
+    markDraftChanged(
+      apiKeyDirty: typed.apiKeyDirty,
+      sessionKeyDirty: typed.sessionKeyDirty,
+    );
   }
 
   void markApiKeyChanged() => markDraftChanged(apiKeyDirty: true);
@@ -198,6 +223,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
   void resetPersistedFields(HermesConfig config) {
     _accessHeaders = EditedHeaders.saved(config.accessHeaders);
     _savedUrl = config.baseUrl;
+    _secrets = SecretsByServer();
     apiKey.clear();
     sessionKey.clear();
     desktopLegacyToken.clear();

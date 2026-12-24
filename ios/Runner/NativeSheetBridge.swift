@@ -7847,9 +7847,10 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         let changes = pendingTextValues
         pendingTextValues.removeAll()
 
-        for (id, value) in changes {
-            guard let item = detail.allItems.first(where: { $0.id == id }) else { continue }
-            committedTextValues[id] = value
+        // In the page's order: a key belongs to the address above it.
+        for item in detail.allItems {
+            guard let value = changes[item.id] else { continue }
+            committedTextValues[item.id] = value
             onControlChanged(item, value)
         }
         refreshNavigationAction()

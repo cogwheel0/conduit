@@ -5,6 +5,30 @@ import 'package:meta/meta.dart';
 /// given in the form.
 typedef EditedHeader = ({String? saved, String? typed});
 
+/// The secrets a connection's form has in fields of their own (its key, its
+/// token), kept apart by server as [EditedHeaders] are: what was typed for
+/// another server is not left in the field for the saved one.
+final class SecretsByServer<T extends Object> {
+  bool _another = false;
+  T? _forSaved;
+  T? _forAnother;
+
+  /// What the fields hold once the address names [another] server than the
+  /// saved one or that one again; [now] is what they hold before. The first
+  /// time it leaves the saved server they stay as they are: the secret may be
+  /// typed before the address.
+  T follow({required bool another, required T now}) {
+    if (another == _another) return now;
+    _another = another;
+    if (another) {
+      _forSaved = now;
+      return _forAnother ?? now;
+    }
+    _forAnother = now;
+    return _forSaved ?? now;
+  }
+}
+
 /// The headers a connection editor holds, and the one rule for them: a saved
 /// value belongs to the server it was saved for.
 ///

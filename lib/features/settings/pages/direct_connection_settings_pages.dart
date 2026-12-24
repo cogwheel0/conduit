@@ -62,7 +62,10 @@ final class _ConnectionEditor {
 
   /// Whether the editor page was last drawn edited.
   bool shownEdited = false;
-  DirectDraftValidationIssue? shownUrlIssue;
+  Object? shownSecrets;
+
+  /// What the page shows of the key, and asks for.
+  Object get secrets => (form.urlIssue, form.originChanged, form.apiKey.text);
 
   /// How the provider had loaded when the page was last drawn: a change
   /// redraws it.
@@ -457,7 +460,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     final known = _ref.read(settingsPagesProvider);
     editor
       ..shownEdited = editor.edited
-      ..shownUrlIssue = editor.form.urlIssue;
+      ..shownSecrets = editor.secrets;
     return _surface.applyDetail(
       buildDirectConnectionEditorPage(
         l10n,
@@ -833,7 +836,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     }
     // The address is another server's now, or what was saved for the old one
     // is typed again: the editor's page says so at once.
-    if (editor.shownUrlIssue != form.urlIssue &&
+    if (editor.shownSecrets != editor.secrets &&
         identical(_editors[key], editor)) {
       await _applyEditor(l10n, key, editor);
     }

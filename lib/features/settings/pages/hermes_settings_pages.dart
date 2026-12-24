@@ -253,6 +253,8 @@ final class HermesConnectionPageState {
     this.profilesLoading = false,
     this.gatewayStopped = false,
     this.headerCount = 0,
+    this.apiKey = '',
+    this.legacyToken = '',
     this.attempt = const ConnectionAttemptState.idle(),
     this.testing = false,
     this.busy = false,
@@ -295,6 +297,10 @@ final class HermesConnectionPageState {
   final bool profilesLoading;
   final bool gatewayStopped;
   final int headerCount;
+
+  /// The secrets typed in the form, for a page drawn again.
+  final String apiKey;
+  final String legacyToken;
   final ConnectionAttemptState attempt;
   final bool testing;
   final bool busy;
@@ -502,6 +508,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesApiKeyTitle,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.apiKey,
               placeholder: state.apiKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesApiKeyPlaceholder,
@@ -513,6 +520,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesLegacySessionToken,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.legacyToken,
               placeholder: state.legacyTokenConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesLegacySessionTokenHint,
@@ -1010,7 +1018,15 @@ final class _Editor {
   bool saving = false;
   bool edited = false;
   bool shownEdited = false;
-  HermesConnectionValidationIssue? shownIssue;
+  Object? shownSecrets;
+
+  /// What the page shows of the secrets the form holds, and asks for.
+  Object secrets(HermesConfig saved) => (
+    controller?.shownIssue(saved),
+    controller?.serverChanged,
+    controller?.apiKey.text,
+    controller?.desktopLegacyToken.text,
+  );
 
   /// Whether the user chose how to sign in to the Desktop Gateway; the
   /// server's recommendation never replaces their choice.
@@ -1565,6 +1581,8 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
       headerCount: controller.accessHeaders.rows.length,
+      apiKey: controller.apiKey.text,
+      legacyToken: controller.desktopLegacyToken.text,
       attempt: controller.attempt,
       testing: controller.operation == HermesConnectionOperation.testing,
       busy:
@@ -1604,7 +1622,7 @@ class HermesSettingsPages extends SettingsPageModule {
     final controller = editor.controller;
     editor
       ..shownEdited = editor.edited
-      ..shownIssue = controller?.shownIssue(_saved(editor));
+      ..shownSecrets = editor.secrets(_saved(editor));
     await _surface.applyDetail(
       buildHermesConnectionPage(l10n, _editorState(key, editor)),
       detailSheets: [
@@ -1640,6 +1658,7 @@ class HermesSettingsPages extends SettingsPageModule {
       mode: controller.mode,
       headers: controller.accessHeaders,
       serverChanged: controller.serverChanged,
+      sessionKey: controller.sessionKey.text,
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
       tailscaleInBuild: _ref
@@ -1673,7 +1692,7 @@ class HermesSettingsPages extends SettingsPageModule {
     _Editor editor,
   ) async {
     if (editor.edited == editor.shownEdited &&
-        editor.controller?.shownIssue(_saved(editor)) == editor.shownIssue) {
+        editor.secrets(_saved(editor)) == editor.shownSecrets) {
       return;
     }
     await _applyEditor(l10n, key, editor, withPages: false);

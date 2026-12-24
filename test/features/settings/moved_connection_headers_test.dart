@@ -117,6 +117,12 @@ Future<void> _moves(
   await change(row('url'), oldUrl);
   await open(advanced);
   expect(asking(), isEmpty, reason: 'the saved value is there again');
+  Object? key() =>
+      rows(editor).singleWhere((item) => item.id == row(secret.$1)).value;
+  expect(key(), '', reason: 'the new key is not the old server\'s');
+
+  await change(row('url'), 'https://new.example');
+  expect(key(), secret.$2);
 }
 
 void main() {

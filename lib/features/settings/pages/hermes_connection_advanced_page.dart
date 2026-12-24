@@ -11,6 +11,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
   required HermesBackendMode mode,
   required EditedHeaders headers,
   bool serverChanged = false,
+  String sessionKey = '',
   required bool allowSelfSigned,
   ServerTailscaleRouting tailscaleRouting = ServerTailscaleRouting.auto,
   bool tailscaleInBuild = true,
@@ -103,6 +104,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
               title: l10n.hermesMemoryKeyFieldLabel,
               sfSymbol: 'brain',
               kind: NativeSheetItemKind.secureTextField,
+              value: sessionKey,
               placeholder: sessionKeyConfigured && !serverChanged
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesMemoryKeyPlaceholder,
