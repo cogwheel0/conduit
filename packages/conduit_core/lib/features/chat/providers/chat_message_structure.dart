@@ -359,7 +359,6 @@ final isNextMessageHeldProvider = Provider<bool>(_isNextMessageHeld);
 
 bool _isNextMessageHeld(Ref ref) {
   if (ref.watch(isChatStreamingProvider)) return true;
-  if (!ref.watch(isChatAnswerOwedProvider)) return false;
   final model = ref.watch(selectedModelProvider);
   if (model == null) return false;
   final facts = chatSendRouteFactsFor(
@@ -367,7 +366,9 @@ bool _isNextMessageHeld(Ref ref) {
     chat: ref.watch(activeConversationProvider),
     model: model,
   );
-  return chatSendRoute(facts) != ChatSendRoute.outbox;
+  // The outbox is read last, and not for a message that goes through it.
+  return chatSendRoute(facts) != ChatSendRoute.outbox &&
+      ref.watch(isChatAnswerOwedProvider);
 }
 
 /// Whether the newest reply being written in [messages], the one Stop stops, is
