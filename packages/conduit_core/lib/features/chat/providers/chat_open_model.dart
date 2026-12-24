@@ -370,6 +370,40 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   );
 }
 
+/// The folder [chat]'s requests name: a temporary one's own. The server reads
+/// a stored chat's from the chat, and has none for a temporary one.
+Future<String?> _temporaryChatFolderId(dynamic ref, Conversation? chat) async =>
+    isUnstoredChat(chat)
+    ? (await folderOfAccount(ref, chat?.folderId)).id
+    : null;
+
+/// [folderId] while the account in charge has that folder, else null. A
+/// temporary chat can outlast its folder, and one on a device's own model the
+/// account it was started under. Not [known] when the account's folders cannot
+/// be read: then nobody can say whose the folder is, or that it is gone.
+Future<({String? id, bool known})> folderOfAccount(
+  dynamic ref,
+  String? folderId,
+) async {
+  if (folderId == null || folderId.isEmpty) return (id: null, known: true);
+  try {
+    final folders = await ref.read(foldersProvider.future) as List<Folder>;
+    if (folders.any((folder) => folder.id == folderId)) {
+      return (id: folderId, known: true);
+    }
+    // The list is empty after a failed read too, and without the account's
+    // store. The store itself says whether the folder is gone.
+    final store = _readAppDatabaseOrNull(ref);
+    if (store == null) return (id: null, known: false);
+    // One deleted here is still in it until the server has deleted it too.
+    final stored = await store.foldersDao.getFolder(folderId);
+    final there = stored != null && !stored.deleted;
+    return (id: there ? folderId : null, known: true);
+  } catch (_) {
+    return (id: null, known: false);
+  }
+}
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws
@@ -550,11 +584,12 @@ void showChatModel(
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
 /// and [StateError] when the chat, an account or the model changed while it
-/// waited.
+/// waited. [temporary] is what the message was sent as ([ChatSendOwner]); null
+/// reads the switch.
 ///
 /// Null when nothing had to be waited for, so the caller goes on in the same
 /// turn of the event loop.
-Future<void>? prepareChatTurnBackend(dynamic ref) {
+Future<void>? prepareChatTurnBackend(dynamic ref, {bool? temporary}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
   FutureOr<Model?> ask() => chatTurnModel(ref, chat, askedAs: owner);
@@ -563,7 +598,7 @@ Future<void>? prepareChatTurnBackend(dynamic ref) {
       : null;
   final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
-      ? model.then<void>((_) => _requireAnsweringBackendReady(ref))
-      : _requireAnsweringBackendReady(ref);
+      ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
+      : _requireAnsweringBackendReady(ref, temporary);
   return ready?.then((_) => ask());
 }
