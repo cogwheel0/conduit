@@ -37,6 +37,9 @@ public enum TranscriptMarkdown {
     public var headings: [MarkdownFont]
     /// The gap after each paragraph inside a chunk.
     public var paragraphSpacing: CGFloat
+    /// Whether the system's Bold Text is on. A text style's own font follows
+    /// it, but a font derived from one does not: those name their weight.
+    var boldText = false
 
     public init(
       body: MarkdownFont, code: MarkdownFont, text: MarkdownColor, secondary: MarkdownColor,
@@ -54,17 +57,21 @@ public enum TranscriptMarkdown {
     public static var standard: Style {
       #if canImport(UIKit)
         let body = UIFont.preferredFont(forTextStyle: .body)
+        let boldText = UIAccessibility.isBoldTextEnabled
         func bold(_ style: UIFont.TextStyle) -> UIFont {
           let font = UIFont.preferredFont(forTextStyle: style)
+          if boldText { return font.weighted(BoldText.heading) }
           return UIFont(
             descriptor: font.fontDescriptor.withSymbolicTraits(.traitBold) ?? font.fontDescriptor,
             size: 0)
         }
-        return Style(
+        var standard = Style(
           body: body,
-          code: .monospacedSystemFont(ofSize: body.pointSize * 0.88, weight: .regular),
+          code: .monospacedSystemFont(ofSize: body.pointSize * 0.88, weight: BoldText.code),
           text: .label, secondary: .secondaryLabel,
           headings: [bold(.title1), bold(.title2), bold(.title3), bold(.headline)])
+        standard.boldText = boldText
+        return standard
       #else
         let size = NSFont.systemFontSize
         return Style(
@@ -338,7 +345,8 @@ public enum TranscriptMarkdown {
       }
       attributes[.paragraphStyle] = paragraph
       if let inline = run.inlinePresentationIntent {
-        attributes[.font] = font(attributes[.font] as? MarkdownFont ?? style.body, inline)
+        attributes[.font] = font(
+          attributes[.font] as? MarkdownFont ?? style.body, inline, heading: heading != nil)
         if inline.contains(.strikethrough) {
           attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
         }
@@ -363,14 +371,19 @@ public enum TranscriptMarkdown {
       return "• "
     }
 
-    private func font(_ base: MarkdownFont, _ inline: InlinePresentationIntent) -> MarkdownFont {
+    private func font(
+      _ base: MarkdownFont, _ inline: InlinePresentationIntent, heading: Bool
+    ) -> MarkdownFont {
       if inline.contains(.code) { return style.code }
       #if canImport(UIKit)
         var traits = base.fontDescriptor.symbolicTraits
         if inline.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
         if inline.contains(.emphasized) { traits.insert(.traitItalic) }
         guard let descriptor = base.fontDescriptor.withSymbolicTraits(traits) else { return base }
-        return UIFont(descriptor: descriptor, size: 0)
+        let font = UIFont(descriptor: descriptor, size: 0)
+        guard style.boldText else { return font }
+        if inline.contains(.stronglyEmphasized) { return font.weighted(BoldText.emphasis) }
+        return font.weighted(heading ? BoldText.heading : BoldText.regular)
       #else
         var traits = base.fontDescriptor.symbolicTraits
         if inline.contains(.stronglyEmphasized) { traits.insert(.bold) }
@@ -403,3 +416,30 @@ public enum TranscriptMarkdown {
     }
   }
 }
+
+#if canImport(UIKit)
+  /// The weights text takes under the system's Bold Text where its font does
+  /// not follow the setting by itself: `regular` is the weight the system
+  /// gives a text style, `heading` the one it gives its headline, and
+  /// `emphasis` a step above, so that bold words stand out in a heading too.
+  enum BoldText {
+    static let regular = UIFont.Weight.semibold
+    static let heading = UIFont.Weight.heavy
+    static let emphasis = UIFont.Weight.black
+
+    /// The weight for `monospacedSystemFont`, with the setting on or off.
+    static var code: UIFont.Weight { UIAccessibility.isBoldTextEnabled ? regular : .regular }
+  }
+
+  extension UIFont {
+    /// This text style's font in another weight; slant, design and size stay.
+    /// The old traits are not merged in: a small bold italic then keeps its old
+    /// weight. UIKit ignores the weight on a font from `monospacedSystemFont`:
+    /// make that one in the weight instead.
+    func weighted(_ weight: UIFont.Weight) -> UIFont {
+      UIFont(
+        descriptor: fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]]),
+        size: 0)
+    }
+  }
+#endif
