@@ -4,6 +4,28 @@ part of 'chat_providers.dart';
 /// does, what of its own unfinished answer it keeps, and when the copy ends
 /// the stream.
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
+  /// Shows the messages of open chat [chatId] that are back in the store
+  /// ([messageDeletesTakenBackProvider]) while the next answer still waits,
+  /// which holds every other copy back.
+  Future<void> _showTakenBack(String chatId) async {
+    bool isOpen() =>
+        !_disposed &&
+        _ref.mounted &&
+        _ref.read(activeConversationProvider)?.id == chatId;
+    if (!isOpen()) return;
+    final stored = await readStoredConversation(_ref, chatId);
+    if (stored == null || !isOpen()) return;
+    final answers = {
+      for (final message in _messages)
+        if (message.isStreaming) message.id: message,
+    };
+    final ids = {for (final message in stored.messages) message.id};
+    if (!ids.containsAll(_messages.map((message) => message.id))) return;
+    setMessages([
+      for (final message in stored.messages) answers[message.id] ?? message,
+    ]);
+  }
+
   /// Database emissions adopt through the exact same protected path as
   /// server snapshots: streaming state is never touched while
   /// [_shouldProtectLocalStreamingState] or [_isResumeStreamingActive] holds,

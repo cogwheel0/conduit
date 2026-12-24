@@ -235,7 +235,7 @@ class RequestCompletionPayload {
 /// Payload key of a `deleteMessages` op: the ids of the messages to delete.
 const String kDeleteMessagesIdsKey = 'messageIds';
 
-/// Payload key of a `deleteMessages` op the user asked for: their id, if known.
+/// Payload key of a `deleteMessages` op the user asked for.
 const String kDeleteMessagesAskedKey = 'askedByUser';
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the

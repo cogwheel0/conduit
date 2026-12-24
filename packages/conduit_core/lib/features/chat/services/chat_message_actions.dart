@@ -189,11 +189,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
           )
         : null;
     if (here != null) {
-      chatId = here.id;
-      if (here.landed case final landed?) {
-        deletedOnServer.addAll(landed);
-        throw StateError('the server kept a message');
-      }
+      chatId = here;
     } else if (!isTemporary) {
       for (final id in orderedIds) {
         await api.deleteConversationMessage(chatId, id);

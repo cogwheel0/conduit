@@ -1,13 +1,12 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
-import 'package:conduit_core/sync/message_delete_refusals.dart';
+import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
-import 'package:dio/dio.dart' show DioException;
 
 /// `sync_meta` key for the chat pull watermark (epoch SECONDS). R-09: NEVER
 /// read against the note `notes_pull_watermark` (nanoseconds).
@@ -33,14 +32,14 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
   ChatAdapter({
     required PullSync pull,
     required PushSync push,
-    MessageDeleteRefusals? refusals,
+    MessageDeletes? deletes,
   }) : _pull = pull,
        _push = push,
-       _refusals = refusals;
+       _deletes = deletes;
 
   final PullSync _pull;
   final PushSync _push;
-  final MessageDeleteRefusals? _refusals;
+  final MessageDeletes? _deletes;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -100,28 +99,16 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         break;
       case OutboxKind.deleteMessages:
         final payload = decodeOutboxPayload(op.payload);
-        final ids = payload[kDeleteMessagesIdsKey];
         final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
-        try {
-          await _push.pushDeleteMessages(chatId, [
-            if (ids is List)
-              for (final id in ids)
-                if (id is String) id,
-          ]);
-        } catch (error) {
-          final takenBack = switch (error) {
-            // Of a chat that is the account's, so it is there.
-            DioException(response: final answer?)
-                when _refusals != null && _isRefusal(answer.statusCode) =>
-              await _refusals.refused(
-                op.seq,
-                chatId,
-                askedBy: payload[kDeleteMessagesAskedKey],
-                bringBack: () => _pull.giveUpMessageDelete(op.seq, chatId),
-              ),
-            _ => false,
-          };
-          if (!takenBack) rethrow;
+        final ids = [
+          if (payload[kDeleteMessagesIdsKey] case final List ids)
+            ...ids.whereType<String>(),
+        ];
+        final deletes = _deletes;
+        if (deletes != null && payload[kDeleteMessagesAskedKey] == true) {
+          await deletes.send(op, chatId, ids);
+        } else {
+          await _push.pushDeleteMessages(chatId, ids);
         }
         break;
       case OutboxKind.folderUpsert:
@@ -166,10 +153,6 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         return;
     }
   }
-
-  /// Whether [status] says no, and will again: not that the server failed.
-  static bool _isRefusal(int? status) =>
-      const {400, 401, 403, 405, 422}.contains(status);
 
   String _requiredChatId(OutboxOp op, OutboxKind kind) {
     final chatId = op.chatId;

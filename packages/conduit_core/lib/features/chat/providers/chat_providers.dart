@@ -122,7 +122,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show tailscaleRefusalIn;
-import 'package:conduit_core/sync/message_delete_refusals.dart';
+import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'

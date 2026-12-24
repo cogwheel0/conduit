@@ -45,8 +45,6 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../../../support/sending_engine.dart';
-
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
 
@@ -205,6 +203,25 @@ class _Api extends ApiService {
 
 /// The outbox drain and the remap announcements, which belong to the sync
 /// engine rather than to the queue.
+class _Engine extends SyncEngine {
+  final remaps = StreamController<RemapEvent>.broadcast(sync: true);
+  Object? drainError;
+  int drains = 0;
+
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Stream<RemapEvent> get remapEvents => remaps.stream;
+
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
+    drains += 1;
+    final error = drainError;
+    if (error != null) throw error;
+  }
+}
+
 class _Picked extends SelectedModel {
   _Picked(this.initial);
 
@@ -310,18 +327,19 @@ Future<void> _seedChat(AppDatabase db, String chatId) => db
         title: chatId,
         createdAt: 1,
         updatedAt: 1,
+        userId: const Value('someone-else'),
         bodySynced: const Value(true),
       ),
     );
 
-/// One signed-in session viewing a chat whose response is still running.
+/// A session viewing a running chat, another's: the server deletes there first.
 class _Session {
   _Session._(this.container, this.db, this.api, this.engine, this._wires);
 
   final ProviderContainer container;
   final AppDatabase db;
   final _Api api;
-  final SendingEngine engine;
+  final _Engine engine;
   final ({
     NotifierProvider<_Holder<ApiService>, ApiService> api,
     NotifierProvider<_Holder<Object>, Object> epoch,
@@ -329,7 +347,6 @@ class _Session {
   _wires;
 
   static const chatId = 'chat-1';
-
   static Future<_Session> start({
     bool advanced = true,
     bool online = true,
@@ -342,7 +359,7 @@ class _Session {
     addTearDown(db.close);
     await _seedChat(db, chatId);
     final api = _Api('server-a');
-    final engine = SendingEngine(api.deleteConversationMessage);
+    final engine = _Engine();
     final wires = (
       api: NotifierProvider<_Holder<ApiService>, ApiService>(
         () => _Holder<ApiService>(api),

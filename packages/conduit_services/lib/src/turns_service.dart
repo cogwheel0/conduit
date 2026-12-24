@@ -6,6 +6,8 @@ import 'package:collection/collection.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -104,7 +106,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         tailscaleAlwaysRefusalMessage,
         ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
-import 'package:conduit_core/sync/message_delete_refusals.dart';
+import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -295,8 +297,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .where((event) => event.entityKind == 'chat')
         .listen((event) => _followRemap(event.fromId, event.toId));
     _keptMessages = _container
-        .read(messageDeleteRefusalsProvider)
-        .late
+        .read(messageDeletesTakenBackProvider)
+        .stream
         .listen(_announce);
   }
 
@@ -2642,8 +2644,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
         _announce(chatId());
       } else if (account.isCurrent) {
-        // Deleted; another account in charge since is told nothing of it.
-        await _pull(chatId());
+        // Deleted; another account in charge since is told nothing of it. The
+        // chat is read again only for a store that still has the messages.
+        final stored = await _container
+            .read(appDatabaseProvider)
+            ?.messagesDao
+            .getMessage(chatId(), request.messageIds.first);
+        if (stored != null) await _pull(chatId());
+        _container.invalidate(loadConversationProvider(chatId()));
         if (account.isCurrent) _announce(chatId());
       }
       return count;

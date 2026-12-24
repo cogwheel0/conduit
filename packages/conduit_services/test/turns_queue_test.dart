@@ -569,8 +569,8 @@ void main() {
     );
   }
 
-  test('a grouped delete the server refuses part of is read back from the '
-      'server, and the windows are told', () async {
+  test('a grouped delete the server refuses part of brings that part back, '
+      'and the windows are told', () async {
     const chatId = 'chat-tide-shelf';
     final said = await answeredChat(chatId);
     var told = 0;
@@ -595,41 +595,33 @@ void main() {
       () => said.completed.length == 2 && told > 0 && !turns.isRunning(chatId),
     );
     final [first, second] = said.completed;
-    // Deleted bottom-up: the later answer goes, the earlier one is kept.
+    // Deleted bottom-up: the server takes the later answer and keeps the
+    // earlier one, however often it is asked.
     owui.chats.refusedMessageDeletes.add(first);
     told = 0;
+    final chats = ChatsService(runtime.container, events: events);
+    Future<Iterable<String>> shown() async =>
+        (await chats.get(chatId))!.messages.map((m) => m.id);
 
-    await expectLater(
-      clock.during(
-        turns.deleteMessages(
-          DeleteMessages(chatId: chatId, messageIds: [first, second]),
-        ),
-      ),
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.serverError,
-        ),
+    final deleted = await clock.during(
+      turns.deleteMessages(
+        DeleteMessages(chatId: chatId, messageIds: [first, second]),
       ),
     );
-
-    expect(owui.chats.deletedMessages, ['$chatId/$second']);
-    final requests = owui.requests;
-    expect(
-      requests.lastIndexOf('GET /api/v1/chats/$chatId'),
-      greaterThan(
-        requests.lastIndexOf('DELETE /api/v1/chats/$chatId/messages/$first'),
-      ),
-      reason: 'the chat is read again after the refusal',
-    );
+    expect(deleted, 2);
     expect(told, greaterThan(0));
-    final shown = (await ChatsService(
-      runtime.container,
-      events: events,
-    ).get(chatId))!.messages.map((m) => m.id);
-    expect(shown, contains(first));
-    expect(shown, isNot(contains(second)));
+    expect(await shown(), isNot(anyOf(contains(first), contains(second))));
+
+    told = 0;
+    final sync = runtime.container.read(syncEngineProvider.notifier);
+    for (var i = 0; i < 6; i++) {
+      await sync.drainNow();
+      await pumpEventQueue();
+    }
+    expect(owui.chats.deletedMessages, ['$chatId/$second']);
+    expect(told, greaterThan(0));
+    expect(await shown(), contains(first));
+    expect(await shown(), isNot(contains(second)));
 
     // A window that opens the chat now is not sent the deleted answer as
     // the turn that ended here last.

@@ -10,7 +10,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
-import 'package:conduit_core/sync/message_delete_refusals.dart';
+import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart'
@@ -834,37 +834,6 @@ void main() {
     expect(told, isNot(contains(now)));
   });
 
-  step('a message delete in a stored chat tells the account now in charge '
-      'nothing once the account changes while it reads the chat', () async {
-    holdSyncCycles();
-    await signIn('ada@example.com', 'pw-ada');
-    final (_, now) = await movedChat();
-    await turns.settled(now);
-    // Opening the chat schedules a background read of its own; pass that read
-    // (whether it lands while `chats.get` parses blocks or right after) and
-    // hold the post-delete read, which the windows are told of once it lands.
-    final reads = owui.chats.holdChatReads = Completer<void>();
-    addTearDown(() {
-      if (!reads.isCompleted) reads.complete();
-    });
-    owui.chats
-      ..chatReadsToPass = 1
-      ..chatReadAsked = Completer<void>();
-    final answer = (await chats.get(now))!.messages.last;
-
-    final deleting = turns.deleteMessages(
-      DeleteMessages(chatId: now, messageIds: <String>[answer.id]),
-    );
-    await owui.chats.chatReadAsked.future;
-    final told = toldChanged();
-    await signIn('bob@example.com', 'pw-bob');
-    owui.chats.holdChatReads = null;
-    reads.complete();
-    await deleting;
-
-    expect(told, isNot(contains(now)));
-  });
-
   step("a merge's notice tells the account now in charge nothing when the "
       'account changes while it merges', () async {
     holdSyncCycles();
@@ -1306,7 +1275,7 @@ void main() {
     },
   );
 
-  test('the windows read a chat again once a delete in it was refused later',
+  test('the windows read a chat again once a delete in it was taken back',
       () async {
     await signIn('ada@example.com', 'pw-ada');
     holdSyncCycles();
@@ -1317,12 +1286,9 @@ void main() {
       }
     });
     addTearDown(untap);
-    await runtime.container.read(messageDeleteRefusalsProvider).refused(
-          1,
-          'chat-tide-shelf',
-          askedBy: 'user-ada',
-          bringBack: () async => true,
-        );
+    runtime.container
+        .read(messageDeletesTakenBackProvider)
+        .add('chat-tide-shelf');
     await pumpEventQueue();
     expect(told, contains('chat-tide-shelf'));
   });

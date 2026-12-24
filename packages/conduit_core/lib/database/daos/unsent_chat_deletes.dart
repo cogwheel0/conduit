@@ -9,6 +9,7 @@ import 'package:conduit_core/utils/message_tree_utils.dart'
 import 'package:drift/drift.dart';
 
 import 'chats_dao.dart';
+import 'message_delete_undo.dart';
 import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
@@ -28,19 +29,16 @@ extension UnsentChatDeletes on ChatsDao {
   ///
   /// For a chat with its server id the server's delete is queued with it, ahead
   /// of the requests still to be made: Open WebUI answers from the messages it
-  /// has stored. Gives that op's seq. It names [askedBy], the account.
-  Future<int?> deleteMessagesHere(
+  /// has stored. That op can be taken back ([messageDeleteUndo]).
+  Future<void> deleteMessagesHere(
     String chatId,
     List<String> messageIds, {
     required Set<String> shown,
-    String? askedBy,
   }) => transaction(() async {
     final chat = await getChat(chatId);
-    if (chat == null) return null;
-    final rows = chatRowsFromDb(
-      chat,
-      await attachedDatabase.messagesDao.getForChat(chatId),
-    );
+    if (chat == null) return;
+    final before = await attachedDatabase.messagesDao.getForChat(chatId);
+    final rows = chatRowsFromDb(chat, before);
     final tree = {
       for (final row in rows.messages) row.id: {...row.payload},
     };
@@ -66,11 +64,11 @@ extension UnsentChatDeletes on ChatsDao {
     final title = chatId.startsWith('local:')
         ? _titleAfter(chat.title, rows.messages, removed)
         : chat.title;
+    final currentId =
+        kept.chat.currentMessageId ?? kept.messages.lastOrNull?.id;
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
-        currentMessageId: Value(
-          kept.chat.currentMessageId ?? kept.messages.lastOrNull?.id,
-        ),
+        currentMessageId: Value(currentId),
         title: Value(title),
         blobMeta: Value(
           jsonEncode({
@@ -83,14 +81,33 @@ extension UnsentChatDeletes on ChatsDao {
     );
 
     final outbox = attachedDatabase.outboxDao;
-    int? queued;
     if (!chatId.startsWith('local:')) {
-      queued = await outbox.enqueue(
+      final requests =
+          await (outbox.select(outbox.outboxOps)..where(
+                (t) =>
+                    t.chatId.equals(chatId) &
+                    t.kind.equals(OutboxKind.requestCompletion.name),
+              ))
+              .get();
+      await outbox.enqueue(
         kind: OutboxKind.deleteMessages,
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
-          kDeleteMessagesAskedKey: askedBy ?? true,
+          kDeleteMessagesAskedKey: true,
+          ...messageDeleteUndo(
+            before: before,
+            after: [
+              for (final row in kept.messages)
+                (id: row.id, parentId: row.parentId),
+            ],
+            current: (from: chat.currentMessageId, to: currentId),
+            unasked: {
+              for (final op in requests)
+                if (!requestCompletionSubmitted(op.payload))
+                  ...requestCompletionAnswerIds(op.payload),
+            },
+          ),
         },
       );
     }
@@ -102,7 +119,7 @@ extension UnsentChatDeletes on ChatsDao {
                   t.kind.equals(OutboxKind.createChat.name),
             ))
             .getSingleOrNull();
-    if (create == null) return queued;
+    if (create == null) return;
     final hash = createChatContentHash(
       chatRowsFromDb(
         (await getChat(chatId))!,
@@ -119,7 +136,6 @@ extension UnsentChatDeletes on ChatsDao {
         nextAttemptAt: const Value(null),
       ),
     );
-    return queued;
   });
 
   /// The first question's words name a chat its server has not made yet. Once

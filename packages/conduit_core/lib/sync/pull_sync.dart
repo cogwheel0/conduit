@@ -854,14 +854,6 @@ class PullSync {
   Future<bool> mergeChatResponseForAdapter(Map<String, dynamic> resp) async =>
       (await _mergeChatResponse(resp, listLastReadAt: null)).mustPush;
 
-  /// Drops op [seq], a delete of messages in chat [chatId] the server refused,
-  /// and reads the chat again for what it still has of them. False when the
-  /// server has no such chat.
-  Future<bool> giveUpMessageDelete(int seq, String chatId) async {
-    await _db.outboxDao.markDone(seq);
-    return await pullChat(chatId) != null;
-  }
-
   /// Single-chat pull. `getChatRaw` null (404) -> returns null, no local
   /// change (deletion reconcile is Phase 3). Otherwise lock + upsert
   /// (`listLastReadAt: null` — the max() rule preserves the local value) and
