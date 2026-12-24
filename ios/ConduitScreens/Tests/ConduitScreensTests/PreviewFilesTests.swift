@@ -61,6 +61,37 @@ final class PreviewFilesTests: XCTestCase {
     XCTAssertFalse(exists(ferry))
   }
 
+  /// The app ended while a file was open: its folder goes before the first
+  /// file of this run is written. Another page's open file stays, and so does
+  /// all that is not a preview's folder.
+  func testWhatAnEarlierRunLeftGoesWithTheFirstFile() throws {
+    let manager = FileManager.default
+    let left = ["conduit-preview-9E1B6A52-0000-4000-8000-000000000001", "conduit-preview-0-1"]
+    let others = ["conduit-export-1", "a-conduit-preview-1"]
+    for name in left + others {
+      let folder = root.appendingPathComponent(name, isDirectory: true)
+      try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+      try Data("tides".utf8).write(to: folder.appendingPathComponent("tide-table.pdf"))
+    }
+    try Data("tides".utf8).write(to: root.appendingPathComponent("conduit-preview-file"))
+    let linked = root.appendingPathComponent("conduit-preview-link")
+    try manager.createSymbolicLink(at: linked, withDestinationURL: root.appendingPathComponent(others[0]))
+
+    let files = PreviewFiles(root: root)
+    let otherPage = PreviewFiles(root: root)
+    let tides = try files.write(Data("tides".utf8), name: "tide-table.pdf")
+    let ferry = try otherPage.write(Data("ferry".utf8), name: "ferry-times.pdf")
+
+    XCTAssertTrue(exists(tides))
+    XCTAssertTrue(exists(ferry))
+    XCTAssertEqual(
+      Set(try manager.contentsOfDirectory(atPath: root.path)),
+      Set(others + ["conduit-preview-file", "conduit-preview-link"]
+        + [tides, ferry].map(\.folder.lastPathComponent)))
+    XCTAssertEqual(
+      try manager.contentsOfDirectory(atPath: root.appendingPathComponent(others[0]).path), ["tide-table.pdf"])
+  }
+
   /// Quick Look comes up a second after it is asked for. Nothing else asked
   /// for meanwhile: the file is there, shown, and stays when the page's turn
   /// ends, until its preview does.

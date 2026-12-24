@@ -10,6 +10,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 
 import '../../../core/utils/model_icon_utils.dart';
 
@@ -25,6 +26,7 @@ import '../../chat/widgets/modern_chat_input.dart';
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../utils/channel_request_owner.dart';
@@ -33,6 +35,7 @@ import 'channel_app_content.dart';
 import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
+import 'channel_read_state.dart';
 
 /// Side panel (tablet) or bottom sheet (mobile) for
 /// viewing and replying to a message thread.
@@ -147,9 +150,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
           ) &&
           widget.channelId == channelId &&
           widget.parentMessage.id == parentMessageId) {
+        final l10n = AppLocalizations.of(context)!;
         AdaptiveSnackBar.show(
           context,
-          message: AppLocalizations.of(context)!.channelSendError,
+          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -166,9 +170,16 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final api = ref.read(apiServiceProvider);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final repliesBottomPadding = _composerHeight + bottomInset;
-    final threadAsync = ref.watch(
-      threadMessagesProvider(widget.channelId, widget.parentMessage.id),
+    final thread = threadMessagesProvider(
+      widget.channelId,
+      widget.parentMessage.id,
     );
+    final threadAsync = ref.watch(thread);
+    final refused = ref.watch(channelRefusedProvider(widget.channelId));
+    final own = !refused && ref.read(thread.notifier).holdsOwnMessages;
+    ref.listen(isOnlineProvider, (_, online) {
+      if (online && !(threadAsync.isRead && own)) ref.invalidate(thread);
+    });
     final accepts = channelAcceptsPostsHere(ref.watch, widget.channelId);
     // Private app replies in this thread, as Open WebUI's thread view keeps
     // them apart from the channel's.
@@ -208,16 +219,34 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                     child: CustomScrollView(
                       key: ValueKey<String>(widget.parentMessage.id),
                       slivers: [
-                        SliverToBoxAdapter(
-                          child: _ParentMessageTile(
-                            message: widget.parentMessage,
-                            api: api,
-                            theme: theme,
-                            appReplies: appReplyActions,
+                        if (!refused)
+                          SliverToBoxAdapter(
+                            child: _ParentMessageTile(
+                              message: widget.parentMessage,
+                              api: api,
+                              theme: theme,
+                              appReplies: appReplyActions,
+                            ),
                           ),
-                        ),
                         const SliverToBoxAdapter(child: Divider(height: 1)),
-                        threadAsync.when(
+                        ChannelReadState(
+                          read: threadAsync,
+                          own: own,
+                          refused: refused,
+                          empty: !(threadAsync.value ?? const []).any(
+                            (m) => m.id != widget.parentMessage.id,
+                          ),
+                          onRetry: () => ref.invalidate(thread),
+                          loading: _ThreadStatus(
+                            bottomPadding: repliesBottomPadding,
+                            child: const AdaptiveProgressIndicator(),
+                          ),
+                          failed: (reason) => SliverPadding(
+                            padding: EdgeInsets.only(
+                              bottom: repliesBottomPadding,
+                            ),
+                            sliver: SliverToBoxAdapter(child: reason),
+                          ),
                           data: (messages) => _ThreadReplies(
                             messages: messages
                                 .where((m) => m.id != widget.parentMessage.id)
@@ -231,19 +260,6 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                             onReactionTap: widget.onReactionTap,
                             appReplies: appReplyActions,
                             bottomPadding: repliesBottomPadding,
-                          ),
-                          loading: () => _ThreadStatus(
-                            bottomPadding: repliesBottomPadding,
-                            child: const AdaptiveProgressIndicator(),
-                          ),
-                          error: (e, _) => _ThreadStatus(
-                            bottomPadding: repliesBottomPadding,
-                            child: Text(
-                              e.toString(),
-                              style: AppTypography.bodyMediumStyle.copyWith(
-                                color: theme.error,
-                              ),
-                            ),
                           ),
                         ),
                       ],
