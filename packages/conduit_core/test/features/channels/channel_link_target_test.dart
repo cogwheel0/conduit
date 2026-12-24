@@ -17,6 +17,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 const _thread = '/channels/c-42?thread=m-7';
 const _inUse = ServerConfig(
   id: 'robin',
@@ -135,7 +137,7 @@ void main() {
   for (final link in [_thread, 'https://garden.example.test$_thread']) {
     test(
       '$link, clicked while the connection is made again, waits for it',
-      () async {
+      () => onFakeTime(() async {
         final bringBack = loseClient();
         final reading = readChannelLink(container, link);
         await pumpEventQueue();
@@ -144,13 +146,13 @@ void main() {
 
         expect(await reading, (channelId: 'c-42', threadId: 'm-7'));
         expect(server.asked, ['GET /api/v1/channels/c-42/messages/m-7']);
-      },
+      }),
     );
   }
 
   for (final link in [_thread, 'https://garden.example.test$_thread']) {
     test('$link, clicked while another account takes charge, is not asked of '
-        "that account's server", () async {
+        "that account's server", () => onFakeTime(() async {
       // The session is the next account's before its server has been read.
       session = Object();
       container.invalidate(openWebUiAuthSessionEpochProvider);
@@ -164,7 +166,7 @@ void main() {
 
       await reading;
       expect(server.asked, isEmpty);
-    });
+    }));
   }
 
   test(
