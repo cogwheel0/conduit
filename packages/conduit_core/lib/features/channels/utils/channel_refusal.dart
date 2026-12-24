@@ -29,7 +29,9 @@ bool refusesChannel(Object? error) {
 bool channelRefused(T Function<T>(ProviderListenable<T>) read, Object? error) {
   if (!refusesChannel(error) || !read(isAuthenticatedProvider2)) return false;
   if ((error as DioException).response?.statusCode != 401) return true;
-  final features = read(userPermissionsProvider).value?['features'];
+  final features = currentServerAnswer(
+    read(userPermissionsProvider),
+  )?['features'];
   return features is Map && features['channels'] == false;
 }
 

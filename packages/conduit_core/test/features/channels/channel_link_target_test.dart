@@ -247,30 +247,32 @@ void main() {
     );
   }
 
-  for (final status in [400, 401, 403, 404]) {
-    test('a $status is a channel or message the account cannot see', () async {
+  // A 401 is one for an account without channels only.
+  for (final (status, channels, refused) in const [
+    (400, true, true),
+    (401, false, true),
+    (401, true, false),
+    (403, true, true),
+    (404, true, true),
+  ]) {
+    test('a $status, with channels ${channels ? '' : 'not '}allowed, is '
+        '${refused ? '' : 'not '}a channel or message the account cannot '
+        'see', () async {
       server.status = status;
-      // A 401 is one for an account without channels.
-      channelsAllowed = status != 401;
-      await container.read(userPermissionsProvider.future);
+      // Not read before: the link waits for them.
+      channelsAllowed = channels;
       for (final link in ['/channels/c-42', _thread]) {
-        await expectLater(
-          readChannelLink(container, link),
-          throwsA(isA<ChannelLinkUnavailableException>()),
-          reason: link,
-        );
+        final read = readChannelLink(container, link);
+        refused
+            ? await expectLater(
+                read,
+                throwsA(isA<ChannelLinkUnavailableException>()),
+                reason: link,
+              )
+            : expect((await read)?.channelId, 'c-42', reason: link);
       }
     });
   }
-
-  test('a sign-in that ran out is no word on the channel', () async {
-    server.status = 401;
-    await container.read(userPermissionsProvider.future);
-    expect(await readChannelLink(container, _thread), (
-      channelId: 'c-42',
-      threadId: 'm-7',
-    ));
-  });
 
   test('a server that cannot say leaves it to the channel page', () async {
     const link = (channelId: 'c-42', threadId: 'm-7');

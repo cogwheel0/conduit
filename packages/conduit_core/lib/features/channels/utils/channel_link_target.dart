@@ -107,6 +107,12 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   } on OpenWebUiAccountChangedException {
     rethrow;
   } on DioException catch (error) {
+    if (error.response?.statusCode == 401) {
+      // Only the account's permissions tell why, and they may be on their way.
+      await (ref.read(userPermissionsProvider.future) as Future<Object?>)
+          .timeout(const Duration(seconds: 5))
+          .then((_) {}, onError: (_) {});
+    }
     there = !channelRefused(<T>(p) => ref.read(p) as T, error);
   } on Object {
     // No client, or an answer that is not Open WebUI's.

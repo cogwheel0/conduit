@@ -29,11 +29,12 @@ void main() {
           (ref) => ref.watch(_session),
         ),
         isAuthenticatedProvider2.overrideWithValue(signedIn),
-        userPermissionsProvider.overrideWith(
-          (ref) async => {
+        userPermissionsProvider.overrideWith((ref) async {
+          ref.watch(openWebUiAuthSessionEpochProvider);
+          return {
             'features': {'channels': channels ?? channelsAllowed},
-          },
-        ),
+          };
+        }),
       ],
     );
     addTearDown(container.dispose);
@@ -128,6 +129,14 @@ void main() {
     container.invalidate(userPermissionsProvider);
     await container.read(userPermissionsProvider.future);
     check(container.read(channelRefusedProvider('c1'))).isTrue();
+
+    // Read anew for another account, it is not known yet.
+    container.read(_session.notifier).change();
+    container.read(refusedChannelsProvider.notifier).readEnded(
+      'c1',
+      _refusal(401),
+    );
+    check(container.read(channelRefusedProvider('c1'))).isFalse();
 
     const open = Channel(id: 'c1', name: 'harbour');
     container.read(activeChannelProvider.notifier).set(open);
