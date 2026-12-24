@@ -613,14 +613,14 @@ TextStyle conduitAdaptiveToolbarLeadingTitleTextStyle(BuildContext context) {
 Widget _toolbarPressable({
   required VoidCallback? onPressed,
   required Size minimumSize,
-  BorderRadius? borderRadius,
   required Widget child,
 }) {
   return CupertinoButton(
     onPressed: onPressed,
     padding: EdgeInsets.zero,
     minimumSize: minimumSize,
-    borderRadius: borderRadius,
+    // The outline of its focus ring.
+    borderRadius: BorderRadius.circular(minimumSize.shortestSide / 2),
     child: child,
   );
 }
@@ -653,7 +653,6 @@ Widget buildConduitAdaptiveToolbarPillSurface({
     content = _toolbarPressable(
       onPressed: onPressed,
       minimumSize: Size(width, height),
-      borderRadius: borderRadius,
       child: sizedChild,
     );
     if (semanticLabel != null) {
