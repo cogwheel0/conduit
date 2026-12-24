@@ -236,10 +236,13 @@ class PullFetchMemo {
     }
   }
 
-  /// The listed chats the last cycle got a 404 for, by their dates. Open WebUI
+  /// The chats the last cycle got a 404 for, by their dates. Open WebUI
   /// answers 401 for a chat it does not have: a 404 can be a proxy's, for a
   /// moment, so each is asked for once more.
   Map<String, int> missing = const {};
+
+  /// The same for notes ([runPullFor]).
+  final Map<String, int> missingNotes = {};
 
   ({int server, int local})? _unsettledArchivedCounts;
 
@@ -746,12 +749,12 @@ class PullSync {
               staleFetches++;
             case _ChatFetch.missing || _ChatFetch.gone:
               final memo = _fetchMemo;
-              if (fetched == _ChatFetch.missing && listed.contains(item.id)) {
+              if (fetched == _ChatFetch.missing) {
                 missing[item.id] = item.updatedAt;
-                // Once: a date held for good would have every cycle read all
-                // since.
                 if (memo != null && memo.missing[item.id] != item.updatedAt) {
-                  staleFetches++;
+                  // Once: a date held for good would have every cycle read all
+                  // since. Not for one asked for in every cycle anyway.
+                  if (listed.contains(item.id)) staleFetches++;
                   continue;
                 }
               }
