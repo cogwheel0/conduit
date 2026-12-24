@@ -78,14 +78,15 @@ void main() {
     });
     final accounts = AccountsService(runtime.container, events: events);
     addTearDown(accounts.dispose);
+    // Asked first, as a window that opens on the page does.
+    final personal = await IntegrationsService(runtime.container).list();
+    check(personal.serverName).equals('10.0.0.2:3000');
     Future<List<String>> names() async => [
       for (final account in (await accounts.list()).accounts)
         account.connection.name,
     ];
     check(await names())
         .deepEquals(['10.0.0.2:3000', '10.0.0.2:8080', 'Home Lab']);
-    final personal = await IntegrationsService(runtime.container).list();
-    check(personal.serverName).equals('10.0.0.2:3000');
 
     final servers = ServersService(runtime.container, events: events);
     addTearDown(servers.dispose);

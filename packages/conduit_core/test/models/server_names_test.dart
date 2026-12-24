@@ -1,8 +1,11 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_names.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:test/test.dart';
 
 typedef _Server = ({String? name, List<String> urls});
@@ -120,6 +123,47 @@ void main() {
       ]).deepEquals(names);
     });
   }
+
+  group('the server an account config reaches', () {
+    ServerConfig config(String name, String url) =>
+        ServerConfig(id: 'account', name: name, url: url);
+    List<OpenWebUiAccountEntry> listing(OpenWebUiServer server) => [
+      OpenWebUiAccountEntry(
+        account: OpenWebUiAccount(id: 'account', serverId: server.id),
+        server: server,
+        summary: const OpenWebUiAccountSummary(),
+        isActive: true,
+        hasSession: true,
+      ),
+    ];
+
+    // A config carries only the route in use. Whether the name connecting
+    // gave the server is still the host of one of its routes takes the rest.
+    test('is called what the account list calls its server', () {
+      final listed = saved([
+        _at(
+          'http://lan.example',
+          also: 'http://100.64.0.7:8080',
+          name: 'lan.example',
+        ),
+      ]).single;
+      check(
+        configServerDisplayName(
+          config('lan.example', 'http://100.64.0.7:8080'),
+          listing(listed),
+        ),
+      ).equals('lan.example');
+    });
+
+    test('goes by the address it reaches until the account is listed', () {
+      final edited = config('100.64.0.3', 'http://100.64.0.7:8080');
+      check(configServerDisplayName(edited, null)).equals('100.64.0.7');
+      check(configServerDisplayName(edited, const [])).equals('100.64.0.7');
+      check(
+        configServerDisplayName(config('Home Lab', 'http://10.0.0.2'), null),
+      ).equals('Home Lab');
+    });
+  });
 
   test('a server is known only by its address when its name is a host', () {
     check([

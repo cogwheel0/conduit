@@ -30,7 +30,7 @@ String serverDisplayName(
       )) {
     return name;
   }
-  return _hostWithPort(url);
+  return serverAddressInFull(url);
 }
 
 String _plainName(OpenWebUiServer server) {
@@ -71,7 +71,7 @@ String libreChatServerName(
   }
   final host = account.host;
   return others.any((other) => other.host == host || _titleOf(other) == host)
-      ? _hostWithPort(account.server.baseUrl)
+      ? serverAddressInFull(account.server.baseUrl)
       : host;
 }
 
@@ -82,10 +82,10 @@ String? _titleOf(LibreChatAccount account) {
 
 String _hostOf(String url) => Uri.tryParse(url)?.host ?? '';
 
-/// As in an address: an IPv6 host in brackets. The scheme's own port is said
+/// [url] without its scheme, as in an address: an IPv6 host in brackets. The scheme's own port is said
 /// too, as another server may differ in nothing else, and a path, which
 /// several can share one port by.
-String _hostWithPort(String url) {
+String serverAddressInFull(String url) {
   final uri = Uri.parse(url);
   final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
   return '$host:${uri.port}${uri.path.replaceFirst(RegExp(r'/+$'), '')}';

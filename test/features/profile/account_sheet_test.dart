@@ -518,36 +518,46 @@ void main() {
       check(container.read(accountAdditionOriginProvider)).equals('alex-home');
     });
 
-    testWidgets('a server known only by its address shows it once', (
-      tester,
-    ) async {
-      await pumpSheet(
+    // The kind of server stands under a name that says the whole address.
+    for (final (name, url, title, subtitle) in [
+      ('10.0.0.9', 'http://10.0.0.9:8080', '10.0.0.9', '10.0.0.9:8080'),
+      (
+        'nas.example',
+        'https://nas.example/chat',
+        'nas.example',
+        'nas.example/chat',
+      ),
+      ('nas.example', 'https://nas.example', 'nas.example', 'Open WebUI'),
+    ]) {
+      testWidgets('a server without a name at $url shows its whole address', (
         tester,
-        const AddAccountRequest(),
-        accounts: [
-          OpenWebUiAccountEntry(
-            account: OpenWebUiAccount(id: 'alex-lab', serverId: 'lab'),
-            server: OpenWebUiServer(
-              id: 'lab',
-              name: '10.0.0.9',
-              endpoints: [
-                OpenWebUiEndpoint(id: 'lab-lan', url: 'http://10.0.0.9:8080'),
-              ],
+      ) async {
+        await pumpSheet(
+          tester,
+          const AddAccountRequest(),
+          accounts: [
+            OpenWebUiAccountEntry(
+              account: OpenWebUiAccount(id: 'alex-lab', serverId: 'lab'),
+              server: OpenWebUiServer(
+                id: 'lab',
+                name: name,
+                endpoints: [OpenWebUiEndpoint(id: 'lab-lan', url: url)],
+              ),
+              summary: const OpenWebUiAccountSummary(name: 'Alex'),
+              isActive: true,
+              hasSession: true,
             ),
-            summary: const OpenWebUiAccountSummary(name: 'Alex'),
-            isActive: true,
-            hasSession: true,
-          ),
-        ],
-        platform: TargetPlatform.iOS,
-      );
+          ],
+          platform: TargetPlatform.iOS,
+        );
 
-      final row = tester.widget<AuthGroupedRow>(
-        find.byKey(const Key('account-sheet-server-lab')),
-      );
-      check(row.title).equals('10.0.0.9');
-      check(row.subtitle).equals('Open WebUI');
-    });
+        final row = tester.widget<AuthGroupedRow>(
+          find.byKey(const Key('account-sheet-server-lab')),
+        );
+        check(row.title).equals(title);
+        check(row.subtitle).equals(subtitle);
+      });
+    }
 
     testWidgets('with no saved server the form has no headers', (tester) async {
       await pumpSheet(

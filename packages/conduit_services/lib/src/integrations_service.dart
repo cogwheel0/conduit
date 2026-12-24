@@ -9,7 +9,10 @@ import 'package:conduit_core/features/integrations/personal_connection_settings.
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
     hide PersonalConnectionTestResult;
 import 'package:conduit_core/providers/app_providers.dart'
-    show configServerDisplayName, openWebUiAccountsProvider;
+    show
+        OpenWebUiAccountEntry,
+        configServerDisplayName,
+        openWebUiAccountsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -126,8 +129,19 @@ final class IntegrationsService {
     }
   }
 
+  /// The saved accounts, which name the server. Null when they can't be read:
+  /// it then goes by its own name.
+  Future<List<OpenWebUiAccountEntry>?> _accounts() async {
+    try {
+      return await readSettled(_container, openWebUiAccountsProvider.future);
+    } on Object {
+      return null;
+    }
+  }
+
   PersonalConnections _list(
-    PersonalConnectionsSnapshot snapshot, {
+    PersonalConnectionsSnapshot snapshot,
+    List<OpenWebUiAccountEntry>? accounts, {
     bool savedForPreviousAccount = false,
     bool moved = false,
   }) {
@@ -139,7 +153,7 @@ final class IntegrationsService {
       accountName: snapshot.accountName,
       serverName: configServerDisplayName(
         snapshot.session.api.serverConfig,
-        _container.read(openWebUiAccountsProvider).value,
+        accounts,
       ),
       toolServers: <PersonalConnectionDto>[
         for (final entry in snapshot.toolServers) _entry(entry),
@@ -185,9 +199,10 @@ final class IntegrationsService {
           personalConnectionsProvider.future,
         );
       }
+      final accounts = await _accounts();
       account.require('the personal connections are answered');
       if (snapshot == null) return failed;
-      return _list(snapshot, moved: moved);
+      return _list(snapshot, accounts, moved: moved);
     } on RpcError {
       rethrow;
     } on Object {
@@ -200,6 +215,7 @@ final class IntegrationsService {
   Future<PersonalConnections> _current({
     bool savedForPreviousAccount = false,
   }) async {
+    final accounts = await _accounts();
     final snapshot = _container.read(personalConnectionsProvider).asData?.value;
     if (snapshot == null) {
       // Read again; a save that reached the previous account still says so.
@@ -208,7 +224,11 @@ final class IntegrationsService {
           ? fresh.copyWith(savedForPreviousAccount: true)
           : fresh;
     }
-    return _list(snapshot, savedForPreviousAccount: savedForPreviousAccount);
+    return _list(
+      snapshot,
+      accounts,
+      savedForPreviousAccount: savedForPreviousAccount,
+    );
   }
 
   Future<PersonalConnections> clearNotice() {
