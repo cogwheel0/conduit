@@ -67,7 +67,10 @@ class TelecomCallBridgeFlowTest {
         override fun notImplemented() = throw AssertionError("not implemented")
     }
 
+    // Its receivers are the manifest's: taken off, as the tests hand the
+    // plugin its broadcasts themselves.
     private val app = RuntimeEnvironment.getApplication()
+        .also { shadowOf(it).clearRegisteredReceivers() }
     private var delivered = 0
 
     /** Hands the plugin's broadcasts to its receiver, as the system would. */

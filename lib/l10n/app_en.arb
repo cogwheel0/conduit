@@ -5202,6 +5202,94 @@
   "@notificationChannelMessagesDescription": {
     "description": "Android notification channel description for messages."
   },
+  "homeWidgetDescription": "Quick access to Conduit chat with camera, photos, and clipboard shortcuts",
+  "@homeWidgetDescription": {
+    "description": "Android home screen widget: its description in the system widget picker. Follows the phone's language."
+  },
+  "homeWidgetClipboard": "Clipboard",
+  "@homeWidgetClipboard": {
+    "description": "Android home screen widget: what a screen reader calls the button that starts a chat with the clipboard's content."
+  },
+  "voiceShortcut": "Voice",
+  "@voiceShortcut": {
+    "description": "Label of the Android Quick Settings tile, and of the home screen widget's button, that starts a voice conversation. One short word."
+  },
+  "backgroundServiceActive": "Background service active",
+  "@backgroundServiceActive": {
+    "description": "Text of the silent Android notification shown while Conduit keeps an answer going in the background."
+  },
+  "backgroundServiceChannelName": "Background Service",
+  "@backgroundServiceChannelName": {
+    "description": "Android notification channel name, in the system's settings, for the notification shown while Conduit works in the background."
+  },
+  "backgroundServiceChannelDescription": "Background service for Conduit",
+  "@backgroundServiceChannelDescription": {
+    "description": "Android notification channel description, in the system's settings, for the notification shown while Conduit works in the background."
+  },
+  "assistantSummarizePage": "Summarize page",
+  "@assistantSummarizePage": {
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+  },
+  "assistantAskAboutPage": "Ask about page",
+  "@assistantAskAboutPage": {
+    "description": "Button on the Android assistant panel, shown over another app: starts a chat with a screenshot of the screen to ask about."
+  },
+  "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
+  "@shareImportInterrupted": {
+    "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
+  "@shareImportOnlyFirst": {
+    "description": "Notice after more files were shared to Conduit from another app than it takes at once. {count} is that limit, a fixed number (6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Could not inspect shared content storage. Please try again.",
+  "@shareImportStorageUnreadable": {
+    "description": "Notice after files were shared to Conduit from another app and it could not check the space it keeps them in."
+  },
+  "shareImportFailed": "Could not import {name}.",
+  "@shareImportFailed": {
+    "description": "Notice after a file was shared to Conduit from another app and could not be copied. {name} is the file's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "{name} is larger than the 20 MB image limit.",
+  "@shareImportImageTooLarge": {
+    "description": "Notice after an image over the 20 MB limit was shared to Conduit from another app. {name} is the image's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "{name} is larger than the 100 MB file limit.",
+  "@shareImportFileTooLarge": {
+    "description": "Notice after a file over the 100 MB limit was shared to Conduit from another app. {name} is the file's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Pending shared content is full. Finish importing older shared content and try again.",
+  "@shareImportQueueFull": {
+    "description": "Notice after files were shared to Conduit from another app while earlier shared files still wait and fill the space for them."
+  },
+  "shareImportNotFinished": "Could not durably finish the shared content import.",
+  "@shareImportNotFinished": {
+    "description": "Notice after files were shared to Conduit from another app and it could not save them."
+  },
+  "shareImportUnnamedFile": "shared file",
+  "@shareImportUnnamedFile": {
+    "description": "Stands for the name of a shared file that has none, as {name} in shareImportFailed, shareImportImageTooLarge and shareImportFileTooLarge."
+  },
   "notificationDefaultTitle": "New message",
   "@notificationDefaultTitle": {
     "description": "Fallback notification title when the source provides none."
@@ -8210,6 +8298,13 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Pages",
   "@notePages": {"description": "Title of the sheet, and the menu item, that list the pages of a note with several pages (Open WebUI 0.12.5 and later)."},
   "notePagesDescription": "Pick a page to read or edit. Add, rename or move pages in Open WebUI on the web.",
@@ -12108,14 +12203,6 @@
   "@iosWidgetDescription": {
     "description": "iPhone: the home screen widget's description in the widget gallery."
   },
-  "voiceShortcut": "Voice",
-  "@voiceShortcut": {
-    "description": "Label of the Android Quick Settings tile, and of the home screen widget's button, that starts a voice conversation. One short word."
-  },
-  "homeWidgetClipboard": "Clipboard",
-  "@homeWidgetClipboard": {
-    "description": "Android home screen widget: what a screen reader calls the button that starts a chat with the clipboard's content."
-  },
   "iosRecordingAudio": "Recording audio",
   "@iosRecordingAudio": {
     "description": "iPhone: on the Lock Screen while an audio recording runs."
@@ -12189,15 +12276,6 @@
   "@shareExtensionTimedOut": {
     "description": "iPhone: notice after a share from another app took too long to load."
   },
-  "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
-  "@shareImportOnlyFirst": {
-    "description": "Notice after more files were shared to Conduit from another app than it takes at once. {count} is that limit, a fixed number (6).",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Only the first {count} shared items were processed.",
   "@shareExtensionOnlyFirstItems": {
     "description": "iPhone: notice after more things were shared from another app than it takes at once. {count} is that limit, a fixed number.",
@@ -12251,15 +12329,6 @@
   "shareExtensionFileOverLimit": "{name} exceeds the share import size limit.",
   "@shareExtensionFileOverLimit": {
     "description": "iPhone: notice after a shared file over the size limit. {name} is the file's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Could not import {name}.",
-  "@shareImportFailed": {
-    "description": "Notice after a file was shared to Conduit from another app and could not be copied. {name} is the file's name, or shareImportUnnamedFile.",
     "placeholders": {
       "name": {
         "type": "String"

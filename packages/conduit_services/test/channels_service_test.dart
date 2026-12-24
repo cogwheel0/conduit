@@ -223,11 +223,13 @@ void main() {
   test('the channel in front of the user is read as messages come', () async {
     await container.read(channelsListProvider.future);
     await channels.focus('c1');
+    expect(socket.emitted.where((e) => e == 'events:channel'), hasLength(1));
     socket.channel(message('c1', 'm5'));
     await settle();
     expect(unread('c1'), 0);
     expect(posted(), isEmpty);
-    expect(socket.emitted.where((e) => e == 'events:channel'), isNotEmpty);
+    // Its messages tell the server, once they are loaded and none is missing.
+    expect(socket.emitted.where((e) => e == 'events:channel'), hasLength(1));
     // Once it is not, the next one counts.
     await channels.focus(null);
     socket.channel(message('c1', 'm6'));
@@ -299,8 +301,14 @@ void main() {
     await container.read(channelsListProvider.future);
     await channels.focus('c1', window: 'w1');
     await channels.focus('c2', window: 'w2');
+    // A window that shows no channel says so, and one that is gone.
+    await channels.focus(null, window: 'w1');
+    expect(onScreen(), ['c2']);
     channels.forgetWindow('w1');
     expect(onScreen(), ['c2']);
+    await channels.focus(null, window: 'w2');
+    expect(onScreen(), isEmpty);
+    await channels.focus('c2', window: 'w2');
     channels.forgetWindow('w2');
     expect(onScreen(), isEmpty);
   });
@@ -356,6 +364,7 @@ void main() {
     expect(unread('c1'), 1);
     await channels.markRead('c1');
     expect(shown(), 9);
+    expect(unread('c1'), 0);
   });
 
   test('a list a window shows is patched with what changed', () async {
@@ -706,6 +715,9 @@ class _Socket implements SocketService {
 
   @override
   bool get isConnected => true;
+
+  @override
+  String? get signedInUserId => 'me';
 
   void channel(Map<String, dynamic> event) {
     for (final handler in List.of(_channel)) {
