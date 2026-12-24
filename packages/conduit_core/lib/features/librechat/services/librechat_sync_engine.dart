@@ -602,6 +602,8 @@ final class LibreChatSyncEngine {
           return;
         }
         await db.chatsDao.purgeReconciledChat(id);
+        // As after a push: a copy read before now is fetched again.
+        _pushes.update(id, (count) => count + 1, ifAbsent: () => 1);
         _onPurged?.call(id);
       });
     }
