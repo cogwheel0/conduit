@@ -165,12 +165,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         ..add(
           // Without its audio, the call has none that could fail.
           _audio.failures.listen((message) {
-            if (!_state.held) _fail(message);
+            if (!_state.held) _fail(message, ChatVoiceModeError.message);
           }),
         );
       unawaited(
         _transport.closed.then((message) {
-          if (!_ended) _fail(message ?? 'Voice connection closed.');
+          if (_ended) return;
+          _fail(message ?? 'Voice connection closed.', _transport.endKind);
         }),
       );
       _pingTimer = Timer.periodic(pingInterval, (_) => _ping());
@@ -184,11 +185,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _syncContext();
       _audio.setCaptureEnabled(_captures);
     } on RealtimeBridgeException catch (error) {
-      await _fail(error.message);
+      await _fail(error.message, error.kind);
       rethrow;
     } on Object {
       const message = 'Could not start the microphone.';
-      await _fail(message);
+      await _fail(message, ChatVoiceModeError.inputUnavailable);
       throw const VoiceInputUnavailableException(message);
     }
   }
@@ -586,6 +587,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         .catchError(
           (Object _) => _fail(
             'Could not hand the request to the chat. Check the chat for it.',
+            ChatVoiceModeError.message,
           ),
         );
   }
@@ -1006,9 +1008,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _flush();
   }
 
-  Future<void> _fail(String message) {
+  Future<void> _fail(
+    String message, [
+    ChatVoiceModeError kind = ChatVoiceModeError.callCutOff,
+  ]) {
     if (_ended) return Future.value();
-    _update(_state.copyWith(error: message));
+    _update(_state.copyWith(error: message, errorKind: kind));
     return end();
   }
 

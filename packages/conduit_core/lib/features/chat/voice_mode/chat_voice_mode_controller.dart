@@ -913,7 +913,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     } on RealtimeBridgeException catch (error) {
       // The start fails with this; the engine's own ending is not a second
       // failure.
-      throw _ChatVoiceModeFailure(ChatVoiceModeError.message, error.message);
+      throw _ChatVoiceModeFailure(error.kind, error.message);
     }
     _realtimeSub = engine.states.listen(
       (realtime) => _onRealtimeState(realtime, token),
@@ -957,7 +957,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (realtime.phase == RealtimeCallPhase.ended) {
       final error = realtime.error;
       if (error != null) {
-        unawaited(_fail(error, token, ChatVoiceModeError.message));
+        unawaited(_fail(error, token, realtime.errorKind));
       } else {
         unawaited(stop());
       }

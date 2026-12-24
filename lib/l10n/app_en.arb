@@ -13630,6 +13630,14 @@
   "@answerErrorUnknown": {
     "description": "Shown under an answer that failed. Nothing more is known about why."
   },
+  "answerErrorCallCutOff": "The call was cut off. Start a new one to go on.",
+  "@answerErrorCallCutOff": {
+    "description": "Shown on a voice call that ended. The connection was lost or the call reached its time limit."
+  },
+  "answerErrorCallRefused": "The voice service didn't take the call. Check its models and voice in Settings.",
+  "@answerErrorCallRefused": {
+    "description": "Shown on a voice call that ended. The voice service refused to set the call up. Its models are the Realtime Model and the Transcription Model of the Voice settings."
+  },
   "answerErrorServerSays": "{name} says: \"{words}\"",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",

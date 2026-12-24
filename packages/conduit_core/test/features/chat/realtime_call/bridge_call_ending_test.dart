@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
@@ -28,6 +29,9 @@ final class _Transport extends Fake implements RealtimeBridgeTransport {
 
   @override
   Future<String?> get closed => dropped.future;
+
+  @override
+  ChatVoiceModeError get endKind => ChatVoiceModeError.callCutOff;
 
   @override
   Future<void> close() => _close();

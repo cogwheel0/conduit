@@ -218,7 +218,7 @@ ChatMessageError hermesRunErrorFor(
   AnswerSource source, {
   Iterable<String> sensitiveValues = const <String>[],
 }) {
-  if (event.surface != null) {
+  if (event.surface != null && event.code != AnswerErrorCode.hermesUnsure) {
     return ChatMessageError(
       content: sanitizeHermesProviderErrorMessage(
         event.message,
