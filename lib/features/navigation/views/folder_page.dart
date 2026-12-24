@@ -455,6 +455,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   void _pickSingleModel(Model? model) {
     ref.read(folderDraftComparisonProvider.notifier).clear();
     ref.read(selectedModelProvider.notifier).set(model);
+    ref.read(isManualModelSelectionProvider.notifier).set(model != null);
   }
 
   Future<void> _showModelSelector() async {
