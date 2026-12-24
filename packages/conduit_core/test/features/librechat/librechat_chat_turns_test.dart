@@ -2575,7 +2575,7 @@ void main() {
     late StreamController<int> askSeen;
     Completer<void>? askHold;
     var askFails = false;
-    var noList = false;
+    var proxyAnswers = false;
 
     setUp(() {
       listed = <String>[];
@@ -2584,7 +2584,7 @@ void main() {
       addTearDown(askSeen.close);
       askHold = null;
       askFails = false;
-      noList = false;
+      proxyAnswers = false;
       fake.on('GET', '/api/agents/chat/active', (request, match) async {
         // What the server knew when asked, however late the answer lands.
         // Read before the ask is announced: a test awaiting it resumes
@@ -2594,7 +2594,7 @@ void main() {
         asks++;
         askSeen.add(asks);
         await hold?.future;
-        if (noList) {
+        if (proxyAnswers) {
           return FakeLibreChatResponse.json({
             'message': 'Not Found',
           }, statusCode: 404);
@@ -2871,8 +2871,9 @@ void main() {
       check(wait.isActive).isFalse();
     });
 
-    test('a server without the list is asked once a session', () async {
-      noList = true;
+    test('a proxy\'s 404 is a failed ask, and the next one lists the chats',
+        () async {
+      proxyAnswers = true;
       listed = ['conv-elsewhere'];
       poll();
       await asked(1);
@@ -2880,16 +2881,8 @@ void main() {
       check(answering('conv-elsewhere')).isFalse();
       check(pending()).isEmpty();
 
+      proxyAnswers = false;
       await pullList();
-      lifecycle
-        ..emit(AppLifecyclePhase.paused)
-        ..emit(AppLifecyclePhase.resumed);
-      await pumpEventQueue();
-      check(asks).equals(1);
-
-      // Another session may be on a newer server.
-      noList = false;
-      await signInToCopy();
       await shows('conv-elsewhere');
     });
 
