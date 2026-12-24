@@ -88,6 +88,7 @@ class AuthActions {
     bool rememberCredentials = false,
     String authType = 'token',
     ServerConfig? expectedServerConfig,
+    bool Function()? canCommit,
   }) {
     return _completeOpenWebUiAuth(
       () => _auth.loginWithApiKey(
@@ -95,6 +96,7 @@ class AuthActions {
         rememberCredentials: rememberCredentials,
         authType: authType,
         expectedServerConfig: expectedServerConfig,
+        canCommit: canCommit,
       ),
     );
   }
