@@ -112,7 +112,9 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     if (active?.id == chatId &&
         isTemporaryChat(chatId) &&
         chatStorageKindOf(active) == null) {
-      // A temporary chat only lives while it is open: nothing to load.
+      // A temporary chat only lives while it is open: nothing to load, and
+      // another chat still loading must not take over from it.
+      _ref.read(conversationSelectionProvider.notifier).cancel();
       await _showChat();
       return;
     }
