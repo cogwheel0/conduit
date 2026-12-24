@@ -236,6 +236,20 @@ class WebViewCookieHelper {
     await SignInStoreMark.write(SignInStoreDebt.full);
   }
 
+  /// Marks the store as holding an account that was signed out, as an open
+  /// sign-in window marks it: the next account sign-in page clears it before
+  /// it loads, after a restart too. Embeds and Hermes' pages do not ask.
+  ///
+  /// Not in turn with the clean-ups, one of which may hang: one running
+  /// already clears that account's data as well, so it may take the mark.
+  /// A mark the disk did not take holds for this run.
+  static Future<bool> clearBeforeNextSignIn() async {
+    if (!isWebViewSupported) return true;
+    if (await SignInStoreMark.write(SignInStoreDebt.window)) return true;
+    _fullClearRequired = true;
+    return false;
+  }
+
   /// A clean-up worked ([full] when it was a full clear): the store holds
   /// no sign-in window's data, unless one is open. While a full clear is
   /// owed or on its way, a wipe settles nothing: the mark on disk may be all

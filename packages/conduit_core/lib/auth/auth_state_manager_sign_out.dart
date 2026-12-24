@@ -57,7 +57,35 @@ final class _EndingSession {
   bool renewedIn(int revision) => _renewedAt.contains(revision);
 }
 
+/// How long an account's sign-out waits for its mark in the web views'
+/// store: a small write, which never keeps the account on this device.
+const _webStoreMarkLimit = Duration(seconds: 5);
+
 extension _SignOut on AuthStateManager {
+  /// Has the next account sign-in page clear the web views' store, where a
+  /// proxy's or a provider's session would let whoever comes next in as the
+  /// account signed out of. Not cleared now: Hermes' dashboard sign-in is
+  /// there too. Returns whether the device keeps that.
+  Future<bool> _clearWebStoreBeforeNextSignIn() async {
+    try {
+      return await _ref
+          .read(cookieJarProvider)
+          .clearBeforeNextSignIn()
+          .timeout(_webStoreMarkLimit);
+    } catch (error) {
+      _logAuthenticationFailure('web-store-mark-failed', error);
+      return false;
+    }
+  }
+
+  /// [_clearWebStoreBeforeNextSignIn], or the store cleared now, Hermes'
+  /// dashboard sign-in included, when the device does not keep that: nothing
+  /// else would tell the next run. Not waited for: the next page there is.
+  Future<void> _leaveWebStoreToNextSignIn() async {
+    if (await _clearWebStoreBeforeNextSignIn()) return;
+    _ref.read(cookieJarProvider).clearAll().ignore();
+  }
+
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
   ///
@@ -97,11 +125,14 @@ extension _SignOut on AuthStateManager {
     );
     // Queued before any newer auth route can construct a WebView: entry
     // points serialize behind it. A host without a WebView has nothing to
-    // purge: cleared.
+    // purge: cleared. Marked first, the store is the next sign-in page's to
+    // clear, and the purge is neither waited for nor able to fail this.
     final cookieJar = _ref.read(cookieJarProvider);
-    final webViewDataClear = cookieJar.clearAll().then(
+    final marked = _clearWebStoreBeforeNextSignIn();
+    final purged = cookieJar.clearAll().then(
       (cleared) => cleared || !cookieJar.isSupported,
-    );
+    )..ignore();
+    final webViewDataClear = marked.then<bool>((kept) => kept ? true : purged);
     // Awaited in the hold, unless the sign-out yields first: its failure is
     // then the newer sign-in's to meet, never unhandled.
     webViewDataClear.ignore();

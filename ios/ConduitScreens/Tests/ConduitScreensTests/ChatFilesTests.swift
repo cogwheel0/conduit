@@ -218,7 +218,8 @@ final class ChatFilesTests: XCTestCase {
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
-      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
+      [.server(id: "file-tides"), .server(id: "file-heron"),
+       .inline(dataUrl: "data:image/png;base64,iVBORw0KGgo="), .standardPage, .nameOnly, .nameOnly,
        .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png", modelId: nil)])
   }
 

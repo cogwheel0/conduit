@@ -36,6 +36,13 @@ abstract interface class CookieJarPort {
   /// Cookies and website data together. True when nothing remains.
   Future<bool> clearAll();
 
+  /// Keeps on this device that the store may hold an account that was signed
+  /// out: the next account sign-in page clears it before it loads, after a
+  /// restart too. Until then nothing is cleared, other sign-ins in the store
+  /// included. True once a restart keeps it, or where no sign-in page uses
+  /// this store.
+  Future<bool> clearBeforeNextSignIn();
+
   /// Finishes a purge queued by an earlier, possibly failed, sign-out.
   ///
   /// Distinct from [clearAll]: this is the "did the last logout actually
@@ -68,6 +75,9 @@ class NullCookieJarPort implements CookieJarPort {
 
   @override
   Future<bool> clearAll() async => true;
+
+  @override
+  Future<bool> clearBeforeNextSignIn() async => true;
 
   @override
   Future<bool> completePendingClear() async => true;

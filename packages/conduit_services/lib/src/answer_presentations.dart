@@ -100,6 +100,7 @@ final class AnswerPresentations {
        _busy =
            answering ||
            mergeTarget != null ||
+           queuedIds.isNotEmpty ||
            messages.any(_messageHasRunningAnswer),
        _firstQuestion = messages.indexWhere((m) => m.role == 'user'),
        _last = includesLatest ? messages.length - 1 : -1;

@@ -5,8 +5,9 @@ import Foundation
 /// of it (`ChatFileDto`; the services decide which files have anything to
 /// load).
 enum ChatFileWay: Equatable {
-  /// An image the chat holds inline: its picture, opened in Quick Look.
-  case inline
+  /// An image the chat holds inline: its picture, opened in Quick Look. It
+  /// has no id: the picture itself says which one it is.
+  case inline(dataUrl: String)
   /// A file an Open WebUI server holds: fetched through the host for the
   /// account in use, opened in Quick Look.
   case server(id: String)
@@ -27,8 +28,8 @@ enum ChatFileWay: Equatable {
       self = .nameOnly
     } else if let terminal = file.terminal {
       self = .terminal(serverId: terminal.serverId, path: terminal.path, modelId: terminal.modelId)
-    } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
-      self = .inline
+    } else if file.image, let dataUrl = file.dataUrl, dataUrl.hasPrefix("data:") {
+      self = .inline(dataUrl: dataUrl)
     } else if let id = file.id, !id.isEmpty {
       self = .server(id: id)
     } else if file.image || file.contentType?.lowercased().hasPrefix("image/") == true {
