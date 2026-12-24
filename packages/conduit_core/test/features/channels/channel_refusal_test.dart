@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
+import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -14,6 +15,7 @@ final _session = NotifierProvider<_Session, Object>(_Session.new);
 
 void main() {
   late _Server server;
+  var channelsAllowed = true;
 
   ProviderContainer signedIn({bool signedIn = true, Object? channels = true}) {
     server = _Server();
@@ -29,7 +31,7 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(signedIn),
         userPermissionsProvider.overrideWith(
           (ref) async => {
-            'features': {'channels': channels},
+            'features': {'channels': channels ?? channelsAllowed},
           },
         ),
       ],
@@ -77,9 +79,10 @@ void main() {
       (ProviderContainer c) => c.read(thread.notifier).holdsOwnMessages,
     ),
   ]) {
-    test("the messages of $name stay the account's through a lost connection, "
-        'not through a refusal or another sign-in', () async {
+    test("the messages of $name stay the account's until another sign-in, and "
+        'a refusal stays until a read goes through', () async {
       final container = signedIn();
+      bool refused() => container.read(channelRefusedProvider('c1'));
       Future<void> again(Object? failure) async {
         server.failure = failure;
         invalidate(container);
@@ -90,19 +93,45 @@ void main() {
       check(own(container)).isTrue();
       await again(_noConnection());
       check(own(container)).isTrue();
+      check(refused()).isFalse();
       await again(_refusal(403));
-      check(own(container)).isFalse();
+      check(refused()).isTrue();
+      check(container.read(channelRefusedProvider('c2'))).isFalse();
       await again(_noConnection());
-      check(own(container)).isFalse();
+      check(refused()).isTrue();
       await again(null);
+      check(refused()).isFalse();
       check(own(container)).isTrue();
 
+      await again(_refusal(403));
       server.failure = _noConnection();
       container.read(_session.notifier).change();
       await read(container).then<void>((_) {}, onError: (_) {});
       check(own(container)).isFalse();
+      check(refused()).isFalse();
     });
   }
+
+  test('a 401 counts once the permissions say why, and the open channel is '
+      'nobody\'s after another sign-in', () async {
+    channelsAllowed = true;
+    final container = signedIn(channels: null);
+    await container.read(userPermissionsProvider.future);
+    container.read(refusedChannelsProvider.notifier)
+      ..readEnded('c1', _refusal(401))
+      ..readEnded('c1', _noConnection());
+    check(container.read(channelRefusedProvider('c1'))).isFalse();
+    channelsAllowed = false;
+    container.invalidate(userPermissionsProvider);
+    await container.read(userPermissionsProvider.future);
+    check(container.read(channelRefusedProvider('c1'))).isTrue();
+
+    const open = Channel(id: 'c1', name: 'harbour');
+    container.read(activeChannelProvider.notifier).set(open);
+    check(container.read(activeChannelProvider)).equals(open);
+    container.read(_session.notifier).change();
+    check(container.read(activeChannelProvider)).isNull();
+  });
 }
 
 final class _Session extends Notifier<Object> {

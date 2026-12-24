@@ -11,6 +11,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -210,8 +211,82 @@ void main() {
       ..refusesDetails = true;
     await open(tester);
     expect(find.text('Low tide at six.'), findsNothing);
-    expect(find.text(_why), findsOneWidget);
+    // The refusal is told, not the messages' lost connection.
+    expect(find.text(_why), findsNothing);
+    expect(
+      find.text("This channel or message isn't available to you."),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsNothing);
     check(container.read(activeChannelProvider)).equals(other);
+  });
+
+  testWidgets('a channel refused after its messages were read hides them', (
+    tester,
+  ) async {
+    final held = server.holdDetails = Completer<void>();
+    server.refusesDetails = true;
+    await open(tester);
+    expect(find.text('Low tide at six.'), findsOneWidget);
+    held.complete();
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    expect(
+      find.text("This channel or message isn't available to you."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a refusal of the messages alone takes the replies and the '
+      "bar's actions too, and nothing posted live brings any back", (
+    tester,
+  ) async {
+    await open(tester, thread: 'root');
+    final more = find.byIcon(Icons.more_vert);
+    expect(more, findsOneWidget);
+    expect(find.text('No replies yet'), findsOneWidget);
+    server.refusal = (status: 403, page: false);
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    void nothingShows() {
+      expect(find.text('Low tide at six.'), findsNothing);
+      expect(find.text('No replies yet'), findsNothing);
+      expect(more, findsNothing);
+    }
+
+    nothingShows();
+    final live = ChannelMessage.fromJson(_message('m2', 'High tide at noon.'));
+    container.read(channelMessagesProvider('c1').notifier).prependMessage(live);
+    await settle(tester);
+    nothingShows();
+    expect(find.text('High tide at noon.'), findsNothing);
+  });
+
+  testWidgets('permissions that come after a 401 still count once a later read '
+      'times out', (tester) async {
+    permissions = {
+      'features': {'channels': true},
+    };
+    await open(tester);
+    server.refusal = (status: 401, page: false);
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsOneWidget);
+    server
+      ..refusal = null
+      ..messagesDown = true;
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    permissions = {
+      'features': {'channels': false},
+    };
+    container.invalidate(userPermissionsProvider);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    expect(
+      find.text("This channel or message isn't available to you."),
+      findsOneWidget,
+    );
   });
 
   testWidgets('an empty channel says when it could not be read again', (
@@ -359,6 +434,7 @@ final class _Server extends ApiService {
   bool threadDown = false;
   bool messagesDown = false;
   bool refusesDetails = false;
+  Completer<void>? holdDetails;
 
   /// How often the channel's details were asked for.
   int details = 0;
@@ -392,6 +468,7 @@ final class _Server extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     details += 1;
+    await holdDetails?.future;
     if (refusesDetails) throw _refusal(403);
     return _answer(_channel);
   }

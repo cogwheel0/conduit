@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,14 +13,11 @@ import '../../../shared/widgets/conduit_components.dart';
 /// Why a channel could not be read or posted to: the connection, or
 /// [otherwise] for any other [error].
 String channelFailureText(
+  WidgetRef ref,
   AppLocalizations l10n,
-  Object? error, {
-  required bool online,
-  required String otherwise,
-}) =>
-    !online ||
-        error is TimeoutException ||
-        error is DioException && error.response == null
+  Object? error,
+  String otherwise,
+) => channelUnreachable(error, online: ref.read(isOnlineProvider))
     ? l10n.unableToConnectServer
     : otherwise;
 
@@ -50,9 +44,9 @@ extension LastRead on AsyncValue<Object?> {
 }
 
 /// The messages of a channel or thread as far as they are read: [data] once
-/// there are some, also when a later read fails for want of a connection
-/// ([own]: they are of the session signed in now), but not when it is refused;
-/// else why there are none, or that they are on their way.
+/// there are some to show ([own]: of the session signed in now, in a channel
+/// that is not [refused]), also when a later read fails; else why there are
+/// none, or that they are on their way.
 /// The provider tries a failed read again for half a minute, as loading: the
 /// reason shows from the first failure on.
 class ChannelReadState<T> extends ConsumerWidget {
@@ -60,6 +54,7 @@ class ChannelReadState<T> extends ConsumerWidget {
     super.key,
     required this.read,
     required this.own,
+    required this.refused,
     required this.empty,
     required this.data,
     required this.loading,
@@ -69,6 +64,7 @@ class ChannelReadState<T> extends ConsumerWidget {
 
   final AsyncValue<T> read;
   final bool own;
+  final bool refused;
 
   /// Whether what was read shows no message: then a failed read is told.
   final bool empty;
@@ -83,14 +79,10 @@ class ChannelReadState<T> extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final online = ref.watch(isOnlineProvider);
-    final refused = read.hasError && channelRefused(ref.watch, read.error);
-    if (read.hasValue &&
-        (read.isRead || own && !refused && !(read.hasError && empty))) {
+    if (read.hasValue && own && !(read.hasError && empty)) {
       return data(read.requireValue);
     }
-    if (online && (!read.hasError || read.isLoading && !read.retrying)) {
-      return loading;
-    }
+    if (online && !refused && read.isLoading && !read.retrying) return loading;
     final l10n = AppLocalizations.of(context)!;
     return failed(
       Padding(
@@ -102,10 +94,10 @@ class ChannelReadState<T> extends ConsumerWidget {
               refused
                   ? l10n.channelLinkUnavailable
                   : channelFailureText(
+                      ref,
                       l10n,
                       read.error,
-                      online: online,
-                      otherwise: l10n.errorMessage,
+                      l10n.errorMessage,
                     ),
               textAlign: TextAlign.center,
               style: AppTypography.bodyMediumStyle.copyWith(

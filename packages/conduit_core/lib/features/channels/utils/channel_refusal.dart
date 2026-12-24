@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/riverpod.dart';
 
 /// Whether [error] is the server's own no to a read of a channel or a message
 /// in it: gone, or not open to this account.
@@ -29,3 +32,42 @@ bool channelRefused(T Function<T>(ProviderListenable<T>) read, Object? error) {
   final features = read(userPermissionsProvider).value?['features'];
   return features is Map && features['channels'] == false;
 }
+
+/// The server's last no to a read of each channel in this session, by the
+/// channel's id: its details, its messages or a thread's. One that goes through
+/// takes it back, and nothing else does, such as a read that times out later.
+///
+/// Kept as the error: a 401 counts once the permissions are there to tell
+/// ([channelRefusedProvider]).
+final refusedChannelsProvider =
+    NotifierProvider<RefusedChannels, Map<String, Object>>(RefusedChannels.new);
+
+class RefusedChannels extends Notifier<Map<String, Object>> {
+  @override
+  Map<String, Object> build() {
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    return const {};
+  }
+
+  /// A read of channel [channelId] ended, with [error] or through.
+  void readEnded(String channelId, [Object? error]) {
+    if (error != null) {
+      if (refusesChannel(error)) state = {...state, channelId: error};
+    } else if (state.containsKey(channelId)) {
+      state = {...state}..remove(channelId);
+    }
+  }
+}
+
+/// Whether the server refuses the account channel [channelId]: nothing of it is
+/// shown then, whatever is still held.
+final channelRefusedProvider = Provider.autoDispose.family<bool, String>(
+  (ref, channelId) =>
+      channelRefused(ref.watch, ref.watch(refusedChannelsProvider)[channelId]),
+);
+
+/// Whether [error] is a server that could not be reached, and not its answer.
+bool channelUnreachable(Object? error, {required bool online}) =>
+    !online ||
+    error is TimeoutException ||
+    error is DioException && error.response == null;

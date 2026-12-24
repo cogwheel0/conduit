@@ -331,11 +331,14 @@ class ChannelsList extends _$ChannelsList {
   }
 }
 
-/// Tracks the currently active/viewed channel.
+/// Tracks the currently active/viewed channel, of the session signed in now.
 @Riverpod(keepAlive: true)
 class ActiveChannel extends _$ActiveChannel {
   @override
-  Channel? build() => null;
+  Channel? build() {
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    return null;
+  }
 
   void set(Channel? channel) => state = channel;
 
@@ -363,16 +366,11 @@ class ChannelMessages extends _$ChannelMessages {
   int _requestGeneration = 0;
   Object? _readIn;
 
-  /// Whether the messages held were read in the session signed in now, and not
-  /// refused since: a read that fails later leaves them to be shown, and none of
-  /// another account's.
+  /// Whether the messages held were read in the session signed in now: a read
+  /// that fails later leaves them to be shown, and none of another account's.
   bool get holdsOwnMessages =>
       _readIn != null &&
       identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
-
-  /// The server refused the channel: what is held is not shown until a read
-  /// goes through again.
-  void refused() => _readIn = null;
 
   /// Whether no message is missing between those loaded, newest to oldest.
   bool _whole = false;
@@ -495,11 +493,11 @@ class ChannelMessages extends _$ChannelMessages {
       _whole = true;
       _liveOn = joined;
       _readIn = authSessionEpoch;
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
     } catch (error) {
-      if (_ownsRequest(api, authSessionEpoch, generation) &&
-          channelRefused(ref.read, error)) {
-        _readIn = null;
+      if (_ownsRequest(api, authSessionEpoch, generation)) {
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, error);
       }
       rethrow;
     } finally {
@@ -778,11 +776,11 @@ class ThreadMessages extends _$ThreadMessages {
         _hasMore = false;
       }
       _readIn = authSessionEpoch;
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
     } catch (error) {
-      if (_ownsRequest(api, authSessionEpoch, generation) &&
-          channelRefused(ref.read, error)) {
-        _readIn = null;
+      if (_ownsRequest(api, authSessionEpoch, generation)) {
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, error);
       }
       rethrow;
     } finally {

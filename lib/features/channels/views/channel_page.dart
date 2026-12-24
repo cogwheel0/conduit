@@ -318,6 +318,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       }
       final channel = Channel.fromJson(json);
       _details = const AsyncData(null);
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       ref.read(activeChannelProvider.notifier).set(channel);
       ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
       // Reset-on-visit: clear the local unread badge to match the server-side
@@ -330,9 +331,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
-      if (mounted && generation == _channelLoadGeneration) {
+      if (generation == _channelLoadGeneration &&
+          _ownsChannelRequest(api, authSessionEpoch, channelId)) {
         setState(() => _details = AsyncError(e, s));
-        if (channelRefused(ref.read, e)) _hideRefusedChannel();
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, e);
       }
     }
   }
@@ -434,12 +436,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (l10n != null) {
         AdaptiveSnackBar.show(
           context,
-          message: channelFailureText(
-            l10n,
-            e,
-            online: ref.read(isOnlineProvider),
-            otherwise: l10n.channelSendError,
-          ),
+          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -756,14 +753,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           )) {
         return;
       }
+      final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: channelFailureText(
-          AppLocalizations.of(context)!,
-          e,
-          online: ref.read(isOnlineProvider),
-          otherwise: AppLocalizations.of(context)!.channelSendError,
-        ),
+        message: channelFailureText(ref, l10n, e, l10n.channelSendError),
         type: AdaptiveSnackBarType.error,
       );
     } finally {
@@ -1459,6 +1452,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     List<AdaptivePopupMenuEntry> menuItems,
     ValueChanged<String> onMenuSelected,
   ) {
+    if (ref.watch(channelRefusedProvider(widget.channelId))) return const [];
     return buildConduitAdaptiveToolbarActionWidgets([
       if (channel?.userCount case final memberCount?)
         ConduitAdaptiveAppBarIconButton(
@@ -1517,6 +1511,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final useNativeActionGroup =
         Platform.isIOS &&
         conduitSupportsNativeGlass() &&
+        actions.isNotEmpty &&
         nativeMenuAction != null;
     final nativeActions = <ConduitNativeToolbarAction>[
       if (memberCount != null)
@@ -1549,14 +1544,13 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   Widget _buildScaffold(BuildContext context, ConduitThemeExtension theme) {
     final l10n = AppLocalizations.of(context)!;
-    final channel = _channelReloadScheduled
-        ? null
-        : watchKnownChannel(ref, widget.channelId);
+    final channel = watchKnownChannel(ref, widget.channelId);
+    final refused = ref.watch(channelRefusedProvider(widget.channelId));
     final messages = channelMessagesProvider(widget.channelId);
     final messagesAsync = ref.watch(messages);
-    final own = ref.read(messages.notifier).holdsOwnMessages;
+    final own = !refused && ref.read(messages.notifier).holdsOwnMessages;
     ref.listen(isOnlineProvider, (_, online) {
-      if (online) _readAgain(messagesAsync);
+      if (online) _readAgain(read: messagesAsync.isRead && own);
     });
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
@@ -1578,7 +1572,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                         read: messagesAsync,
                         own: own,
                         empty: messagesAsync.value?.isEmpty ?? true,
-                        onRetry: () => _readAgain(messagesAsync),
+                        refused: refused,
+                        onRetry: () => _readAgain(read: false),
                         loading: const Center(
                           child: AdaptiveProgressIndicator(),
                         ),

@@ -26,6 +26,7 @@ import '../../chat/widgets/modern_chat_input.dart';
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../utils/channel_request_owner.dart';
@@ -149,14 +150,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
           ) &&
           widget.channelId == channelId &&
           widget.parentMessage.id == parentMessageId) {
+        final l10n = AppLocalizations.of(context)!;
         AdaptiveSnackBar.show(
           context,
-          message: channelFailureText(
-            AppLocalizations.of(context)!,
-            e,
-            online: ref.read(isOnlineProvider),
-            otherwise: AppLocalizations.of(context)!.channelSendError,
-          ),
+          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -178,9 +175,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
       widget.parentMessage.id,
     );
     final threadAsync = ref.watch(thread);
-    final own = ref.read(thread.notifier).holdsOwnMessages;
+    final refused = ref.watch(channelRefusedProvider(widget.channelId));
+    final own = !refused && ref.read(thread.notifier).holdsOwnMessages;
     ref.listen(isOnlineProvider, (_, online) {
-      if (online && !threadAsync.isRead) ref.invalidate(thread);
+      if (online && !(threadAsync.isRead && own)) ref.invalidate(thread);
     });
     final accepts = channelAcceptsPostsHere(ref.watch, widget.channelId);
     // Private app replies in this thread, as Open WebUI's thread view keeps
@@ -221,18 +219,20 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                     child: CustomScrollView(
                       key: ValueKey<String>(widget.parentMessage.id),
                       slivers: [
-                        SliverToBoxAdapter(
-                          child: _ParentMessageTile(
-                            message: widget.parentMessage,
-                            api: api,
-                            theme: theme,
-                            appReplies: appReplyActions,
+                        if (!refused)
+                          SliverToBoxAdapter(
+                            child: _ParentMessageTile(
+                              message: widget.parentMessage,
+                              api: api,
+                              theme: theme,
+                              appReplies: appReplyActions,
+                            ),
                           ),
-                        ),
                         const SliverToBoxAdapter(child: Divider(height: 1)),
                         ChannelReadState(
                           read: threadAsync,
                           own: own,
+                          refused: refused,
                           empty: !(threadAsync.value ?? const []).any(
                             (m) => m.id != widget.parentMessage.id,
                           ),

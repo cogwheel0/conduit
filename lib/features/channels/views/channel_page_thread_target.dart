@@ -15,26 +15,17 @@ class _ThreadSheet {
 
 /// The thread a tapped notification asks the page to open.
 extension _ChannelThreadTarget on _ChannelPageState {
-  /// Reads again what this page did not get: the channel, unless its details
-  /// and [messages] were read last, and the thread it is to open.
-  void _readAgain(AsyncValue<Object?> messages) {
+  /// Reads again what this page did not get: the channel's details, its
+  /// messages unless they were [read], and the thread it is to open.
+  void _readAgain({required bool read}) {
     if (!_details.isRead) {
       unawaited(_loadChannel());
-    } else if (!messages.isRead) {
+    } else if (!read) {
       // Alone: reading the details counts the channel as read.
       ref.invalidate(channelMessagesProvider(widget.channelId));
     }
     if (_threadTarget case final parentId?) {
       unawaited(_openThreadOnArrival(parentId));
-    }
-  }
-
-  /// The server refused this page's channel: nothing of it stays, unless its
-  /// messages are read after all.
-  void _hideRefusedChannel() {
-    ref.read(channelMessagesProvider(widget.channelId).notifier).refused();
-    if (ref.read(activeChannelProvider)?.id == widget.channelId) {
-      ref.read(activeChannelProvider.notifier).clear();
     }
   }
 
