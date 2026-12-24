@@ -75,7 +75,8 @@ void main() {
       await direct.save(
         untouched(filled).copyWith(
           name: 'Theirs',
-          baseUrl: 'https://llm.example.com/v2',
+          // How a window may write it, which is no other address.
+          baseUrl: 'https://llm.example.com/v1/',
           apiMode: DirectApiMode.responses,
           apiVersion: '2024-10-21',
           apiKeyHeader: true,
@@ -88,10 +89,8 @@ void main() {
           customHeaders: {'X-Gone': '', 'X-Theirs': 'c'},
         ),
       );
-      // A trailing slash is how the window writes it, not a change.
       await direct.save(
         untouched(filled).copyWith(
-          baseUrl: 'https://llm.example.com/v1/',
           modelIdPrefix: 'mine',
           customHeaders: {'X-Mine': 'd'},
         ),
@@ -99,7 +98,7 @@ void main() {
       final now = await stored();
       expect(now.modelIdPrefix, 'mine');
       expect(now.name, 'Theirs');
-      expect(now.baseUrl, 'https://llm.example.com/v2');
+      expect(now.baseUrl, 'https://llm.example.com/v1');
       expect(now.openAiApiMode, DirectOpenAiApiMode.responses);
       expect(now.apiVersion, '2024-10-21');
       expect(now.apiKeyAuthMode, DirectApiKeyAuthMode.apiKeyHeader);
@@ -164,23 +163,27 @@ void main() {
       expect((await stored()).apiKey, isNull);
     });
 
-    test('is refused once it was moved, and the new key stays', () async {
-      await direct.save(
-        untouched(filled).copyWith(
-          baseUrl: 'https://elsewhere.example.net/v1',
-          apiKey: 'their-key',
-        ),
-      );
-      final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
-      await expectLater(direct.save(old), changedElsewhere);
-      await expectLater(direct.test(old), changedElsewhere);
-      // Moved here too, to a third server.
-      final moved = old.copyWith(baseUrl: 'https://mine.example.org/v1');
-      await expectLater(direct.save(moved), changedElsewhere);
-      final now = await stored();
-      expect(now.baseUrl, 'https://elsewhere.example.net/v1');
-      expect(now.apiKey, 'their-key');
-    });
+    for (final there in [
+      'https://elsewhere.example.net/v1',
+      // Another path of the same server is another address too.
+      'https://llm.example.com/v2',
+    ]) {
+      test('is refused once it was moved to $there, and the new key stays',
+          () async {
+        await direct.save(
+          untouched(filled).copyWith(baseUrl: there, apiKey: 'their-key'),
+        );
+        final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
+        await expectLater(direct.save(old), changedElsewhere);
+        await expectLater(direct.test(old), changedElsewhere);
+        // Moved here too, to a third server.
+        final moved = old.copyWith(baseUrl: 'https://mine.example.org/v1');
+        await expectLater(direct.save(moved), changedElsewhere);
+        final now = await stored();
+        expect(now.baseUrl, there);
+        expect(now.apiKey, 'their-key');
+      });
+    }
 
     test('is refused once its id is gone, as changed elsewhere to the window '
         'that showed it', () async {
@@ -249,7 +252,6 @@ void main() {
       await admin.saveConnection(
         untouched(filled).copyWith(
           name: 'Theirs',
-          baseUrl: 'https://agent.example.com/hermes',
           desktopAuthKind: 'nativePkce',
           desktopProfile: 'theirs',
           allowSelfSignedCertificates: true,
@@ -273,7 +275,6 @@ void main() {
       );
       final now = await stored();
       expect(now.name, 'Theirs');
-      expect(now.baseUrl, 'https://agent.example.com/hermes');
       expect(now.desktopAuthKind, HermesDesktopAuthKind.nativePkce);
       expect(now.desktopProfile, 'theirs');
       expect(now.allowSelfSignedCertificates, isTrue);
@@ -417,24 +418,27 @@ void main() {
       expect(now.desktopCredentials?.legacyToken, 'token');
     });
 
-    test('is refused once it was moved, and the new key stays', () async {
-      await admin.saveConnection(
-        untouched(filled).copyWith(
-          baseUrl: 'https://elsewhere.example.net',
-          apiKey: 'their-key',
-        ),
-      );
-      final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
-      await expectLater(admin.saveConnection(old), changedElsewhere);
-      await expectLater(admin.testConnection(old), changedElsewhere);
-      await expectLater(admin.profiles(old), changedElsewhere);
-      // Moved here too, to a third server.
-      final moved = old.copyWith(baseUrl: 'https://mine.example.org');
-      await expectLater(admin.saveConnection(moved), changedElsewhere);
-      final now = await stored();
-      expect(now.baseUrl, 'https://elsewhere.example.net');
-      expect(now.apiKey, 'their-key');
-    });
+    for (final there in [
+      'https://elsewhere.example.net',
+      'https://agent.example.com/hermes',
+    ]) {
+      test('is refused once it was moved to $there, and the new key stays',
+          () async {
+        await admin.saveConnection(
+          untouched(filled).copyWith(baseUrl: there, apiKey: 'their-key'),
+        );
+        final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
+        await expectLater(admin.saveConnection(old), changedElsewhere);
+        await expectLater(admin.testConnection(old), changedElsewhere);
+        await expectLater(admin.profiles(old), changedElsewhere);
+        // Moved here too, to a third server.
+        final moved = old.copyWith(baseUrl: 'https://mine.example.org');
+        await expectLater(admin.saveConnection(moved), changedElsewhere);
+        final now = await stored();
+        expect(now.baseUrl, there);
+        expect(now.apiKey, 'their-key');
+      });
+    }
 
     test('two saves at once are both kept', () async {
       await Future.wait([

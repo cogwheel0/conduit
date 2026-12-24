@@ -31,7 +31,6 @@ use conduit_protocol::{
     HermesConnections, HermesDashboardStart, HermesRef, HermesSignInRequest, NoParams, NoticeLevel,
     methods,
 };
-use futures::FutureExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -885,7 +884,6 @@ impl HermesConnectionSheet {
             .rpc()
             .call::<methods::HermesConnectionsSave>(&edit);
         let ticket = self.stores.hermes_admin.update(cx, |a, _| a.ask_list());
-        let stores = self.stores.clone();
         self.busy = true;
         self.saving = true;
         self.error = None;
@@ -896,36 +894,10 @@ impl HermesConnectionSheet {
             self.profiles = Profiles::default();
             self.profiles_asked = Some(String::new());
         }
-        // The editor may close before the answer: Quit waits for it.
-        let (landed, landing) = futures::channel::oneshot::channel::<()>();
-        let landing = landing.shared();
-        sheet::save_before_quit(cx, move |_| {
-            let landing = landing.clone();
-            landing
-                .peek()
-                .is_none()
-                .then(|| landing.map(|_| ()).boxed_local())
-        });
         cx.notify();
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            drop(landed);
-            // Closed meanwhile: what became of the Save is still said.
-            if cx.update(|cx| sheet::current_window(cx) != Some(handle)) {
-                cx.update(|cx| {
-                    let (level, text) = match result {
-                        Ok(list) => {
-                            let admin = stores.hermes_admin.clone();
-                            admin.update(cx, |a, cx| a.answer_list(ticket, list, cx));
-                            (NoticeLevel::Success, cx.l10n().saved())
-                        }
-                        Err(e) => (NoticeLevel::Error, save_error(&e, cx.l10n())),
-                    };
-                    stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
-                });
-                return;
-            }
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
@@ -976,6 +948,10 @@ impl HermesConnectionSheet {
     /// is saved, put in use, then signed in through the browser.
     pub fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_then(window, cx, |s, list, window, cx| {
+            // Another window may have chosen another way meanwhile.
+            if !s.desktop || s.auth != Auth::Native {
+                return;
+            }
             let Some(id) = s.existing.as_ref().map(|c| c.id.clone()) else {
                 return;
             };
@@ -1017,8 +993,9 @@ impl HermesConnectionSheet {
                                 "rpc.unauthorized" => l.desktop_hermes_test_unauthorized(),
                                 _ => words::connect_error(&e, &l),
                             });
+                        } else {
+                            s.load_profiles(window, cx);
                         }
-                        s.load_profiles(window, cx);
                         s.stores
                             .hermes_admin
                             .update(cx, |a, cx| a.refresh_connections(cx));
@@ -1036,6 +1013,10 @@ impl HermesConnectionSheet {
     /// the profiles are read again and the connection tested.
     pub fn sign_in_dashboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_then(window, cx, |s, list, window, cx| {
+            // Another window may have chosen another way meanwhile.
+            if !s.desktop || s.auth != Auth::Dashboard {
+                return;
+            }
             let Some(id) = s.existing.as_ref().map(|c| c.id.clone()) else {
                 return;
             };
@@ -1087,13 +1068,13 @@ impl HermesConnectionSheet {
                         s.busy = false;
                         s.note = None;
                         let l = cx.l10n().clone();
-                        s.load_profiles(window, cx);
                         match outcome {
                             _ if s.moved => {}
                             None => s.error = Some(crate::l10n::dashboard_headers_unsupported(&l)),
                             // The list it answered with is not taken out of
                             // order: the read just below brings it.
                             Some(Ok(DashboardOutcome::SignedIn(_))) => {
+                                s.load_profiles(window, cx);
                                 s.test(window, cx);
                             }
                             // Closed: nothing to say, as on a phone.
@@ -1358,12 +1339,10 @@ impl SheetBody for HermesConnectionSheet {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let signing_in = matches!(self.note, Some(Note::SigningIn | Note::SigningInDashboard));
-        if self.busy && !self.saving && !signing_in {
+        if self.busy && !matches!(self.note, Some(Note::SigningIn | Note::SigningInDashboard)) {
             return;
         }
-        // A Save that is out goes on: there is nothing to discard.
-        if self.saving || !self.dirty(cx) {
+        if !self.dirty(cx) {
             sheet::dismiss(cx);
             return;
         }

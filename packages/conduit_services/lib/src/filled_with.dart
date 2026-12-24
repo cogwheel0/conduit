@@ -11,13 +11,6 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 T unlessChanged<T>(T now, T filled, T saved) =>
     const DeepCollectionEquality().equals(now, filled) ? saved : now;
 
-/// [unlessChanged] for a base URL, which a window may write without the
-/// slash at its end. Changed, it is sent as typed.
-String urlUnlessChanged(String now, String filled, String saved) {
-  String bare(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
-  return bare(now) == bare(filled) ? saved : now;
-}
-
 String _key(String header) => header.trim().toLowerCase();
 
 /// What a form did to the headers it was [filled] with, over those [saved]
@@ -71,9 +64,15 @@ Map<String, String>? headerValuesOver(
     ? null
     : {for (final name in filled) name: ''};
 
-/// The connection was moved to another server since the window was filled:
-/// what was typed, another address included, was meant for the old one. The
-/// `reason` tells a form it can only be closed.
+/// Refuses an edit whose window was [filled] with another address than is
+/// [saved] now, be it only another path: what was typed, a key or an address
+/// too, was meant for the old one. A slash at the end is how a window writes it.
+void refuseIfMoved(String filled, String saved) {
+  String bare(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
+  if (bare(filled) != bare(saved)) throw connectionMovedElsewhere;
+}
+
+/// The `reason` tells a form it can only be closed.
 const RpcError connectionMovedElsewhere = RpcError(
   code: ConduitErrorCodes.conflict,
   args: <String, String>{'reason': 'moved'},
@@ -89,11 +88,10 @@ HermesConnectionEdit hermesEditOver(
 }) {
   final filled = edit.filledWith;
   if (filled == null) return edit;
-  final origin = HermesConfig.connectionOrigin(saved.baseUrl);
-  if (HermesConfig.connectionOrigin(filled.baseUrl) != origin) {
-    throw connectionMovedElsewhere;
-  }
-  final moved = HermesConfig.connectionOrigin(edit.baseUrl) != origin;
+  refuseIfMoved(filled.baseUrl, saved.baseUrl);
+  final moved =
+      HermesConfig.connectionOrigin(edit.baseUrl) !=
+      HermesConfig.connectionOrigin(saved.baseUrl);
   final headers = switch (edit.accessHeaders) {
     null => null,
     final rows => headersOver(
@@ -110,7 +108,6 @@ HermesConnectionEdit hermesEditOver(
   if (moved) return edit.copyWith(accessHeaders: headers);
   return edit.copyWith(
     name: unlessChanged(edit.name, filled.name, null),
-    baseUrl: urlUnlessChanged(edit.baseUrl, filled.baseUrl, saved.baseUrl),
     mode: unlessChanged(edit.mode, filled.mode, mode),
     desktopAuthKind: unlessChanged(
       edit.desktopAuthKind,

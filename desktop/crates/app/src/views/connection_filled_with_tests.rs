@@ -13,7 +13,7 @@ use crate::stores::Stores;
 use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::direct::form::DirectView;
 use crate::views::forms;
-use crate::views::hermes_connection::{self, HermesConnectionSheet};
+use crate::views::hermes_connection::{self, Auth, HermesConnectionSheet};
 use crate::views::sheet::{self, SheetBody as _};
 
 fn agent(changes: Value) -> HermesConnections {
@@ -30,29 +30,6 @@ fn agent(changes: Value) -> HermesConnections {
 }
 
 /// Opens the editor on `now`.
-fn opened_with_stores(
-    cx: &mut TestAppContext,
-    now: Value,
-) -> (
-    FakeDaemon,
-    Stores,
-    Entity<HermesConnectionSheet>,
-    &mut VisualTestContext,
-) {
-    let (daemon, stores, vcx) = sheet::bench::bench(cx);
-    stores
-        .hermes_admin
-        .update(vcx, |a, cx| a.adopt_connections(agent(now), cx));
-    let s = stores.clone();
-    vcx.update(|window, cx| hermes_connection::open(&s, Some("a".into()), window, cx));
-    vcx.run_until_parked();
-    let editor = vcx
-        .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
-        .expect("the editor opens");
-    (daemon, stores, editor, vcx)
-}
-
-/// [`opened_with_stores`], without them.
 fn opened(
     cx: &mut TestAppContext,
     now: Value,
@@ -61,7 +38,15 @@ fn opened(
     Entity<HermesConnectionSheet>,
     &mut VisualTestContext,
 ) {
-    let (daemon, _, editor, vcx) = opened_with_stores(cx, now);
+    let (daemon, stores, vcx) = sheet::bench::bench(cx);
+    stores
+        .hermes_admin
+        .update(vcx, |a, cx| a.adopt_connections(agent(now), cx));
+    vcx.update(|window, cx| hermes_connection::open(&stores, Some("a".into()), window, cx));
+    vcx.run_until_parked();
+    let editor = vcx
+        .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
+        .expect("the editor opens");
     (daemon, editor, vcx)
 }
 
@@ -222,6 +207,22 @@ fn a_save_answered_by_another_server_ends_the_form(cx: &mut TestAppContext) {
     });
 }
 
+/// A Save answered with another way to sign in, set in another window: the
+/// form shows it, and the sign-in asked for here does not go on.
+#[gpui_kit::test]
+fn a_sign_in_stops_when_another_way_was_saved(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx, gateway(json!({"desktopAuthKind": "dashboardCookie"})));
+    daemon.returns::<methods::HermesConnectionsSave>(agent(gateway(json!({
+        "desktopAuthKind": "legacyToken",
+    }))));
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.sign_in_dashboard(window, cx)
+    });
+    assert_eq!(daemon.calls::<methods::HermesConnectionsSave>().len(), 1);
+    assert!(daemon.calls::<methods::HermesDashboardStart>().is_empty());
+    editor.read_with(vcx, |s, _| assert!(s.auth == Auth::Token));
+}
+
 /// The daemon refuses what was typed for a server the connection has left.
 #[gpui_kit::test]
 fn a_form_refused_as_moved_only_closes(cx: &mut TestAppContext) {
@@ -320,30 +321,6 @@ fn a_save_drops_a_profile_read_that_is_out(cx: &mut TestAppContext) {
     editor.read_with(vcx, |s, _| assert!(!s.profiles.names.is_empty()));
 }
 
-/// Quit waits for a Save whose editor was closed.
-#[gpui_kit::test]
-fn quit_waits_for_the_save_of_a_closed_form(cx: &mut TestAppContext) {
-    let (daemon, editor, vcx) = opened(cx, json!({}));
-    daemon.returns::<methods::HermesConnectionsSave>(agent(json!({})));
-    let held = daemon.hold::<methods::HermesConnectionsSave>();
-    on_sheet(&editor, vcx, |s, window, cx| s.save(window, cx));
-    on_sheet(&editor, vcx, |s, window, cx| s.cancel(window, cx));
-    let quits = std::rc::Rc::new(std::cell::Cell::new(0));
-    let counted = quits.clone();
-    vcx.update(|_, cx| {
-        assert!(!sheet::is_open(cx));
-        sheet::quit_with(
-            cx,
-            std::rc::Rc::new(move |_| counted.set(counted.get() + 1)),
-        )
-    });
-    vcx.run_until_parked();
-    assert_eq!(quits.get(), 0, "quit with the Save out");
-    drop(held);
-    vcx.run_until_parked();
-    assert_eq!(quits.get(), 1);
-}
-
 fn only_closes(editor: &Entity<HermesConnectionSheet>, vcx: &mut VisualTestContext) {
     let words = vcx.update(|_, cx| cx.l10n().direct_connection_save_conflict());
     assert!(!takes_typing(editor, vcx));
@@ -351,45 +328,6 @@ fn only_closes(editor: &Entity<HermesConnectionSheet>, vcx: &mut VisualTestConte
         assert_eq!(s.error.as_deref(), Some(words.as_str()));
         assert!(!s.can_save(cx), "a press would send what was typed");
     });
-}
-
-/// A Save that hangs keeps nobody: the sheet closes unasked, and what became
-/// of the Save is said when it answers.
-#[gpui_kit::test]
-fn the_form_closes_while_a_save_is_out(cx: &mut TestAppContext) {
-    for fails in [false, true] {
-        let (daemon, stores, editor, vcx) = opened_with_stores(cx, json!({}));
-        let held = daemon.hold::<methods::HermesConnectionsSave>();
-        if fails {
-            daemon.once::<methods::HermesConnectionsSave>(Err(RpcError::new(ErrorCode::Conflict)));
-        } else {
-            daemon.returns::<methods::HermesConnectionsSave>(agent(json!({"name": "Mine"})));
-        }
-        on_sheet(&editor, vcx, |s, window, cx| {
-            s.name.update(cx, |i, cx| i.set_value("Mine", window, cx));
-            s.save(window, cx);
-        });
-        on_sheet(&editor, vcx, |s, window, cx| s.cancel(window, cx));
-        assert!(!vcx.update(|_, cx| sheet::is_open(cx)));
-        // Opened again before the answer: that is another sheet.
-        let s = stores.clone();
-        vcx.update(|window, cx| hermes_connection::open(&s, Some("a".into()), window, cx));
-        vcx.run_until_parked();
-        drop(held);
-        vcx.run_until_parked();
-        let (said, conflict) = vcx.update(|_, cx| {
-            let l = cx.l10n().clone();
-            let toasts = stores.toasts.read(cx).toasts.clone();
-            let said: Vec<_> = toasts.into_iter().map(|t| t.message).collect();
-            (said, [l.saved(), l.direct_connection_save_conflict()])
-        });
-        assert_eq!(said, [conflict[usize::from(fails)].clone()]);
-        let listed = stores.hermes_admin.read_with(vcx, |a, _| {
-            a.connections.as_ref().unwrap().connections[0].name.clone()
-        });
-        assert_eq!(listed, if fails { "Lab agent" } else { "Mine" });
-        vcx.update(|_, cx| sheet::dismiss(cx));
-    }
 }
 
 fn profiles(selected: &str) -> HermesProfiles {
