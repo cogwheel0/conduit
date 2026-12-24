@@ -27,6 +27,7 @@ import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
 import '../features/chat/voice_mode/voice_mode_error_text.dart';
 import '../features/chat/services/file_attachment_service.dart';
+import '../features/navigation/providers/sidebar_providers.dart';
 import '../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -1048,6 +1049,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     if (!ref.mounted) throw StateError('App not ready');
 
     NavigationService.navigateToChat();
+    ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
     // A cold launch can arrive before Direct profiles or auth finish loading;
     // resetting only once chat is reachable keeps the prompt out of the
