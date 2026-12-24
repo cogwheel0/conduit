@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
@@ -27,7 +25,6 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_theme/conduit_theme.dart';
-import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -161,7 +158,6 @@ void main() {
     bool websocket = true,
     ToolSignIns? toolSignIns,
     bool imageGeneration = true,
-    AppDatabase? accountStore,
   }) {
     final answers = models ?? [Future.value(const <Model>[])];
     final container = ProviderContainer(
@@ -189,7 +185,6 @@ void main() {
         isAuthenticatedProvider2.overrideWith(
           (ref) => ref.watch(_account) != 'user-2',
         ),
-        appDatabaseProvider.overrideWithValue(accountStore),
         socketTransportOptionsProvider.overrideWithValue(
           SocketTransportAvailability(
             allowPolling: true,
@@ -293,9 +288,7 @@ void main() {
     'Data offers history sync on a server that keeps no connections, and '
     'refuses a stale edit once its account signs out',
     () async {
-      final store = AppDatabase(NativeDatabase.memory());
-      addTearDown(store.close);
-      final c = containerWith(accountStore: store);
+      final c = containerWith();
       final seen = follow(c, _page('data'));
       const key = 'direct.history-sync';
       expect(ids(seen.last), contains(key));

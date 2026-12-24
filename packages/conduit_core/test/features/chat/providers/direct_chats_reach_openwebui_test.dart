@@ -28,13 +28,14 @@ void main() {
     return database;
   }
 
-  for (final (what, signedIn, store, libreChat, reaches) in [
+  for (final (what, signedIn, store, libreChat, offered) in [
     ('a signed-in account with its store', true, true, false, true),
+    // Opening still: a send waits for it, and is saved there.
+    ('an account whose store is not open yet', true, false, false, true),
     ('an account signed out', false, true, false, false),
-    ('an account whose store is not open', true, false, false, false),
     ('LibreChat, an Open WebUI account beside it', true, true, true, false),
   ]) {
-    test('where new Direct chats go is ${reaches ? '' : 'not '}the user\'s to '
+    test('where new Direct chats go is ${offered ? '' : 'not '}the user\'s to '
         'choose with $what', () {
       final container = ProviderContainer(
         overrides: [
@@ -52,15 +53,34 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      check(container.read(directChatsReachOpenWebUiProvider)).equals(reaches);
-      // As such a chat is stored, once signed in.
+      check(container.read(directChatsReachOpenWebUiProvider)).equals(offered);
+      // Never missing where such a chat would be stored.
       final location = container
           .read(chatDatabaseRepositoryProvider)
           .chooseForNewDirectChat(
             DirectChatSyncPreference.syncWithOpenWebUiWhenAvailable,
           );
-      check(signedIn && location.storage == ChatStorageKind.openWebUi)
-          .equals(reaches);
+      if (signedIn && location.storage == ChatStorageKind.openWebUi) {
+        check(offered).isTrue();
+      }
     });
   }
+
+  test('a store that cannot be opened takes neither the choice nor its page '
+      'away', () {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        isAuthenticatedProvider2.overrideWithValue(true),
+        appDatabaseProvider.overrideWith(
+          (_) => throw StateError('not opened'),
+        ),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(container.read(directChatsReachOpenWebUiProvider)).isTrue();
+  });
 }

@@ -7,7 +7,12 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -88,15 +93,51 @@ void main() {
       list.connections.single.id,
       'scripted-model',
     );
-    final saved = await turns.send(SendTurn(model: model, text: 'Which kiln?'));
-    expect(saved.chatId, isNot(startsWith('direct-local:')));
-    await turns.settled(saved.chatId);
+
+    /// Asks in a new chat, and returns its id once the answer has ended.
+    Future<String> ask(String text) async {
+      final ended = Completer<void>();
+      final untap = events.tap((event, _, _) {
+        if (event == ConduitEvents.turnFinished && !ended.isCompleted) {
+          ended.complete();
+        }
+      });
+      final sent = await turns.send(SendTurn(model: model, text: text));
+      await ended.future;
+      untap();
+      await turns.settled(sent.chatId);
+      return sent.chatId;
+    }
+
+    expect(await ask('Which kiln?'), isNot(startsWith('direct-local:')));
 
     final off = await direct.setHistory(localOnly: true);
     expect(off.localHistory, isTrue);
     expect(off.historyOffered, isTrue);
-    final kept = await turns.send(SendTurn(model: model, text: 'Which glaze?'));
-    expect(kept.chatId, startsWith('direct-local:'));
-    await turns.settled(kept.chatId);
+    expect(await ask('Which glaze?'), startsWith('direct-local:'));
+
+    // LibreChat in use signs Open WebUI out for the time being. Setting up
+    // Direct from there does not sign it in again, so there is nothing to
+    // ask: the chats stay here.
+    await direct.setHistory(localOnly: false);
+    final libreChat = LibreChatAccount.forUser(
+      const LibreChatServer(baseUrl: 'https://chat.example.com'),
+      const LibreChatUser(id: 'user-wren', name: 'Wren'),
+    );
+    await runtime.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(libreChat);
+    expect(
+      await runtime.container
+          .read(primaryAccountSwitcherProvider)
+          .useLibreChat(libreChat.id),
+      PrimarySwitchResult.done,
+    );
+    expect((await direct.list()).historyOffered, isFalse);
+    expect(
+      (await direct.setPreferred(preferred: true)).historyOffered,
+      isFalse,
+    );
+    expect(await ask('Which clay?'), startsWith('direct-local:'));
   });
 }
