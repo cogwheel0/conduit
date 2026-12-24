@@ -1,6 +1,6 @@
 //! What an area other than the chat says, drawn in the window it is said in.
 
-use conduit_protocol::methods;
+use conduit_protocol::{NoticeLevel, methods};
 use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
@@ -92,6 +92,18 @@ fn a_message_is_drawn_once_wherever_the_window_is(cx: &mut TestAppContext) {
 
 /// The main window on a terminal's page, no message up.
 fn terminal(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTestContext) {
+    let (_, stores, view, vcx) = terminal_with_daemon(cx);
+    (stores, view, vcx)
+}
+
+fn terminal_with_daemon(
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    Stores,
+    Entity<MainWindow>,
+    &mut VisualTestContext,
+) {
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::TerminalAttach>(
         serde_json::from_value(json!({
@@ -107,7 +119,7 @@ fn terminal(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut Visual
     drawn(&view, vcx);
     stores.toasts.update(vcx, |t, _| t.toasts.clear());
     drawn(&view, vcx);
-    (stores, view, vcx)
+    (daemon, stores, view, vcx)
 }
 
 /// A message comes and goes over a terminal's bottom edge: its rows stay
@@ -184,4 +196,71 @@ fn a_press_on_a_message_does_not_reach_the_terminal(cx: &mut TestAppContext) {
         Default::default(),
     );
     assert!(!pressed(vcx), "the terminal never heard the release");
+}
+
+/// Over a terminal the message lies on the console, not on the ports under
+/// it: the list, open or closed, stays in sight and takes its own clicks.
+#[gpui_kit::test]
+fn a_message_leaves_the_terminals_ports_free(cx: &mut TestAppContext) {
+    let (daemon, stores, view, vcx) = terminal_with_daemon(cx);
+    daemon.returns::<methods::TerminalPorts>(
+        serde_json::from_value(json!({"ports": [{"port": 3000}, {"port": 5173}, {"port": 8080}]}))
+            .unwrap(),
+    );
+    let pane = view.read_with(vcx, |w, cx| {
+        w.area_pane.read(cx).shown_terminal(cx).expect("a terminal")
+    });
+    stores
+        .toasts
+        .update(vcx, |t, cx| t.show(NoticeLevel::Info, "Saved", cx));
+    for open in [false, true, false, true] {
+        if pane.read_with(vcx, |p, _| p.ports_open()) != open {
+            pane.update(vcx, |p, cx| p.toggle_ports(cx));
+        }
+        drawn(&view, vcx);
+        let toast = vcx.debug_bounds("toast").expect("the message");
+        let ports = vcx.debug_bounds("terminal-ports").expect("the ports");
+        assert!(
+            toast.bottom() <= ports.top(),
+            "open {open}: {toast:?} over {ports:?}"
+        );
+    }
+    let (toast, ports) = (
+        vcx.debug_bounds("toast").unwrap(),
+        vcx.debug_bounds("terminal-ports").unwrap(),
+    );
+    let last_row = gpui_kit::point(toast.center().x, ports.bottom() - gpui_kit::px(20.));
+    vcx.simulate_click(last_row, Default::default());
+    vcx.run_until_parked();
+    let opened = daemon.calls::<methods::TerminalPreviewPort>();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0]["port"], 8080);
+}
+
+/// A message stands below a page, over nothing of it; only over a
+/// terminal's console does it float.
+#[gpui_kit::test]
+fn a_message_floats_over_a_console_only(cx: &mut TestAppContext) {
+    use crate::views::terminal::pane::Mode;
+    let (stores, view, vcx) = terminal(cx);
+    let pane = view.read_with(vcx, |w, cx| {
+        w.area_pane.read(cx).shown_terminal(cx).expect("a terminal")
+    });
+    stores
+        .toasts
+        .update(vcx, |t, cx| t.show(NoticeLevel::Info, "Saved", cx));
+    let box_page = || AreaItem::Terminal("box".into());
+    for (item, mode, floats) in [
+        (box_page(), Mode::Console, true),
+        (box_page(), Mode::Files, false),
+        (AreaItem::Note("n1".into()), Mode::Console, false),
+    ] {
+        let case = format!("{item:?}, {mode:?}");
+        pane.update_in(vcx, |p, window, cx| p.set_mode(mode, window, cx));
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        drawn(&view, vcx);
+        let toast = vcx.debug_bounds("toast").expect("the message");
+        let page = vcx.debug_bounds("area-page").expect("the page");
+        assert_eq!(toast.top() < page.bottom(), floats, "{case}");
+    }
 }

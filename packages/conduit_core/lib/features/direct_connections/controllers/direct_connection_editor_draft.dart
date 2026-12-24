@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -204,8 +205,8 @@ List<String> parseDirectManualModelIds(String source) {
 List<String> parseDirectModelTags(String source) =>
     parseDirectManualModelIds(source);
 
-String normalizeDirectBaseUrl(String source) {
-  var value = source.trim();
+String normalizeDirectBaseUrl(String source, [DirectConnectionProfile? saved]) {
+  var value = networkAddress(source.trim(), saved: saved?.baseUrl);
   while (value.endsWith('/') && Uri.tryParse(value)?.path != '/') {
     value = value.substring(0, value.length - 1);
   }
@@ -218,7 +219,9 @@ bool directConnectionOriginChanged({
 }) =>
     savedProfile != null &&
     DirectConnectionProfile.originOf(savedProfile.baseUrl) !=
-        DirectConnectionProfile.originOf(baseUrl);
+        DirectConnectionProfile.originOf(
+          normalizeDirectBaseUrl(baseUrl, savedProfile),
+        );
 
 bool requiresDirectApiKey({
   required DirectAuthenticationMode authentication,
@@ -381,7 +384,7 @@ final class DirectConnectionDraft {
   };
 
   DirectDraftErrors get validationErrors {
-    final normalizedBaseUrl = normalizeDirectBaseUrl(baseUrl);
+    final normalizedBaseUrl = normalizeDirectBaseUrl(baseUrl, savedProfile);
     DirectDraftValidationIssue? urlIssue;
     if (DirectConnectionProfile.originOf(normalizedBaseUrl) == null) {
       urlIssue = DirectDraftValidationIssue.invalidUrl;
@@ -424,7 +427,7 @@ final class DirectConnectionDraft {
     final draftName = !mode.policy.editsName
         ? (savedProfile?.name ?? openWebUiFallbackName)
         : name.trim();
-    final normalizedBaseUrl = normalizeDirectBaseUrl(baseUrl);
+    final normalizedBaseUrl = normalizeDirectBaseUrl(baseUrl, savedProfile);
     var errors = validationErrors;
     if (errors.hasAny) return DirectDraftBuildResult(errors: errors);
 
