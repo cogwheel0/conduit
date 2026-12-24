@@ -119,6 +119,8 @@ class NotePullSync {
   }) async {
     final remapper = _remapper;
     if (remapper == null) return false;
+    // A create only makes notes of one's own.
+    if (serverRaw['user_id'] != _readerAccountId?.call()) return false;
 
     final hasPendingCreate =
         hasPendingCreateHashes ?? await hasPendingCreateContentHashes();

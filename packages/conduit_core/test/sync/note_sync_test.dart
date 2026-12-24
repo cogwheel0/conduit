@@ -748,7 +748,7 @@ void main() {
         updatedAt: kT2,
       );
 
-      final result = await pull();
+      final result = await pull(readerId: FakeOpenWebUiServer.userId);
 
       check(result.success).isTrue();
       check(await db.notesDao.getNote(localId)).isNull();

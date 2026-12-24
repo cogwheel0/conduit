@@ -125,7 +125,10 @@ void main() {
 
   /// Three notes of the server's pulled, n1 the middle one; n1 edited here,
   /// then deleted before the edit was sent.
-  Future<OutboxOp> deletedHere({String? askedBy = _me}) async {
+  Future<OutboxOp> deletedHere({
+    String? askedBy = _me,
+    String owner = _me,
+  }) async {
     for (final (id, at) in [('n0', -_hour), ('n1', 0), ('n2', _hour)]) {
       server.seedNote(
         id: id,
@@ -135,6 +138,7 @@ void main() {
         },
         createdAt: _t1 - _hour,
         updatedAt: _t1 + at,
+        extra: {'user_id': owner},
       );
     }
     await pull();
@@ -246,10 +250,14 @@ void main() {
   });
 
   // A note with the same words, waiting to be created, was taken for it.
-  for (final tried in [false, true]) {
-    test('coming back, it is ${tried ? '' : 'not '}taken for a new note with '
-        'the same words that was ${tried ? '' : 'not '}sent before', () async {
-      final op = await deletedHere();
+  for (final (what, tried, owner, taken) in [
+    ('never sent', false, _me, false),
+    ('sent before', true, _me, true),
+    ("sent before, when it is somebody else's", true, 'user-b', false),
+  ]) {
+    test('coming back, it is ${taken ? '' : 'not '}taken for a new note with '
+        'the same words that was $what', () async {
+      final op = await deletedHere(owner: owner);
       client.terminalNoteWriteIds.add('n1');
       await adapterFor(client).pushOp(op);
       await db.notesDao.insertLocalNoteWithCreateOp(
@@ -271,8 +279,8 @@ void main() {
 
       expect(await db.notesDao.getNote('n1'), isNotNull);
       final mine = await db.notesDao.getNote('local:mine');
-      expect(mine, tried ? isNull : isNotNull);
-      expect(await ops(), hasLength(tried ? 0 : 1));
+      expect(mine, taken ? isNull : isNotNull);
+      expect(await ops(), hasLength(taken ? 0 : 1));
     });
   }
 
