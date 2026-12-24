@@ -289,6 +289,58 @@ void main() {
     });
   });
 
+  /// The connection signs in: a new one, or the same with a renewed token.
+  void signIn() => list().onRoomsJoined();
+
+  test('a sign-in renewed on the same connection leaves the messages loaded, '
+      'a new connection starts over', () async {
+    for (var i = 0; i < 70; i++) {
+      server.post('p$i');
+    }
+    server.socket.inRooms = true;
+    await open();
+    await container.read(channelMessagesProvider('c1').notifier).loadMore();
+    final asked = server.pages;
+    signIn();
+    await pumpEventQueue();
+    check(shown()).deepEquals(server.ids);
+    check(server.pages).equals(asked);
+
+    // Away and back: read again at once, before the sign-in is answered.
+    server.socket.inRooms = false;
+    container.invalidate(channelMessagesProvider);
+    await pumpEventQueue();
+    server.post('missed');
+    server.socket.inRooms = true;
+    signIn();
+    await pumpEventQueue();
+    check(shown()).deepEquals(server.ids.take(50));
+  });
+
+  test('messages loaded stay when reading them again fails, and the next one '
+      'asks again', () async {
+    await open();
+    server
+      ..socket.inRooms = true
+      ..post('missed')
+      ..post('new');
+    final held = server.page = Completer<void>();
+    arrive();
+    await pumpEventQueue();
+    held.completeError(TimeoutException('the page'));
+    await pumpEventQueue();
+    check(container.read(channelMessagesProvider('c1')).hasError).isFalse();
+    check(shown()).deepEquals(['new', 'm2', 'm1']);
+    check(server.unread).equals(4);
+
+    server.page = null;
+    server.post('newer');
+    arrive();
+    await pumpEventQueue();
+    check(shown()).deepEquals(server.ids);
+    check(server.unread).equals(0);
+  });
+
   test('a message of one\'s own posted without the live connection does not '
       'read what was missed', () async {
     server.socket.inRooms = true;
@@ -407,6 +459,34 @@ void main() {
     check(row.lastMessageAt).equals(102);
   });
 
+  test('one reply that comes after some may have been missed is read once the '
+      'page is there', () async {
+    container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+    await open();
+    server.socket.inRooms = true;
+    server.reply('r1', to: 'm1');
+    await pumpEventQueue();
+    check(server.unread).equals(0);
+    check(badge()).equals(0);
+  });
+
+  test('a reply one session heard of is not read for the next', () async {
+    container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+    server.socket.inRooms = true;
+    await open();
+    server.reply('r1', to: 'm1');
+    await pumpEventQueue();
+    check(server.unread).equals(0);
+
+    // The next one has read nothing, and is shown a page without the reply.
+    server._readAt = 0;
+    container.read(session.notifier).another();
+    await container.read(channelMessagesProvider('c1').future);
+    await pumpEventQueue();
+    check(container.read(newestShownInChannelsProvider)['c1']).equals(102);
+    check(server.unread).equals(3);
+  });
+
   test('what one session showed is not read for the next', () async {
     await open();
     show(null);
@@ -451,6 +531,9 @@ class _Server implements ApiService {
     for (final post in _posts)
       if (post['parent_id'] == null) post['id'] as String,
   ];
+
+  /// How often a page was asked for.
+  int pages = 0;
 
   /// Someone else answers [to] in its thread, over the live connection.
   void reply(String id, {required String to}) {
@@ -510,6 +593,7 @@ class _Server implements ApiService {
     int limit = 50,
   }) async {
     requests += 1;
+    pages += 1;
     final posts = _posts
         .where((post) => post['parent_id'] == null)
         .skip(skip)

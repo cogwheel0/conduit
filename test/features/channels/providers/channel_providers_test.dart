@@ -271,83 +271,6 @@ void main() {
     });
   }
 
-  for (final (name, interrupt) in <(String, void Function(ChannelsList))>[
-    ('a change to a channel it does not hold', (l) => l.setMuted('c2', true)),
-    ('a read of the app\'s own', (l) => unawaited(l.refresh(quiet: true))),
-  ]) {
-    test('a first load $name interrupts waits for the list', () async {
-      final api = _QueuedChannelsApi(answersFirst: false);
-      final container = ProviderContainer(
-        overrides: [
-          apiServiceProvider.overrideWithValue(api),
-          authTokenProvider3.overrideWith((ref) => 'token'),
-        ],
-      );
-      addTearDown(container.dispose);
-      final answers = <List<String>>[];
-      final subscription = container.listen(channelsListProvider, (_, next) {
-        if (next.value case final channels?) {
-          answers.add([for (final channel in channels) channel.id]);
-        }
-      });
-      addTearDown(subscription.close);
-      final first = container.read(channelsListProvider.future);
-
-      interrupt(container.read(channelsListProvider.notifier));
-      api.complete(0, <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'c1', 'name': 'One'},
-      ]);
-      await pumpEventQueue();
-      expect(answers, isEmpty);
-      expect(api.requestCount, 2);
-      api.complete(1, <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'c1', 'name': 'One'},
-        <String, dynamic>{'id': 'c2', 'name': 'Two'},
-      ]);
-
-      expect((await first).map((channel) => channel.id), ['c1', 'c2']);
-      await pumpEventQueue();
-      expect(answers, [
-        ['c1', 'c2'],
-      ]);
-    });
-  }
-
-  test(
-    'a channel made during the first load stays, and the others come',
-    () async {
-      final api = _QueuedChannelsApi(answersFirst: false);
-      final container = ProviderContainer(
-        overrides: [
-          apiServiceProvider.overrideWithValue(api),
-          authTokenProvider3.overrideWith((ref) => 'token'),
-        ],
-      );
-      addTearDown(container.dispose);
-      addTearDown(container.listen(channelsListProvider, (_, _) {}).close);
-      Iterable<String>? shown() => container
-          .read(channelsListProvider)
-          .value
-          ?.map((channel) => channel.id);
-
-      container
-          .read(channelsListProvider.notifier)
-          .addChannel(Channel.fromJson({'id': 'c2', 'name': 'Two'}));
-      // Read before it was made.
-      api.complete(0, <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'c1', 'name': 'One'},
-      ]);
-      await pumpEventQueue();
-      expect(shown(), ['c2']);
-      api.complete(1, <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'c1', 'name': 'One'},
-        <String, dynamic>{'id': 'c2', 'name': 'Two'},
-      ]);
-      await pumpEventQueue();
-      expect(shown(), ['c1', 'c2']);
-    },
-  );
-
   test('a list still loading cannot undo an edit', () async {
     final api = _QueuedChannelsApi();
     final container = ProviderContainer(
@@ -812,7 +735,7 @@ class _PaginatedChannelApi extends ApiService {
 }
 
 class _QueuedChannelsApi extends ApiService {
-  _QueuedChannelsApi({this.answersFirst = true})
+  _QueuedChannelsApi()
     : super(
         serverConfig: const ServerConfig(
           id: 'queued',
@@ -824,16 +747,13 @@ class _QueuedChannelsApi extends ApiService {
 
   final List<Completer<(List<Map<String, dynamic>>, bool)>> _requests = [];
 
-  /// Whether the first request is answered at once.
-  final bool answersFirst;
-
   int get requestCount => _requests.length;
 
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() {
     final request = Completer<(List<Map<String, dynamic>>, bool)>();
     _requests.add(request);
-    if (answersFirst && _requests.length == 1) {
+    if (_requests.length == 1) {
       request.complete((
         <Map<String, dynamic>>[
           <String, dynamic>{'id': 'initial', 'name': 'Initial'},

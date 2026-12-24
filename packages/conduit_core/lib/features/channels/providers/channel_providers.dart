@@ -155,12 +155,12 @@ class ChannelsList extends _$ChannelsList {
     return row.copyWith(unreadCount: 0);
   }
 
-  /// The connection has joined its channels' rooms: from now on it brings
-  /// every message, and the server takes reads. So the messages are read
-  /// again, as a page read earlier may lack some, and the list, to tell the
-  /// server the reads it has not taken.
+  /// The connection has joined its channels' rooms, or signed in again in
+  /// them: it brings every message, and the server takes reads. So messages
+  /// read before that are read again, as some may be missing, and the list,
+  /// to tell the server the reads it has not taken.
   void onRoomsJoined() {
-    ref.invalidate(channelMessagesProvider);
+    ref.read(channelRoomsJoinedProvider.notifier).joined();
     if (ref.read(newestShownInChannelsProvider).isEmpty) return;
     unawaited(refresh(quiet: true));
   }
@@ -341,6 +341,15 @@ class ActiveChannel extends _$ActiveChannel {
   void clear() => state = null;
 }
 
+/// Counts the connection's sign-ins, each of which joins its channels' rooms.
+@Riverpod(keepAlive: true)
+class ChannelRoomsJoined extends _$ChannelRoomsJoined {
+  @override
+  int build() => 0;
+
+  void joined() => state += 1;
+}
+
 /// Fetches paginated messages for a channel using skip/limit
 /// pagination.
 @Riverpod(keepAlive: true)
@@ -363,6 +372,9 @@ class ChannelMessages extends _$ChannelMessages {
   /// When the latest reply heard of in one of the channel's threads was
   /// posted: the page holds none.
   int _replyHeardAt = 0;
+
+  /// The server and session the messages and [_replyHeardAt] are from.
+  (Object?, Object?)? _session;
 
   /// The live connection, once it is in the channels' rooms.
   SocketService? _joinedSocket() {
@@ -432,6 +444,10 @@ class ChannelMessages extends _$ChannelMessages {
     // whichever comes second.
     listenSelf((_, _) => _noteShown());
     ref.listen(shownChannelsProvider, (_, _) => _noteShown());
+    // A sign-in renewed on the same connection has missed nothing.
+    ref.listen(channelRoomsJoinedProvider, (_, _) {
+      if (!identical(_joinedSocket(), _liveOn)) ref.invalidateSelf();
+    });
     _whole = false;
     _liveOn = null;
     final joined = _joinedSocket();
@@ -442,6 +458,10 @@ class ChannelMessages extends _$ChannelMessages {
     final generation = ++_requestGeneration;
     final api = ref.watch(apiServiceProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
+    final session = (api, authSessionEpoch);
+    final sameSession = session == _session;
+    _session = session;
+    if (!sameSession) _replyHeardAt = 0;
     if (api == null) {
       _buildRequestsInFlight -= 1;
       _whole = true;
@@ -463,6 +483,11 @@ class ChannelMessages extends _$ChannelMessages {
       _whole = true;
       _liveOn = joined;
       return messages;
+    } catch (_) {
+      // Those that were there stay; what comes next reads them again.
+      final loaded = ref.mounted && sameSession ? state.value : null;
+      if (loaded == null || loaded.isEmpty) rethrow;
+      return loaded;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);
