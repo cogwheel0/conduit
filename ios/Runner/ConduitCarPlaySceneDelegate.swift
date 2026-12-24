@@ -84,7 +84,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
     let template = CPVoiceControlTemplate(voiceControlStates: [
       CPVoiceControlState(
         identifier: VoiceState.unavailable,
-        titleVariants: ["Update iOS to use Conduit CarPlay", "CarPlay requires iOS 26.4"],
+        titleVariants: [appLocalized("carplay.updateIOS", "Update iOS to use Conduit CarPlay"), appLocalized("carplay.requiresIOS", "CarPlay requires iOS 26.4")],
         image: UIImage(systemName: "iphone"),
         repeats: false
       ),
@@ -104,42 +104,42 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
     let template = CPVoiceControlTemplate(voiceControlStates: [
       makeState(
         identifier: VoiceState.working,
-        titleVariants: ["Conduit is starting", "Starting"],
+        titleVariants: [appLocalized("carplay.starting", "Conduit is starting"), appLocalized("carplay.startingShort", "Starting")],
         systemImageName: "ellipsis",
         repeats: true,
         actionButtons: [makeEndButton()]
       ),
       makeState(
         identifier: VoiceState.listening,
-        titleVariants: ["Conduit is listening", "Listening"],
+        titleVariants: [appLocalized("carplay.listening", "Conduit is listening"), appLocalized("carplay.listeningShort", "Listening")],
         systemImageName: "mic.fill",
         repeats: true,
         actionButtons: [makePauseButton(), makeEndButton()]
       ),
       makeState(
         identifier: VoiceState.paused,
-        titleVariants: ["Conversation paused", "Paused"],
+        titleVariants: [appLocalized("carplay.paused", "Conversation paused"), appLocalized("carplay.pausedShort", "Paused")],
         systemImageName: "pause.circle.fill",
         repeats: true,
         actionButtons: [makeResumeButton(), makeEndButton()]
       ),
       makeState(
         identifier: VoiceState.unavailable,
-        titleVariants: ["Open Conduit on iPhone", "Conduit unavailable"],
+        titleVariants: [appLocalized("carplay.openOnPhone", "Open Conduit on iPhone"), appLocalized("carplay.unavailable", "Conduit unavailable")],
         systemImageName: "iphone",
         repeats: false,
         actionButtons: [makeStartButton()]
       ),
       makeState(
         identifier: VoiceState.ready,
-        titleVariants: ["Ask Conduit", "Conduit"],
+        titleVariants: [appLocalized("Ask Conduit", "Ask Conduit"), "Conduit"],
         systemImageName: "waveform",
         repeats: true,
         actionButtons: [makeStartButton()]
       ),
     ])
 
-    template.backButton = CPBarButton(title: "Close") { [weak self] _ in
+    template.backButton = CPBarButton(title: appLocalized("native.close", "Close")) { [weak self] _ in
       Task { @MainActor in
         self?.interfaceController?.popToRootTemplate(animated: true, completion: nil)
       }
@@ -186,7 +186,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         self?.startVoiceConversation()
       }
     }
-    button.title = "Start"
+    button.title = appLocalized("carplay.start", "Start")
     return button
   }
 
@@ -197,7 +197,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         self?.pauseVoiceConversation()
       }
     }
-    button.title = "Pause"
+    button.title = appLocalized("carplay.pause", "Pause")
     return button
   }
 
@@ -208,7 +208,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         self?.resumeVoiceConversation()
       }
     }
-    button.title = "Resume"
+    button.title = appLocalized("carplay.resume", "Resume")
     return button
   }
 
@@ -219,7 +219,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         self?.endVoiceConversation()
       }
     }
-    button.title = "End"
+    button.title = appLocalized("carplay.end", "End")
     return button
   }
 
