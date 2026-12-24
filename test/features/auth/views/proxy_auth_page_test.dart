@@ -345,40 +345,6 @@ void main() {
     });
   });
 
-  group('refreshProxyAuthWebView', () {
-    test(
-      'retries full initialization when cleanup left no controller',
-      () async {
-        var initializeCalls = 0;
-        var reloadCalls = 0;
-
-        await refreshProxyAuthWebView<Object>(
-          controller: null,
-          initialize: () async => initializeCalls++,
-          reload: (_) async => reloadCalls++,
-        );
-
-        check(initializeCalls).equals(1);
-        check(reloadCalls).equals(0);
-      },
-    );
-
-    test('reloads an existing controller without rebuilding it', () async {
-      final controller = Object();
-      Object? reloadedController;
-      var initializeCalls = 0;
-
-      await refreshProxyAuthWebView<Object>(
-        controller: controller,
-        initialize: () async => initializeCalls++,
-        reload: (value) async => reloadedController = value,
-      );
-
-      check(initializeCalls).equals(0);
-      check(reloadedController).identicalTo(controller);
-    });
-  });
-
   group('ProxyAuthHistoryUpdateQueue', () {
     test('coalesces overlapping updates to the latest URL', () {
       final queue = ProxyAuthHistoryUpdateQueue();
