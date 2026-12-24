@@ -36,8 +36,6 @@ enum Reply {
     Silent,
     /// Drop the connection.
     Close,
-    /// The result, and then nothing is read any more.
-    Deaf(Value),
 }
 
 type Handler = dyn Fn(usize, &Value) -> Reply + Send + Sync;
@@ -119,11 +117,6 @@ impl FakeDaemon {
                                     }
                                     Reply::Error(e) => json!({"jsonrpc":"2.0","id":id,"error":e}),
                                     Reply::Silent => continue,
-                                    Reply::Deaf(r) => {
-                                        let frame = json!({"jsonrpc":"2.0","id":id,"result":r});
-                                        let _ = sink.send(Message::text(frame.to_string())).await;
-                                        return std::future::pending().await;
-                                    }
                                     Reply::Close => {
                                         let _ = sink.send(Message::Close(None)).await;
                                         return;
@@ -680,42 +673,6 @@ async fn gives_up_after_eight_failed_connects_and_retry_starts_over() {
     let fake = FakeDaemon::start("conduit.v1", standard(|_, _| Reply::Result(json!({})))).await;
     client.set_endpoint(Some(fake.port));
     wait_state(&mut rx, connected).await;
-    client.shutdown();
-}
-
-/// A peer that takes the handshake and nothing after it is no session: the
-/// tries count on, and the window hears that it failed.
-#[tokio::test]
-async fn gives_up_on_a_peer_that_takes_only_the_handshake() {
-    let daemon = FakeDaemon::start(
-        "conduit.v1",
-        Arc::new(|_, _| {
-            let Reply::Result(handshake) = handshake_ok(false) else {
-                unreachable!()
-            };
-            Reply::Deaf(handshake)
-        }),
-    )
-    .await;
-    let mut config = fast_config();
-    config.reconnect_attempts = 2;
-    config.reconnect_base = Duration::ZERO;
-    config.reconnect_cap = Duration::ZERO;
-    let (client, mut rx) = RpcClient::start(config, &tokio::runtime::Handle::current());
-    // More than a socket holds unread, so the first write does not end.
-    client.subscribe(&["x"], &["s".repeat(64 << 20)]);
-    client.set_endpoint(Some(daemon.port));
-    let mut attempts = vec![];
-    while attempts.len() < 4 {
-        match next_event(&mut rx).await.expect("client alive") {
-            ClientEvent::State(ConnectionState::Reconnecting { attempt, .. }) => {
-                attempts.push(attempt)
-            }
-            ClientEvent::State(ConnectionState::Failed { .. }) => break,
-            _ => {}
-        }
-    }
-    assert_eq!(attempts, [1, 2]);
     client.shutdown();
 }
 

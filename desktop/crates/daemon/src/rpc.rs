@@ -29,7 +29,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use futures_util::{Sink, SinkExt as _, StreamExt as _};
+use futures_util::{Sink, SinkExt as _, Stream, StreamExt as _};
 use rand::Rng as _;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -670,8 +670,17 @@ impl Connection {
                 };
             }
         };
-        let (mut sink, mut stream) = ws.split();
+        let (sink, stream) = ws.split();
+        self.talk(port, sink, stream).await
+    }
 
+    async fn talk<S, R, E>(&mut self, port: u16, mut sink: S, mut stream: R) -> End
+    where
+        S: Sink<Message> + Unpin,
+        S::Error: std::fmt::Display,
+        R: Stream<Item = Result<Message, E>> + Unpin,
+        E: std::fmt::Display,
+    {
         // Handshake: the first frame of every session.
         let hs_id = self.id();
         let params = self.config.handshake_params();
@@ -1234,6 +1243,32 @@ mod tests {
             })
             .collect();
         assert_eq!(seqs, [2, 3]);
+    }
+
+    /// A peer that takes the handshake and nothing after it is no session:
+    /// the tries count on, and the window hears that it failed.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_takes_only_the_handshake_is_no_session() {
+        let mut conn = connection();
+        conn.subscription = Some(json!({"events": [], "scopes": []}));
+        let protocol = conn.config.protocol_version.clone();
+        let reply = json!({"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": protocol}});
+        let replies =
+            futures_util::stream::iter([Ok::<_, String>(Message::text(reply.to_string()))])
+                .chain(futures_util::stream::pending());
+        let mut sink = FakeSink {
+            stall_flush_at: Some(1),
+            ..Default::default()
+        };
+        let end = conn.talk(4242, &mut sink, Box::pin(replies)).await;
+        assert!(matches!(
+            end,
+            End::Lost {
+                connected: false,
+                ..
+            }
+        ));
+        assert_eq!(sink.frames.len(), 2);
     }
 
     /// A connection whose endpoint and command senders stay open.
