@@ -8397,8 +8397,7 @@ class NativeChatPageHostApi {
     );
   }
 
-  /// How loud the dictation hears the person now, 0 to 10, while it
-  /// listens; sent apart from the state, at most a few times a second.
+  /// How loud the dictation hears the person, 0 to 10, a few times a second.
   Future<void> dictationLevel(int level) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.NativeChatPageHostApi.dictationLevel$pigeonVar_messageChannelSuffix';
@@ -8419,12 +8418,31 @@ class NativeChatPageHostApi {
     );
   }
 
-  /// Presents [picker] from the page, for the composer, which has checked
-  /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
-  /// address through `attachWebPage` with [token]. The composer takes it
-  /// only while the chat, account and model it was asked for still show.
-  /// [fileExtensions] limits the Files picker; null: any file.
+  /// Sends [text], what a dictation left in the draft, as Return would.
+  Future<void> sendDictation(String text) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeChatPageHostApi.sendDictation$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[text],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Presents [picker] for the composer, which has checked that the chat takes
+  /// it: what is picked comes back with [token], as an `attachFiles` hand-off's
+  /// `revision` or through `attachWebPage`, and is taken only while its chat,
+  /// account and model still show. [fileExtensions], for Files; null: any.
   Future<void> presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? fileExtensions,
