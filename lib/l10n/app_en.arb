@@ -3130,6 +3130,10 @@
   "@proxyAuthSignInAgain": {
     "description": "Button on the connection issue page that reopens the reverse-proxy sign-in without signing out of Conduit."
   },
+  "proxySignInEnded": "Your proxy sign-in has ended.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Proxy authentication failed",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -5261,6 +5265,10 @@
   "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
   "@shareImportInterrupted": {
     "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportTimedOut": "Conduit stopped waiting for the shared files. They may still arrive, so check your chat before you share them again.",
+  "@shareImportTimedOut": {
+    "description": "Notice after files were shared to Conduit from another app and the app no longer waits for them. Whether they still come is not known."
   },
   "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
   "@shareImportOnlyFirst": {
@@ -13956,6 +13964,10 @@
   "chatShareUnavailableReadOnly": "This chat belongs to someone else, so you can't share it.",
   "@chatShareUnavailableReadOnly": {
     "description": "Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change."
+  },
+  "chatShareUnavailableUnsent": "This chat isn't on your server yet. You can share it once it is.",
+  "@chatShareUnavailableUnsent": {
+    "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
   },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {

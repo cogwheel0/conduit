@@ -1,6 +1,8 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner, chatOwnerOf;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -18,6 +20,10 @@ final class UnsentEdit {
 
   /// The account, its session and the chat the words were typed in.
   final ChatSendOwner _owner;
+
+  /// Whether its chat is no account's, and so outlives the end of any session.
+  bool get _isOfNoSession =>
+      chatOwnerOf(_owner.chat.conversation) == ChatOwner.device;
 
   /// What refused it; null while its send still waits.
   Object? refusal;
@@ -49,12 +55,16 @@ final unsentEditsProvider = NotifierProvider<UnsentEdits, List<UnsentEdit>>(
 class UnsentEdits extends Notifier<List<UnsentEdit>> {
   @override
   List<UnsentEdit> build() {
-    // Another session's words are nobody's here.
+    // Another session's words are nobody's here, but for those of a chat that
+    // depends on none.
     ref.watch(openWebUiAuthSessionEpochProvider);
     if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
       ref.watch(libreChatSessionHandleProvider);
     }
-    return const [];
+    return [
+      for (final edit in stateOrNull ?? const <UnsentEdit>[])
+        if (edit._isOfNoSession) edit,
+    ];
   }
 
   /// Holds [messageId]'s edit to [words] in the chat that is open, in place

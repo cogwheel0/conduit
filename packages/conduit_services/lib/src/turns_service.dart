@@ -99,12 +99,10 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show answerErrorText;
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show
-        ContinueAnswerNeedsConnection,
-        ContinueAnswerStopped,
-        tailscaleAlwaysRefusalMessage,
-        ContinueAnswerUnsupported;
+    show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -4110,7 +4108,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final blocks = _companionBlocksSync(session, turn, id, finished: true);
     companion.finished = true;
     _events.emit(ConduitEventSpecs.turnBlocks, blocks, scope: turn.chatId);
-    final error = failure ?? answer?.error?.content;
+    final error = _shownError(answer) ?? failure;
     if (error != null || answer?.error != null) {
       final failed = TurnFailed(
         chatId: turn.chatId,
@@ -5549,6 +5547,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     late final _ChatSession session;
     final scope = ChatSessionScope.open(
       _container,
+      isShown: () => switch (session.chatId) {
+        final id? => _events.watches(id),
+        null => false,
+      },
       overrides: <Override>[
         // What is said in a voice call goes out through [_run] too, so the
         // windows see it stream into the chat like a typed message.
@@ -6796,7 +6798,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return counts.isEmpty ? null : counts;
   }
 
+  /// What [answer]'s error says on screen, never its stored text, which can
+  /// be the server's as it came.
+  static String? _shownError(ChatMessage? answer) {
+    final error = answer?.error;
+    final text = error == null ? '' : answerErrorText(error);
+    return text.isEmpty ? null : text;
+  }
+
   static String _describe(Object error) => switch (error) {
+    ChatCompletionHttpException() => chatErrorContentForException(error),
     _ when tailscaleAlwaysRefusalMessage(error) != null =>
       tailscaleAlwaysRefusalMessage(error)!,
     RpcError(:final debugMessage?) => debugMessage,

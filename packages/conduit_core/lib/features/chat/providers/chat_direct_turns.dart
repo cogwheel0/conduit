@@ -661,7 +661,7 @@ DirectToolRuntime _withOnDeviceWebTools(
         return webTools.execute(name, arguments);
       }
       if (mcpRuntime == null) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The model requested an unavailable local tool.',
         );
       }
@@ -1143,8 +1143,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       requestApproval: (callId, definition, arguments) {
         final expectedServer = serversById[definition.serverId]!;
         if (!registry.isMcpServerCurrent(expectedServer)) {
-          throw const DirectProviderException(
+          throw DirectProviderException.toolServer(
             'The MCP server changed. Start a new model turn.',
+            definition.serverName,
           );
         }
         return registry.requestMcpApproval(
@@ -1159,8 +1160,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         final expectedServer = toolServersByName[name];
         if (expectedServer == null ||
             !registry.isMcpServerCurrent(expectedServer)) {
-          throw const DirectProviderException(
+          throw DirectProviderException.toolServer(
             'The MCP server changed. Start a new model turn.',
+            expectedServer?.name ?? 'MCP',
           );
         }
         final result = await session.execute(name, arguments);
@@ -1244,7 +1246,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       imageGeneration.restorePick(imageGenerationPickBefore);
     }
     await closeMcpSessionBestEffort();
-    throw _normalizeDirectDispatcherFailure(
+    throw safeDirectProviderError(
       error,
       sensitiveValues: sensitiveProviderValues,
     );
@@ -1397,7 +1399,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           if (!sawTerminalEvent &&
               !cancellationWasSignalled &&
               registry.owns(reservation, run)) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.cutOff(
               'The direct provider stream ended before a terminal event.',
             );
           }
@@ -1466,12 +1468,15 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectStreamError():
             normalizedBudget.add(event.message);
-            normalizedEvent = DirectStreamError(
-              sanitizeDirectProviderErrorMessage(
-                event.message,
+            normalizedEvent = DirectStreamError.of(
+              safeDirectProviderError(
+                DirectProviderException(
+                  event.message,
+                  statusCode: event.statusCode,
+                  failure: event.failure,
+                ),
                 sensitiveValues: sensitiveProviderValues,
               ),
-              statusCode: event.statusCode,
             );
             break;
           case DirectUsageUpdate():
@@ -1531,6 +1536,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             normalizedEvent is DirectStreamDone && !accumulator.hasUsableOutput
             ? const DirectStreamError(
                 'The direct provider returned no usable completion content.',
+                failure: DirectFailure(AnswerErrorCode.unreadable),
               )
             : normalizedEvent;
         if (!identical(projectedEvent, normalizedEvent)) {
@@ -1581,7 +1587,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             notifier.updateMessageById(
               assistantMessageId,
               (current) => current.copyWith(
-                error: ChatMessageError(content: projectedEvent.message),
+                error: _directAnswerError(projectedEvent, route.profile),
               ),
             );
           } else if (projectedEvent is DirectToolCallStarted ||
@@ -1720,7 +1726,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       // current-generation failure is finalized from the accumulator below and
       // then rethrown so the public send/regenerate contract remains intact.
       if (registry.owns(reservation, run)) {
-        terminalFailure = _normalizeDirectDispatcherFailure(
+        terminalFailure = safeDirectProviderError(
           error,
           sensitiveValues: sensitiveProviderValues,
         );
@@ -1838,9 +1844,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       metadata: completedMetadata,
       usage: accumulator.usage,
       error: accumulator.error != null
-          ? ChatMessageError(content: accumulator.error!.message)
+          ? _directAnswerError(accumulator.error!, route.profile)
           : terminalFailure != null && !accumulator.hasGeneratedImages
-          ? chatMessageErrorFor(terminalFailure)
+          ? chatMessageErrorFor(terminalFailure, AnswerSource.direct(route.profile))
           : base.error,
       isStreaming: false,
     );

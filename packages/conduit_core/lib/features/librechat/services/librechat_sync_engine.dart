@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -53,6 +54,7 @@ final class LibreChatSyncEngine {
     Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
     void Function(String chatId)? onPurged,
+    this.serverTitle,
   }) : _onPurged = onPurged,
        locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
@@ -95,6 +97,9 @@ final class LibreChatSyncEngine {
   /// Told of each conversation removed here because its server no longer
   /// has it.
   final void Function(String chatId)? _onPurged;
+
+  /// What the person calls the server, for the errors stored with a chat.
+  final String? serverTitle;
   final bool Function(String conversationId) _isGenerating;
 
   /// Keeps [db] open until the returned release is called; null when it
@@ -908,7 +913,14 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       if (_engine._deletedOnServer.contains(id)) return false;
       final existing = await _db.chatsDao.getChat(id);
       if (existing != null && existing.deleted) return true;
-      final rows = LibreChatMessageMapper.chatRows(conversation, messages);
+      final rows = LibreChatMessageMapper.chatRows(
+        conversation,
+        messages,
+        source: libreChatSource(
+          _engine.api.server,
+          name: _engine.serverTitle,
+        ),
+      );
       final meta = existing == null
           ? <String, dynamic>{}
           : LibreChatSyncEngine._decode(existing.meta);

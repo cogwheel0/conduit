@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         FindingModel,
         NoModel,
+        OpenWebUiChatSettingsException,
         UsesModel,
         agentTerminalGone,
         captureOpenWebUiReasoningPickTargetFor,
@@ -15,8 +16,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
+        persistOpenWebUiReasoningPick,
         resolveTerminalAgentModel,
-        selectReasoningEffortForModel,
         terminalAgentModelsIn,
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;
@@ -71,6 +72,8 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'chat_settings_service.dart'
+    show TemporaryChatAccess, chatSettingsAccess, chatSettingsFailure;
 import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
@@ -78,6 +81,7 @@ import 'settled.dart';
 import 'tool_sign_in_watch.dart';
 
 part 'models_service_current.dart';
+part 'models_service_effort.dart';
 part 'models_service_summary.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
@@ -124,12 +128,20 @@ typedef _Resolved = ({
 
 /// Implements `models.*` over the core's model providers.
 final class ModelsService {
-  ModelsService(this._container, {EventBus? events}) : _events = events {
+  ModelsService(
+    this._container, {
+    EventBus? events,
+    this._temporary,
+    this._scopeOf,
+  }) : _events = events {
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
     }
   }
+
+  final TemporaryChatAccess? _temporary;
+  final ProviderContainer? Function(String chatId)? _scopeOf;
 
   /// Per account ([AccountScope.identity]: the server and user, the
   /// LibreChat account, whichever backend is in charge), per chat (null:
@@ -678,101 +690,24 @@ final class ModelsService {
     final model = await _controlled(query.modelId, query.chatId, account);
     final options = await _options(model);
     account.require('the model options are answered');
-    // A chat's own saved effort is what its next turn sends: shown for it
-    // over the model's pick.
     final chatId = query.chatId;
     if (chatId == null || model == null || !_savedOnChat(model)) {
       return options;
     }
-    final params = (await _conversation(chatId, account))?.chatParams;
-    if (params == null || !params.containsKey(kChatParamReasoningEffort)) {
-      return options;
-    }
-    final saved = params[kChatParamReasoningEffort];
-    final current = saved is String && saved.trim().isNotEmpty
-        ? saved.trim().toLowerCase()
-        : kAutomaticReasoningEffort;
-    return options.copyWith(
-      reasoning: options.reasoning.copyWith(current: current),
-    );
+    final chat = await _conversation(chatId, account);
+    final pick = options.reasoning.current;
+    final sent = chat == null
+        ? pick
+        : reasoningEffortSent(model, chatParams: chat.chatParams, pick: pick);
+    return options.copyWith.reasoning(current: sent);
   }
 
-  /// `models.setReasoningEffort`: the picker's pick, through the core's one
-  /// entry point. For an Open WebUI model the pick is also the chat's saved
-  /// override; a new chat's lands in the window's draft instead, as mobile's
-  /// lands in its pending settings.
-  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) async {
-    // Picked for the account in use now: the pick's key is that account's,
-    // so nothing is written once another one, or another server, is.
-    final account = AccountScope.capture(_container);
-    void sameAccount() => account.require('the reasoning pick is made');
-
-    final model = await _model(request.modelId);
-    sameAccount();
-    if (model == null) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'id': request.modelId},
-        debugMessage: 'this server does not offer ${request.modelId}',
-      );
-    }
-    final String effort;
-    try {
-      effort = normalizeReasoningEffort(request.effort);
-    } on FormatException catch (error) {
-      throw RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{'reason': 'format'},
-        debugMessage: error.message,
-      );
-    }
+  /// `models.setReasoningEffort`: the picker's pick. For an Open WebUI model it
+  /// is first saved on the chat; a new chat's lands in the window's draft.
+  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) {
+    Future<ModelOptionsDto> pick() => _pickEffort(request);
     final chatId = request.chatId;
-    // The named chat is read before anything changes: one that cannot be
-    // read is refused, never taken for a new chat's draft.
-    final conversation = chatId == null
-        ? null
-        : await _conversation(chatId, account);
-    if (chatId != null && conversation == null) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'id': chatId},
-        debugMessage: 'no chat $chatId to save the pick on',
-      );
-    }
-    sameAccount();
-    Map<String, dynamic>? draft;
-    try {
-      if (chatId == null) {
-        await setReasoningEffortForModel(_container.read, model, effort);
-        if (_savedOnChat(model)) {
-          draft = <String, dynamic>{
-            ...openWebUiChatParamsFrom(request.draft),
-            kChatParamReasoningEffort: effort == kAutomaticReasoningEffort
-                ? null
-                : effort,
-          };
-        }
-      } else {
-        await selectReasoningEffortForModel(
-          _container,
-          model,
-          effort,
-          target: captureOpenWebUiReasoningPickTargetFor(
-            _container,
-            conversation,
-          ),
-        );
-      }
-    } on FormatException catch (error) {
-      throw RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{'reason': 'unsupported'},
-        debugMessage: error.message,
-      );
-    }
-    final options = await _options(model);
-    sameAccount();
-    return options.copyWith(draft: draft);
+    return chatId == null ? pick() : _temporary?.change(chatId, pick) ?? pick();
   }
 
   /// `models.setFastTier`: Hermes' Fast tier for the next turns, until the
@@ -850,8 +785,7 @@ final class ModelsService {
     }
   }
 
-  /// The chat [chatId], read for [account] only (checked before the read
-  /// and after it), or null when it could not be read.
+  /// The chat [chatId], read for [account] only, or null when it can't be.
   Future<Conversation?> _conversation(
     String chatId,
     AccountScope account,
@@ -860,6 +794,9 @@ final class ModelsService {
     // A Hermes session's chat is its gateway's: never asked of a server.
     if (hermesSessionOf(chatId) != null) return null;
     try {
+      final kept = await _temporary?.read(chatId);
+      if (kept != null) return kept;
+      account.require('the chat is asked for');
       return await readSettled(
         _container,
         loadConversationProvider(chatId).future,
@@ -1132,13 +1069,7 @@ final class ModelsService {
                         // connection's, picked by hand.
                         (chatId != null || directBindingOf(gonePick) != null) ||
                     savedAgent == null && (savedId ?? '').isNotEmpty)
-            ? await _ownModel(
-                chatId,
-                read,
-                gonePick,
-                account,
-                waitForLibreChat,
-              )
+            ? await _ownModel(chatId, read, gonePick, account, waitForLibreChat)
             : null;
         // The account's selection, else its default. A new chat shows the
         // model a turn there would run on; a chat with none selected shows

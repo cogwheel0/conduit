@@ -87,12 +87,7 @@ class _Web implements HttpClientAdapter {
   Map<dynamic, dynamic> get messages =>
       (server.getChatById(_chat)!['chat']['history'] as Map)['messages'] as Map;
 
-  void remove(String id) => server.saveFromTask(_chat, {
-    'history': {
-      'messages': {...messages}..remove(id),
-      'currentId': null,
-    },
-  });
+  void remove(String id) => server.deleteChatMessage(_chat, id);
 
   @override
   Future<ResponseBody> fetch(

@@ -142,11 +142,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         stillOwned: () async => _canCommitAuth(canCommit),
       );
     } on DioException catch (error) {
-      // The refresh answered by a sign-in proxy's page: as below. Shown only
-      // while this renewal still owns what the user sees.
-      final response = error.response;
-      if (response == null || !answeredWithWebPage(response.headers)) rethrow;
-      if (_canCommitAuth(canCommit)) _publishAuthIssue();
+      // The refresh answered by a sign-in proxy: as below. Shown only while
+      // this renewal still owns what the user sees.
+      if (!turnedAwayByProxy(error)) rethrow;
+      if (_canCommitAuth(canCommit)) _noteProxyRefusal(ownership.serverConfig);
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
       );
@@ -170,7 +169,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } on BrowserSignInException catch (error) {
         if (error.failure == BrowserSignInFailure.proxySignInRequired &&
             _canCommitAuth(canCommit)) {
-          _publishAuthIssue();
+          _noteProxyRefusal(ownership.serverConfig);
         }
         rethrow;
       }
@@ -701,7 +700,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         request.sessionId = sessionId;
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
-        if (_turnedAwayByProxy(error)) {
+        if (turnedAwayByProxy(error)) {
           stillOwned();
           throw signOutUnfinished
               ? const OpenWebUiWebSignInException(
@@ -1402,6 +1401,17 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
   }
 
+  /// A proxy seems to have turned the account in use away: asked about, where
+  /// the host says so without the connection issue. One met [through] an
+  /// address no longer in use says nothing.
+  void _noteProxyRefusal([ServerConfig? through]) {
+    final now = _ref.read(apiServiceProvider)?.serverConfig.url;
+    if (through != null && now != null && now != through.url) return;
+    // Through the container: it follows what this notifier publishes.
+    final needed = _ref.container.read(proxySignInNeededProvider.notifier);
+    if (!needed.ask()) _publishAuthIssue();
+  }
+
   void _publishAuthIssue() {
     DebugLogger.auth('Auth issue detected - showing connection issue page');
     // Don't clear token or user data - just set error state
@@ -1410,6 +1420,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       (current) => current.copyWith(
         status: AuthStatus.error,
         error: 'Connection issue - please check your connection',
+        isLoading: false,
         clearError: false,
       ),
     );

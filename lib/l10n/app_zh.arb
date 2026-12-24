@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "总结页面",
   "assistantAskAboutPage": "询问此页面",
   "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
+  "shareImportTimedOut": "Conduit 已停止等待共享的文件。它们仍可能稍后到达，请先查看聊天，再决定是否重新共享。",
   "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "系统通知设置",
   "proxyAuthSignInAgain": "重新通过代理登录",
+  "proxySignInEnded": "您的代理登录已失效。",
   "readOnly": "只读",
   "readOnlySharedChat": "此对话是分享给你的。只有所有者才能发送消息。",
   "reasoningEffortDeep": "深度",
@@ -5878,6 +5880,7 @@
   "chatShareUnavailableTemporary": "临时聊天不会被保存，因此没有可分享的链接。",
   "chatShareUnavailableHermes": "Hermes 聊天没有可分享的链接。",
   "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。",
+  "chatShareUnavailableUnsent": "此聊天尚未保存到你的服务器。保存后即可分享。",
   "chatContextNotTaken": "此模型无法使用笔记、知识或网页。请将其移除后再发送。",
   "visualizationFallbackTitle": "可视化",
   "visualizationDrawingPreview": "正在绘制预览…",

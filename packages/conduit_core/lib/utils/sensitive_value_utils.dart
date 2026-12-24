@@ -278,6 +278,30 @@ String sanitizeProviderErrorMessage(
   return '${String.fromCharCodes(prefix.take(maxCharacters - 1))}…';
 }
 
+/// What a server must not be quoted with of the custom [headers] it is sent:
+/// each whole and, as it may quote one cookie of several or a token without
+/// its scheme, in parts.
+Iterable<String> headerSecrets(Iterable<String> headers) => {
+  for (final header in headers) ...[
+    header,
+    // However short, what follows a scheme is a credential.
+    ?_schemeCredential.firstMatch(header)?[1],
+    for (final part in header.split(';'))
+      for (final secret in [
+        part,
+        part.substring(part.indexOf('=') + 1),
+        part.trim().split(RegExp(r'\s+')).last,
+      ])
+        // A short part ("mode=app") is no secret, but a piece of words.
+        if (secret.trim().length >= 6) secret.trim(),
+  ],
+};
+
+final RegExp _schemeCredential = RegExp(
+  r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
+  caseSensitive: false,
+);
+
 /// Derives bounded redaction candidates from one configured credential-bearing
 /// header value.
 ///

@@ -157,7 +157,7 @@ OpenWebUiChatSettingsMenuEntry openWebUiChatSettingsMenuEntryFor(
 
   if (conversation != null) {
     final isOpenWebUiChat =
-        chatMutationOwnerScopeForConversation(conversation) ==
+        chatMutationOwnerScopeForConversation(asItsOwners(conversation)) ==
         openWebUiChatMutationOwnerScope(conversation.id);
     if (!isOpenWebUiChat ||
         isReadOnlySharedConversation(
@@ -937,10 +937,13 @@ OpenWebUiReasoningPickTarget captureOpenWebUiReasoningPickTarget(dynamic ref) {
 OpenWebUiReasoningPickTarget captureOpenWebUiReasoningPickTargetFor(
   dynamic ref,
   Conversation? conversation,
-) => OpenWebUiReasoningPickTarget._(
-  conversation,
-  captureChatMutationOwner(ref, conversation),
-);
+) {
+  final chat = conversation == null ? null : asItsOwners(conversation);
+  return OpenWebUiReasoningPickTarget._(
+    chat,
+    captureChatMutationOwner(ref, chat),
+  );
+}
 
 /// After the per-chat settings saved [patch] for [model], records the saved
 /// reasoning effort as the model's own pick too.
@@ -991,33 +994,62 @@ bool _reasoningPickIsSavedOnChat(dynamic ref, Model model) =>
     !isHermesModel(model) &&
     (ref.read(directModelRegistryProvider)).resolve(model) == null;
 
-/// The reasoning picker's selection: records the per-model pick, then, for an
-/// Open WebUI model, saves it on the chat too (see
-/// [persistOpenWebUiReasoningPick]). The one entry point every picker UI uses.
+/// The reasoning picker's selection: for an Open WebUI model it is saved on the
+/// chat first (see [persistOpenWebUiReasoningPick]), then recorded as the
+/// model's own pick. The one entry point every picker UI uses.
 ///
-/// Recording the pick awaits local storage; the chat it is saved on is decided
-/// before that await, from [target] when the picker captured one when it
-/// opened, otherwise from the chat and account active right now.
+/// Saving waits; the chat, the account and the model's place in it are taken
+/// before that: the chat from [target] when the picker captured one when it
+/// opened, otherwise the one open right now.
+///
+/// Throws when the chat refuses it and goes on sending an effort of its own:
+/// nothing is recorded then.
 Future<void> selectReasoningEffortForModel(
   dynamic ref,
   Model model,
   String effort, {
   OpenWebUiReasoningPickTarget? target,
 }) async {
-  final pickTarget = target ?? captureOpenWebUiReasoningPickTarget(ref);
-  final savedOnChat = _reasoningPickIsSavedOnChat(ref, model);
-  await setReasoningEffortForModel(ref.read, model, effort);
-  if (savedOnChat) {
-    await persistOpenWebUiReasoningPick(ref, model, effort, target: pickTarget);
+  if (!_reasoningPickIsSavedOnChat(ref, model)) {
+    return setReasoningEffortForModel(ref.read, model, effort);
   }
+  final pickTarget = target ?? captureOpenWebUiReasoningPickTarget(ref);
+  final pick = acceptedReasoningEffort(ref.read, model, effort);
+  final key = localReasoningEffortKeyForModel(ref.read, model);
+  final picks =
+      ref.read(localReasoningEffortsProvider.notifier) as LocalReasoningEfforts;
+  final made = picks.picked();
+  await persistOpenWebUiReasoningPick(ref, model, pick, target: pickTarget);
+  if (key != null) await picks.setPicked(made, key, pick);
+}
+
+/// What the chat or draft of [target] sends its turns with: the stored params,
+/// as a send reads them, or the copy in memory of a chat stored nowhere.
+Future<Map<String, dynamic>> _paramsSentWith(
+  dynamic ref,
+  OpenWebUiReasoningPickTarget target,
+) async {
+  final conversation = target._conversation;
+  if (conversation == null) {
+    return ref.read(pendingOpenWebUiChatSettingsProvider)
+        as Map<String, dynamic>;
+  }
+  try {
+    final stored = await target._owner.openWebUiDatabase?.chatsDao
+        .getChatParams(conversation.id);
+    if (stored != null) return stored;
+  } catch (_) {
+    // An unreadable row: the copy in memory stands in.
+  }
+  return conversation.chatParams;
 }
 
 /// An explicit reasoning pick on an Open WebUI model also becomes the target
 /// chat's (or the next new chat's) saved override, so it outranks whatever the
 /// picker held before and travels to other Open WebUI clients. Direct, Apple
 /// and Hermes models keep their device-local pick only. "Automatic" saves an
-/// explicit default (null), which the server skips. A failure here never
-/// undoes the pick itself.
+/// explicit default (null), which the server skips. A failure is thrown only
+/// when the chat then sends another effort than the pick.
 ///
 /// [target] is the chat and account the pick was made for; without one it is
 /// the chat and account active when this is called.
@@ -1043,9 +1075,15 @@ Future<void> persistOpenWebUiReasoningPick(
       owner: pickTarget._owner,
       set: <String, dynamic>{kChatParamReasoningEffort: value},
     );
-  } on OpenWebUiChatSettingsException {
-    // Denied or not stored: the device-local pick still applies.
   } catch (error) {
+    final sent = reasoningEffortSent(
+      model,
+      chatParams: await _paramsSentWith(ref, pickTarget),
+      pick: value ?? kAutomaticReasoningEffort,
+    );
+    if (sent != (value ?? kAutomaticReasoningEffort)) rethrow;
+    // Denied or not stored: the device-local pick still applies.
+    if (error is OpenWebUiChatSettingsException) return;
     DebugLogger.warning(
       'reasoning-pick-not-saved',
       scope: 'chat/settings',
@@ -1167,26 +1205,10 @@ Future<bool> clearReasoningEffortForRetry(dynamic ref, Model? model) async {
         value.trim().toLowerCase() != kAutomaticReasoningEffort;
   }
 
-  Future<bool> chatHoldsOverride() async {
-    // The retry reads the chat's stored params, so that is where a still
-    // effective override is looked for; the draft and the on-screen copy
-    // stand in when there is no row to read.
-    final conversation = pickTarget._conversation;
-    if (conversation == null) {
-      return overrideSaved(
-        ref.read(pendingOpenWebUiChatSettingsProvider) as Map<String, dynamic>,
-      );
-    }
-    Map<String, dynamic>? stored;
-    try {
-      stored = await _readAppDatabaseOrNull(
-        ref,
-      )?.chatsDao.getChatParams(conversation.id);
-    } catch (_) {
-      stored = null;
-    }
-    return overrideSaved(stored ?? conversation.chatParams);
-  }
+  // The retry reads the chat's stored params, so that is where a still
+  // effective override is looked for.
+  Future<bool> chatHoldsOverride() async =>
+      overrideSaved(await _paramsSentWith(ref, pickTarget));
 
   var cleared = true;
   if (model != null) {

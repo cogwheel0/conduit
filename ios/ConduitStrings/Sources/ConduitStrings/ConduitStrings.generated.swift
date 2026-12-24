@@ -398,6 +398,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Dočasný chat se neukládá, takže nemá odkaz ke sdílení."),
         "chatShareUnavailableHermes": .text("Chaty Hermes nemají odkazy ke sdílení."),
         "chatShareUnavailableReadOnly": .text("Tento chat patří někomu jinému, takže ho nemůžete sdílet."),
+        "chatShareUnavailableUnsent": .text("Tento chat ještě není na vašem serveru. Sdílet ho půjde, až tam bude."),
         "queueDraftAction": .text("Do fronty"),
         "hermesTurnSteer": .text("Nasměrovat"),
         "hermesTurnSendNext": .text("Odeslat další"),
@@ -1017,6 +1018,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen."),
         "chatShareUnavailableHermes": .text("Hermes-Chats haben keine Links zum Teilen."),
         "chatShareUnavailableReadOnly": .text("Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen."),
+        "chatShareUnavailableUnsent": .text("Dieser Chat ist noch nicht auf deinem Server. Du kannst ihn teilen, sobald er dort ist."),
         "queueDraftAction": .text("In Warteschlange"),
         "hermesTurnSteer": .text("Steuern"),
         "hermesTurnSendNext": .text("Nächste senden"),
@@ -1636,6 +1638,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Un chat temporal no se guarda, así que no tiene un enlace para compartir."),
         "chatShareUnavailableHermes": .text("Los chats de Hermes no tienen enlaces para compartir."),
         "chatShareUnavailableReadOnly": .text("Este chat pertenece a otra persona, así que no puedes compartirlo."),
+        "chatShareUnavailableUnsent": .text("Este chat aún no está en tu servidor. Podrás compartirlo cuando lo esté."),
         "queueDraftAction": .text("En cola"),
         "hermesTurnSteer": .text("Guiar"),
         "hermesTurnSendNext": .text("Enviar siguiente"),
@@ -2255,6 +2258,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager."),
         "chatShareUnavailableHermes": .text("Les conversations Hermes n'ont pas de liens à partager."),
         "chatShareUnavailableReadOnly": .text("Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager."),
+        "chatShareUnavailableUnsent": .text("Cette conversation n'est pas encore sur votre serveur. Vous pourrez la partager dès qu'elle y sera."),
         "queueDraftAction": .text("Mettre en file"),
         "hermesTurnSteer": .text("Orienter"),
         "hermesTurnSendNext": .text("Envoyer le suivant"),
@@ -2874,6 +2878,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Una chat temporanea non viene salvata, quindi non ha un link da condividere."),
         "chatShareUnavailableHermes": .text("Le chat di Hermes non hanno link da condividere."),
         "chatShareUnavailableReadOnly": .text("Questa chat appartiene a qualcun altro, quindi non puoi condividerla."),
+        "chatShareUnavailableUnsent": .text("Questa chat non è ancora sul tuo server. Potrai condividerla quando ci sarà."),
         "queueDraftAction": .text("Metti in coda"),
         "hermesTurnSteer": .text("Orienta"),
         "hermesTurnSendNext": .text("Invia successivo"),
@@ -3493,6 +3498,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("一時チャットは保存されないため、共有するリンクがありません。"),
         "chatShareUnavailableHermes": .text("Hermes のチャットには共有するリンクがありません。"),
         "chatShareUnavailableReadOnly": .text("このチャットは他のユーザーのものなので、共有できません。"),
+        "chatShareUnavailableUnsent": .text("このチャットはまだサーバーにありません。サーバーに保存されると共有できます。"),
         "queueDraftAction": .text("キューに追加"),
         "hermesTurnSteer": .text("誘導"),
         "hermesTurnSendNext": .text("次を送信"),
@@ -4112,6 +4118,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("임시 채팅은 저장되지 않아 공유할 링크가 없습니다."),
         "chatShareUnavailableHermes": .text("Hermes 채팅에는 공유할 링크가 없습니다."),
         "chatShareUnavailableReadOnly": .text("이 채팅은 다른 사람의 것이므로 공유할 수 없습니다."),
+        "chatShareUnavailableUnsent": .text("이 채팅은 아직 서버에 없습니다. 서버에 저장되면 공유할 수 있습니다."),
         "queueDraftAction": .text("대기열에 추가"),
         "hermesTurnSteer": .text("조정"),
         "hermesTurnSendNext": .text("다음 보내기"),
@@ -4731,6 +4738,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen."),
         "chatShareUnavailableHermes": .text("Hermes-chats hebben geen links om te delen."),
         "chatShareUnavailableReadOnly": .text("Deze chat is van iemand anders, dus je kunt hem niet delen."),
+        "chatShareUnavailableUnsent": .text("Deze chat staat nog niet op je server. Je kunt hem delen zodra hij daar staat."),
         "queueDraftAction": .text("In wachtrij"),
         "hermesTurnSteer": .text("Bijsturen"),
         "hermesTurnSendNext": .text("Volgende verzenden"),
@@ -5350,6 +5358,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia."),
         "chatShareUnavailableHermes": .text("Czaty Hermes nie mają linków do udostępnienia."),
         "chatShareUnavailableReadOnly": .text("Ten czat należy do kogoś innego, więc nie możesz go udostępnić."),
+        "chatShareUnavailableUnsent": .text("Tego czatu nie ma jeszcze na Twoim serwerze. Udostępnisz go, gdy się tam znajdzie."),
         "queueDraftAction": .text("Dodaj do kolejki"),
         "hermesTurnSteer": .text("Skieruj"),
         "hermesTurnSendNext": .text("Wyślij następne"),
@@ -5969,6 +5978,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа."),
         "chatShareUnavailableHermes": .text("У чатов Hermes нет ссылок для общего доступа."),
         "chatShareUnavailableReadOnly": .text("Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться."),
+        "chatShareUnavailableUnsent": .text("Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится."),
         "queueDraftAction": .text("В очередь"),
         "hermesTurnSteer": .text("Направить"),
         "hermesTurnSendNext": .text("Отправить следующее"),
@@ -6588,6 +6598,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie."),
         "chatShareUnavailableHermes": .text("Chaty Hermes nemajú odkazy na zdieľanie."),
         "chatShareUnavailableReadOnly": .text("Tento chat patrí niekomu inému, takže ho nemôžete zdieľať."),
+        "chatShareUnavailableUnsent": .text("Tento chat ešte nie je na vašom serveri. Zdieľať ho budete môcť, keď tam bude."),
         "queueDraftAction": .text("Do fronty"),
         "hermesTurnSteer": .text("Nasmerovať"),
         "hermesTurnSendNext": .text("Odoslať ďalšie"),
@@ -7207,6 +7218,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("临时聊天不会被保存，因此没有可分享的链接。"),
         "chatShareUnavailableHermes": .text("Hermes 聊天没有可分享的链接。"),
         "chatShareUnavailableReadOnly": .text("此聊天属于其他人，因此你无法分享。"),
+        "chatShareUnavailableUnsent": .text("此聊天尚未保存到你的服务器。保存后即可分享。"),
         "queueDraftAction": .text("加入队列"),
         "hermesTurnSteer": .text("引导"),
         "hermesTurnSendNext": .text("发送下一条"),
@@ -7826,6 +7838,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("臨時聊天不會被儲存，因此沒有可分享的連結。"),
         "chatShareUnavailableHermes": .text("Hermes 聊天沒有可分享的連結。"),
         "chatShareUnavailableReadOnly": .text("此聊天屬於其他人，因此你無法分享。"),
+        "chatShareUnavailableUnsent": .text("此聊天尚未儲存到你的伺服器。儲存後即可分享。"),
         "queueDraftAction": .text("加入佇列"),
         "hermesTurnSteer": .text("引導"),
         "hermesTurnSendNext": .text("傳送下一則"),
@@ -8445,6 +8458,7 @@ extension ConduitStrings {
         "chatShareUnavailableTemporary": .text("A temporary chat is not saved, so it has no link to share."),
         "chatShareUnavailableHermes": .text("Hermes chats have no links to share."),
         "chatShareUnavailableReadOnly": .text("This chat belongs to someone else, so you can't share it."),
+        "chatShareUnavailableUnsent": .text("This chat isn't on your server yet. You can share it once it is."),
         "queueDraftAction": .text("Queue"),
         "hermesTurnSteer": .text("Steer"),
         "hermesTurnSendNext": .text("Send Next"),
@@ -9031,6 +9045,7 @@ extension ConduitStrings {
     ("chatShareUnavailableTemporary", \.chatShareUnavailableTemporary),
     ("chatShareUnavailableHermes", \.chatShareUnavailableHermes),
     ("chatShareUnavailableReadOnly", \.chatShareUnavailableReadOnly),
+    ("chatShareUnavailableUnsent", \.chatShareUnavailableUnsent),
     ("queueDraftAction", \.queueDraftAction),
     ("hermesTurnSteer", \.hermesTurnSteer),
     ("hermesTurnSendNext", \.hermesTurnSendNext),
@@ -11227,6 +11242,11 @@ extension ConduitStrings {
   ///
   /// Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change.
   public var chatShareUnavailableReadOnly: String { self.table.text("chatShareUnavailableReadOnly") }
+
+  /// This chat isn't on your server yet. You can share it once it is.
+  ///
+  /// Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that.
+  public var chatShareUnavailableUnsent: String { self.table.text("chatShareUnavailableUnsent") }
 
   /// Queue
   ///

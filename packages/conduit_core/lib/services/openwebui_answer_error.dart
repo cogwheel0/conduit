@@ -39,11 +39,25 @@ ChatMessageError openWebUiAnswerError(
   );
 }
 
+/// The error a stored or served copy of an answer holds: the one reading of
+/// it, whoever needs it. With what this app recorded in it, else the relay
+/// or the reason its code names.
+ChatMessageError? savedAnswerError(Object? saved) {
+  final error = chatMessageErrorFromJson(saved);
+  if (error == null || error.relay != null) return error;
+  final relay = tetherRelayFailureByCode(saved);
+  return error.copyWith(
+    relay: relay,
+    failure: relay == null ? error.failure ?? savedAnswerFailure(saved) : null,
+  );
+}
+
 /// The failure an error Open WebUI saved names by its code; null for one whose
 /// code doesn't say why, whose text says more.
 ///
-/// Without the server's words: what this app sent it can only be taken out of
-/// them where the account is at hand ([ownAnswerFailure]).
+/// Without the server's name and words: what this app sent it can only be
+/// taken out of them where the account is at hand ([ownAnswerFailure]), as
+/// when the chat is shown (`shownAnswers`).
 AnswerFailure? savedAnswerFailure(Object? saved) {
   if (saved is! Map) return null;
   final coded = {...saved}
@@ -51,11 +65,15 @@ AnswerFailure? savedAnswerFailure(Object? saved) {
     ..remove('message');
   final found = providerErrorCodeIn(coded);
   if (found.code == null && found.status == null) return null;
-  final failure = _failureOf(coded, name: _kind, words: null);
-  return switch (failure.known) {
-    AnswerErrorCode.refused || AnswerErrorCode.serverProblem => null,
-    _ => failure,
-  };
+  final text = saved['content'] ?? saved['message'];
+  final code = _failureOf(
+    coded,
+    name: _kind,
+    words: text is String ? answerServerWords(text) : null,
+  ).known!;
+  return code == AnswerErrorCode.refused
+      ? null
+      : AnswerFailure(code);
 }
 
 /// [saved], a [savedAnswerFailure] of an error that said [content], for the

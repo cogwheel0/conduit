@@ -2,11 +2,26 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
+
+DioException _refusal(int status, Object? body) {
+  final options = RequestOptions(path: '/chat');
+  return DioException(
+    requestOptions: options,
+    type: DioExceptionType.badResponse,
+    response: Response<Object?>(
+      requestOptions: options,
+      statusCode: status,
+      data: body,
+    ),
+  );
+}
 
 void main() {
   group('a provider refusal', () {
@@ -91,19 +106,25 @@ void main() {
       ('504', 504, null, AnswerErrorCode.timedOut),
     ];
     for (final (name, status, body, code) in cases) {
-      test(name, () {
-        final words = body is Map ? (body['error'] as Map)['message'] : null;
-        check(
-          answerErrorCodeOf(
-            status: status,
-            providerCode: providerErrorCodeIn(body).code,
-            words: words as String?,
-            ownKey: true,
-            limitsImages: true,
-          ),
-        ).equals(code);
+      test(name, () async {
+        final failure = await normalizeDirectProviderErrorWithBody(
+          _refusal(status, body),
+        );
+        check(failure.failure!.code).equals(code);
       });
     }
+
+    test('in a stream names its own status and code', () {
+      AnswerErrorCode of(Object? payload) =>
+          directReportedError(payload).failure!.code;
+      // OpenRouter answers 200 and puts the status in the body.
+      check(of({'code': 402, 'message': 'Add credits.'}))
+          .equals(AnswerErrorCode.noCredit);
+      check(of({'code': 'server_error', 'message': 'Oops.'}))
+          .equals(AnswerErrorCode.serverProblem);
+      check(of({'message': 'No.'})).equals(AnswerErrorCode.refused);
+      check(of(<String, Object?>{})).equals(AnswerErrorCode.serverProblem);
+    });
 
     test('by its code whatever its words mention', () {
       for (final words in [
@@ -150,9 +171,9 @@ void main() {
     });
 
     test('without an answer is a connection or a timeout', () {
-      AnswerErrorCode of(DioExceptionType type) => answerErrorCodeOfException(
+      AnswerErrorCode of(DioExceptionType type) => normalizeDirectProviderError(
         DioException(requestOptions: RequestOptions(), type: type),
-      );
+      ).failure!.code;
       check(of(DioExceptionType.connectionError))
           .equals(AnswerErrorCode.unreachable);
       check(of(DioExceptionType.receiveTimeout))
@@ -163,11 +184,11 @@ void main() {
   test('a secret at the cut never leaves a fragment in the words', () {
     const key = 'tide-secret-crossing-the-boundary';
     for (final lead in [480, 505, 511]) {
-      final words = answerServerWords(
-        '${'x' * lead} $key',
-        sensitiveValues: const [key],
+      final failure = safeDirectFailure(
+        directReportedError({'message': '${'x' * lead} $key'}).failure,
+        const [key],
       )!;
-      check(words).not((it) => it.contains('tide'));
+      check(failure.words!).not((it) => it.contains('tide'));
     }
   });
 
@@ -393,9 +414,11 @@ void main() {
       })!;
       check(failure.known).equals(AnswerErrorCode.modelUnavailable);
       // One whose code gives no reason leaves the text to say it.
-      for (final code in ['invalid_request_error', 'server_error']) {
-        check(savedAnswerFailure({'content': 'No.', 'code': code})).isNull();
-      }
+      const vague = {'content': 'No.', 'code': 'invalid_request_error'};
+      check(savedAnswerFailure(vague)).isNull();
+      check(
+        savedAnswerFailure({'content': 'No.', 'code': 'server_error'})!.known,
+      ).equals(AnswerErrorCode.serverProblem);
     });
 
     test('that was saved shows no part of what this app sent', () {
@@ -466,6 +489,31 @@ void main() {
           .equals(error(model, 'Gone.'));
     });
 
+    test('takes a more exact code beside the name and words it has', () {
+      final here = read('No such model.');
+      check(here.failure!.known).equals(AnswerErrorCode.refused);
+      const served = {'content': 'No such model.', 'code': 'model_not_found'};
+      void exact(ChatMessageError error) => check(error.failure!)
+        ..has((it) => it.known, 'known')
+            .equals(AnswerErrorCode.modelUnavailable)
+        ..has((it) => it.name, 'name').equals('Study')
+        ..has((it) => it.words, 'words').equals('No such model.');
+      exact(keptAnswerError(savedAnswerError(served)!, here));
+      // The same where the stored copy is replaced by the server's.
+      final stored = withStoredTetherRecord({
+        'error': served,
+      }, jsonEncode({'error': here.toJson()}));
+      exact(savedAnswerError(stored['error'])!);
+    });
+
+    test('is the same without words, whether they are empty or missing', () {
+      final known = ChatMessageError(
+        content: '',
+        failure: AnswerFailure(AnswerErrorCode.timedOut),
+      );
+      check(keptAnswerError(read(null), known)).equals(known);
+    });
+
     test('without a code shows its words, and nothing without words', () {
       check(read('Model is asleep.').failure!.known)
           .equals(AnswerErrorCode.refused);
@@ -505,6 +553,58 @@ void main() {
       }).error!;
       check(stored.relay).equals(TetherRelayFailure.interrupted);
       check(stored.failure).isNull();
+    });
+  });
+
+  group('the text shown', () {
+    test('names the tool server, and a synced chat only its kind', () {
+      final failure = DirectProviderException.toolServer(
+        'x',
+        'Rig tools',
+      ).failure!;
+      final error = answerErrorFor(
+        failure.code,
+        AnswerSource('MCP', name: failure.toolServer),
+      );
+      check(answerErrorText(error))
+          .startsWith("The tool server Rig tools couldn't be used.");
+      check(error.content!).not((it) => it.contains('Rig tools'));
+    });
+
+    test('holds no key of a raw text, whoever said it', () {
+      const own = 'tide-secret-4711';
+      const raw = 'No model for sk-abcDEF1234567890 and $own.';
+      final read = openWebUiAnswerError(
+        raw,
+        viaTether: false,
+        serverName: 'Study',
+        sensitiveValues: const [own],
+      );
+      check(read.content).equals(raw);
+      check(answerErrorText(read))
+        ..contains('Study')
+        ..contains('No model for [REDACTED] and [REDACTED].');
+      for (final error in [
+        const ChatMessageError(content: raw),
+        ChatMessageError(
+          content: raw,
+          failure: AnswerFailure(AnswerErrorCode.modelUnavailable),
+        ),
+      ]) {
+        check(answerErrorText(error))
+          ..startsWith('No model for [REDACTED]')
+          ..not((it) => it.contains('sk-abc'));
+      }
+    });
+
+    test('is the sentence where the words are not for showing', () {
+      final error = openWebUiAnswerError(
+        'upstream tide-secret-4711 timed out',
+        viaTether: false,
+        serverName: 'Study',
+        status: 504,
+      );
+      check(answerErrorText(error)).not((it) => it.contains('tide'));
     });
   });
 }

@@ -12,6 +12,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
 
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -676,8 +677,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final remapper = _ensureRemapper();
     if (remapper == null) return null;
     final workerManager = ref.read(workerManagerProvider);
-    // As for notes: the pinned and archived lists answer the account the
-    // pull was built for, and say nothing of the one signed in after.
+    // As for notes: the lists answer the account the pull was built for.
     final boundSessionEpoch = _sessionEpoch;
     final readerId = ref.read(currentUserProvider2)?.id;
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
@@ -699,6 +699,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       onProgress: onProgress,
       onAnswered: () => _drainOutbox(freed: true).ignore(),
       fetchMemo: _pullFetchMemo,
+      onListedReads: repliesReadElsewhereClearer(ref),
       readerAccountId: () =>
           ref.mounted &&
               boundSessionEpoch == _sessionEpoch &&
@@ -711,10 +712,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     );
   }
 
-  /// Session-scoped overlap-window fetch memo shared across the fresh
-  /// [PullSync] instances built each cycle. Replaced whenever bound
-  /// dependencies change ([_bindDependencies] bumps [_sessionEpoch]) so a
-  /// server/session switch always starts with an empty memo.
+  /// The overlap-window fetch memo the [PullSync] instances of a session
+  /// share, one built each cycle. A server or session switch starts with an
+  /// empty one ([_bindDependencies] bumps [_sessionEpoch]).
   PullFetchMemo _pullFetchMemo = PullFetchMemo();
 
   /// Engine-internal: [PushSync] shares the engine's [IdRemapper] so the §7.3
@@ -1351,6 +1351,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             completed: completed,
             total: total,
           ),
+          missing: _pullFetchMemo.missingNotes,
         );
         DebugLogger.log(
           'note-cycle-done',
@@ -1385,19 +1386,23 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // so there are no pre-existing local chats for the deletion reconcile to
     // purge right after it. Record it as the last full reconcile so the
     // background reconcile waits a full interval instead of redundantly
-    // re-enumerating every page on the very first cycle (§7.5).
-    final shouldAdvanceChatReconcile = result.success && previousWatermark == 0;
+    // re-enumerating every page on the very first cycle (§7.5). Once only: an
+    // entity that wasn't found keeps the watermark at 0 for another cycle.
+    final shouldAdvanceChatReconcile =
+        result.success &&
+        previousWatermark == 0 &&
+        await db.syncMetaDao.getLastFullReconcileAt() == 0;
     final shouldAdvanceNoteReconcile =
-        noteResult?.success == true && previousNotesWatermark == 0;
+        noteResult?.success == true &&
+        previousNotesWatermark == 0 &&
+        await db.syncMetaDao.getNotesLastFullReconcileAt() == 0;
     if (shouldAdvanceChatReconcile || shouldAdvanceNoteReconcile) {
       final nowSeconds = clock.nowEpochSeconds();
       if (shouldAdvanceChatReconcile) {
         await db.syncMetaDao.setLastFullReconcileAt(nowSeconds);
       }
       // Same for the NOTE reconcile gate: the first cycle's note pull already
-      // enumerated every note, so pre-advance its gate too (it otherwise reads
-      // 0 and runs a redundant getNoteListRaw + full-ID diff right after the
-      // first full pull).
+      // enumerated every note.
       if (shouldAdvanceNoteReconcile) {
         await db.syncMetaDao.setNotesLastFullReconcileAt(nowSeconds);
       }

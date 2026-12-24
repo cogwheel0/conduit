@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Riassumi la pagina",
   "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
   "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
+  "shareImportTimedOut": "Conduit ha smesso di attendere i file condivisi. Potrebbero ancora arrivare: controlla la chat prima di condividerli di nuovo.",
   "shareImportOnlyFirst": "Sono stati importati solo i primi {count} allegati condivisi.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Impostazioni di notifica di sistema",
   "proxyAuthSignInAgain": "Accedi di nuovo tramite proxy",
+  "proxySignInEnded": "L'accesso al proxy è terminato.",
   "readOnly": "Sola lettura",
   "readOnlySharedChat": "Questa chat è stata condivisa con te. Solo il proprietario può inviare messaggi.",
   "reasoningEffortDeep": "Profondo",
@@ -5878,6 +5880,7 @@
   "chatShareUnavailableTemporary": "Una chat temporanea non viene salvata, quindi non ha un link da condividere.",
   "chatShareUnavailableHermes": "Le chat di Hermes non hanno link da condividere.",
   "chatShareUnavailableReadOnly": "Questa chat appartiene a qualcun altro, quindi non puoi condividerla.",
+  "chatShareUnavailableUnsent": "Questa chat non è ancora sul tuo server. Potrai condividerla quando ci sarà.",
   "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare.",
   "visualizationFallbackTitle": "Visualizzazione",
   "visualizationDrawingPreview": "Disegno dell’anteprima…",

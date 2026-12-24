@@ -2936,6 +2936,10 @@
     "description": "Loading message while the proxy login page loads."
   },
   "proxyAuthSignInAgain": "Zaloguj się ponownie przez proxy",
+  "proxySignInEnded": "Twoje logowanie do proxy wygasło.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Uwierzytelnianie przez proxy nie powiodło się",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -4909,6 +4913,7 @@
   "assistantSummarizePage": "Podsumuj stronę",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",
   "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -10839,6 +10844,7 @@
   "chatShareUnavailableTemporary": "Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia.",
   "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
   "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
+  "chatShareUnavailableUnsent": "Tego czatu nie ma jeszcze na Twoim serwerze. Udostępnisz go, gdy się tam znajdzie.",
   "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać.",
   "visualizationFallbackTitle": "Wizualizacja",
   "visualizationDrawingPreview": "Rysowanie podglądu…",

@@ -14,6 +14,9 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -96,6 +99,30 @@ Conversation _conversation(String id, {Map<String, dynamic>? chatParams}) =>
       ),
       ChatStorageKind.openWebUi,
     );
+
+/// A temporary chat a direct connection answered last, after the account when
+/// [accountsToo].
+Conversation _temporary({bool accountsToo = true}) {
+  final at = DateTime.utc(2026, 7, 13);
+  return Conversation(
+    id: 'local:socket_temp',
+    title: 'Chat',
+    createdAt: at,
+    updatedAt: at,
+    metadata: const {'backend': kDirectTransport},
+    messages: [
+      if (accountsToo)
+        ChatMessage(id: 'a1', role: 'assistant', content: 'One', timestamp: at),
+      ChatMessage(
+        id: 'a2',
+        role: 'assistant',
+        content: 'Two',
+        timestamp: at,
+        metadata: const {'transport': kDirectTransport},
+      ),
+    ],
+  );
+}
 
 Future<void> _seed(AppDatabase db, String id, {Map<String, dynamic>? params}) =>
     db
@@ -605,6 +632,16 @@ void main() {
       },
     );
 
+    test('a pick in an account\'s temporary chat is saved on it, though a '
+        'direct connection answered last', () async {
+      final c = container(active: _temporary());
+
+      await persistOpenWebUiReasoningPick(c, model, 'high');
+
+      check(c.read(activeConversationProvider)!.chatParams)
+          .deepEquals({'reasoning_effort': 'high'});
+    });
+
     test('with no chat open it seeds the next chat\'s draft', () async {
       final c = container();
 
@@ -642,6 +679,92 @@ void main() {
         check(await stored('c1')).isEmpty();
       },
     );
+
+    test(
+      'a pick the chat refuses fails when the chat\'s own effort still goes '
+      'out, and leaves the model\'s pick as it was',
+      () async {
+        await _seed(db, 'c1', params: {'reasoning_effort': 'low'});
+        final c = container(
+          active: _conversation('c1').copyWith(
+            chatParams: {'reasoning_effort': 'low'},
+          ),
+          access: const OpenWebUiChatSettingsAccess(
+            canEditSystemPrompt: true,
+            canEditParameters: false,
+          ),
+        );
+        const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+        await setReasoningEffortForModel(c.read, reasoner, 'medium');
+
+        await check(selectReasoningEffortForModel(c, reasoner, 'high'))
+            .throws<OpenWebUiChatSettingsException>();
+        check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+
+        // This one is sent its own pick, whatever the chat has.
+        const plain = Model(id: 'plain-chat-model', name: 'Plain');
+        await selectReasoningEffortForModel(c, plain, 'high');
+        check(localReasoningEffortForModel(c.read, plain)).equals('high');
+      },
+    );
+
+    test('a refused pick leaves a newer one, and goes by the effort stored for '
+        'the chat since the picker opened', () async {
+      const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+      await _seed(db, 'c1', params: {'reasoning_effort': 'low'});
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final picking = selectReasoningEffortForModel(c, reasoner, 'high');
+      await setReasoningEffortForModel(c.read, reasoner, 'medium');
+      gate.complete(OpenWebUiChatSettingsAccess.denied);
+
+      await check(picking).throws<OpenWebUiChatSettingsException>();
+      check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+    });
+
+    test('a pick that waited longer to be saved leaves a later one', () async {
+      const plain = Model(id: 'plain-chat-model', name: 'Plain');
+      await _seed(db, 'c1');
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final earlier = selectReasoningEffortForModel(c, plain, 'high');
+      await setReasoningEffortForModel(c.read, plain, 'low');
+      gate.complete(OpenWebUiChatSettingsAccess.all);
+      await earlier;
+
+      check(await stored('c1')).deepEquals({'reasoning_effort': 'high'});
+      check(localReasoningEffortForModel(c.read, plain)).equals('low');
+      await selectReasoningEffortForModel(c, plain, 'medium');
+      check(localReasoningEffortForModel(c.read, plain)).equals('medium');
+    });
+
+    test('shows the effort the open chat, or the next new one, sends', () async {
+      const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+      final c = container(
+        extraOverrides: [selectedModelProvider.overrideWithValue(reasoner)],
+      );
+      final shown = c.listen(reasoningEffortProvider, (_, _) {});
+      await setReasoningEffortForModel(c.read, reasoner, 'high');
+      check(shown.read()).equals('high');
+
+      c.read(pendingOpenWebUiChatSettingsProvider.notifier).replace({
+        'reasoning_effort': 'low',
+      });
+      check(shown.read()).equals('low');
+      final active = c.read(activeConversationProvider.notifier);
+      active.set(
+        _conversation('c1').copyWith(chatParams: {'reasoning_effort': null}),
+      );
+      check(shown.read()).equals(kAutomaticReasoningEffort);
+      active.set(_conversation('c2'));
+      check(shown.read()).equals('high');
+    });
 
     test(
       'the picker entry point records the pick and saves it on the chat',
@@ -1086,6 +1209,14 @@ void main() {
         ).equals(OpenWebUiChatSettingsMenuEntry.applied);
       },
     );
+
+    test('a temporary chat has them for as long as it is the account\'s, '
+        'whoever answered last', () async {
+      check(await entry(menu(active: _temporary())))
+          .equals(OpenWebUiChatSettingsMenuEntry.editor);
+      check(await entry(menu(active: _temporary(accountsToo: false))))
+          .equals(OpenWebUiChatSettingsMenuEntry.none);
+    });
 
     test('an account that may edit nothing gets only the notice', () async {
       check(

@@ -6023,7 +6023,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required VoidCallback? onPressed,
     String? iosSymbol,
     Key? key,
-    bool labelFlutterButton = false,
   }) {
     final symbol = conduitToolbarSfSymbolForIcon(icon, iosSymbol: iosSymbol);
     assert(symbol != null);
@@ -6035,7 +6034,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         icon: icon,
         iosSymbol: symbol,
         iconColor: tintColor,
-        semanticLabel: labelFlutterButton ? accessibilityLabel : null,
+        semanticLabel: accessibilityLabel,
         onPressed: onPressed,
       ),
       nativeAction: ConduitNativeToolbarAction(
@@ -6064,7 +6063,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // filled desktopcomputer screen read heavier than its neighbours.
       iosSymbol: 'display',
       accessibilityLabel: AppLocalizations.of(context)!.computerTitle,
-      labelFlutterButton: true,
       tintColor: tintColor,
       onPressed: () {
         _dismissComposerFocus();
@@ -6120,9 +6118,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // matches the regular weight of the other bar glyphs, where the eye
       // was heavier and read as "show/hide".
       iosSymbol: temporaryChatToolbarSymbol(isTemporary: isTemporary),
-      accessibilityLabel: isTemporary
-          ? '${l10n.temporaryChat}, ${l10n.enabled}'
-          : l10n.temporaryChat,
+      accessibilityLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
       tintColor: tintColor,
       // A tap turns it on or off at once. Until the first message's chat
       // exists the toggle no longer changes the chat, whose send has already

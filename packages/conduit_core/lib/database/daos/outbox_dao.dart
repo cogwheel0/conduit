@@ -13,6 +13,7 @@ import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
 import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
+import 'outbox_sent_creates.dart' show creationWasTried;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -579,27 +580,34 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// is only marked done AFTER its network push fully returns. If the process is
   /// killed mid-push the op is left stranded as `inFlight`: it never re-runs AND
   /// (because [_isChatHead] treats inFlight as a live predecessor) it
-  /// permanently blocks every later op for the same chat. This resets every
-  /// stranded `inFlight` row back to `pending` so it is re-claimable, leaving
-  /// `attempts`/`nextAttemptAt` intact so backoff/N=5 budgets still apply across
-  /// process death. MUST run once at drainer/engine startup BEFORE the first
-  /// drain. Returns the number of ops reclaimed.
+  /// permanently blocks every later op for the same chat. This makes each one
+  /// `pending` again, with `attempts`/`nextAttemptAt` kept for backoff/N=5; a
+  /// `noteCreate`, which has no such budget, counts as tried
+  /// ([pendingCreateForHash]). MUST run once at drainer/engine startup BEFORE
+  /// the first drain. Returns the number of ops reclaimed.
   Future<int> resetInFlightToPending() {
-    return (update(outboxOps)
-          ..where((t) => t.status.equals(OutboxStatus.inFlight)))
-        .write(const OutboxOpsCompanion(status: Value(OutboxStatus.pending)));
+    return customUpdate(
+      'UPDATE outbox_ops SET status = ?, attempts = attempts + (kind = ?) '
+      'WHERE status = ?',
+      variables: [
+        Variable.withString(OutboxStatus.pending),
+        Variable.withString(OutboxKind.noteCreate.name),
+        Variable.withString(OutboxStatus.inFlight),
+      ],
+      updates: {outboxOps},
+      updateKind: UpdateKind.update,
+    );
   }
 
   /// Looks up a PENDING create op carrying [contentHash] (§7.3 crash heal).
-  /// Used by pull-merge paths to detect that a server object was already minted
-  /// for a local create that crashed before committing its remap, so the remap
-  /// can be completed instead of inserting/POSTing a duplicate.
+  /// Used by pull-merge paths to find a local create that reached the server but
+  /// crashed before its remap, and to complete that instead of a duplicate.
   ///
   /// `inFlight` is deliberately EXCLUDED: an inFlight op is owned by a live
   /// drain worker (mid-push/mid-remap), so the heal must not race it. Stranded
   /// inFlight ops are first reset to `pending` by [resetInFlightToPending] at
-  /// startup, after which they become eligible here. `failed`/parked rows are
-  /// also excluded (a parked create is not awaiting heal).
+  /// startup, after which they become eligible here. `failed`/parked rows, not
+  /// awaiting heal, and a `noteCreate` never tried are also excluded.
   Future<OutboxOp?> pendingCreateForHash(
     String contentHash, {
     OutboxKind kind = OutboxKind.createChat,
@@ -609,7 +617,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             (t) =>
                 t.kind.equals(kind.name) &
                 t.contentHash.equals(contentHash) &
-                t.status.equals(OutboxStatus.pending),
+                t.status.equals(OutboxStatus.pending) &
+                t.attempts.isBiggerOrEqualValue(
+                  kind == OutboxKind.noteCreate ? 1 : 0,
+                ),
           )
           ..orderBy([(t) => OrderingTerm.asc(t.seq)])
           ..limit(1))
@@ -625,17 +636,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     OutboxKind kind = OutboxKind.createChat,
   }) {
     return transaction(() async {
-      final op =
-          await (select(outboxOps)
-                ..where(
-                  (t) =>
-                      t.kind.equals(kind.name) &
-                      t.contentHash.equals(contentHash) &
-                      t.status.equals(OutboxStatus.pending),
-                )
-                ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-                ..limit(1))
-              .getSingleOrNull();
+      final op = await pendingCreateForHash(contentHash, kind: kind);
       if (op == null) return null;
 
       final updated =
@@ -1110,16 +1111,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create that was tried, or whose chat has its server id: it may
-        // have reached the server, so its fingerprint must stay the snapshot
-        // it sent, and the edit needs an update of its own.
+        // Not a create that may have reached the server, or whose chat has its
+        // server id: the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
-            create.attempts == 0 &&
+            !creationWasTried(create) &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&

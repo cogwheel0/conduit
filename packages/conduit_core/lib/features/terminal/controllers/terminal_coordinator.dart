@@ -10,6 +10,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
+import '../services/terminal_service.dart';
 import 'terminal_browser_controller.dart';
 import 'terminal_change_notifier.dart';
 import 'terminal_context_controller.dart';
@@ -88,6 +89,12 @@ final class TerminalCoordinator<S extends TerminalScreen>
         }
       }),
     );
+    // Other settings of the server: nothing goes on with the old ones. The
+    // terminals are listed again, and the sync that follows starts anew.
+    _serviceSubscription = listen<TerminalService?>(
+      terminalServiceProvider,
+      (_, _) => _browserController.stopLiveUpdates(),
+    );
     // The shell writes files while the console is shown; list the
     // directory again when the Files panel comes back.
     _panelSubscription = listen<TerminalSidebarPanel>(
@@ -136,6 +143,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
   late final TerminalContextController _contextController;
   late final ProviderSubscription<int> _refreshSubscription;
   late final ProviderSubscription<String> _sessionScopeSubscription;
+  late final ProviderSubscription<TerminalService?> _serviceSubscription;
   late final ProviderSubscription<TerminalSidebarPanel> _panelSubscription;
   late final ProviderSubscription<bool> _liveFeaturesSubscription;
   late final ProviderSubscription<bool> _browserFramesSubscription;
@@ -274,6 +282,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
     _disposed = true;
     _refreshSubscription.close();
     _sessionScopeSubscription.close();
+    _serviceSubscription.close();
     _panelSubscription.close();
     _liveFeaturesSubscription.close();
     _browserFramesSubscription.close();

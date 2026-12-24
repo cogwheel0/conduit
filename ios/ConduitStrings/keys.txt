@@ -470,6 +470,7 @@ chatShareUnavailableOnDevice
 chatShareUnavailableTemporary
 chatShareUnavailableHermes
 chatShareUnavailableReadOnly
+chatShareUnavailableUnsent
 
 # The native chat page's message box while an answer runs, and its queue
 # (lib/features/chat/widgets/composer_busy_controls.dart and

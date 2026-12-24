@@ -28,10 +28,14 @@ import 'package:conduit_core/sync/chat_merger.dart'
     show answerAt, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
+import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
+
+part 'push_sync_stop.dart';
 
 const int _sqliteVariableBatchSize = 900;
 
@@ -85,7 +89,12 @@ class PushSync {
   /// is acquired before releasing it so a pull cannot fast-forward the server
   /// row between POST and remap. The §7.3 transaction commits before the
   /// drainer marks the op done.
-  Future<String?> pushCreateChat(String localId, {String? contentHash}) async {
+  /// One that op [seq] tried before is looked for there first.
+  Future<String?> pushCreateChat(
+    String localId, {
+    String? contentHash,
+    int? seq,
+  }) async {
     // Re-run idempotency (§7.3): the remap repoints this op's chat_id from
     // local:<uuid> to the server id INSIDE the §7.3 transaction, which commits
     // BEFORE the drainer markDone()s the op. A crash (or a pull-side crash-heal)
@@ -114,7 +123,6 @@ class PushSync {
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
-            serverUpdatedAt: chat.serverUpdatedAt ?? chat.updatedAt,
             chatRow: sent && !owed,
           );
         }
@@ -145,9 +153,10 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
+      final found = await findSentChatElseNote(client, _db, seq, rows);
       Map<String, dynamic> resp;
       try {
-        resp = await client.createChat(
+        resp = found ?? await client.createChat(
           blob,
           folderId: folderGone ? null : chat.folderId,
         );
@@ -178,6 +187,7 @@ class PushSync {
           serverId: pushed.serverId,
           serverCreatedAt: pushed.serverCreatedAt,
           serverUpdatedAt: pushed.serverUpdatedAt,
+          isReply: found == null,
         );
         switch (remapResult) {
           case ChatRemapResult.sourceMissing:
@@ -200,12 +210,15 @@ class PushSync {
         // local-id lock span, and remap+clear share this server-id lock span.
         // Clear only the captured message snapshot (now living under serverId)
         // and the chat row.
+        // Joined with what may have changed since it was sent, the chat has
+        // its marks from the remap.
+        final joined = await _db.chatsDao.getChat(pushed.serverId);
+        if (joined?.serverUpdatedAt == null) return;
         _db.chatsDao.notePushLanded(pushed.serverId);
         await _clearDirty(
           chatId: pushed.serverId,
           messageIds: pushed.capturedMessageIds,
           chatRow: !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
-          serverUpdatedAt: pushed.serverUpdatedAt,
         );
       });
 
@@ -1012,7 +1025,7 @@ class PushSync {
             local.content,
             storedAnswerShows(server.content, stale),
           )) {
-        payload['output'] = null;
+        payload['output'] = const <Object?>[];
       }
     }
     return _settledMarked(
@@ -1096,9 +1109,15 @@ class PushSync {
   /// read before them is a stale read, as one read before a push is.
   Future<void> pushDeleteMessages(
     String chatId,
-    List<String> messageIds,
-  ) async {
-    await _ownedClient(chatId).deleteChatMessages(chatId, messageIds);
+    List<String> messageIds, {
+    bool onlyEmpty = false,
+  }) async {
+    final client = _ownedClient(chatId);
+    if (onlyEmpty) {
+      messageIds = await emptyAnswersAmong(client, _db, chatId, messageIds);
+      if (messageIds.isEmpty) return;
+    }
+    await client.deleteChatMessages(chatId, messageIds);
     _db.chatsDao.noteMessageDeletesLanded(chatId, messageIds);
   }
 
@@ -1125,7 +1144,11 @@ class PushSync {
           try {
             await _chatLocks.runExclusive(
               chatId,
-              () => pushDeleteMessages(chatId, deletedMessageIds(op)),
+              () => pushDeleteMessages(
+                chatId,
+                deletedMessageIds(op),
+                onlyEmpty: deletesOnlyEmpty(op),
+              ),
             );
             await _db.outboxDao.markDone(op.seq);
           } on Exception {
@@ -1291,20 +1314,15 @@ class PushSync {
   Future<void> _clearDirty({
     required String chatId,
     required List<String> messageIds,
-    required int serverUpdatedAt,
+    int? serverUpdatedAt,
     bool chatRow = true,
   }) {
     return _db.transaction(() async {
-      await _db.customUpdate(
-        chatRow
-            ? 'UPDATE chats SET server_updated_at = ?, dirty = 0 WHERE id = ?'
-            : 'UPDATE chats SET server_updated_at = ? WHERE id = ?',
-        variables: [
-          Variable.withInt(serverUpdatedAt),
-          Variable.withString(chatId),
-        ],
-        updates: {_db.chats},
-        updateKind: UpdateKind.update,
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(
+          serverUpdatedAt: Value.absentIfNull(serverUpdatedAt),
+          dirty: chatRow ? const Value(false) : const Value.absent(),
+        ),
       );
       if (messageIds.isEmpty) return;
       for (
@@ -1373,85 +1391,6 @@ class PushSync {
     if (value is num) return value.toInt();
     return null;
   }
-}
-
-enum _StopOutcome {
-  /// The server took the chat's stop.
-  taken,
-
-  /// The account runs a task in the chat, so it was not asked.
-  taskRuns,
-
-  /// An answer in the chat waits for a tool's approval, which the stop
-  /// would reject, so it was not asked.
-  promptWaits,
-}
-
-/// The chat's stop for one push, asked at most once. It is chat-wide, so it
-/// is asked only while the account runs no task in the chat (another
-/// device's answer would stop with it) and no answer there waits for a
-/// tool's approval (Open WebUI's stop rejects the call). [onTaken] runs as
-/// soon as the server has taken it: the answers it finished changed there.
-final class _ChatStop {
-  _ChatStop(this._client, this._chatId, {required this.onTaken});
-
-  final SyncApiClient _client;
-  final String _chatId;
-  final void Function() onTaken;
-  Future<_StopOutcome>? _outcome;
-
-  /// Set when an answer stopped here still waits for this stop as the push
-  /// ends.
-  bool owed = false;
-
-  /// The answers stopped here that the push carries as the server has them:
-  /// not sent, so their rows stay as dirty as they were.
-  final Set<String> unsent = <String>{};
-
-  bool get asked => _outcome != null;
-
-  /// Asks the stop of the chat as the server holds it, [chat] (a
-  /// `ChatResponse`), unless something above says not to. A task list the
-  /// server does not answer as one says nothing either way: the push stays
-  /// owed. Any other failed request throws as it is, and the push is tried
-  /// again.
-  Future<_StopOutcome> ask(Map<String, dynamic>? chat) =>
-      _outcome ??= () async {
-        // Another person's waiting answer is left as it is, so it holds
-        // nothing back. Who the session is is asked only when some answer
-        // waits.
-        if (openWebUiChatStopRejectsPrompt(chat) &&
-            openWebUiChatStopRejectsPrompt(
-              chat,
-              userId: await _client.sessionUserId(),
-            )) {
-          return _StopOutcome.promptWaits;
-        }
-        final List<String> running;
-        try {
-          running = await _client.getChatTaskIds(_chatId);
-        } on FormatException catch (error) {
-          throw _AnswersOwed(_chatId, 'no task list: ${error.message}');
-        }
-        if (running.isNotEmpty) return _StopOutcome.taskRuns;
-        await _client.stopChatTasks(_chatId);
-        onTaken();
-        return _StopOutcome.taken;
-      }();
-}
-
-/// A push whose answers the server still holds unfinished until the chat's
-/// stop may be asked: not a failure, so it spends no attempt and goes again
-/// at the next drain from a second on, such as the one a change of the chat
-/// prompts when what held it up ends.
-class _AnswersOwed implements OutboxDeferralException {
-  const _AnswersOwed(this.chatId, this.reason);
-
-  final String chatId;
-  final String reason;
-
-  @override
-  String toString() => 'unfinished answers owed to chat $chatId: $reason';
 }
 
 class _OutboxDeferred implements OutboxDeferralException {

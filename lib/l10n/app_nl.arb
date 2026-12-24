@@ -3182,6 +3182,7 @@
   "assistantSummarizePage": "Pagina samenvatten",
   "assistantAskAboutPage": "Vraag stellen over pagina",
   "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportTimedOut": "Conduit wacht niet langer op de gedeelde bestanden. Ze kunnen nog aankomen, dus kijk in je chat voordat je ze opnieuw deelt.",
   "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3851,6 +3852,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systeeminstellingen voor meldingen",
   "proxyAuthSignInAgain": "Opnieuw aanmelden via proxy",
+  "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
   "reasoningEffortDeep": "Diep",
@@ -5877,6 +5879,7 @@
   "chatShareUnavailableTemporary": "Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen.",
   "chatShareUnavailableHermes": "Hermes-chats hebben geen links om te delen.",
   "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen.",
+  "chatShareUnavailableUnsent": "Deze chat staat nog niet op je server. Je kunt hem delen zodra hij daar staat.",
   "chatContextNotTaken": "Dit model kan geen notities, kennis of webpagina's gebruiken. Verwijder ze om te verzenden.",
   "visualizationFallbackTitle": "Visualisatie",
   "visualizationDrawingPreview": "Voorbeeld tekenen…",

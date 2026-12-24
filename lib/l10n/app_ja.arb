@@ -5014,6 +5014,7 @@
   "assistantSummarizePage": "ページを要約",
   "assistantAskAboutPage": "ページについて質問",
   "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
+  "shareImportTimedOut": "共有されたファイルの待機を終了しました。あとから届く場合があるため、もう一度共有する前にチャットを確認してください。",
   "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5683,6 +5684,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "システムの通知設定",
   "proxyAuthSignInAgain": "プロキシ経由で再度サインイン",
+  "proxySignInEnded": "プロキシへのサインインの有効期限が切れました。",
   "readOnly": "読み取り専用",
   "readOnlySharedChat": "このチャットはあなたに共有されました。メッセージを送信できるのは所有者のみです。",
   "reasoningEffortDeep": "深い",
@@ -7709,6 +7711,7 @@
   "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
+  "chatShareUnavailableUnsent": "このチャットはまだサーバーにありません。サーバーに保存されると共有できます。",
   "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
   "visualizationFallbackTitle": "ビジュアライゼーション",
   "visualizationDrawingPreview": "プレビューを描画中…",

@@ -18,7 +18,9 @@ String libreChatReadableError(String text) {
   } on FormatException {
     return text;
   }
-  final message = details is Map ? details['message'] : null;
+  final message = details is Map
+      ? details['message'] ?? details['text']
+      : null;
   if (message is! String || message.trim().isEmpty) return text;
   final lead = text.substring(0, start).trim();
   return lead.isEmpty ? message.trim() : '$lead\n${message.trim()}';

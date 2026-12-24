@@ -1,11 +1,19 @@
 part of 'chat_providers.dart';
 
-/// The error an answer that failed with [e] keeps: of an Open WebUI server
-/// ([source]), or refused by one, why ([AnswerFailure]) and the same in
-/// English, or the failed relay to one of the user's devices the refusal
-/// reported. Any other keeps its words alone.
+/// The error an answer of [source] that failed with [e] keeps: why
+/// ([AnswerFailure]) and the same in English, or the failed relay to one of
+/// the user's devices the refusal reported. Without a source, as for Hermes,
+/// it keeps its words alone.
 ChatMessageError chatMessageErrorFor(Object e, [AnswerSource? source]) {
   if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
+  if (e is DirectProviderException) {
+    return source == null
+        ? ChatMessageError(content: e.message)
+        : _directAnswerErrorOf(e.message, e.failure, source);
+  }
+  if (e is LibreChatApiException && source != null) {
+    return libreChatAnswerError(e, source);
+  }
   if (e is ChatCompletionHttpException) {
     if (e.relay case final relay?) {
       return ChatMessageError(
@@ -85,7 +93,6 @@ String? _ownErrorText(Object e) {
   if (e is HermesGatewaySignInRequired) return e.message;
   if (e is DirectChatInputException) return e.message;
   if (e is ChatContextNotTakenException) return e.message;
-  if (e is DirectProviderException) return e.message;
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';
   }
@@ -119,6 +126,36 @@ String _errorTextWithoutReason(Object e) {
   }
 }
 
+/// The error a Direct answer that ended with [event] keeps.
+ChatMessageError _directAnswerError(
+  DirectStreamError event,
+  DirectConnectionProfile profile,
+) => _directAnswerErrorOf(
+  event.message,
+  event.failure,
+  AnswerSource.direct(profile),
+);
+
+ChatMessageError _directAnswerErrorOf(
+  String message,
+  DirectFailure? failure,
+  AnswerSource source,
+) {
+  // Without a reason the words are Conduit's own and say what to do. Apple's
+  // are too, and the Mac app knows them by their text.
+  if (failure == null ||
+      source.kind.startsWith('Apple ') ||
+      isDirectToolLoopNoAnswerError(message)) {
+    return ChatMessageError(content: message);
+  }
+  final toolServer = failure.toolServer;
+  return answerErrorFor(
+    failure.code,
+    toolServer == null ? source : AnswerSource('MCP', name: toolServer),
+    words: failure.words,
+  );
+}
+
 /// The Open WebUI server in use, as an answer's error names it.
 AnswerSource _openWebUiSource(dynamic ref) {
   String? name;
@@ -132,9 +169,19 @@ AnswerSource _openWebUiSource(dynamic ref) {
   return AnswerSource('Open WebUI', name: name);
 }
 
-/// What a LibreChat turn that failed with [error] says.
-String _libreChatTurnError(Object error) =>
-    tailscaleAlwaysRefusalMessage(error) ??
-    (error is LibreChatApiException
-        ? error.message
-        : 'The LibreChat server could not answer.');
+/// The LibreChat server in use, as an answer's error names it.
+AnswerSource _libreChatSource(dynamic ref) {
+  final account =
+      ref.read(activeLibreChatAccountProvider) as LibreChatAccount?;
+  return libreChatSource(account?.server, name: account?.serverTitle);
+}
+
+/// What a LibreChat reply that ended with [frame] failed with: a provider's
+/// refusal comes in an ordinary final frame, as the reply's one part.
+ChatMessageError? _libreChatFrameError(
+  LibreChatStreamFinal? frame,
+  AnswerSource source,
+) {
+  final reply = LibreChatMessage.fromJson(frame?.responseMessage);
+  return reply == null ? null : LibreChatMessageMapper.errorOf(reply, source);
+}
