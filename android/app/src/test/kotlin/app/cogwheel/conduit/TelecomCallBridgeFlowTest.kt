@@ -6,7 +6,9 @@ import android.telecom.Connection
 import android.telecom.TelecomManager
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
 import com.hiennv.flutter_callkit_incoming.CallkitIncomingBroadcastReceiver
+import com.hiennv.flutter_callkit_incoming.CallkitNotificationService
 import com.hiennv.flutter_callkit_incoming.FlutterCallkitIncomingPlugin
+import com.hiennv.flutter_callkit_incoming.getDataActiveCalls
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -14,7 +16,9 @@ import java.nio.ByteBuffer
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTelecomManager
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Drives flutter_callkit_incoming's real Android call flow with Telecom
@@ -84,13 +89,118 @@ class TelecomCallBridgeFlowTest {
 
     private fun state(id: String): Int? = CallkitConnection.find(id)?.state
 
-    @Test
-    fun connectsTheCallOnlyOnceTelecomHasCreatedIt() {
+    private val telecom = shadowOf(app.getSystemService(TelecomManager::class.java))
+
+    private fun lateTelecomPlugin(): FlutterCallkitIncomingPlugin {
         shadowOf(app).grantPermissions(Manifest.permission.MANAGE_OWN_CALLS, Manifest.permission.CALL_PHONE)
-        val telecom = shadowOf(app.getSystemService(TelecomManager::class.java))
         telecom.setCallRequestMode(ShadowTelecomManager.CallRequestMode.MANUAL)
         FlutterCallkitIncomingPlugin.initSharedInstance(app, Messenger)
-        val plugin = FlutterCallkitIncomingPlugin.getInstance()!!
+        // One for the whole process, which keeps the application of the test
+        // that made it.
+        return FlutterCallkitIncomingPlugin.getInstance()!!
+            .also { ReflectionHelpers.setField(it, "context", app) }
+    }
+
+    private fun createCall() = telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+
+    private fun activityBridge() = TelecomCallBridge(app).apply { setup(Messenger) }
+
+    private fun assertEnded(id: String, connection: Connection?) {
+        assertEquals(Connection.STATE_DISCONNECTED, connection?.state)
+        assertNull(state(id))
+        assertTrue(getDataActiveCalls(app).isEmpty())
+        assertEquals(
+            CallkitNotificationService::class.java.name,
+            shadowOf(app).nextStoppedService?.component?.className,
+        )
+    }
+
+    @Test
+    fun theCallEndsWithTheActivityItRunsIn() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        startCall(plugin, "running")
+        createCall()
+        markConnected(plugin, "running")
+        val connection = CallkitConnection.find("running")
+        assertEquals(Connection.STATE_ACTIVE, connection?.state)
+
+        bridge.dispose()
+
+        assertEnded("running", connection)
+    }
+
+    @Test
+    fun aCallTelecomIsStillCreatingEndsOnceItIsThere() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        startCall(plugin, "starting")
+
+        bridge.dispose()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        // Its notification may not be up yet.
+        assertNull(shadowOf(app).nextStoppedService)
+
+        createCall()
+        val connection = CallkitConnection.find("starting")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        assertEnded("starting", connection)
+    }
+
+    @Test
+    fun aCallTelecomNeverCreatesLosesItsNotification() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        startCall(plugin, "refused")
+
+        bridge.dispose()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+
+        assertTrue(getDataActiveCalls(app).isEmpty())
+        assertNotNull(shadowOf(app).nextStoppedService)
+    }
+
+    @Test
+    fun theAppStartsWithoutTheCallsLeftOver() {
+        val plugin = lateTelecomPlugin()
+        startCall(plugin, "left")
+        createCall()
+        val connection = CallkitConnection.find("left")
+
+        activityBridge()
+
+        assertEnded("left", connection)
+    }
+
+    @Test
+    fun anActivityDestroyedLateLeavesTheNextOnesCall() {
+        val plugin = lateTelecomPlugin()
+        val old = activityBridge()
+        activityBridge()
+        startCall(plugin, "next")
+        createCall()
+
+        old.dispose()
+
+        assertEquals(Connection.STATE_DIALING, state("next"))
+        assertNull(shadowOf(app).nextStoppedService)
+    }
+
+    @Test
+    fun aCallStartedMeanwhileKeepsItsNotification() {
+        val plugin = lateTelecomPlugin()
+        startCall(plugin, "left")
+        activityBridge()
+        startCall(plugin, "next")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+
+        assertEquals(listOf("next"), getDataActiveCalls(app).map { it.id })
+        assertNull(shadowOf(app).nextStoppedService)
+    }
+
+    @Test
+    fun connectsTheCallOnlyOnceTelecomHasCreatedIt() {
+        val plugin = lateTelecomPlugin()
         val bridge = TelecomCallBridge(app)
 
         // The plugin drops a connected signal that beats Telecom's connection,
