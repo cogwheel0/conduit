@@ -127,6 +127,13 @@ final class _AuthOwnerSignalNotifier extends Notifier<_AuthOwnerSignal> {
   }
 }
 
+class _Client extends Notifier<ApiService> {
+  @override
+  ApiService build() => _KnowledgeCleanupApi();
+
+  void replace() => state = _KnowledgeCleanupApi();
+}
+
 class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
@@ -336,6 +343,44 @@ void main() {
 
     check(container.read(knowledgeCacheProvider).bases).isEmpty();
     check(KnowledgeCacheManager().stats()['scopes']).equals(0);
+  });
+
+  test('signing out reaches the knowledge cache once in a refresh, due for a '
+      'new value already', () async {
+    final client = NotifierProvider<_Client, ApiService>(_Client.new);
+    final container = ProviderContainer(
+      overrides: [
+        authTokenProvider3.overrideWith(
+          (ref) => ref.watch(_authOwnerSignalProvider).token,
+        ),
+        authNavigationStateProvider.overrideWith(
+          (ref) => ref.watch(_authOwnerSignalProvider).navigation,
+        ),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        openWebUiAccountStorageIsolationProvider.overrideWith(
+          _NoopAccountStorageIsolation.new,
+        ),
+        selectedModelProvider.overrideWith(_NullSelectedModel.new),
+        apiServiceProvider.overrideWith((ref) => ref.watch(client)),
+        appDatabaseProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+      ..listen(userScopedProviderCleanupProvider, (_, _) {})
+      ..listen(knowledgeCacheProvider, (_, _) {});
+    await pumpEventQueue();
+
+    final signal = container.read(_authOwnerSignalProvider.notifier);
+    for (final token in ['second-token', 'third-token']) {
+      container.read(client.notifier).replace();
+      signal.signOut();
+      await pumpEventQueue();
+      signal.signIn(token: token);
+      await pumpEventQueue();
+      // Still refreshed without being read.
+      check(container.read(authTokenProvider3)).equals(token);
+    }
   });
 
   test(

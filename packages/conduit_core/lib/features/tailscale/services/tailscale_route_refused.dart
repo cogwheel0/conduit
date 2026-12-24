@@ -28,6 +28,10 @@ enum TailscaleRefusalReason {
 
   /// The node is connected, and the tailnet has no route to the address.
   noRoute,
+
+  /// A list of saved servers that may hold one set to Always could not be
+  /// read, so an address no list names may be that server's (#1864).
+  savedServersUnread,
 }
 
 /// A request refused before it opened a connection or looked up its host,
@@ -52,6 +56,12 @@ final class TailscaleRouteRefused implements IOException {
   final Uri? uri;
   final ServerTailscaleRouting? routing;
 
+  /// Whether a screen says why, in place of "couldn't connect": its server
+  /// is set to Always, or the saved servers could not be read.
+  bool get saysWhy =>
+      !pending &&
+      (always || reason == TailscaleRefusalReason.savedServersUnread);
+
   // No address: this is logged.
   @override
   String toString() => 'TailscaleRouteRefused(${reason.name})';
@@ -73,10 +83,10 @@ final class TailscaleRefusalWitness {
   /// one going out to an address is no answer about another's refusal.
   final Map<String, TailscaleRouteRefused> _standing = {};
 
-  /// The refusal the call reports: a standing refusal of a server set to
-  /// Always, so the call says why, else the oldest still standing.
+  /// The refusal the call reports: a standing one that [saysWhy], else the
+  /// oldest still standing.
   TailscaleRouteRefused? get refusal =>
-      _standing.values.where((refusal) => refusal.always).firstOrNull ??
+      _standing.values.where((refusal) => refusal.saysWhy).firstOrNull ??
       _standing.values.firstOrNull;
 }
 
@@ -97,7 +107,7 @@ TailscaleRouteRefused witnessed(TailscaleRouteRefused refusal) {
   if (!refusal.pending && witness is TailscaleRefusalWitness) {
     final address = _addressOf(refusal.uri);
     final held = witness._standing[address];
-    if (held == null || (refusal.always && !held.always)) {
+    if (held == null || (refusal.saysWhy && !held.saysWhy)) {
       witness._standing[address] = refusal;
     }
   }
@@ -155,43 +165,47 @@ TailscaleRouteRefused? tailscaleRefusalIn(Object? error) {
   return null;
 }
 
-/// The refusal [error] carries when it is final and its server is set to
-/// Always use Tailscale: what a check says instead of "couldn't connect".
-/// Null for anything else, a tailnet address set to Automatic included.
+/// The refusal [error] carries when a screen says why
+/// ([TailscaleRouteRefused.saysWhy]) instead of "couldn't connect": its
+/// server is set to Always use Tailscale, or the saved servers could not be
+/// read. Null for anything else, a tailnet address set to Automatic included.
 TailscaleRouteRefused? alwaysRefusalIn(Object? error) =>
     switch (tailscaleRefusalIn(error)) {
-      final refusal? when refusal.always && !refusal.pending => refusal,
+      final refusal? when refusal.saysWhy => refusal,
       _ => null,
     };
 
-/// [notConnected], [notInBuild] for a build without the Tailscale library, or
-/// [noRoute] for an address the tailnet does not reach, when [error] carries
-/// a final refusal of a server set to Always: how a check picks its words.
-/// Null for anything else.
+/// [notConnected], [notInBuild] for a build without the Tailscale library,
+/// [noRoute] for an address the tailnet does not reach, or [listUnread] when
+/// the saved servers could not be read, when [error] carries a refusal that
+/// says why ([alwaysRefusalIn]): how a check picks its words. Null for
+/// anything else.
 T? whenAlwaysRefused<T>(
   Object? error, {
   required T notConnected,
   required T notInBuild,
   required T noRoute,
+  required T listUnread,
 }) => switch (alwaysRefusalIn(error)?.reason) {
   null => null,
   TailscaleRefusalReason.notInBuild => notInBuild,
   TailscaleRefusalReason.noRoute => noRoute,
+  TailscaleRefusalReason.savedServersUnread => listUnread,
   _ => notConnected,
 };
 
 /// Runs [check], which tells its own failures in its answer (reachable or
-/// not), so that a final refusal of a server set to Always that no later
-/// request to its address took back fails it with that refusal instead, for
-/// whoever runs it to say
-/// why. An outer witness hears of it as of any refusal.
+/// not), so that a refusal that says why ([TailscaleRouteRefused.saysWhy])
+/// and that no later request to its address took back fails it with that
+/// refusal instead, for whoever runs it to say why. An outer witness hears of
+/// it as of any refusal.
 Future<T> refusingAlways<T>(Future<T> Function() check) async {
   final outer = Zone.current[tailscaleRefusalWitnessKey];
   final witness = TailscaleRefusalWitness(
     outer: outer is TailscaleRefusalWitness ? outer : null,
   );
-  TailscaleRouteRefused? always() => switch (witness.refusal) {
-    final refusal? when refusal.always => witnessed(refusal),
+  TailscaleRouteRefused? saying() => switch (witness.refusal) {
+    final refusal? when refusal.saysWhy => witnessed(refusal),
     _ => null,
   };
   final T answer;
@@ -201,9 +215,9 @@ Future<T> refusingAlways<T>(Future<T> Function() check) async {
       zoneValues: {tailscaleRefusalWitnessKey: witness},
     );
   } catch (_) {
-    if (always() case final refusal?) throw refusal;
+    if (saying() case final refusal?) throw refusal;
     rethrow;
   }
-  if (always() case final refusal?) throw refusal;
+  if (saying() case final refusal?) throw refusal;
   return answer;
 }

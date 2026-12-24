@@ -37,6 +37,11 @@ final openWebUiWaitingFormsProvider =
 
 class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   SocketService? _socket;
+
+  /// [state] as last written, for what a listener here runs: reading [state]
+  /// there would bring the socket on, which follows the user too, and close
+  /// the one a form is still to be cancelled over.
+  Map<String, DateTime> _kept = const <String, DateTime>{};
   final Map<String, Timer> _resendWaits = <String, Timer>{};
 
   /// The minute Open WebUI waits for a joined session after a connection
@@ -80,10 +85,10 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       activeServerProvider.select((server) => server.value?.id),
       accountChanged,
     );
-    final kept = _read();
+    final kept = _kept = _read();
     ref.listen<SocketService?>(
       socketServiceProvider,
-      (_, next) => _bind(next, state.keys),
+      (_, next) => _bind(next, _kept.keys),
     );
     _bind(ref.read(socketServiceProvider), kept.keys);
     // The app went away with these forms waiting: that was their drop.
@@ -203,8 +208,8 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     _resendWaits.remove(chatId)?.cancel();
     _recoveryLimits.remove(chatId)?.cancel();
     _socket?.leaveChat(chatId);
-    if (!state.containsKey(chatId)) return;
-    _write({...state}..remove(chatId));
+    if (!_kept.containsKey(chatId)) return;
+    _write({..._kept}..remove(chatId));
   }
 
   /// A form for [chatId] arrived (or arrived again): nothing waits for it
@@ -279,7 +284,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   /// form's own deadline still holds).
   void _connectionLost() {
     _joinsLost();
-    for (final chat in state.keys) {
+    for (final chat in _kept.keys) {
       _startRecoveryLimit(chat);
     }
   }
@@ -330,7 +335,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   }
 
   void _forgetAll() {
-    for (final chat in state.keys.toList()) {
+    for (final chat in _kept.keys.toList()) {
       _live()?.gaveUp(chat);
       forget(chat);
     }
@@ -358,7 +363,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   }
 
   void _write(Map<String, DateTime> next) {
-    state = Map<String, DateTime>.unmodifiable(next);
+    state = _kept = Map<String, DateTime>.unmodifiable(next);
     _schedulePrune(next);
     // Best effort: a write refused while signing out loses nothing, as the
     // account's records are cleared then anyway.

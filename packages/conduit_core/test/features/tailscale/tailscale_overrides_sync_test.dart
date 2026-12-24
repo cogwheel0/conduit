@@ -600,11 +600,11 @@ void main() {
       ('holds Always', true): 'goes, then goes',
       ('holds none', true): 'goes, then goes',
       ('holds none', null): 'goes, then goes',
-      ('failed', true): 'waits, then refused starting',
-      ('failed', null): 'waits, then refused starting',
+      ('failed', true): 'waits, then refused savedServersUnread',
+      ('failed', null): 'waits, then refused savedServersUnread',
       ('failed', false): 'goes, then goes',
-      ('loading', true): 'waits, then refused starting',
-      ('loading', null): 'waits, then refused starting',
+      ('loading', true): 'waits, then refused savedServersUnread',
+      ('loading', null): 'waits, then refused savedServersUnread',
       ('loading', false): 'waits, then goes',
     };
 
@@ -654,6 +654,26 @@ void main() {
       });
     }
 
+    // What an answer waiting for its server says; while a list still
+    // loads, it may only be slow.
+    test('an Automatic server refused for a list that failed is told so, not '
+        'while one loads', () {
+      fakeAsync((time) {
+        String? told(String read, [ServerTailscaleRouting? routing]) {
+          final router = boot(SavedServerList.libreChat, () => read);
+          time.elapse(Duration.zero);
+          return router.alwaysRefusalFor(elsewhere, routing: routing)?.name;
+        }
+
+        check(told('failed')).equals('savedServersUnread');
+        check(told('failed', ServerTailscaleRouting.auto))
+            .equals('savedServersUnread');
+        check(told('failed', ServerTailscaleRouting.never)).isNull();
+        check(told('loading')).isNull();
+        check(told('holds none')).isNull();
+      });
+    });
+
     test('held back, a request the node carries still goes through it', () {
       fakeAsync((time) {
         final router = boot(SavedServerList.direct, () => 'failed');
@@ -671,7 +691,7 @@ void main() {
         );
         check(router.decide(Uri.parse('http://100.64.1.20/'), waited: true))
             .isA<TailscaleProxyRoute>();
-        check(unnamed(router)).equals('waits, then refused starting');
+        check(unnamed(router)).equals('waits, then refused savedServersUnread');
       });
     });
 
@@ -685,7 +705,7 @@ void main() {
           onContainer: (it) => container = it,
         );
         time.elapse(Duration.zero);
-        check(unnamed(router)).equals('waits, then refused starting');
+        check(unnamed(router)).equals('waits, then refused savedServersUnread');
         container.dispose();
         check(unnamed(router)).equals('goes, then goes');
       });
@@ -738,7 +758,7 @@ void main() {
     final libreChatDocuments = <String, (String, String)>{
       'does not parse': (
         '{"version":1,"accounts":[',
-        'waits, then refused starting',
+        'waits, then refused savedServersUnread',
       ),
       // What it drops, named set to Always, is refused as such; nothing
       // else is held back.
@@ -774,7 +794,7 @@ void main() {
             {'tailscaleRouting': 'always'},
           ],
         }),
-        'waits, then refused starting',
+        'waits, then refused savedServersUnread',
       ),
       'names an Always server at an address with no host': (
         jsonEncode({
@@ -783,7 +803,7 @@ void main() {
             {'url': 'https://', 'tailscaleRouting': 'always'},
           ],
         }),
-        'waits, then refused starting',
+        'waits, then refused savedServersUnread',
       ),
       'drops an Automatic account': (
         jsonEncode({
@@ -887,7 +907,9 @@ void main() {
           container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
           time.elapse(Duration.zero);
           check(unnamed(router)).equals(
-            marker == true ? 'waits, then refused starting' : 'goes, then goes',
+            marker == true
+                ? 'waits, then refused savedServersUnread'
+                : 'goes, then goes',
           );
           if (marker != true) return;
 
@@ -903,7 +925,8 @@ void main() {
             ]) {
               time.elapse(after);
               check(because: 'after $after', store.reads).equals(expectedReads);
-              check(unnamed(router)).equals('waits, then refused starting');
+              check(unnamed(router))
+                  .equals('waits, then refused savedServersUnread');
             }
             check(
               PreferencesStore.getBool(
@@ -979,7 +1002,7 @@ void main() {
         check(reads).equals(2);
         time.elapse(const Duration(seconds: 1));
         check(reads).equals(3);
-        check(unnamed(router)).equals('waits, then refused starting');
+        check(unnamed(router)).equals('waits, then refused savedServersUnread');
         state = 'holds none';
         time.elapse(const Duration(seconds: 20));
         check(reads).equals(4);

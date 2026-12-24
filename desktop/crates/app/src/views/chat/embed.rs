@@ -406,12 +406,18 @@ impl EmbedView {
         use crate::shell::sso::tailscale_proxy;
         #[cfg(target_os = "macos")]
         if !target.is_empty()
-            && rule
+            && let Some(rule) = rule
                 .as_ref()
-                .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
+                .filter(|rule| tailscale_proxy::refuses(rule, target))
         {
+            // Only a rule for saved servers not read names no host.
+            let why = if rule.match_domains.is_empty() {
+                cx.l10n().desktop_embed_servers_unread()
+            } else {
+                cx.l10n().desktop_embed_needs_tailscale()
+            };
             self.stop_app(cx);
-            self.state = State::Failed(cx.l10n().desktop_embed_needs_tailscale());
+            self.state = State::Failed(why);
             cx.notify();
             return;
         }
@@ -456,7 +462,8 @@ impl EmbedView {
     /// Keeps the open view's Tailscale rule current.
     #[cfg(target_os = "macos")]
     fn follow_rule(&mut self, target: String, cx: &mut Context<Self>) {
-        self._follow = crate::shell::sso::tailscale_proxy::follow_page(target, Self::take_rule, cx);
+        self._follow =
+            crate::shell::sso::tailscale_proxy::follow_page(target, None, Self::take_rule, cx);
     }
 
     /// Tailscale changed while the view is open: it takes the rule as it is
@@ -906,12 +913,24 @@ mod tests {
             match_domains: vec!["board.tailnet-example.test".into()],
             excluded_domains: vec![],
         };
+        // While a saved-server list can't be read, the rule names no host.
+        let list_unread = TailscaleWebViewProxyDto {
+            match_domains: vec![],
+            ..refusing.clone()
+        };
         let url_embed = serde_json::json!({"kind": "url", "source": page});
         let app_embed = serde_json::json!({
             "kind": "mcpApp",
             "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
         });
         for (embed, rule, asked, said, closed) in [
+            (
+                url_embed.clone(),
+                Ok(list_unread),
+                page,
+                l10n.desktop_embed_servers_unread(),
+                0,
+            ),
             (
                 url_embed,
                 Ok(refusing),

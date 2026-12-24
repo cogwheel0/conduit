@@ -291,16 +291,25 @@ const String kTailscaleNoRouteMessage =
     'This server is set to always use Tailscale, but Tailscale has no route '
     'to its address.';
 
+/// The error of a reply refused because a list of saved servers could not be
+/// read, so its server may be one set to Always: nothing went to it. The apps
+/// show it in the user's language.
+const String kSavedServersUnreadMessage =
+    "Conduit can't connect because it couldn't read your list of saved "
+    "servers: restart Conduit, or set this server's Tailscale routing to "
+    'Direct only.';
+
 /// What a reply says when [error] was a request refused because its server
-/// is set to Always use Tailscale and Tailscale can't reach it: null for
-/// anything else, a tailnet address set to Automatic, the saved servers
-/// unread, or a refusal that may still go through included, which keep the
-/// usual connection wording.
+/// is set to Always use Tailscale and Tailscale can't reach it, or because
+/// the saved servers could not be read: null for anything else, a tailnet
+/// address set to Automatic or a refusal that may still go through included,
+/// which keep the usual connection wording.
 String? tailscaleAlwaysRefusalMessage(Object? error) => whenAlwaysRefused(
   error,
   notConnected: kTailscaleNotConnectedMessage,
   notInBuild: kTailscaleNotInBuildMessage,
   noRoute: kTailscaleNoRouteMessage,
+  listUnread: kSavedServersUnreadMessage,
 );
 
 /// Whether a stored reply error is [kTailscaleNotConnectedMessage].
@@ -315,11 +324,16 @@ bool isTailscaleNotInBuildError(String? message) =>
 bool isTailscaleNoRouteError(String? message) =>
     message?.trim() == kTailscaleNoRouteMessage;
 
+/// Whether a stored reply error is [kSavedServersUnreadMessage].
+bool isSavedServersUnreadError(String? message) =>
+    message?.trim() == kSavedServersUnreadMessage;
+
 /// Whether a stored error is one [tailscaleAlwaysRefusalMessage] writes.
 bool isTailscaleAlwaysRefusal(String? message) =>
     isTailscaleNotConnectedError(message) ||
     isTailscaleNotInBuildError(message) ||
-    isTailscaleNoRouteError(message);
+    isTailscaleNoRouteError(message) ||
+    isSavedServersUnreadError(message);
 
 /// Ends the byte stream of a held completion whose saved reply was still not
 /// finished when Conduit stopped waiting for it: the server may still be

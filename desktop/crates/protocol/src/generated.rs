@@ -2330,7 +2330,9 @@ pub struct ApiKeyLogin {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// Its cookies and token are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAuthCompletion {
     /// Origin the cookies belong to, so they cannot be attached to a
@@ -2353,16 +2355,51 @@ pub struct ExternalAuthCompletion {
     pub account: Option<String>,
 }
 
+impl std::fmt::Debug for ExternalAuthCompletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ExternalAuthCompletion(<redacted>)")
+    }
+}
+
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
+///
+/// Its cookies are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// The cookies the window would itself send to the account's address,
+    /// by name. They take the place of the proxy session the account kept,
+    /// for this sign-in, and are kept only once it is signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cookies: Option<BTreeMap<String, String>>,
+    /// The origin `proxyCookies` belong to, required with them: refused
+    /// when it is not the address of `proxyRefusal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_origin: Option<String>,
+    /// The refusal the window opened with, required with `proxyCookies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_refusal: Option<String>,
+}
+
+impl std::fmt::Debug for WebSignInStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebSignInStart(<redacted>)")
+    }
 }
 
 /// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
@@ -4961,6 +4998,25 @@ pub struct ChannelFocus {
     pub id: Option<String>,
 }
 
+/// Params for `channels.resolveLink`: a link as the message holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLinkRef {
+    pub url: String,
+}
+
+/// Reply to `channels.resolveLink`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLinkTarget {
+    /// The channel to open; null for a link that opens as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    /// The message whose thread opens in it, if the link names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+}
+
 /// Params for `channels.setMuted`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6417,8 +6473,9 @@ pub struct QueuedCompletionDto {
     #[serde(default)]
     pub parent_gone: bool,
     /// Why it waits, when that is its server being set to always use
-    /// Tailscale while Tailscale can't reach it: the refusal's `reason`
-    /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
+    /// Tailscale while Tailscale can't reach it, or a list of saved servers
+    /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
+    /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
     /// `net.tailscaleNotConnected` names it. A screen then says that instead
     /// of waiting for the server to be reachable. Null otherwise, and while
     /// the refusal is still pending (the node starting).
@@ -16127,6 +16184,9 @@ pub enum ServerAddressProblemCode {
     /// to its address.
     #[serde(rename = "tailscaleAlwaysNoRoute")]
     TailscaleAlwaysNoRoute,
+    /// Not tried: a list of saved servers could not be read.
+    #[serde(rename = "savedServersUnread")]
+    SavedServersUnread,
     #[serde(rename = "notOpenWebUi")]
     NotOpenWebUi,
     #[serde(rename = "serverUnavailable")]
@@ -20817,7 +20877,8 @@ pub enum ErrorCode {
     /// tailnet address while inbuilt Tailscale is on) and the node is not
     /// ready, or has no route to a server set to Always, so the request was not
     /// sent. `args.reason` says why: starting, needsLogin, error, off,
-    /// notInBuild or noRoute.
+    /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+    /// servers that may hold a server set to Always could not be read.
     ///
     /// `net.tailscaleNotConnected`
     TailscaleNotConnected,
@@ -25468,6 +25529,21 @@ pub mod methods {
         type Result = super::ChannelDetails;
     }
 
+    /// The channel, and the thread in it, that a link clicked in a message
+    /// opens, for the account in charge. Only reads: opening it is
+    /// `channels.open`. Refused with `resource.notFound` when the account may
+    /// not see what the link names.
+    ///
+    /// `channels.resolveLink`: ChannelLinkRef -> ChannelLinkTarget.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsResolveLink;
+
+    impl RpcMethod for ChannelsResolveLink {
+        const NAME: &'static str = "channels.resolveLink";
+        type Params = super::ChannelLinkRef;
+        type Result = super::ChannelLinkTarget;
+    }
+
     /// The channel in front of the user now, or none: its new messages are
     /// read as they come, and it neither counts as unread nor notifies.
     ///
@@ -29282,6 +29358,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChannelDetails"),
     },
     MethodSpec {
+        name: "channels.resolveLink",
+        params: Some("ChannelLinkRef"),
+        result: Some("ChannelLinkTarget"),
+    },
+    MethodSpec {
         name: "channels.focus",
         params: Some("ChannelFocus"),
         result: Some("OkResult"),
@@ -31286,6 +31367,8 @@ pub mod conformance {
         "ChannelEdit",
         "ChannelFileDto",
         "ChannelFocus",
+        "ChannelLinkRef",
+        "ChannelLinkTarget",
         "ChannelList",
         "ChannelMemberChange",
         "ChannelMemberDto",
@@ -32154,6 +32237,8 @@ pub mod conformance {
             "ChannelEdit" => roundtrip::<super::ChannelEdit>(json),
             "ChannelFileDto" => roundtrip::<super::ChannelFileDto>(json),
             "ChannelFocus" => roundtrip::<super::ChannelFocus>(json),
+            "ChannelLinkRef" => roundtrip::<super::ChannelLinkRef>(json),
+            "ChannelLinkTarget" => roundtrip::<super::ChannelLinkTarget>(json),
             "ChannelList" => roundtrip::<super::ChannelList>(json),
             "ChannelMemberChange" => roundtrip::<super::ChannelMemberChange>(json),
             "ChannelMemberDto" => roundtrip::<super::ChannelMemberDto>(json),
@@ -33027,6 +33112,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3e73f6dfebb3, // dto ChannelEdit
     0x992670c32817, // dto ChannelFileDto
     0x5a515aa28ceb, // dto ChannelFocus
+    0x30338195e754, // dto ChannelLinkRef
+    0xc0c0b35b0ebb, // dto ChannelLinkTarget
     0x53f8cc7f2153, // dto ChannelList
     0x0616eb836805, // dto ChannelMemberChange
     0x4bcbc17d1f67, // dto ChannelMemberDto
@@ -33667,7 +33754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0de53fb8c378, // dto WebSearchSettingsPatch
     0x844d51801f4c, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
-    0x2d1bbd459adb, // dto WebSignInStart
+    0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted
     0x3b2ad48717fa, // dto WebhookCreate
     0x4687b3197704, // dto WebhookDto
@@ -33830,7 +33917,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x027c505b0b19, // enum ServerAddressChangeOutcome
     0x429edb4e4a1f, // enum ServerAddressCheckOutcome
     0x04ce5f581eea, // enum ServerAddressConfirmation
-    0xb8f1e34bac27, // enum ServerAddressProblemCode
+    0x2aefc8283b96, // enum ServerAddressProblemCode
     0x70925fd4cc34, // enum ServerReachability
     0xbebd540032cc, // enum ServerWrittenKind
     0xf014df815a68, // enum SettingsKeyboard
@@ -34024,6 +34111,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7316e10c88c8, // method channels.post
     0x908064437e84, // method channels.react
     0x3f2f457f96a4, // method channels.removeMember
+    0x4d7c9b1b2c5a, // method channels.resolveLink
     0x8942059f39ac, // method channels.save
     0x5566f07c1cc4, // method channels.setMuted
     0x7ffe0978c04c, // method channels.typing
@@ -34666,6 +34754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xcc2e04be5e2e, // name ConduitMethods.channelsPrefix
     0x09131f1e7fa1, // name ConduitMethods.channelsReact
     0x017d387b65fc, // name ConduitMethods.channelsRemoveMember
+    0x81f7d26a6be4, // name ConduitMethods.channelsResolveLink
     0x11f3b21baa91, // name ConduitMethods.channelsSave
     0xc13d9ecebdf8, // name ConduitMethods.channelsSetMuted
     0xc41c127121ba, // name ConduitMethods.channelsTyping
