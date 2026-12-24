@@ -1090,6 +1090,7 @@
   "moreSignInOptions": "Weitere Anmeldeoptionen",
   "ldapNotEnabled": "LDAP-Authentifizierung ist auf diesem Server nicht aktiviert",
   "openWebUiAppSessionsDisabled": "Dieser Server erlaubt keine Anmeldung aus Apps. Ein Administrator kann sie mit ENABLE_BEARER_SESSIONS=true einschalten.",
+  "signInNeedsTailscale": "Die Anmeldung führte weiter zu {host}, wofür Tailscale nötig ist. Dieses Gerät kann das in einem Anmeldefenster nicht so öffnen.",
   "webSignInNotFinished": "Die Anmeldung wurde nicht abgeschlossen. Versuche es noch einmal.",
   "earlierSignInNotCleared": "Conduit konnte eine frühere Anmeldung nicht von diesem Gerät entfernen. Versuche es noch einmal oder starte Conduit neu.",
   "openWebUiPastedTokenRetired": "Dieser Server nimmt keine eingefügten Tokens mehr an. Wähle eine andere Anmeldemethode.",
