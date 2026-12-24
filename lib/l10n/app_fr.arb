@@ -308,6 +308,7 @@
   "advancedSettings": "Paramètres avancés",
   "customHeaders": "En-têtes personnalisés",
   "customHeadersDescription": "Ajoutez des en-têtes HTTP personnalisés pour l'authentification, les clés API ou des exigences spécifiques du serveur.",
+  "savedHeadersNotSent": "En-têtes non envoyés à ce serveur : {names}. Ajoutez-les à nouveau s'il en a besoin.",
   "allowSelfSignedCertificates": "Faire confiance aux certificats auto-signés",
   "@allowSelfSignedCertificates": {
     "description": "Libellé du commutateur permettant d'autoriser les certificats TLS auto-signés pour le serveur configuré."

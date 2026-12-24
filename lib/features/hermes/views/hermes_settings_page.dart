@@ -481,11 +481,10 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
         _baselineReady &&
         controller.draftIsUsable(config) &&
         !controller.operation.isBusy;
-    final urlError = switch (controller.shownIssue(config)) {
+    final urlError = switch (controller.validationIssue) {
       HermesConnectionValidationIssue.invalidUrl =>
         l10n.directConnectionUrlInvalid,
-      HermesConnectionValidationIssue.credentialsReentryRequired ||
-      HermesConnectionValidationIssue.savedSecretsLeftBehind =>
+      HermesConnectionValidationIssue.credentialsReentryRequired =>
         l10n.directConnectionCredentialsReentryRequired,
       null => null,
     };
@@ -519,10 +518,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
       key: const ValueKey<String>('hermes-api-key-field'),
       enabled: !controller.operation.isBusy,
       label: l10n.hermesApiKeyTitle,
-      hint:
-          controller.serverChanged ||
-              config.apiKey == null ||
-              config.apiKey!.isEmpty
+      hint: config.apiKey == null || config.apiKey!.isEmpty
           ? l10n.hermesApiKeyPlaceholder
           : l10n.hermesConfiguredReplacePlaceholder,
       obscureText: true,
@@ -537,9 +533,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
     final desktopTokenField = AccessibleFormField(
       enabled: !controller.operation.isBusy,
       label: l10n.hermesLegacySessionToken,
-      hint:
-          !controller.serverChanged &&
-              config.desktopCredentials?.legacyToken?.isNotEmpty == true
+      hint: config.desktopCredentials?.legacyToken?.isNotEmpty == true
           ? l10n.hermesConfiguredReplacePlaceholder
           : l10n.hermesLegacySessionTokenHint,
       obscureText: true,
@@ -708,9 +702,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               AccessibleFormField(
                 enabled: !controller.operation.isBusy,
                 label: l10n.hermesMemoryKeyFieldLabel,
-                hint:
-                    controller.serverChanged ||
-                        (config.sessionKey ?? '').isEmpty
+                hint: config.sessionKey == null || config.sessionKey!.isEmpty
                     ? l10n.hermesMemoryKeyPlaceholder
                     : l10n.hermesConfiguredReplacePlaceholder,
                 obscureText: true,

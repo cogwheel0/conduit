@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
-import 'package:conduit_core/network/edited_secrets.dart';
+import 'package:conduit_core/network/form_headers.dart';
 
 export 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 
@@ -14,7 +14,7 @@ final class DirectCustomHeadersController {
   DirectCustomHeadersController({
     required this.onChanged,
     required this.apiKeyHeader,
-    required this.secrets,
+    required this.anotherServer,
   }) {
     name.addListener(_handleInputChanged);
     value.addListener(_handleInputChanged);
@@ -22,23 +22,28 @@ final class DirectCustomHeadersController {
 
   final ValueChanged<DirectCustomHeadersChange> onChanged;
   final bool Function() apiKeyHeader;
-
-  /// The secrets of the form these headers are in.
-  final EditedSecrets Function() secrets;
+  final bool Function() anotherServer;
   final name = TextEditingController();
   final value = TextEditingController();
   final valueFocusNode = FocusNode();
+  FormHeaders _headers = FormHeaders();
 
   DirectHeaderValidationError? _error;
   bool _updatingInput = false;
 
-  /// The headers as the form lists them for the address typed.
-  Map<String, EditedHeader> get rows => secrets().headers;
+  /// The headers that go to the address typed.
+  UnmodifiableMapView<String, String> get headers =>
+      UnmodifiableMapView(_headers.toSend(anotherServer: anotherServer()));
 
-  /// The headers to send there.
-  Map<String, String> get headers => UnmodifiableMapView(secrets().toSend);
+  /// The saved ones that don't.
+  List<String> get notSent => _headers.notSent(anotherServer: anotherServer());
   DirectHeaderValidationError? get error => _error;
   bool get canAdd => name.text.trim().isNotEmpty;
+
+  void hydrate(Map<String, String> headers) {
+    _headers = FormHeaders(headers);
+    _error = null;
+  }
 
   void _handleInputChanged() {
     if (_updatingInput) return;
@@ -68,7 +73,7 @@ final class DirectCustomHeadersController {
     if (!canAdd) return false;
     final normalizedName = name.text.trim();
     final validationError = validateDirectCustomHeader(
-      rows.keys,
+      headers.keys,
       name: normalizedName,
       apiKeyHeader: apiKeyHeader(),
       value: value.text,
@@ -78,7 +83,7 @@ final class DirectCustomHeadersController {
       onChanged(DirectCustomHeadersChange.input);
       return false;
     }
-    secrets().type(normalizedName, value.text);
+    _headers.add(normalizedName, value.text, anotherServer: anotherServer());
     _updatingInput = true;
     try {
       name.clear();
@@ -91,29 +96,13 @@ final class DirectCustomHeadersController {
   }
 
   void remove(String name) {
-    if (!rows.containsKey(name)) return;
-    secrets().type(name, null);
+    if (!headers.containsKey(name)) return;
+    _headers.remove(name);
     _markChanged();
   }
 
-  /// Gives the header [name] its value for this server. One that a header
-  /// cannot carry is not kept: the header asks again.
-  void answer(String name, String value) {
-    if (rows[name]?.asked != true) return;
-    final valid = isValidDirectHeaderValue(value);
-    secrets().type(name, valid ? value : '');
-    _markChanged(
-      valid
-          ? null
-          : DirectHeaderValidationError(
-              DirectHeaderValidationIssue.invalidValue,
-              headerName: name,
-            ),
-    );
-  }
-
-  void _markChanged([DirectHeaderValidationError? error]) {
-    _error = error;
+  void _markChanged() {
+    _error = null;
     onChanged(DirectCustomHeadersChange.collection);
   }
 

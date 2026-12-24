@@ -169,25 +169,40 @@ void main() {
     check(formNotifications).equals(1);
   });
 
-  test('editing pending header text does not review saved origin secrets', () {
+  test('a moved connection leaves its saved headers and asks for its key', () {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);
-    editor.form.hydrate(
+    final form = editor.form;
+    DirectConnectionProfile? draft() => form
+        .buildDraft(validateFields: true, openWebUiFallbackName: 'Provider')
+        .profile;
+    form.hydrate(
       DirectConnectionProfile(
         id: 'profile',
         name: 'Provider',
         adapterKey: kOpenAiCompatibleAdapterKey,
         baseUrl: 'https://old.example/v1',
+        apiKey: 'old-key',
         customHeaders: {'X-Tenant': 'secret'},
       ),
     );
-    editor.form.baseUrl.text = 'https://new.example/v1';
-    editor.form.headerName.text = 'X-Pending';
+    form.baseUrl.text = 'https://new.example/v1';
+    check(form.headers.notSent).deepEquals(['X-Tenant']);
+    check(draft()).isNull();
 
-    check(editor.form.originBoundSecretsReviewed).isFalse();
+    // Choosing no sign-in answers for the key, whose field is then hidden.
+    form.setAuthentication(DirectAuthenticationMode.none);
+    check(draft()!.customHeaders).isEmpty();
+    check(draft()!.apiKey ?? '').isEmpty();
+
+    form.headerName.text = 'X-Tenant';
+    form.headerValue.text = 'secret';
+    check(form.addCustomHeader()).isTrue();
+    check(form.headers.notSent).isEmpty();
+    check(draft()!.customHeaders).deepEquals({'X-Tenant': 'secret'});
   });
 
-  test('a header added for a new server does not answer for the saved one', () {
+  test('a saved address that cannot be read keeps its headers from others', () {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);
     editor.form.hydrate(
@@ -195,28 +210,13 @@ void main() {
         id: 'profile',
         name: 'Provider',
         adapterKey: kOpenAiCompatibleAdapterKey,
-        baseUrl: 'https://old.example/v1',
+        baseUrl: 'not an address',
         customHeaders: {'X-Tenant': 'secret'},
       ),
     );
+    check(editor.form.headers.notSent).isEmpty();
     editor.form.baseUrl.text = 'https://new.example/v1';
-    editor.form.headerName.text = 'X-Replacement-Tenant';
-    editor.form.headerValue.text = 'replacement';
-
-    check(editor.form.originBoundSecretsReviewed).isFalse();
-    check(editor.form.addCustomHeader()).isTrue();
-    check(editor.form.originBoundSecretsReviewed).isFalse();
-    check(editor.form.customHeaders)
-        .deepEquals({'X-Replacement-Tenant': 'replacement'});
-
-    editor.form.headers.answer('X-Tenant', 'new-secret');
-    check(editor.form.originBoundSecretsReviewed).isTrue();
-    check(editor.form.customHeaders).deepEquals({
-      'X-Tenant': 'new-secret',
-      'X-Replacement-Tenant': 'replacement',
-    });
-    editor.form.baseUrl.text = 'https://old.example/v1';
-    check(editor.form.customHeaders).deepEquals({'X-Tenant': 'secret'});
+    check(editor.form.headers.notSent).deepEquals(['X-Tenant']);
   });
 
   test(

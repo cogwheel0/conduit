@@ -1588,6 +1588,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Nagłówki niewysyłane do tego serwera: {names}. Dodaj je ponownie, jeśli ich potrzebuje.",
   "allowSelfSignedCertificates": "Zezwól na niezweryfikowany certyfikat",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."

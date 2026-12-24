@@ -1652,6 +1652,16 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Headers not sent to this server: {names}. Add them again if it needs them.",
+  "@savedHeadersNotSent": {
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, which stay with the old server. They can be added again with Add Header.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "CF-Access-Client-Id, X-Gate"
+      }
+    }
+  },
   "allowSelfSignedCertificates": "Allow Unverified Certificate",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."

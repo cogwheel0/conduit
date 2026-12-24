@@ -87,31 +87,26 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
         ),
       NativeSheetSectionConfig(
         title: l10n.directCustomHeaders,
-        footer: l10n.customHeadersDescription,
+        footer: headersNotSent(
+          l10n,
+          form.headers.notSent,
+          l10n.customHeadersDescription,
+        ),
         items: [
-          for (final MapEntry(key: name, value: (:value, :asked))
-              in form.headers.rows.entries)
+          for (final header in form.customHeaders.entries)
             NativeSheetItemConfig(
-              id: directConnectionRowId(
-                asked ? 'header-answer' : 'header',
-                editorKey,
-                name,
-              ),
-              title: name,
-              subtitle: !asked
-                  ? value
-                  : form.headerError?.headerName == name
-                  ? directHeaderValidationMessage(l10n, form.headerError)
-                  : null,
+              id: directConnectionRowId('header', editorKey, header.key),
+              title: header.key,
+              subtitle: header.value,
               sfSymbol: 'list.bullet.rectangle',
-              kind: asked
-                  ? NativeSheetItemKind.secureTextField
-                  : NativeSheetItemKind.info,
-              value: asked ? value : null,
-              placeholder: l10n.headerValue,
+              kind: NativeSheetItemKind.info,
               rowActions: [
                 NativeSheetRowAction(
-                  id: directConnectionRowId('header-remove', editorKey, name),
+                  id: directConnectionRowId(
+                    'header-remove',
+                    editorKey,
+                    header.key,
+                  ),
                   label: l10n.removeHeader,
                   sfSymbol: 'trash',
                   destructive: true,

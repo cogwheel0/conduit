@@ -15,7 +15,6 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
-import 'package:conduit_core/network/edited_secrets.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -26,6 +25,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../hermes/controllers/hermes_connection_controller.dart';
 import '../../hermes/services/hermes_dashboard_sign_in.dart';
 import '../../hermes/widgets/hermes_connection_switcher.dart'
@@ -253,8 +253,7 @@ final class HermesConnectionPageState {
     this.profilesLoading = false,
     this.gatewayStopped = false,
     this.headerCount = 0,
-    this.apiKey = '',
-    this.legacyToken = '',
+    this.notSent = const [],
     this.attempt = const ConnectionAttemptState.idle(),
     this.testing = false,
     this.busy = false,
@@ -298,9 +297,8 @@ final class HermesConnectionPageState {
   final bool gatewayStopped;
   final int headerCount;
 
-  /// The secrets typed in the form, for a page drawn again.
-  final String apiKey;
-  final String legacyToken;
+  /// The saved headers the address typed doesn't get.
+  final List<String> notSent;
   final ConnectionAttemptState attempt;
   final bool testing;
   final bool busy;
@@ -508,7 +506,6 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesApiKeyTitle,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
-              value: state.apiKey,
               placeholder: state.apiKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesApiKeyPlaceholder,
@@ -520,7 +517,6 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesLegacySessionToken,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
-              value: state.legacyToken,
               placeholder: state.legacyTokenConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesLegacySessionTokenHint,
@@ -629,9 +625,13 @@ NativeSheetDetailConfig buildHermesConnectionPage(
           NativeSheetItemConfig(
             id: '$hermesConnectionAdvancedPagePrefix$key',
             title: l10n.advancedSettings,
-            subtitle: state.headerCount > 0
-                ? '${l10n.hermesGatewayAccessHeaders} · ${state.headerCount}'
-                : null,
+            subtitle: headersNotSent(
+              l10n,
+              state.notSent,
+              state.headerCount > 0
+                  ? '${l10n.hermesGatewayAccessHeaders} · ${state.headerCount}'
+                  : null,
+            ),
             sfSymbol: 'gearshape',
           ),
         ],
@@ -1018,15 +1018,6 @@ final class _Editor {
   bool saving = false;
   bool edited = false;
   bool shownEdited = false;
-  Object? shownSecrets;
-
-  /// What the page shows of the secrets the form holds, and asks for.
-  Object secrets(HermesConfig saved) => (
-    controller?.shownIssue(saved),
-    controller?.serverChanged,
-    controller?.apiKey.text,
-    controller?.desktopLegacyToken.text,
-  );
 
   /// Whether the user chose how to sign in to the Desktop Gateway; the
   /// server's recommendation never replaces their choice.
@@ -1059,7 +1050,6 @@ final class _Editor {
   String headerName = '';
   String headerValue = '';
   String? headerNotice;
-  ({String name, String? problem})? refusedHeader;
 
   // The server's own sections, for the connection in use.
   List<HermesToolset>? toolsets;
@@ -1543,11 +1533,10 @@ class HermesSettingsPages extends SettingsPageModule {
     final editsActive = _editsActive(editor);
     final config = _saved(editor);
     final activeConfig = _ref.read(hermesConfigProvider);
-    final urlError = switch (controller.shownIssue(config)) {
+    final urlError = switch (controller.validationIssue) {
       HermesConnectionValidationIssue.invalidUrl =>
         l10n.directConnectionUrlInvalid,
-      HermesConnectionValidationIssue.credentialsReentryRequired ||
-      HermesConnectionValidationIssue.savedSecretsLeftBehind =>
+      HermesConnectionValidationIssue.credentialsReentryRequired =>
         l10n.directConnectionCredentialsReentryRequired,
       null => null,
     };
@@ -1569,10 +1558,8 @@ class HermesSettingsPages extends SettingsPageModule {
       nameHint: HermesConnectionProfile.deriveName(controller.url.text),
       url: controller.url.text,
       urlError: urlError,
-      apiKeyConfigured:
-          !controller.serverChanged && config.apiKey?.isNotEmpty == true,
+      apiKeyConfigured: config.apiKey?.isNotEmpty == true,
       legacyTokenConfigured:
-          !controller.serverChanged &&
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
       offersNativeSignIn: _offersNativeSignIn(editor),
@@ -1582,8 +1569,7 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
       headerCount: controller.accessHeaders.length,
-      apiKey: controller.apiKey.text,
-      legacyToken: controller.desktopLegacyToken.text,
+      notSent: controller.headersNotSent,
       attempt: controller.attempt,
       testing: controller.operation == HermesConnectionOperation.testing,
       busy:
@@ -1620,10 +1606,8 @@ class HermesSettingsPages extends SettingsPageModule {
     bool withPages = true,
   }) async {
     if (!identical(_editors[key], editor)) return;
+    editor.shownEdited = editor.edited;
     final controller = editor.controller;
-    editor
-      ..shownEdited = editor.edited
-      ..shownSecrets = editor.secrets(_saved(editor));
     await _surface.applyDetail(
       buildHermesConnectionPage(l10n, _editorState(key, editor)),
       detailSheets: [
@@ -1658,9 +1642,7 @@ class HermesSettingsPages extends SettingsPageModule {
       key: key,
       mode: controller.mode,
       headers: controller.accessHeaders,
-      refusedHeader: editor.refusedHeader,
-      serverChanged: controller.serverChanged,
-      sessionKey: controller.sessionKey.text,
+      notSent: controller.headersNotSent,
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
       tailscaleInBuild: _ref
@@ -1686,17 +1668,13 @@ class HermesSettingsPages extends SettingsPageModule {
 
   /// A change made on the Advanced page or one it opened is the editor's:
   /// the editor page, under them, is drawn again once it turns edited, so
-  /// leaving it -- or closing Settings -- asks first. So is one that makes the
-  /// saved secrets another server's, or gives them for it.
+  /// leaving it -- or closing Settings -- asks first.
   Future<void> _showEdited(
     AppLocalizations l10n,
     String key,
     _Editor editor,
   ) async {
-    if (editor.edited == editor.shownEdited &&
-        editor.secrets(_saved(editor)) == editor.shownSecrets) {
-      return;
-    }
+    if (editor.edited == editor.shownEdited) return;
     await _applyEditor(l10n, key, editor, withPages: false);
   }
 
@@ -1805,7 +1783,13 @@ class HermesSettingsPages extends SettingsPageModule {
       if (editor.variant == HermesEditorVariant.connect) {
         finished = await _connect(l10n, key, editor);
       } else {
-        finished = await _save(l10n, key, editor);
+        finished =
+            (!controller.draftIsUsable(_saved(editor)) ||
+                await _surface.confirmHeadersNotSent(
+                  l10n,
+                  controller.headersNotSent,
+                )) &&
+            await _save(l10n, key, editor);
       }
     } finally {
       editor.saving = false;
@@ -2752,20 +2736,19 @@ class HermesSettingsPages extends SettingsPageModule {
         controller
           ..url.text = value
           ..markUrlChanged();
+        // Advanced may have opened with the address before this one.
+        await _applyAdvanced(l10n, key, editor);
         await _draftChanged(key, editor);
-        await _showEdited(l10n, key, editor);
       case 'api-key' when value is String:
         controller
           ..apiKey.text = value
           ..markApiKeyChanged();
         await _draftChanged(key, editor);
-        await _showEdited(l10n, key, editor);
       case 'legacy-token' when value is String:
         controller
           ..desktopLegacyToken.text = value
           ..markDesktopLegacyTokenChanged();
         await _draftChanged(key, editor);
-        await _showEdited(l10n, key, editor);
       case 'memory-key' when value is String:
         controller
           ..sessionKey.text = value
@@ -2801,13 +2784,6 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.removeAccessHeader(extra);
         await _draftChanged(key, editor);
         await _applyAdvanced(l10n, key, editor);
-        await _showEdited(l10n, key, editor);
-      case 'header-answer' when extra != null && value is String:
-        final problem = controller.answerAccessHeader(extra, value);
-        // A refused value goes from its row, which says why.
-        editor.refusedHeader = (name: extra, problem: problem);
-        if (problem != null) await _applyAdvanced(l10n, key, editor);
-        await _draftChanged(key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-name' when value is String:
         editor.headerName = value;
@@ -2891,7 +2867,7 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       return;
     }
-    final error = controller.setAccessHeader(name, editor.headerValue);
+    final error = controller.addAccessHeader(name, editor.headerValue);
     if (error != null) {
       await _surface.applyDetail(
         buildHermesConnectionHeaderPage(
@@ -2902,6 +2878,11 @@ class HermesSettingsPages extends SettingsPageModule {
         ),
       );
       return;
+    }
+    // Native sign-in cannot pass a gateway that wants headers.
+    if (controller.mode == HermesBackendMode.desktopGateway &&
+        controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce) {
+      controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
     }
     editor
       ..headerName = ''

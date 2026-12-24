@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/network/edited_secrets.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
@@ -22,7 +21,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
       onChanged: _handleHeaderChanged,
       apiKeyHeader: () =>
           authentication == DirectAuthenticationMode.apiKeyHeader,
-      secrets: () => _secrets,
+      anotherServer: () => originChanged,
     );
     name.addListener(_generalTextChanged);
     baseUrl.addListener(_baseUrlTextChanged);
@@ -59,7 +58,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   DirectAuthenticationMode _authentication = DirectAuthenticationMode.bearer;
   ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
   bool _enabled = true;
-  var _secrets = EditedSecrets();
+  bool _apiKeyDirty = false;
   bool _showApiKey = false;
   bool _showAdvancedSettings = false;
   bool _originSecretsConfirmed = false;
@@ -80,7 +79,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   DirectAuthenticationMode get authentication => _authentication;
   ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   bool get enabled => _enabled;
-  bool get apiKeyDirty => _secrets.isTyped(SecretField.key);
+  bool get apiKeyDirty => _apiKeyDirty;
   bool get showApiKey => _showApiKey;
   bool get showAdvancedSettings => _showAdvancedSettings;
   @override
@@ -126,16 +125,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     saved: savedProfile,
     originChanged: originChanged,
     apiKeyDirty: apiKeyDirty,
-    headersAsk: _secrets.asking.isNotEmpty,
   );
-
-  /// What is wrong with the address. That the server it names needs what is
-  /// saved typed again is said while it does, not until the next try.
-  DirectDraftValidationIssue? get urlIssue {
-    const reenter = DirectDraftValidationIssue.credentialsReentryRequired;
-    if (_secrets.server != null && !originBoundSecretsReviewed) return reenter;
-    return errors.url == reenter ? null : errors.url;
-  }
 
   bool get apiKeyRequired => _draftSnapshot.apiKeyRequired;
 
@@ -146,11 +136,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     DirectConnectionProfile? profile, {
     DirectAuthenticationMode? authentication,
   }) {
-    _secrets = EditedSecrets(
-      savedFor: profile?.origin,
-      headers: profile?.customHeaders ?? const {},
-    );
-    headers.clearError();
     _updateTextFields(() {
       _savedProfile = profile;
       _savedAuthentication = authentication;
@@ -162,6 +147,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
       }
       name.text = profile.name;
       baseUrl.text = profile.baseUrl;
+      headers.hydrate(profile.customHeaders);
       models.text = profile.manualModelIds.join('\n');
       apiVersion.text = profile.apiVersion ?? '';
       modelIdPrefix.text = profile.modelIdPrefix ?? '';
@@ -177,7 +163,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
       _tailscaleRouting = profile.tailscaleRouting;
       _enabled = profile.enabled;
     });
-    _followServer();
   }
 
   @override
@@ -237,7 +222,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
         };
       }
     });
-    _followServer();
     _originSecretsConfirmed = false;
     _draftChanged();
   }
@@ -249,7 +233,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     }
     headers.clearError();
     _authentication = value;
-    _secrets.type(SecretField.key, apiKey.text);
+    _apiKeyDirty = true;
     _originSecretsConfirmed = false;
     _errors = errors.copyWith(clearApiKey: true, clearForm: true);
     _draftChanged();
@@ -308,11 +292,8 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     required bool validateFields,
     required String openWebUiFallbackName,
   }) {
-    if (validateFields) {
-      if (!commitPendingCustomHeader()) {
-        return DirectDraftBuildResult(errors: errors);
-      }
-      _secrets.claim();
+    if (validateFields && !commitPendingCustomHeader()) {
+      return DirectDraftBuildResult(errors: errors);
     }
     final draft = _draftSnapshot;
     final result = draft.build(openWebUiFallbackName: openWebUiFallbackName);
@@ -357,28 +338,16 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     _draftChanged();
   }
 
-  String? _serverOf(String url) => DirectConnectionProfile.originOf(
-    normalizeDirectBaseUrl(url, savedProfile),
-  );
-
-  /// The key field holds what was typed for the server the address names.
-  void _followServer() {
-    _secrets.server = _serverOf(baseUrl.text);
-    final key = _secrets.text(SecretField.key);
-    if (apiKey.text != key) _updateTextFields(() => apiKey.text = key);
-  }
-
   void _baseUrlTextChanged() {
     if (_updatingTextFields) return;
     _originSecretsConfirmed = false;
-    _followServer();
     _followBaseUrlApiMode();
     _generalTextChanged();
   }
 
   void _apiKeyTextChanged() {
     if (_updatingTextFields) return;
-    _secrets.type(SecretField.key, apiKey.text);
+    _apiKeyDirty = true;
     _originSecretsConfirmed = false;
     _errors = errors.copyWith(clearApiKey: true, clearForm: true);
     _draftChanged();

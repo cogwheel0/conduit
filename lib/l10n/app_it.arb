@@ -308,6 +308,7 @@
   "advancedSettings": "Impostazioni avanzate",
   "customHeaders": "Header personalizzati",
   "customHeadersDescription": "Aggiungi header HTTP personalizzati per autenticazione, chiavi API o requisiti speciali del server.",
+  "savedHeadersNotSent": "Header non inviati a questo server: {names}. Aggiungili di nuovo se servono.",
   "allowSelfSignedCertificates": "Considera attendibili i certificati autofirmati",
   "@allowSelfSignedCertificates": {
     "description": "Etichetta dell'interruttore che consente i certificati TLS autofirmati per il server configurato."

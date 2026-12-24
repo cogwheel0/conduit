@@ -14,24 +14,21 @@ void main() {
   );
 
   group('buildHermesConnectionDraft', () {
-    test(
-      'keeps every saved secret when the origin stays and none is typed',
-      () {
-        final draft = buildHermesConnectionDraft(
-          saved,
-          const HermesConnectionForm(
-            connectionId: 'c1',
-            url: 'https://agent.example.test/v1',
-          ),
-        );
-        expect(draft.config.apiKey, 'saved-key');
-        expect(draft.config.sessionKey, 'saved-memory');
-        expect(draft.config.desktopCredentials?.legacyToken, 'saved-token');
-        expect(draft.apiKeyChanged, isFalse);
-        expect(draft.desktopCredentialsChanged, isFalse);
-        expect(draft.config.name, isNull, reason: 'an untouched name stays');
-      },
-    );
+    test('keeps every saved secret when the origin stays and none is typed', () {
+      final draft = buildHermesConnectionDraft(
+        saved,
+        const HermesConnectionForm(
+          connectionId: 'c1',
+          url: 'https://agent.example.test/v1',
+        ),
+      );
+      expect(draft.config.apiKey, 'saved-key');
+      expect(draft.config.sessionKey, 'saved-memory');
+      expect(draft.config.desktopCredentials?.legacyToken, 'saved-token');
+      expect(draft.apiKeyChanged, isFalse);
+      expect(draft.desktopCredentialsChanged, isFalse);
+      expect(draft.config.name, isNull, reason: 'an untouched name stays');
+    });
 
     test('drops the saved secrets when the server changes', () {
       final draft = buildHermesConnectionDraft(
@@ -103,78 +100,24 @@ void main() {
       );
     });
 
-    final gateway = HermesConfig(
-      enabled: true,
-      connectionId: 'c1',
-      baseUrl: 'https://agent.example.test',
-      mode: HermesBackendMode.desktopGateway,
-      desktopCredentials: HermesDesktopCredentials(
-        legacyToken: 'saved-token',
-        accessHeaders: {'X-Gate': 'saved', 'X-Tenant': 'saved-too'},
-      ),
-    );
-    HermesConnectionForm moved({
-      String url = 'https://other.example.test',
-      String token = 'typed',
-      Map<String, String> headers = const {},
-      List<String> asked = const [],
-    }) => HermesConnectionForm(
-      connectionId: 'c1',
-      url: url,
-      mode: HermesBackendMode.desktopGateway,
-      legacyToken: token,
-      desktopCredentialsDirty: true,
-      accessHeaders: headers,
-      askedHeaders: asked,
-    );
-    const asks = HermesConnectionValidationIssue.savedSecretsLeftBehind;
-
-    test('waits for each header that asks for its value on another server', () {
-      final form = moved(headers: {'X-Gate': 'typed'}, asked: ['X-Tenant']);
-      expect(validateHermesConnectionForm(gateway, form), asks);
-      final answered = moved(headers: {'X-Gate': 'typed'});
-      expect(validateHermesConnectionForm(gateway, answered), isNull);
+    test('a session token left on another server must be typed again', () {
+      HermesConnectionValidationIssue? issue(String url, String token) =>
+          validateHermesConnectionForm(
+            saved,
+            HermesConnectionForm(
+              connectionId: 'c1',
+              url: url,
+              mode: HermesBackendMode.desktopGateway,
+              legacyToken: token,
+            ),
+          );
+      const other = 'https://other.example.test';
       expect(
-        buildHermesConnectionDraft(gateway, answered).config.accessHeaders,
-        {'X-Gate': 'typed'},
+        issue(other, ''),
+        HermesConnectionValidationIssue.credentialsReentryRequired,
       );
-    });
-
-    test('a path is not another server', () {
-      final form = moved(
-        url: 'https://agent.example.test/hermes',
-        token: '',
-        headers: gateway.accessHeaders,
-      );
-      expect(validateHermesConnectionForm(gateway, form), isNull);
-      final sent = buildHermesConnectionDraft(gateway, form).config;
-      expect(sent.accessHeaders, gateway.accessHeaders);
-      expect(sent.desktopCredentials?.legacyToken, 'saved-token');
-    });
-
-    test('a saved session token is asked for on another server', () {
-      expect(validateHermesConnectionForm(gateway, moved(token: '')), asks);
-      expect(validateHermesConnectionForm(gateway, moved()), isNull);
-    });
-
-    test('what has to be typed again is said at once, and an address half '
-        'typed says nothing', () {
-      expect(hermesSecretsToReenter(gateway, moved(asked: ['X-Gate'])), asks);
-      expect(
-        hermesSecretsToReenter(
-          gateway,
-          moved(url: 'https://', asked: ['X-Gate']),
-        ),
-        isNull,
-      );
-      expect(
-        hermesSecretsToReenter(
-          const HermesConfig(),
-          const HermesConnectionForm(url: 'https://other.example.test'),
-        ),
-        isNull,
-        reason: 'nothing was saved',
-      );
+      expect(issue(other, 'typed'), isNull);
+      expect(issue('https://agent.example.test/elsewhere', ''), isNull);
     });
 
     test('a Desktop Gateway needs no key', () {

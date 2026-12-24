@@ -489,37 +489,6 @@ void main() {
         .deepEquals([('source', 'class Tools:\n    pass')]);
   });
 
-  testWidgets('text typed in several fields is sent in the order of the page, '
-      'whichever was typed first', (tester) async {
-    final controller = await _pumpPage(
-      tester,
-      _detail([
-        const NativeSheetItemConfig(
-          id: 'url',
-          title: 'Address',
-          kind: NativeSheetItemKind.textField,
-        ),
-        const NativeSheetItemConfig(
-          id: 'key',
-          title: 'Key',
-          kind: NativeSheetItemKind.secureTextField,
-        ),
-      ]),
-    );
-    await tester.enterText(find.byType(EditableText).last, 'typed-key');
-    await tester.enterText(
-      find.byType(EditableText).first,
-      'https://new.example',
-    );
-    await tester.pump();
-    await tester.tap(
-      find.bySemanticsLabel(lookupAppLocalizations(const Locale('en')).done),
-    );
-    await tester.pumpAndSettle();
-    check(controller.changes)
-        .deepEquals([('url', 'https://new.example'), ('key', 'typed-key')]);
-  });
-
   testWidgets('a row of code the account may only view still scrolls and '
       'selects, but is not edited', (tester) async {
     await _pumpPage(

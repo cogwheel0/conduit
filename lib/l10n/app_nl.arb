@@ -308,6 +308,7 @@
   "advancedSettings": "Geavanceerde instellingen",
   "customHeaders": "Aangepaste headers",
   "customHeadersDescription": "Voeg aangepaste HTTP-headers toe voor authenticatie, API-sleutels of speciale serververeisten.",
+  "savedHeadersNotSent": "Headers die niet naar deze server worden verzonden: {names}. Voeg ze opnieuw toe als hij ze nodig heeft.",
   "allowSelfSignedCertificates": "Vertrouw zelfondertekende certificaten",
   "@allowSelfSignedCertificates": {
     "description": "Schakelaar waarmee zelfondertekende TLS-certificaten voor de geconfigureerde server vertrouwd kunnen worden."

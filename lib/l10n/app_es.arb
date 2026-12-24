@@ -308,6 +308,7 @@
   "advancedSettings": "Configuración avanzada",
   "customHeaders": "Encabezados personalizados",
   "customHeadersDescription": "Añade encabezados HTTP personalizados para autenticación, claves API o requisitos especiales del servidor.",
+  "savedHeadersNotSent": "Encabezados que no se envían a este servidor: {names}. Vuelve a añadirlos si los necesita.",
   "allowSelfSignedCertificates": "Confiar en certificados autofirmados",
   "@allowSelfSignedCertificates": {
     "description": "Etiqueta del interruptor que permite confiar en certificados TLS autofirmados para el servidor configurado."

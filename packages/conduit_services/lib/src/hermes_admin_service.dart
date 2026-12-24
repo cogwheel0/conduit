@@ -376,12 +376,9 @@ final class HermesAdminService {
       sessionKeyDirty: edit.memoryKey != null,
       legacyToken: edit.legacyToken ?? '',
       desktopCredentialsDirty: edit.legacyToken != null || headersDirty,
-      // No value saved for one server goes to another, whatever its name now.
-      accessHeaders: hermesServerChanged(saved.baseUrl, edit.baseUrl)
-          ? ({...headers}..removeWhere(
-              (_, value) => saved.accessHeaders.containsValue(value),
-            ))
-          : headers,
+      initialAccessHeaders: saved.accessHeaders,
+      accessHeaders: headers,
+      accessHeadersDirty: headersDirty,
     );
   }
 
@@ -464,14 +461,15 @@ final class HermesAdminService {
           args: <String, String>{'reason': 'invalidUrl'},
           debugMessage: 'use a valid http(s) address',
         );
-      case HermesConnectionValidationIssue.credentialsReentryRequired:
+      case HermesConnectionValidationIssue.credentialsReentryRequired
+          when form.mode == HermesBackendMode.responsesApi:
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,
           args: <String, String>{'reason': 'keyRequired'},
           debugMessage: 'an API server needs its key',
         );
-      // The Mac does not ask for them yet (docs/parity/desktop.md).
-      case HermesConnectionValidationIssue.savedSecretsLeftBehind:
+      // The Mac has no words for a session token left behind yet.
+      case HermesConnectionValidationIssue.credentialsReentryRequired:
       case null:
         break;
     }

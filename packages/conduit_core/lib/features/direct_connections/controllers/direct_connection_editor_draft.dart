@@ -1,7 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/network/edited_secrets.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
@@ -263,17 +262,15 @@ bool requiresDirectOriginCredentialConfirmation({
   return previous.hasOriginBoundSecrets && draft.hasOriginBoundSecrets;
 }
 
-/// Whether nothing saved for another server would go along: the key was typed
-/// again, and no saved header asks for its value ([EditedSecrets.asking]).
 bool directOriginSecretsReviewed({
   required DirectConnectionProfile? saved,
   required bool originChanged,
   required bool apiKeyDirty,
-  required bool headersAsk,
 }) =>
     saved == null ||
     !originChanged ||
-    ((apiKeyDirty || (saved.apiKey ?? '').isEmpty) && !headersAsk);
+    apiKeyDirty ||
+    (saved.apiKey ?? '').isEmpty;
 
 final class DirectDraftErrors {
   const DirectDraftErrors({

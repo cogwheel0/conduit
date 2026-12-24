@@ -377,9 +377,6 @@ class _Hermes extends HermesConnectionWorkflow {
   }
 
   @override
-  void draftUsed() {}
-
-  @override
   void notifyListeners() {}
 }
 

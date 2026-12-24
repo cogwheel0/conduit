@@ -20,6 +20,7 @@ import 'package:intl/intl.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/account_display.dart' show directProviderName;
 import '../../../core/utils/native_sheet_utils.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../direct_connections/controllers/direct_connection_editor_form.dart';
 import '../../direct_connections/controllers/direct_connection_editor_messages.dart';
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
@@ -845,7 +846,7 @@ String? _editorProblem(
     ?directDraftValidationMessage(l10n, form.errors.form),
     ?form.errors.profile,
     ?directDraftValidationMessage(l10n, form.errors.name),
-    ?directDraftValidationMessage(l10n, form.urlIssue),
+    ?directDraftValidationMessage(l10n, form.errors.url),
     ?directDraftValidationMessage(l10n, form.errors.apiKey),
     ?directHeaderValidationMessage(l10n, form.headerError),
   };
@@ -1021,9 +1022,7 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
               value: form.apiKey.text,
-              placeholder:
-                  !form.originChanged &&
-                      (form.savedProfile?.apiKey ?? '').isNotEmpty
+              placeholder: (form.savedProfile?.apiKey ?? '').isNotEmpty
                   ? l10n.directConfiguredReplacePlaceholder
                   : l10n.directApiKeyPlaceholder,
               disabled: locked,
@@ -1035,10 +1034,13 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
           NativeSheetItemConfig(
             id: '$directConnectionAdvancedPagePrefix$editorKey',
             title: l10n.advancedSettings,
-            subtitle: form.headers.rows.isEmpty
-                ? null
-                : '${l10n.directCustomHeaders}: '
-                      '${form.headers.rows.length}',
+            subtitle: headersNotSent(
+              l10n,
+              form.headers.notSent,
+              form.customHeaders.isEmpty
+                  ? null
+                  : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+            ),
             sfSymbol: 'gearshape',
             disabled: locked,
           ),

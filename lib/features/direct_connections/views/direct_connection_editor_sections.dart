@@ -6,9 +6,9 @@ import '../../../core/services/haptic_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../../../shared/widgets/adaptive_dropdown_field.dart';
-import '../../../shared/widgets/asked_header_row.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../profile/widgets/adaptive_segmented_selector.dart';
 
@@ -250,7 +250,7 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
       keyboardType: TextInputType.url,
       textInputAction: TextInputAction.next,
       autocorrect: false,
-      errorText: directDraftValidationMessage(l10n, form.urlIssue),
+      errorText: directDraftValidationMessage(l10n, form.errors.url),
       isRequired: true,
       iosSettingsRow: native,
       iosLabelFlex: 4,
@@ -293,7 +293,7 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
     final apiKeyField = AccessibleFormField(
       key: const ValueKey<String>('direct-api-key-field'),
       label: l10n.directApiKey,
-      hint: !form.originChanged && (form.savedProfile?.apiKey ?? '').isNotEmpty
+      hint: (form.savedProfile?.apiKey ?? '').isNotEmpty
           ? l10n.directConfiguredReplacePlaceholder
           : l10n.directApiKeyPlaceholder,
       controller: form.apiKey,
@@ -524,9 +524,13 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
             title: l10n.advancedSettings,
             subtitle:
                 headerError ??
-                (form.headers.rows.isEmpty
-                    ? null
-                    : '${l10n.directCustomHeaders}: ${form.headers.rows.length}'),
+                headersNotSent(
+                  l10n,
+                  form.headers.notSent,
+                  form.customHeaders.isEmpty
+                      ? null
+                      : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+                ),
             titleFontWeight: FontWeight.w400,
             foregroundColor: headerError == null
                 ? null
@@ -541,9 +545,13 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
       key: const ValueKey<String>('direct-advanced-settings-toggle'),
       title: l10n.advancedSettings,
       flat: flat,
-      subtitle: form.headers.rows.isEmpty
-          ? null
-          : '${l10n.directCustomHeaders}: ${form.headers.rows.length}',
+      subtitle: headersNotSent(
+        l10n,
+        form.headers.notSent,
+        form.customHeaders.isEmpty
+            ? null
+            : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+      ),
       leading: Icon(
         usesCupertinoChrome ? CupertinoIcons.gear_alt : Icons.tune_rounded,
         color: theme.iconSecondary,

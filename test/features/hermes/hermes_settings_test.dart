@@ -185,108 +185,20 @@ void main() {
 
     check(controller.buildDraft(saved).config.accessHeaders).isEmpty();
 
-    controller.setAccessHeader('X-New-Origin', 'new-origin-secret');
+    check(controller.headersNotSent)
+        .deepEquals(['CF-Access-Client-Secret']);
+
+    controller.addAccessHeader('X-New-Origin', 'new-origin-secret');
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-New-Origin': 'new-origin-secret'});
-    check(controller.draftIsUsable(saved)).isFalse();
 
-    check(controller.answerAccessHeader('CF-Access-Client-Secret', 'new\u0001'))
-        .isNotNull();
-    check(controller.draftIsUsable(saved)).isFalse();
-    controller.answerAccessHeader('CF-Access-Client-Secret', 'new-secret');
-    check(controller.draftIsUsable(saved)).isTrue();
+    // Added again on purpose, with the value it had.
+    controller.addAccessHeader('cf-access-client-secret', 'old-origin-secret');
+    check(controller.headersNotSent).isEmpty();
     check(controller.buildDraft(saved).config.accessHeaders).deepEquals({
-      'CF-Access-Client-Secret': 'new-secret',
       'X-New-Origin': 'new-origin-secret',
+      'cf-access-client-secret': 'old-origin-secret',
     });
-
-    controller.url.text = 'https://one.example';
-    controller.markUrlChanged();
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'CF-Access-Client-Secret': 'old-origin-secret'});
-
-    controller.url.text = 'https://three.example';
-    controller.markUrlChanged();
-    check(controller.buildDraft(saved).config.accessHeaders).isEmpty();
-    check(controller.form.askedHeaders)
-        .deepEquals(['CF-Access-Client-Secret', 'X-New-Origin']);
-
-    // The exact name takes a value; another spelling of it is a second one.
-    check(controller.setAccessHeader('cf-access-client-secret', 'other'))
-        .isNotNull();
-    controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
-    controller.answerAccessHeader('CF-Access-Client-Secret', 'third-secret');
-    check(
-      controller.desktopAuthKind,
-      because: 'it can send no headers',
-    ).equals(HermesDesktopAuthKind.dashboardCookie);
-  });
-
-  test('a new connection keeps its key while its address is corrected, and '
-      'is for the address it was saved with from then on', () async {
-    final controller = HermesConnectionController(
-      initialConfig: const HermesConfig(),
-      gateway: _FakeHermesConnectionGateway(),
-    );
-    addTearDown(controller.dispose);
-    void address(String url) {
-      controller.url.text = url;
-      controller.markUrlChanged();
-    }
-
-    address('http://127.0.0.1:8643');
-    controller.apiKey.text = 'typed-key';
-    controller.markApiKeyChanged();
-    controller.setAccessHeader('X-Gate', 'typed-gate');
-    await controller.testConnection(
-      saved: const HermesConfig(),
-      messages: _messages,
-    );
-    address('http://127.0.0.1:8642');
-    check(controller.apiKey.text).equals('typed-key');
-    final draft = controller.buildDraft(const HermesConfig()).config;
-    check(draft.apiKey).equals('typed-key');
-    check(draft.accessHeaders).deepEquals({'X-Gate': 'typed-gate'});
-
-    check(await controller.save(const HermesConfig(), messages: _messages))
-        .isTrue();
-    check(controller.serverChanged).isFalse();
-    address('http://127.0.0.1:8643');
-    check(controller.serverChanged).isTrue();
-    check(controller.shownIssue(draft)).isNotNull();
-    check(controller.form.askedHeaders).deepEquals(['X-Gate']);
-  });
-
-  test('a key goes only to the server it was typed for', () async {
-    final gateway = _FakeHermesConnectionGateway();
-    final saved = HermesConfig(
-      enabled: true,
-      connectionId: 'c1',
-      baseUrl: 'https://one.example',
-      apiKey: 'saved-key',
-    );
-    final controller = HermesConnectionController(
-      initialConfig: saved,
-      gateway: gateway,
-    );
-    addTearDown(controller.dispose);
-    String? keyAt(String url, [String? typed]) {
-      controller.url.text = url;
-      controller.markUrlChanged();
-      if (typed != null) {
-        controller.apiKey.text = typed;
-        controller.markApiKeyChanged();
-      }
-      return controller.buildDraft(saved).config.apiKey;
-    }
-
-    check(keyAt('https://two.example', 'two-key')).equals('two-key');
-    check(keyAt('https://three.example')).isNull();
-    check(controller.apiKey.text).isEmpty();
-    check(controller.shownIssue(saved)).isNotNull();
-    check(keyAt('https://one.example')).equals('saved-key');
-    check(keyAt('https://two.example')).equals('two-key');
-    check(controller.apiKey.text).equals('two-key');
   });
 
   test('saved headers become the baseline for a later origin change', () async {
@@ -301,14 +213,14 @@ void main() {
       gateway: gateway,
     );
     addTearDown(controller.dispose);
-    controller.setAccessHeader('X-One', 'one-secret');
+    controller.addAccessHeader('X-One', 'one-secret');
     check(await controller.save(saved, messages: _messages)).isTrue();
     saved = gateway.persistedDraft!.config;
 
     controller.url.text = 'https://two.example';
     controller.markUrlChanged();
-    controller.setAccessHeader('X-Two', 'two-secret');
-    check(controller.form.askedHeaders).deepEquals(['X-One']);
+    controller.addAccessHeader('X-Two', 'two-secret');
+    check(controller.headersNotSent).deepEquals(['X-One']);
 
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-Two': 'two-secret'});

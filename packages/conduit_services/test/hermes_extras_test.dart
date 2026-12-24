@@ -294,7 +294,6 @@ void main() {
         apiKey: other.key,
         accessHeaders: const [
           HermesAccessHeaderEdit(name: 'X-Gateway'),
-          HermesAccessHeaderEdit(name: 'X-Copied', value: 'gateway-value'),
           HermesAccessHeaderEdit(name: 'X-Typed', value: 'typed-here'),
         ],
       ),

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/widgets/asked_header_row.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../controllers/hermes_connection_controller.dart';
@@ -44,12 +44,17 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   void _addAccessHeader() {
     final name = _headerName.text.trim();
     if (name.isEmpty) return;
-    final error = _controller.setAccessHeader(name, _headerValue.text);
+    final error = _controller.addAccessHeader(name, _headerValue.text);
     setState(() {
       _headerError = error;
       if (error == null) {
         _headerName.clear();
         _headerValue.clear();
+        // Native PKCE cannot traverse a header-protected gateway.
+        if (_controller.mode == HermesBackendMode.desktopGateway &&
+            _controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce) {
+          _controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
+        }
       }
     });
   }
@@ -66,7 +71,11 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
     return UtilityDisclosureSection(
       key: const ValueKey<String>('hermes-access-headers-disclosure'),
       title: l10n.hermesGatewayAccessHeaders,
-      subtitle: l10n.hermesGatewayAccessHeadersHelp,
+      subtitle: headersNotSent(
+        l10n,
+        _controller.headersNotSent,
+        l10n.hermesGatewayAccessHeadersHelp,
+      ),
       leading: Icon(
         context.usesCupertinoChrome
             ? CupertinoIcons.gear_alt
@@ -105,34 +114,16 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
                 : _addAccessHeader,
           ),
           for (final entry in _controller.accessHeaders.entries)
-            if (entry.value.asked)
-              Padding(
-                padding: const EdgeInsets.only(top: Spacing.sm),
-                child: AskedHeaderRow(
-                  key: ValueKey<String>('hermes-asked-header-${entry.key}'),
-                  name: entry.key,
-                  typed: entry.value.value,
-                  onTyped: (value) =>
-                      _controller.answerAccessHeader(entry.key, value),
-                  remove: ConduitIconButton(
-                    icon: Icons.close,
-                    tooltip: l10n.removeHeader,
-                    onPressed: () => _removeAccessHeader(entry.key),
-                    isCompact: true,
-                  ),
-                ),
-              )
-            else
-              UtilityRow(
-                title: entry.key,
-                subtitle: '••••••',
-                trailing: ConduitIconButton(
-                  icon: Icons.close,
-                  tooltip: l10n.removeHeader,
-                  onPressed: () => _removeAccessHeader(entry.key),
-                  isCompact: true,
-                ),
+            UtilityRow(
+              title: entry.key,
+              subtitle: '••••••',
+              trailing: ConduitIconButton(
+                icon: Icons.close,
+                tooltip: l10n.removeHeader,
+                onPressed: () => _removeAccessHeader(entry.key),
+                isCompact: true,
               ),
+            ),
           const SizedBox(height: Spacing.sm),
           UtilityRow(
             key: const ValueKey<String>('hermes-allow-self-signed'),

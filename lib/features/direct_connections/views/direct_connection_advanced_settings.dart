@@ -284,25 +284,6 @@ final class _NativeCompletionApiGroup extends StatelessWidget {
   }
 }
 
-/// The row of a header that asks for its value at another server.
-Widget _askedHeader(
-  DirectConnectionEditorForm form,
-  AppLocalizations l10n,
-  String name,
-  Widget remove, {
-  bool native = false,
-}) => AskedHeaderRow(
-  key: ValueKey<String>('direct-asked-header-$name'),
-  name: name,
-  typed: form.headers.rows[name]!.value,
-  onTyped: (value) {
-    form.headers.answer(name, value);
-    return directHeaderValidationMessage(l10n, form.headers.error);
-  },
-  remove: remove,
-  iosSettingsRow: native,
-);
-
 final class _NativeCustomHeadersGroup extends StatelessWidget {
   const _NativeCustomHeadersGroup({required this.form});
 
@@ -311,17 +292,13 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    Widget remove(String name) => ConduitIconButton(
-      icon: CupertinoIcons.minus_circle,
-      tooltip: l10n.removeHeader,
-      onPressed: () => form.removeCustomHeader(name),
-      backgroundColor: Colors.transparent,
-      iconColor: context.conduitTheme.error,
-      isCompact: true,
-    );
     return InsetGroupedList(
       title: l10n.directCustomHeaders,
-      footer: l10n.customHeadersDescription,
+      footer: headersNotSent(
+        l10n,
+        form.headers.notSent,
+        l10n.customHeadersDescription,
+      ),
       useNativeSurface: true,
       children: [
         _headerNameField(form, l10n, native: true),
@@ -334,17 +311,21 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
           enabled: form.canAddCustomHeader,
           onTap: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        for (final entry in form.headers.rows.entries)
-          if (entry.value.asked)
-            _askedHeader(form, l10n, entry.key, remove(entry.key), native: true)
-          else
-            UtilityRow(
-              title: entry.key,
-              subtitle: entry.value.value,
-              titleFontWeight: FontWeight.w400,
-              preserveTrailingSemantics: true,
-              trailing: remove(entry.key),
+        for (final entry in form.customHeaders.entries)
+          UtilityRow(
+            title: entry.key,
+            subtitle: entry.value,
+            titleFontWeight: FontWeight.w400,
+            preserveTrailingSemantics: true,
+            trailing: ConduitIconButton(
+              icon: CupertinoIcons.minus_circle,
+              tooltip: l10n.removeHeader,
+              onPressed: () => form.removeCustomHeader(entry.key),
+              backgroundColor: Colors.transparent,
+              iconColor: context.conduitTheme.error,
+              isCompact: true,
             ),
+          ),
       ],
     );
   }
@@ -359,14 +340,6 @@ final class _AdvancedSettingsContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    Widget remove(String name) => ConduitIconButton(
-      icon: Icons.close_rounded,
-      tooltip: l10n.removeHeader,
-      onPressed: () => form.removeCustomHeader(name),
-      backgroundColor: Colors.transparent,
-      iconColor: theme.textTertiary,
-      isCompact: true,
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -401,7 +374,11 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                   ),
                   const SizedBox(height: Spacing.xxs),
                   Text(
-                    l10n.customHeadersDescription,
+                    headersNotSent(
+                      l10n,
+                      form.headers.notSent,
+                      l10n.customHeadersDescription,
+                    )!,
                     style: theme.bodySmall?.copyWith(
                       color: theme.textSecondary,
                     ),
@@ -409,9 +386,9 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                 ],
               ),
             ),
-            if (form.headers.rows.isNotEmpty)
+            if (form.customHeaders.isNotEmpty)
               Text(
-                '${form.headers.rows.length}',
+                '${form.customHeaders.length}',
                 style: theme.bodySmall?.copyWith(color: theme.textTertiary),
               ),
           ],
@@ -428,58 +405,59 @@ final class _AdvancedSettingsContent extends StatelessWidget {
           isFullWidth: true,
           onPressed: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        if (form.headers.rows.isNotEmpty) ...[
+        if (form.customHeaders.isNotEmpty) ...[
           const SizedBox(height: Spacing.md),
-          for (final entry in form.headers.rows.entries)
-            if (entry.value.asked)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Spacing.sm),
-                child: _askedHeader(form, l10n, entry.key, remove(entry.key)),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.only(bottom: Spacing.xs),
-                child: Container(
-                  padding: const EdgeInsets.only(
-                    left: Spacing.md,
-                    top: Spacing.sm,
-                    bottom: Spacing.sm,
-                    right: Spacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.surfaceBackground,
-                    borderRadius: BorderRadius.circular(AppBorderRadius.small),
-                    border: Border.all(
-                      color: theme.cardBorder,
-                      width: BorderWidth.thin,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        entry.key,
-                        style: theme.bodySmall?.copyWith(
-                          color: theme.buttonPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: Spacing.sm),
-                      Expanded(
-                        child: Text(
-                          entry.value.value,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.bodySmall?.copyWith(
-                            color: theme.textSecondary,
-                            fontFamily: AppTypography.monospaceFontFamily,
-                          ),
-                        ),
-                      ),
-                      remove(entry.key),
-                    ],
+          for (final entry in form.customHeaders.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Spacing.xs),
+              child: Container(
+                padding: const EdgeInsets.only(
+                  left: Spacing.md,
+                  top: Spacing.sm,
+                  bottom: Spacing.sm,
+                  right: Spacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.surfaceBackground,
+                  borderRadius: BorderRadius.circular(AppBorderRadius.small),
+                  border: Border.all(
+                    color: theme.cardBorder,
+                    width: BorderWidth.thin,
                   ),
                 ),
+                child: Row(
+                  children: [
+                    Text(
+                      entry.key,
+                      style: theme.bodySmall?.copyWith(
+                        color: theme.buttonPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: Spacing.sm),
+                    Expanded(
+                      child: Text(
+                        entry.value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.bodySmall?.copyWith(
+                          color: theme.textSecondary,
+                          fontFamily: AppTypography.monospaceFontFamily,
+                        ),
+                      ),
+                    ),
+                    ConduitIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: l10n.removeHeader,
+                      onPressed: () => form.removeCustomHeader(entry.key),
+                      backgroundColor: Colors.transparent,
+                      iconColor: theme.textTertiary,
+                      isCompact: true,
+                    ),
+                  ],
+                ),
               ),
+            ),
         ],
         const SizedBox(height: Spacing.xl),
         _modelPrefixField(form, l10n, native: false),

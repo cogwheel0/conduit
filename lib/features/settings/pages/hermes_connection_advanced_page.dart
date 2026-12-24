@@ -1,18 +1,15 @@
 part of 'hermes_settings_pages.dart';
 
 /// A connection's Advanced page: the gateway's access headers, each removed
-/// from its menu, a row adding one; at another server the saved ones ask for
-/// their values there. Whether to trust a certificate the
+/// from its menu, a row adding one; whether to trust a certificate the
 /// device cannot verify; and, for the Responses API, the memory key.
 @visibleForTesting
 NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
   AppLocalizations l10n, {
   required String key,
   required HermesBackendMode mode,
-  required Map<String, EditedHeader> headers,
-  ({String name, String? problem})? refusedHeader,
-  bool serverChanged = false,
-  String sessionKey = '',
+  required Map<String, String> headers,
+  List<String> notSent = const [],
   required bool allowSelfSigned,
   ServerTailscaleRouting tailscaleRouting = ServerTailscaleRouting.auto,
   bool tailscaleInBuild = true,
@@ -27,26 +24,19 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
     sections: [
       NativeSheetSectionConfig(
         title: l10n.hermesGatewayAccessHeaders,
-        footer: l10n.hermesGatewayAccessHeadersHelp,
+        footer: headersNotSent(
+          l10n,
+          notSent,
+          l10n.hermesGatewayAccessHeadersHelp,
+        ),
         items: [
-          for (final MapEntry(key: name, value: header) in headers.entries)
+          for (final name in headers.keys)
             NativeSheetItemConfig(
-              id: header.asked
-                  ? row('header-answer', name)
-                  : '$hermesConnectionAdvancedPagePrefix$key-header-$name',
+              id: '$hermesConnectionAdvancedPagePrefix$key-header-$name',
               title: name,
-              subtitle: !header.asked
-                  ? '••••••'
-                  : refusedHeader?.name == name
-                  ? refusedHeader?.problem
-                  : null,
+              subtitle: '••••••',
               sfSymbol: 'list.bullet.rectangle',
-              kind: header.asked
-                  ? NativeSheetItemKind.secureTextField
-                  : NativeSheetItemKind.info,
-              value: header.asked ? header.value : null,
-              placeholder: l10n.headerValue,
-              disabled: disabled,
+              kind: NativeSheetItemKind.info,
               rowActions: [
                 NativeSheetRowAction(
                   id: row('header-remove', name),
@@ -106,8 +96,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
               title: l10n.hermesMemoryKeyFieldLabel,
               sfSymbol: 'brain',
               kind: NativeSheetItemKind.secureTextField,
-              value: sessionKey,
-              placeholder: sessionKeyConfigured && !serverChanged
+              placeholder: sessionKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesMemoryKeyPlaceholder,
               disabled: disabled,

@@ -224,7 +224,6 @@ class SettingsRow extends StatelessWidget {
         value: textValue ?? (item.value is String ? item.value as String : ''),
         onChanged: onTextChanged,
         onSubmitted: onTextSubmitted,
-        actions: _actionsMenu(context),
       ),
       NativeSheetItemKind.info => _buildInfo(context),
       NativeSheetItemKind.readOnlyText => _buildReadOnlyText(context),
@@ -635,14 +634,10 @@ class _SettingsTextRow extends StatefulWidget {
     required this.value,
     this.onChanged,
     this.onSubmitted,
-    this.actions,
   });
 
   final NativeSheetItemConfig item;
   final String value;
-
-  /// The row's other actions, beside its title.
-  final Widget? actions;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
 
@@ -703,18 +698,11 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
           if (item.title.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: Spacing.xs),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      item.title,
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.textSecondary,
-                      ),
-                    ),
-                  ),
-                  ?widget.actions,
-                ],
+              child: Text(
+                item.title,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
               ),
             ),
           AdaptiveTextField(

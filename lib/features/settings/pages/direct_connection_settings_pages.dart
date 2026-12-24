@@ -62,10 +62,6 @@ final class _ConnectionEditor {
 
   /// Whether the editor page was last drawn edited.
   bool shownEdited = false;
-  Object? shownSecrets;
-
-  /// What the page shows of the key, and asks for.
-  Object get secrets => (form.urlIssue, form.originChanged, form.apiKey.text);
 
   /// How the provider had loaded when the page was last drawn: a change
   /// redraws it.
@@ -458,9 +454,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     bool registerChildren = false,
   }) {
     final known = _ref.read(settingsPagesProvider);
-    editor
-      ..shownEdited = editor.edited
-      ..shownSecrets = editor.secrets;
+    editor.shownEdited = editor.edited;
     return _surface.applyDetail(
       buildDirectConnectionEditorPage(
         l10n,
@@ -778,6 +772,8 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         form.name.text = value;
       case 'url' when value is String:
         form.baseUrl.text = value;
+        // Advanced may have opened with the address before this one.
+        await _applyAdvanced(l10n, key, editor);
       case 'auth' when value is String:
         final mode = DirectAuthenticationMode.values.asNameMap()[value];
         if (mode == null) return;
@@ -801,10 +797,6 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         form.tags.text = value;
       case 'models' when value is String:
         form.models.text = value;
-      case 'header-answer' when row.extra != null && value is String:
-        form.headers.answer(row.extra!, value);
-        // A refused value goes from its row, which says why.
-        if (form.headers.error != null) await _applyAdvanced(l10n, key, editor);
       case 'header-remove' when row.extra != null:
         form.removeCustomHeader(row.extra!);
         await _applyAdvanced(l10n, key, editor);
@@ -829,18 +821,11 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
           'prefix',
           'tags',
           'models',
-          'header-answer',
           'header-remove',
           'header-add',
         }.contains(row.field) &&
         identical(_editors[key], editor)) {
       await _showEdited(l10n, key, editor);
-    }
-    // The address is another server's now, or what was saved for the old one
-    // is typed again: the editor's page says so at once.
-    if (editor.shownSecrets != editor.secrets &&
-        identical(_editors[key], editor)) {
-      await _applyEditor(l10n, key, editor);
     }
   }
 
@@ -923,12 +908,27 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
   ) async {
     editor.running = DirectEditorOperation.saving;
     await _applyEditor(l10n, key, editor);
+    final messages = directEditorMessages(l10n);
     final DirectEditorActionResult result;
     try {
-      result = await editor.workflow.save(
-        messages: directEditorMessages(l10n),
-        confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
+      final draft = editor.form.buildDraft(
+        validateFields: true,
+        openWebUiFallbackName: messages.openWebUiFallbackName,
       );
+      if (draft.profile != null &&
+          !await _surface.confirmHeadersNotSent(
+            l10n,
+            editor.form.headers.notSent,
+          )) {
+        result = const DirectEditorActionResult(
+          DirectEditorActionOutcome.cancelled,
+        );
+      } else {
+        result = await editor.workflow.save(
+          messages: messages,
+          confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
+        );
+      }
     } finally {
       editor.running = DirectEditorOperation.idle;
     }
