@@ -403,6 +403,8 @@ class _SheetHeader extends StatelessWidget {
             // renders as a flat square over a sheet.
             AdaptiveTooltip(
               message: closeLabel,
+              // The button says it.
+              excludeFromSemantics: true,
               child: SizedBox.square(
                 dimension: TouchTarget.minimum,
                 child: FloatingAppBarButton(
