@@ -394,8 +394,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           recordedChatId: committedOwner,
           assistantMessage: assistantMessage,
           updatedAt: now,
-          failureContent:
-              'Hermes did not start because the OpenWebUI backend changed.',
+          failureContent: kMessageNotSentMessage,
         );
       } catch (_) {
         DebugLogger.error(
@@ -1978,7 +1977,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;
     ChatMessage updater(ChatMessage message) => hermesFailedMessage(
       message,
-      chatErrorContentForException(error),
+      chatMessageErrorFor(error, _hermesSource(ref)),
       surface: error is HermesGatewaySignInRequired
           ? hermesApiErrorSurface(error)
           : null,
@@ -2262,6 +2261,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     noteRunStart(sessionId);
     onRunStarting?.call();
     await dispatchHermesTurn(
+      source: _hermesSource(ref),
       startTurn: (turnCancelToken) => switch (service) {
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),

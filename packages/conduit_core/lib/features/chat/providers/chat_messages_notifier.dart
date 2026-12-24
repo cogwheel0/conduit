@@ -1140,10 +1140,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// What a recovered checkpoint with [status] ends with, as the live
   /// recovery shows it: an error, or a note beside a wrap-up or a
   /// stopped-short answer, which is still the answer.
-  ChatMessageError? _coldHermesTerminalError(String status) {
-    final message = hermesRecoveredRunError(status);
-    return message == null ? null : ChatMessageError(content: message);
-  }
+  ChatMessageError? _coldHermesTerminalError(String status) =>
+      hermesRecoveredRunError(status, _hermesSource(ref));
+
+  /// Whether Hermes finished the reply is not known.
+  ChatMessageError get _hermesUnsureError =>
+      answerErrorFor(AnswerErrorCode.hermesUnsure, _hermesSource(ref));
 
   void _settleColdHermesCheckpoint(
     _HermesConversationOwner owner,
@@ -1237,9 +1239,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes recovery service is unavailable.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1249,9 +1249,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes Desktop will reconcile this session when opened.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1261,9 +1259,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes checkpoint ownership could not be verified.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1285,9 +1281,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes checkpoint is missing its recovery identifier.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1372,9 +1366,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes could not recover this interrupted response.',
-          ),
+          error: _hermesUnsureError,
         );
       }
     } finally {
@@ -3091,10 +3083,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    final chatError = chatMessageErrorFor(
-      error,
-      chatReplyGoesToOpenWebUi(target) ? _openWebUiSource(ref) : null,
-    );
+    final chatError = chatMessageErrorFor(error, _sourceOf(ref, target));
     if (state.last.id == target.id) {
       updateMessageById(
         target.id,

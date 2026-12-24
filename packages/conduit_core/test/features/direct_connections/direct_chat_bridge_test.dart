@@ -439,11 +439,14 @@ void main() {
           maxDecodedBytes: 2,
         ),
         throwsA(
-          isA<DirectProviderException>().having(
-            (error) => error.message,
-            'message',
-            'The generated images exceed the Direct image limit.',
-          ),
+          isA<DirectProviderException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'The generated images exceed the Direct image limit.',
+              )
+              // With one, the banner would say its sentence instead.
+              .having((error) => error.failure, 'reason', isNull),
         ),
       );
     });

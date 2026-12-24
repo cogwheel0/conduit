@@ -69,7 +69,8 @@ A paused run's `status` reads `requires_action`, and `POST
 arguments object or a response without text, 403 for a decision the call does
 not allow, and 400 for a missing or unknown answer to a question.
 - **"long"** or **"story"**: streams for about 15 seconds, to stop.
-- **"fail"**: ends with an error frame.
+- **"fail"**: ends with an error frame, and saves the reply with `error: true` and
+  the error as its text.
 - anything else: `Noted: "<text>". <model> answers from the fake harbour server.`
 
 With the web search tool on (`ephemeralAgent.web_search`), a search step and

@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 export 'package:conduit_core/features/librechat/models/librechat_share.dart'
     show LibreChatSharedLink;
@@ -24,6 +25,18 @@ final class LibreChatApiService {
   final LibreChatHttpClient _client;
 
   LibreChatServer get server => _client.server;
+
+  /// What requests carry that an error must not be shown or stored with: the
+  /// custom headers, the access token and the session's cookies. A short
+  /// cookie ("openid") only names a kind of sign-in.
+  Iterable<String> get sentSecrets => {
+    ...headerSecrets(server.customHeaders.values),
+    if (_client.session?.current case final session?) ...[
+      session.accessToken,
+      for (final cookie in session.cookies.all)
+        if (cookie.value.length >= 16) cookie.value,
+    ],
+  };
 
   Dio get _dio => _client.dio;
 

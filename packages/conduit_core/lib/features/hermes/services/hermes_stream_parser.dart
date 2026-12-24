@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:openai_dart/openai_dart.dart' as openai;
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
 
@@ -22,6 +23,16 @@ const String kHermesIncompleteNotice =
 /// whose outcome Conduit had to acknowledge as unknown).
 const String kHermesRunInterruptedMessage =
     'Hermes restarted, so this run was interrupted.';
+
+/// A restart cut the run off, and Hermes does not know how far it got.
+const String kHermesUnknownAdmissionMessage =
+    'Hermes restarted while this message ran and does not know how far it '
+    'got. Check the chat for its reply.';
+
+/// Hermes was asked whether it took the message and did not say.
+const String kHermesAdmissionUnansweredMessage =
+    'Hermes could not say whether this message ran. Check the chat for its '
+    'reply.';
 
 // Keep the lexical decoder ceiling above the typed-output traversal ceiling so
 // a moderately over-nested terminal output can still become a useful typed
@@ -407,6 +418,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     if (output == null) {
       yield const HermesRunError(
         'The Hermes response output exceeded Conduit\'s size or shape limit.',
+        code: AnswerErrorCode.unreadable,
       );
       return;
     }
@@ -442,6 +454,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     if (output == null) {
       yield const HermesRunError(
         'The Hermes response output exceeded Conduit\'s size or shape limit.',
+        code: AnswerErrorCode.unreadable,
       );
       return;
     }
@@ -473,6 +486,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     if (output == null) {
       yield const HermesRunError(
         'The Hermes response output exceeded Conduit\'s size or shape limit.',
+        code: AnswerErrorCode.unreadable,
       );
       return;
     }

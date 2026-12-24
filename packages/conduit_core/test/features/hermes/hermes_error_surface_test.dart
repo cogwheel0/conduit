@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -442,7 +444,7 @@ void main() {
     test('carries the card for its error', () {
       final failed = hermesFailedMessage(
         message,
-        'Synthetic overflow.',
+        const ChatMessageError(content: 'Synthetic overflow.'),
         surface: surface,
       );
 
@@ -453,8 +455,12 @@ void main() {
 
     test('drops the card when a later error has none', () {
       final failed = hermesFailedMessage(
-        hermesFailedMessage(message, 'First.', surface: surface),
-        'Second.',
+        hermesFailedMessage(
+          message,
+          const ChatMessageError(content: 'First.'),
+          surface: surface,
+        ),
+        const ChatMessageError(content: 'Second.'),
       );
 
       check(hermesErrorSurfaceOf(failed)).isNull();
@@ -464,7 +470,7 @@ void main() {
     test('shows no card for an error set some other way', () {
       final failed = hermesFailedMessage(
         message,
-        'First.',
+        const ChatMessageError(content: 'First.'),
         surface: surface,
       ).copyWith(error: const ChatMessageError(content: 'Other.'));
 
@@ -665,8 +671,8 @@ void main() {
         check(surface.kind).equals(HermesErrorKind.busy);
         check(surface.actionAt(_now)).equals(HermesErrorAction.retry);
         check(
-          hermesApiRefusalMessage(error),
-        ).equals('Hermes is restarting or busy. Try again in a moment.');
+          hermesTurnError(error, const AnswerSource('Hermes')).failure?.code,
+        ).equals('serverProblem');
       }
     });
 

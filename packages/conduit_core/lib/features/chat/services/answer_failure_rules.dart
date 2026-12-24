@@ -127,7 +127,7 @@ String answerErrorText(ChatMessageError error) {
   final content = error.content ?? '';
   final failure = error.failure;
   final code = failure?.known;
-  if (failure == null || code == null) return _withoutKeys(content) ?? '';
+  if (failure == null || code == null) return withoutKeys(content) ?? '';
   // Read from a server's copy, its account not at hand: nothing is filtered
   // yet, and the text says more than the sentence.
   final said = failure.name == null ? answerServerWords(content) : null;
@@ -190,6 +190,10 @@ AnswerErrorCode answerErrorCodeOf({
     null => AnswerErrorCode.serverProblem,
   };
 }
+
+/// Whether a provider's machine [code] names a reason Conduit knows.
+bool providerCodeSaysWhy(String code) =>
+    _codeMeaning(code, ownKey: true) != null;
 
 /// What a provider's machine [code] says by itself; null for one that names no
 /// reason, such as `invalid_request_error`, or that Conduit doesn't know.
@@ -298,8 +302,12 @@ ChatMessageError keptAnswerError(
       read.relay != null) {
     return read;
   }
+  final here = exactness(known.failure), there = exactness(read.failure);
   if (known.relay != null ||
-      exactness(known.failure) >= exactness(read.failure)) {
+      here > there ||
+      // Of two alike, the one read with its account at hand.
+      here == there &&
+          (known.failure?.name != null || read.failure?.name == null)) {
     return known;
   }
   final code = read.failure!.known!;
@@ -345,7 +353,7 @@ String? answerServerWords(
   if (raw == null) return null;
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
-  final words = _withoutKeys(
+  final words = withoutKeys(
     raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
   )?.replaceAll(_blank, ' ').trim();
@@ -359,7 +367,7 @@ String? answerServerWords(
 
 /// [text] without [sensitiveValues] and what reads as a key; null when that
 /// can't be told.
-String? _withoutKeys(
+String? withoutKeys(
   String text, {
   Iterable<String> sensitiveValues = const <String>[],
 }) => redactSecretsAndCredentialLabels(
@@ -375,7 +383,7 @@ String? _withoutKeys(
 String? withoutSecrets(String? text, Iterable<String> secrets) =>
     text == null || !secrets.any(text.contains)
     ? text
-    : _withoutKeys(text, sensitiveValues: secrets);
+    : withoutKeys(text, sensitiveValues: secrets);
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.

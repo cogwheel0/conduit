@@ -9,6 +9,9 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
     show DirectProviderException;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
+    show HermesApiException;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
@@ -171,6 +174,36 @@ void main() {
     });
   });
 
+  test('a refusal of Hermes keeps no key it quotes', () {
+    final config = HermesConfig(
+      apiKey: _headerKey,
+      desktopCredentials: HermesDesktopCredentials(
+        accessHeaders: const {'X-Gate': 'Bearer $_shortBearer'},
+      ),
+    );
+    for (final key in [_headerKey, _shortBearer]) {
+      final error = chatMessageErrorFor(
+        HermesApiException(
+          requestOptions: RequestOptions(),
+          statusCode: 403,
+          serverMessage: '${'x' * 500} $key.',
+        ),
+        AnswerSource('Hermes', secrets: config.sensitiveValues),
+      );
+      check(error.failure!.words!).startsWith('xxx');
+      check(error.content!).not((it) => it.contains(key.substring(0, 4)));
+      final short = chatMessageErrorFor(
+        HermesApiException(
+          requestOptions: RequestOptions(),
+          statusCode: 403,
+          serverMessage: 'No entry for $key.',
+        ),
+        AnswerSource('Hermes', secrets: config.sensitiveValues),
+      );
+      check(short.failure!.words).equals('No entry for [REDACTED].');
+    }
+  });
+
   test('a reason read from a synced copy gets its words when shown', () {
     final failed = parseFullConversationModelWorker(
       Uint8List.fromList(
@@ -244,13 +277,14 @@ void main() {
         content: 'Harmless.',
         failure: AnswerFailure(
           AnswerErrorCode.refused,
-          name: 'Study',
+          name: 'Study $_headerKey',
           words: 'No entry for $_headerKey.',
         ),
       ),
     );
     final [words] = shownAnswers([claimed], api);
     check(words.error!.failure!.words).equals('No entry for [REDACTED].');
+    check(words.error!.failure!.name).equals('Study [REDACTED]');
     // One without a reason has its text alone.
     final [text] = shownAnswers([
       answer(const ChatMessageError(content: 'No entry for $_headerKey.')),
@@ -272,16 +306,16 @@ void main() {
         .equals(ChatMessageError(content: apple.message));
   });
 
-  test('a failed send names the Open WebUI server only when it went there', () {
+  test('a failed send names the server it went to', () {
     final failure = DioException.connectionError(
       requestOptions: RequestOptions(),
       reason: 'refused',
     );
-    for (final (transport, named) in [
-      (null, true),
-      (kDirectTransport, false),
-      (kHermesTransport, false),
-      (kLibreChatTransport, false),
+    for (final (transport, kind) in [
+      (null, 'Open WebUI'),
+      (kDirectTransport, 'The provider'),
+      (kHermesTransport, 'Hermes'),
+      (kLibreChatTransport, 'LibreChat'),
     ]) {
       final container = ProviderContainer(
         overrides: [
@@ -304,9 +338,8 @@ void main() {
         ])
         ..failLastStreamingAssistant(failure);
       final error = container.read(chatMessagesProvider).single.error!;
-      check(because: '$transport', error.content!.contains('Open WebUI'))
-          .equals(named);
-      check(because: '$transport', error.failure != null).equals(named);
+      check(error.content!).startsWith("$kind couldn't be reached");
+      check(error.failure!.known).equals(AnswerErrorCode.unreachable);
       notifier.clearMessages();
     }
   });

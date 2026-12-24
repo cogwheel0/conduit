@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -905,7 +906,7 @@ void main() {
       check(cancelToken.isCancelled).isTrue();
       check(fake.getResponseCalls).equals(0);
       check(message.error).isNotNull();
-      expect(message.error!.content, contains('size limit'));
+      expect(message.error?.failure?.code, 'hermesUnsure');
     });
 
     test(
@@ -939,8 +940,7 @@ void main() {
 
         check(cancelToken.isCancelled).isTrue();
         check(fake.getResponseCalls).equals(0);
-        check(message.error?.content)
-            .equals('Hermes returned an invalid response.');
+        check(message.error?.failure?.code).equals('hermesUnsure');
       },
     );
 
@@ -1182,8 +1182,7 @@ void main() {
       );
 
       check(fake.getResponseCalls).equals(1);
-      check(message.error?.content)
-          .equals('The Hermes recovery output exceeded Conduit\'s size limit.');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     });
 
     test('recovery waits while a stored response is queued', () async {
@@ -1333,7 +1332,7 @@ void main() {
 
       check(fake.getResponseCalls).equals(3);
       check(message.error).isNotNull();
-      check(message.error!.content).equals('Hermes run failed.');
+      check(message.error?.failure?.code).equals('hermesUnsure');
       final combinedLogs = logs.join('\n');
       check(combinedLogs).contains('response-stream-error');
       check(combinedLogs).not((value) => value.contains(apiKey));
@@ -1371,8 +1370,7 @@ void main() {
         );
 
         check(fake.getResponseCalls).equals(1);
-        check(message.error?.content)
-            .equals('Hermes returned an invalid response.');
+        check(message.error?.failure?.code).equals('hermesUnsure');
       },
     );
 
@@ -1405,7 +1403,7 @@ void main() {
         completeStreamingUi: () {},
       );
 
-      check(message.error!.content).equals('Hermes request failed (HTTP 429).');
+      check(message.error?.failure?.code).equals('tooManyRequests');
     });
   });
 
@@ -1456,7 +1454,7 @@ void main() {
       debugPrint = previousDebugPrint;
     }
 
-    check(message.error!.content).equals('Hermes run failed.');
+    check(message.error?.failure?.code).equals('serverProblem');
     check(finished).isTrue();
     check(completedUi).isTrue();
     final combinedLogs = logs.join('\n');
@@ -1495,8 +1493,7 @@ void main() {
         completeStreamingUi: () => completedUi = true,
       );
 
-      check(message.error?.content)
-          .equals('Hermes returned an invalid response.');
+      check(message.error?.failure?.code).equals('hermesUnsure');
       check(finished).isTrue();
       check(completedUi).isTrue();
     },
@@ -1566,7 +1563,7 @@ void main() {
     );
 
     Future<(ChatMessage, List<ChatStatusUpdate>, List<String>)> dispatch(
-      HermesApiException error,
+      DioException error,
     ) async {
       final fake = _FakeHermesApiService(const [], createRunError: error);
       var message = ChatMessage(
@@ -1605,7 +1602,7 @@ void main() {
       final (message, _, refusals) = await dispatch(
         refusal(409, HermesApiErrorCode.notFound),
       );
-      check(message.error?.content).isNotNull().contains('was deleted');
+      check(message.error?.failure?.code).equals('hermesChatGone');
       check(refusals).deepEquals(['not_found']);
     });
 
@@ -1619,10 +1616,22 @@ void main() {
       check(refusals).isEmpty();
     });
 
+    for (final (type, code) in [
+      (DioExceptionType.connectionError, 'unreachable'),
+      (DioExceptionType.connectionTimeout, 'timedOut'),
+      (DioExceptionType.receiveTimeout, 'hermesUnsure'),
+    ]) {
+      test('a request that ended with ${type.name} says $code', () async {
+        final (message, _, _) = await dispatch(
+          DioException(requestOptions: RequestOptions(), type: type),
+        );
+        check(message.error?.failure?.code).equals(code);
+      });
+    }
+
     test('draining refusals ask to retry shortly', () async {
       final (message, _, _) = await dispatch(refusal(503, 'runtime_draining'));
-      check(message.error?.content)
-          .equals('Hermes is restarting or busy. Try again in a moment.');
+      check(message.error?.failure?.code).equals('serverProblem');
     });
   });
 
@@ -1951,8 +1960,7 @@ void main() {
       );
 
       check(message.metadata?[kHermesApprovalMeta]).isNull();
-      check(message.error?.content)
-          .equals('Hermes returned an invalid approval request.');
+      check(message.error?.failure?.code).equals('unreadable');
     }
   });
 
@@ -2389,7 +2397,7 @@ void main() {
     check(cancelToken.isCancelled).isTrue();
     check(fake.getRunCalls).equals(0);
     check(message.error).isNotNull();
-    expect(message.error!.content, contains('size limit'));
+    expect(message.error?.failure?.code, 'hermesUnsure');
   });
 
   test(
@@ -2423,8 +2431,7 @@ void main() {
 
       check(cancelToken.isCancelled).isTrue();
       check(fake.getRunCalls).equals(0);
-      check(message.error?.content)
-          .equals('Hermes returned an invalid response.');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     },
   );
 
@@ -2504,8 +2511,7 @@ void main() {
     );
 
     check(fake.getRunCalls).equals(1);
-    check(message.error?.content)
-        .equals('The Hermes stream was idle for too long.');
+    check(message.error?.failure?.code).equals('hermesUnsure');
   });
 
   test('Stop wins while an idle stream recovery is in flight', () async {
@@ -2631,11 +2637,7 @@ void main() {
       );
 
       check(content.toString()).equals('Partial answer');
-      check(message.error?.content).equals(
-        status == 'stopped'
-            ? 'Hermes run was stopped.'
-            : 'Hermes run was cancelled.',
-      );
+      check(message.error?.failure?.code).equals('cutOff');
       check(fake.getRunCalls).equals(0);
     }
   });
@@ -2901,7 +2903,7 @@ void main() {
       await dispatch.timeout(const Duration(seconds: 1));
 
       check(message.error).isNotNull();
-      expect(message.error!.content, contains('may still be running'));
+      expect(message.error?.failure?.code, 'hermesUnsure');
     },
   );
 
@@ -2963,9 +2965,7 @@ void main() {
     );
 
     check(fake.getRunCalls).equals(1);
-    check(message.error?.content).equals(
-      'The Hermes recovery response exceeded Conduit\'s transfer limit.',
-    );
+    check(message.error?.failure?.code).equals('hermesUnsure');
   });
 
   test('a model switch held for a confirmation says why', () async {
@@ -3082,9 +3082,7 @@ void main() {
       completeStreamingUi: () {},
     );
 
-    check(message.error?.content).equals(
-      'Hermes is starting or restarting. Try again in a moment.',
-    );
+    check(message.error?.failure?.code).equals('serverProblem');
   });
 
   test(
@@ -3289,12 +3287,14 @@ void main() {
         .equals(kHermesBudgetExhaustedNotice);
     check(hermesRecoveredRunNotice('incomplete'))
         .equals(kHermesIncompleteNotice);
-    check(hermesRecoveredRunError('incomplete')).isNull();
-    check(hermesRecoveredRunError(kHermesWrappedUpStatus)).isNull();
-    check(hermesRecoveredRunError('completed')).isNull();
-    check(hermesRecoveredRunError('interrupted'))
-        .equals(kHermesRunInterruptedMessage);
-    check(hermesRecoveredRunError('failed')).equals('Hermes run failed.');
+    const hermes = AnswerSource('Hermes');
+    String? ended(String status) =>
+        hermesRecoveredRunError(status, hermes)?.failure?.code;
+    for (final answered in ['incomplete', 'completed', kHermesWrappedUpStatus]) {
+      check(ended(answered)).isNull();
+    }
+    check(ended('interrupted')).equals('cutOff');
+    check(ended('failed')).equals('serverProblem');
   });
 
   test('a recovered run that failed with an error still fails', () async {
@@ -3327,7 +3327,7 @@ void main() {
       completeStreamingUi: () {},
     );
 
-    check(message.error?.content).equals('Hermes run failed.');
+    check(message.error?.failure?.code).equals('serverProblem');
   });
 
   test(
@@ -3470,7 +3470,7 @@ void main() {
       final (message, _, _) = await recover(fake);
 
       check(fake.resolvedUnknownRuns).deepEquals([('run-1', 'adm_4c1e', 7)]);
-      check(message.error?.content).equals(kHermesRunInterruptedMessage);
+      check(message.error?.failure?.code).equals('cutOff');
     });
 
     test('a resolved unknown run that had finished keeps its answer', () async {
@@ -3547,7 +3547,7 @@ void main() {
         ('run-1', 'adm_e2c4', 6),
         ('run-1', 'adm_e2c4', 6),
       ]);
-      check(message.error?.content).equals(kHermesRunInterruptedMessage);
+      check(message.error?.failure?.code).equals('cutOff');
     });
 
     test('approval waits and server restarts are not malformed', () async {
@@ -3563,7 +3563,7 @@ void main() {
       final (message, _, _) = await recover(fake);
 
       check(fake.getRunCalls).equals(4);
-      check(message.error?.content).equals(kHermesRunInterruptedMessage);
+      check(message.error?.failure?.code).equals('cutOff');
     });
 
     test('a run saved during a restart is not a failure', () async {

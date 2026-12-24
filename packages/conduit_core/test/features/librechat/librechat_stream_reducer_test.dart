@@ -58,6 +58,14 @@ void main() {
     check(rendered(reducer.parts)).deepEquals(rendered(saved));
   });
 
+  test('a stream that fails without a word is over', () {
+    final reducer = LibreChatStreamReducer();
+    check(reducer.isDone).isFalse();
+    reducer.apply(LibreChatStreamFailed.fromJson(const {'code': 7}));
+    check(reducer.error).isNull();
+    check(reducer.isDone).isTrue();
+  });
+
   test('a snapshot differs by what it shows, and no more once it is taken', () {
     Map<String, dynamic> tool(Map<String, Object?> call) => {
       'type': 'tool_call',

@@ -948,9 +948,8 @@ String _normalizeDirectFileReference(String candidate) {
     );
   } on DirectFileRefusedException catch (error) {
     if (error.isTooLarge) {
-      throw const DirectProviderException.unreadable(
-        _kDirectGeneratedImageLimitMessage,
-      );
+      // Without a reason: this sentence says more than one would.
+      throw const DirectProviderException(_kDirectGeneratedImageLimitMessage);
     }
     throw const DirectProviderException.unreadable(
       'The provider returned an invalid generated image.',

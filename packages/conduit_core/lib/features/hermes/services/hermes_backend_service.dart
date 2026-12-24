@@ -272,6 +272,16 @@ final class HermesDesktopGatewayStartingException implements Exception {
   String toString() => message;
 }
 
+/// The gateway cannot tell where a session stands, so a turn it may already
+/// be running would be sent twice: only updating Hermes helps.
+final class HermesGatewayTooOld extends StateError {
+  HermesGatewayTooOld()
+    : super(
+        'This Hermes Desktop Gateway is too old for safe chat recovery. '
+        'Upgrade Hermes and try again.',
+      );
+}
+
 /// The gateway no longer accepts this connection's native sign-in: it has no
 /// tokens, or Hermes refused to renew them. Only signing in again helps.
 ///

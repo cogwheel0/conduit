@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
@@ -249,6 +250,33 @@ void main() {
       ]) {
         check(because: raw, answerServerWords(raw)).isNull();
       }
+    });
+
+    test('are the same when they are filtered again', () {
+      const own = 'tide-secret-4711';
+      final shared = jsonDecode(
+        File('test/fixtures/transcript/error_wording.json').readAsStringSync(),
+      ) as Map;
+      for (final said in [
+        for (final item in shared['cases'] as List)
+          ?((item as Map)['error'] as Map)['content'] as String?,
+        'Authorization: Bearer $own\nThe key is wrong. Ask for a new one.',
+        'Cookie: gate=$own\r\nNo entry.',
+        'api_key: $own, then nothing',
+        'Bearer $own is wrong',
+        'x' * 600,
+      ]) {
+        final once = answerServerWords(said, sensitiveValues: const [own]);
+        check(
+          because: said,
+          answerServerWords(once, sensitiveValues: const [own]),
+        ).equals(once);
+      }
+      check(
+        answerServerWords(
+          answerServerWords('Authorization: Bearer $own\nThe key is wrong.'),
+        ),
+      ).equals('Authorization: [REDACTED] The key is wrong.');
     });
 
     test('cannot reorder the line they stand in', () {
@@ -504,6 +532,35 @@ void main() {
         'error': served,
       }, jsonEncode({'error': here.toJson()}));
       exact(savedAnswerError(stored['error'])!);
+    });
+
+    test('keeps the more exact stored reason over a copy that has one', () {
+      Map<String, dynamic> error(AnswerErrorCode code, {String? name}) =>
+          ChatMessageError(
+            content: 'No.',
+            failure: AnswerFailure(code, name: name, words: 'No.'),
+          ).toJson();
+      AnswerFailure stored(
+        Map<String, dynamic> served,
+        Map<String, dynamic> here,
+      ) => savedAnswerError(
+        withStoredTetherRecord({
+          'error': served,
+        }, jsonEncode({'error': here}))['error'],
+      )!.failure!;
+      final credit = error(AnswerErrorCode.noCredit, name: 'Study');
+      for (final served in [
+        AnswerErrorCode.serverProblem,
+        AnswerErrorCode.tooManyRequests,
+      ]) {
+        check(stored(error(served), credit))
+          ..has((it) => it.known, 'known').equals(AnswerErrorCode.noCredit)
+          ..has((it) => it.name, 'name').equals('Study');
+      }
+      // The better of two alike is the one that has a name.
+      check(
+        stored(credit, error(AnswerErrorCode.noCredit)).name,
+      ).equals('Study');
     });
 
     test('is the same without words, whether they are empty or missing', () {

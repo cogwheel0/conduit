@@ -2,21 +2,20 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
-import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
-/// The LibreChat [server] as an answer's error names it, [name] being what the
-/// person calls it.
-AnswerSource libreChatSource(LibreChatServer? server, {String? name}) =>
+/// The LibreChat server behind [api] as an answer's error names it, [name]
+/// being what the person calls it.
+AnswerSource libreChatSource(LibreChatApiService? api, {String? name}) =>
     AnswerSource(
       'LibreChat',
       name: name,
-      secrets: headerSecrets(server?.customHeaders.values ?? const []),
+      secrets: api?.sentSecrets ?? const [],
     );
 
 /// The error a LibreChat reply that failed with [error] keeps.
@@ -87,7 +86,8 @@ ChatMessageError libreChatReplyError(
     code == AnswerErrorCode.serverProblem &&
             knownStatus == null &&
             given != null &&
-            given != 'upstream_model_error'
+            given != 'upstream_model_error' &&
+            !providerCodeSaysWhy(given)
         ? AnswerErrorCode.refused
         : code,
     source,

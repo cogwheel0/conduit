@@ -2,12 +2,18 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
@@ -64,6 +70,12 @@ void main() {
       'Could not finish. Down for repairs.',
     ),
     ('The tide is out.', AnswerErrorCode.refused, 'The tide is out.'),
+    for (final type in ['server_error', 'api_error'])
+      (
+        '{"type":"$type","message":"The tide is out."}',
+        AnswerErrorCode.serverProblem,
+        'The tide is out.',
+      ),
     ('{"text":"The tide is out."}', AnswerErrorCode.refused, 'The tide is out.'),
     (null, AnswerErrorCode.serverProblem, null),
   ]) {
@@ -75,15 +87,37 @@ void main() {
   }
 
   test('a reply and its saved copy keep nothing the app sent', () {
-    const key = 'tide-table-9f3k2';
-    final source = libreChatSource(
-      const LibreChatServer(
+    const header = 'tide-table-9f3k2';
+    const token = 'tide-access-7c1x4q8z';
+    const cookie = 'tide-refresh-5m2w9r6t';
+    final client = LibreChatHttpClient(
+      server: const LibreChatServer(
         baseUrl: 'http://localhost:0',
-        customHeaders: {'X-Gate': 'Bearer $key'},
+        customHeaders: {'X-Gate': 'Bearer $header'},
+      ),
+      session: LibreChatSessionHandle(
+        session: LibreChatSession(
+          accessToken: token,
+          user: const LibreChatUser(id: 'u1'),
+          cookies: LibreChatCookies.of(const [
+            LibreChatCookie(name: 'refreshToken', value: cookie),
+            LibreChatCookie(name: 'token_provider', value: 'librechat'),
+          ]),
+        ),
+        store: InMemoryLibreChatSessionStore(),
+        renew: (session) async => session,
       ),
     );
+    addTearDown(client.close);
+    final source = libreChatSource(LibreChatApiService(client));
+    check(source.secrets).not((it) => it.contains('librechat'));
     // Across the cut too.
-    for (final lead in ['', '${'x' * 500} ']) {
+    for (final (key, lead) in [
+      for (final key in [header, token, cookie]) ...[
+        (key, ''),
+        (key, '${'x' * 490} '),
+      ],
+    ]) {
       final text = '${lead}No entry for $key.';
       final payload = LibreChatMessageMapper.messagePayload(
         LibreChatMessage.fromJson({

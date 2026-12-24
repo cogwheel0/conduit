@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/features/hermes/services/hermes_stream_guard_exception.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -19,6 +21,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+
+export 'package:conduit_core/features/hermes/services/hermes_stream_guard_exception.dart';
 
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters, validateHermesOpaqueIdentifier;
@@ -380,27 +384,6 @@ final class _HermesRawStreamBudget {
 const int _lineFeed = 0x0A;
 const int _carriageReturn = 0x0D;
 
-/// A fixed, provider-independent stream failure that is safe to show in UI.
-final class HermesStreamGuardException implements Exception {
-  const HermesStreamGuardException(
-    this.message, {
-    this.allowsCheckpointRecovery = false,
-  });
-
-  final String message;
-
-  /// Whether a caller with a separately pollable run identifier may replace
-  /// this failed SSE transport with a bounded checkpoint lookup.
-  ///
-  /// Resource, shape, and absolute-duration failures remain fail-closed. Only
-  /// an otherwise well-formed stream that stopped producing typed progress is
-  /// eligible, and the recovery request must enforce its own limits.
-  final bool allowsCheckpointRecovery;
-
-  @override
-  String toString() => 'HermesStreamGuardException: $message';
-}
-
 /// Bounds typed events even when a peer sends an endless sequence of valid,
 /// individually small SSE frames. Parsed-event idle time intentionally ignores
 /// comment heartbeats so they cannot keep a non-progressing run alive forever.
@@ -425,6 +408,7 @@ Stream<HermesRunEvent> guardHermesEventStream(
       if (remaining <= Duration.zero) {
         throw const HermesStreamGuardException(
           'The Hermes stream exceeded Conduit\'s time limit.',
+          code: AnswerErrorCode.timedOut,
         );
       }
       final enforcingAbsoluteLimit =
@@ -437,10 +421,12 @@ Stream<HermesRunEvent> guardHermesEventStream(
         if (enforcingAbsoluteLimit) {
           throw const HermesStreamGuardException(
             'The Hermes stream exceeded Conduit\'s time limit.',
+            code: AnswerErrorCode.timedOut,
           );
         }
         throw const HermesStreamGuardException(
           'The Hermes stream was idle for too long.',
+          code: AnswerErrorCode.timedOut,
           allowsCheckpointRecovery: true,
         );
       }
@@ -766,6 +752,7 @@ Future<Uint8List> _readHermesRecoveryBytes(
           remaining <= idleTimeout
               ? 'The Hermes recovery response exceeded Conduit\'s time limit.'
               : 'The Hermes recovery response was idle for too long.',
+          code: AnswerErrorCode.timedOut,
         );
       }
       if (!hasNext) break;
@@ -812,6 +799,7 @@ final class _HermesRecoveryDeadline {
     if (remaining <= Duration.zero) {
       throw const HermesStreamGuardException(
         'The Hermes recovery response exceeded Conduit\'s time limit.',
+        code: AnswerErrorCode.timedOut,
       );
     }
     return remaining;

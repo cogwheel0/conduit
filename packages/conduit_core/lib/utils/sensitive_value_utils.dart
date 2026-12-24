@@ -50,12 +50,13 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
     // Authorization values can contain a scheme followed by whitespace-rich
     // credentials (for example Digest parameters), and a Cookie header holds
     // several. Redact the complete header value before applying the narrower
-    // single-token rules below.
+    // single-token rules below. A value a pass before this one took out ends
+    // at its marker: the line break after it may be gone by now.
     (
       RegExp(
         '\\b(authorization|proxy-authorization|cookie|set-cookie)\\b'
         '($space*)[:=]($space*)'
-        r'[^\r\n]*',
+        r'(?:\[REDACTED\]|[^\r\n]*)',
         caseSensitive: false,
       ),
       (match) =>

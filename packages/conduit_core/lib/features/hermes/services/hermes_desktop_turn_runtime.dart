@@ -40,9 +40,6 @@ Map<String, Object?> hermesPromptSubmitParams({
 
 /// A turn whose admission a restart cut off (receipt `unknown`): Hermes does
 /// not resume it.
-const String _kHermesUnknownAdmissionMessage =
-    'Hermes restarted while this message ran and does not know how far it '
-    'got. Check the chat for its reply.';
 
 /// Whether Hermes refused a submit only for `confirm_deep_truncate`, which
 /// gateways before v0.23 do not know.
@@ -72,10 +69,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     if (!freshSession &&
         (sessionState == null ||
             sessionState == HermesDesktopTurnState.unsupportedGateway)) {
-      throw StateError(
-        'This Hermes Desktop Gateway is too old for safe chat recovery. '
-        'Upgrade Hermes and try again.',
-      );
+      throw HermesGatewayTooOld();
     }
     if (!_sessionProfiles.containsKey(binding.storedId)) {
       await _applySessionOptions(binding, options, cancelToken: cancelToken);
@@ -175,6 +169,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     void finish({
       String? error,
       HermesErrorSurface? surface,
+      Object? cause,
+      AnswerErrorCode? code,
       bool authoritativeIdle = false,
     }) {
       if (terminal) return;
@@ -189,7 +185,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         );
       }
       if (error != null) {
-        controller.add(HermesRunError(error, surface: surface));
+        controller.add(
+          HermesRunError(error, surface: surface, cause: cause, code: code),
+        );
       }
       controller.add(const HermesRunDone());
       unawaited(subscription.cancel());
@@ -569,9 +567,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             if (status == null && droppedAgain) return;
             if (status == null) {
               finish(
-                error:
-                    'Hermes could not say whether this message ran. '
-                    'Check the chat for its reply.',
+                error: kHermesAdmissionUnansweredMessage,
               );
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
@@ -579,7 +575,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // `unknown`: a restart cut the run off, and Hermes does not know
             // how far it got.
             if (status == 'unknown') {
-              finish(error: _kHermesUnknownAdmissionMessage);
+              finish(error: kHermesUnknownAdmissionMessage);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
@@ -596,7 +592,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (error is HermesDesktopRpcException && error.disconnected) {
             droppedAgain = true;
           } else if (!terminal) {
-            finish(error: error.toString());
+            // The turn goes on without this window, or is over already.
+            finish(error: error.toString(), code: AnswerErrorCode.hermesUnsure);
           }
         } finally {
           disconnectReconciliationRunning = false;
@@ -735,7 +732,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           data: {'errorType': error.runtimeType.toString()},
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
-        finish(error: error.toString());
+        finish(error: error.toString(), cause: error);
         return response();
       }
     }
@@ -777,7 +774,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           data: {'errorType': error.runtimeType.toString()},
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
-        finish(error: error is StateError ? error.message : error.toString());
+        finish(
+          error: error is StateError ? error.message : error.toString(),
+          cause: error,
+        );
         return response();
       }
     }
@@ -849,6 +849,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         scope: 'hermes/desktop/ws',
         data: {'errorType': error.runtimeType.toString()},
       );
+      // Sent, with no telling whether Hermes has it.
+      var unsure = false;
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
@@ -880,7 +882,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             _emitTranscriptChange(storedId);
           } else if (submitted is Map && submitted['status'] == 'unknown') {
             // A restart cut it off; Hermes will not resume it.
-            finish(error: _kHermesUnknownAdmissionMessage);
+            finish(error: kHermesUnknownAdmissionMessage);
             _emitTranscriptChange(storedId);
           } else {
             if (hasAuthoritativeState()) {
@@ -894,6 +896,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           }
           return response();
         } catch (reconcileError) {
+          unsure = submitting;
           DebugLogger.error(
             'prompt-submit-reconcile-failed',
             scope: 'hermes/desktop/ws',
@@ -941,6 +944,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             return response();
           }
         } catch (reconcileError) {
+          unsure = submitting;
           DebugLogger.error(
             'prompt-submit-reconcile-failed',
             scope: 'hermes/desktop/ws',
@@ -950,7 +954,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       await _detachStaged(binding.runtimeId, stagedPaths);
       if (freshSession) _freshSessionIds.add(storedId);
-      finish(error: error.toString());
+      finish(
+        error: error.toString(),
+        cause: unsure ? null : error,
+        code: unsure ? AnswerErrorCode.hermesUnsure : null,
+      );
     }
     return response();
   }

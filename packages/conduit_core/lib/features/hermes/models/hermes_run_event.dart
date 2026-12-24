@@ -1,3 +1,4 @@
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
@@ -298,9 +299,20 @@ final class HermesComposerPrefill extends HermesRunEvent {
 
 /// A terminal error reported by the run.
 final class HermesRunError extends HermesRunEvent {
-  const HermesRunError(this.message, {this.surface});
+  const HermesRunError(
+    this.message, {
+    this.surface,
+    this.code,
+    this.cause,
+  });
 
   final String message;
+
+  /// Why, when the stream said more than that it failed.
+  final AnswerErrorCode? code;
+
+  /// What failed on the way to Hermes, when that is what [message] tells.
+  final Object? cause;
 
   /// What broke, when Hermes classified the failure.
   final HermesErrorSurface? surface;
