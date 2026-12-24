@@ -467,11 +467,13 @@ void main() {
     });
   }
 
-  // Deleted while the reply is on its way, and whether the server still has it
-  // when the request is made again.
-  for (final (name, deleted, stays) in [
-    ('it is answered from is gone from the server', 'q0', false),
-    ('after it holds it up in no way', 'q2', true),
+  // Deleted while the reply is on its way, the message the question follows,
+  // and whether the server still has the deleted one when the request is made
+  // again.
+  for (final (name, deleted, after, stays) in [
+    ('it is answered from is gone from the server', 'q0', 'q0', false),
+    ('above an entry without a role is gone too', 'q0', 'ghost', false),
+    ('after it holds it up in no way', 'q2', 'q0', true),
   ]) {
     secondTry('when a request is made again, a message deleted meanwhile '
         '$name', (app, web) async {
@@ -480,9 +482,15 @@ void main() {
           'role': 'user',
           'content': 'My address',
           'parentId': null,
-          'childrenIds': <String>['q1'],
+          'childrenIds': <String>[after == 'q0' ? 'q1' : after],
         })
         ..holdReply = Completer<void>();
+      if (after == 'ghost') {
+        web.write('ghost', {
+          'parentId': 'q0',
+          'childrenIds': <String>['q1'],
+        });
+      }
       final asked = Completer<void>();
       final atAsk = <bool>[];
       web.onAsk = (request) {
@@ -498,7 +506,7 @@ void main() {
           'chat_id': _chat,
         };
       };
-      final sending = app.send(['a1'], after: 'q0');
+      final sending = app.send(['a1'], after: after);
       await asked.future;
       if (deleted == 'q2') {
         web.write('q2', {'role': 'user', 'content': 'And egrets?', 'parentId': 'a1'});
@@ -532,6 +540,60 @@ void main() {
       check(await app.text('a1')).equals('Grey ones.');
     });
   }
+
+  // Each delete names the children its message had then: made after one that
+  // moved a child, and sent before it, it would take what follows that child.
+  secondTry('when a request is made again, the deletes of its chat go in the '
+      'order they were made', (app, web) async {
+    for (final (id, parent, children) in [
+      ('A', null, ['B', 'x']),
+      ('B', 'A', ['C']),
+      ('C', 'B', ['D']),
+      ('D', 'C', ['E']),
+      ('E', 'D', <String>[]),
+      ('x', 'A', ['q1']),
+    ]) {
+      web.write(id, {
+        'role': const {'A', 'C', 'E'}.contains(id) ? 'user' : 'assistant',
+        'content': 'Text of $id',
+        'done': true,
+        'parentId': parent,
+        'childrenIds': children,
+      });
+    }
+    web.holdReply = Completer<void>();
+    final asked = Completer<void>();
+    web.onAsk = (request) {
+      if (request == 1) {
+        asked.complete();
+        return null;
+      }
+      check(web.messages).not((it) => it.containsKey('A'));
+      web.write('a1', finished);
+      return {
+        'status': true,
+        'run_ids': ['run-2'],
+        'chat_id': _chat,
+      };
+    };
+    final sending = app.send(['a1'], after: 'x');
+    await asked.future;
+    for (final id in ['B', 'A']) {
+      await app.db.chatsDao.deleteMessagesHere(_chat, [id], shown: {id});
+    }
+    final left = await app.db.messagesDao.idsForChat(_chat);
+    check(left).contains('E');
+    web.holdReply!.complete();
+    web.holdReply = null;
+    await sending;
+
+    for (var i = 0; i < 4; i++) {
+      await app.again();
+    }
+    check(web.asked).equals(2);
+    check(await app.ops()).isEmpty();
+    check(web.messages.keys.toSet()).deepEquals(left);
+  });
 
   secondTry('the first try reads nothing, and a second one reads the chat '
       'once before it asks', (app, web) async {

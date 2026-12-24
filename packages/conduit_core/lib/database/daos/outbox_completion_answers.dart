@@ -178,16 +178,16 @@ extension OutboxCompletionTries on OutboxDao {
     }
     if (at >= 0) {
       final gone = _idsIn(waiting[at], _kAnsweredFromGone);
-      final first = {
-        for (final op in waiting.skip(at))
-          if (op.kind == OutboxKind.deleteMessages.name &&
-              _idsIn(op, kDeleteMessagesIdsKey).any(gone.contains))
-            op,
-      };
-      if (first.isNotEmpty) {
-        // What follows the request stays behind it.
-        for (final op in waiting.skip(at)) {
-          if (!first.contains(op)) await _waitAgain(op);
+      bool deletes(OutboxOp op) => op.kind == OutboxKind.deleteMessages.name;
+      final last = waiting.lastIndexWhere(
+        (op) =>
+            deletes(op) && _idsIn(op, kDeleteMessagesIdsKey).any(gone.contains),
+      );
+      if (last > at) {
+        // The deletes before that one go first too: each names the children its
+        // message had once those were through. The rest stays as it follows.
+        for (final (index, op) in waiting.indexed.skip(at)) {
+          if (index > last || !deletes(op)) await _waitAgain(op);
         }
         return false;
       }
