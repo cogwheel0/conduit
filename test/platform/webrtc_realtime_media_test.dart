@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const methods = MethodChannel('FlutterWebRTC.Method');
+  const events = [
+    MethodChannel('FlutterWebRTC/peerConnectionEventpeer'),
+    MethodChannel('FlutterWebRTC/dataChannelEventpeerchannel'),
+  ];
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
@@ -17,6 +21,7 @@ void main() {
   late int opened;
   late Completer<void>? opening;
   late Completer<void>? connecting;
+  late Completer<void>? replacing;
   late Set<String> live;
   late List<String> disposed;
 
@@ -87,6 +92,7 @@ void main() {
         };
       case 'rtpSenderReplaceTrack':
         calls.add('send "${arguments['trackId']}"');
+        await replacing?.future;
       case 'mediaStreamTrackSetEnable':
         calls.add('${arguments['trackId']} on: ${arguments['enabled']}');
       case 'dataChannelSend':
@@ -100,19 +106,19 @@ void main() {
     opened = 0;
     opening = null;
     connecting = null;
+    replacing = null;
     live = {};
     disposed = [];
     messenger.setMockMethodCallHandler(methods, plugin);
-    for (final events in [
-      'FlutterWebRTC/peerConnectionEventpeer',
-      'FlutterWebRTC/dataChannelEventpeerchannel',
-    ]) {
-      messenger.setMockMethodCallHandler(MethodChannel(events), (_) async {
-        return null;
-      });
+    for (final channel in events) {
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
     }
   });
-  tearDown(() => messenger.setMockMethodCallHandler(methods, null));
+  tearDown(() {
+    for (final channel in [methods, ...events]) {
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
 
   test('a release takes the microphone from the call before what is sent '
       'next, and a new one is put in its place', () async {
@@ -151,6 +157,39 @@ void main() {
     await pumpEventQueue();
     check(calls).deepEquals(['send "mic-2"', 'voice on: true']);
     check(live).deepEquals({'mic-2'});
+  });
+
+  test('a release silences the voice though the microphone is not let go, and '
+      'fails', () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    await media.openMicrophone();
+    await media.createOffer();
+    await pumpEventQueue();
+    calls.clear();
+    final gate = replacing = Completer<void>();
+    final released = check(media.releaseMicrophone()).throws<Object>();
+    await pumpEventQueue();
+    check(calls).deepEquals(['mic-1 on: false', 'send ""', 'voice on: false']);
+    gate.completeError(PlatformException(code: 'gone'));
+    await released;
+    check(live).isEmpty();
+  });
+
+  test('a microphone given back before the offer needs one is the one it uses',
+      () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    await media.releaseMicrophone();
+    final gate = connecting = Completer<void>();
+    final offering = media.createOffer();
+    await media.openMicrophone();
+    gate.complete();
+    await offering;
+    await pumpEventQueue();
+    check(opened).equals(1);
+    check(calls).deepEquals(['offer mic-1, open: true']);
+    check(live).deepEquals({'mic-1'});
   });
 
   test('a microphone released while it opens is not kept', () async {

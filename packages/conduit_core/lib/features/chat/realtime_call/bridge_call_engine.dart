@@ -829,7 +829,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> openAudio() => _audio.start();
+  Future<void> openAudio() async {
+    if (!_ended) await _audio.start();
+  }
 
   @override
   void setHeld(bool held) {

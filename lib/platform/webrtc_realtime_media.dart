@@ -75,6 +75,8 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
       if (!_states.isClosed) _states.add(mapped);
     };
     // The voice is the call's remote audio, which plays on its own.
+    // One given back since then will do.
+    microphone ??= _offerMicrophone = _microphone;
     if (microphone == null) {
       microphone = await _getMicrophone();
       if (_closed) {
@@ -162,6 +164,7 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
 
   @override
   Future<void> releaseMicrophone() async {
+    if (_closed) return;
     _opening = null;
     final microphone = _microphone;
     _microphone = null;
@@ -169,6 +172,11 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
         in microphone?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
       track.enabled = false;
     }
+    // Neither waits for the other, nor for its success.
+    await Future.wait([_playVoice(), _letGo(microphone)]);
+  }
+
+  Future<void> _letGo(MediaStream? microphone) async {
     try {
       // Without a track to send, WebRTC stops recording.
       await _sendMicrophone();
@@ -176,7 +184,6 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
       if (!identical(microphone, _offerMicrophone)) {
         await _release(microphone: microphone);
       }
-      await _playVoice();
     }
   }
 

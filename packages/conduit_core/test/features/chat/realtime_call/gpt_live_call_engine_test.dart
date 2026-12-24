@@ -425,6 +425,26 @@ void main() {
 
   });
 
+  for (final opening in [false, true]) {
+    test('a call that ends does not get its audio back'
+        '${opening ? ' from an opening under way' : ''}', () async {
+      await start();
+      engine.setHeld(true);
+      final gate = media.backGate = Completer<void>();
+      Future<void>? back;
+      if (opening) back = engine.openAudio();
+      // The session has yet to confirm its close.
+      final ending = engine.end();
+      back ??= engine.openAudio();
+      gate.complete();
+      await back;
+      check(media.closed).isFalse();
+      check(media.held).isTrue();
+      media.receive({'type': 'session.closed'});
+      await ending;
+    });
+  }
+
   test('resuming does not say a finished request still waits for approval',
       () async {
     await start();

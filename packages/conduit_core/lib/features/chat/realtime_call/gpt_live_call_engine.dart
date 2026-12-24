@@ -475,7 +475,12 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> openAudio() => _media.openMicrophone();
+  Future<void> openAudio() async {
+    if (_ended) return;
+    await _media.openMicrophone();
+    // Its end may still wait for the session, with the media open.
+    if (_ended) await _media.releaseMicrophone();
+  }
 
   @override
   void setHeld(bool held) {
