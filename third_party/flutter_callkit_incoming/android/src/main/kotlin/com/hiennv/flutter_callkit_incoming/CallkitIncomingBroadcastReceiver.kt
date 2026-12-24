@@ -247,6 +247,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
 
             "${context.packageName}.${CallkitConstants.ACTION_CALL_START}" -> {
                 try {
+                    if (!isCallActive(context, Data.fromBundle(data).id)) return
                     registerTelecomOutgoingCall(context, data)
                     // start service and show ongoing call when call is accepted
                     CallkitNotificationService.startServiceWithAction(

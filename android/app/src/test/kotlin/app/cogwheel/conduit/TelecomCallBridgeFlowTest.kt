@@ -1,6 +1,10 @@
 package app.cogwheel.conduit
 
 import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Looper
 import android.telecom.Connection
 import android.telecom.TelecomManager
@@ -64,15 +68,20 @@ class TelecomCallBridgeFlowTest {
     private var delivered = 0
 
     /** Hands the plugin's broadcasts to its receiver, as the system would. */
-    private fun deliverBroadcasts() {
+    private fun deliverBroadcasts(context: Context = app) {
         val intents = shadowOf(app).broadcastIntents
         while (delivered < intents.size) {
-            CallkitIncomingBroadcastReceiver().onReceive(app, intents[delivered++])
+            CallkitIncomingBroadcastReceiver().onReceive(context, intents[delivered++])
         }
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun startCall(plugin: FlutterCallkitIncomingPlugin, id: String) {
+    private fun startCall(
+        plugin: FlutterCallkitIncomingPlugin,
+        id: String,
+        receiving: Context = app,
+        beforeItsBroadcast: () -> Unit = {},
+    ) {
         val params = hashMapOf<String, Any?>(
             "id" to id,
             "nameCaller" to "Model",
@@ -84,7 +93,8 @@ class TelecomCallBridgeFlowTest {
             "callingNotification" to mapOf("subtitle" to "Calling", "callbackText" to "Hang Up"),
         )
         plugin.onMethodCall(MethodCall("startCall", params), Answer())
-        deliverBroadcasts()
+        beforeItsBroadcast()
+        deliverBroadcasts(receiving)
     }
 
     private fun markConnected(plugin: FlutterCallkitIncomingPlugin, id: String) {
@@ -169,6 +179,36 @@ class TelecomCallBridgeFlowTest {
 
         assertEquals(Connection.STATE_DISCONNECTED, createCall()?.state)
         assertNull(state("late"))
+    }
+
+    @Test
+    fun aCallEndedBeforeItsBroadcastIsNeverStarted() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+
+        startCall(plugin, "ended", beforeItsBroadcast = bridge::dispose)
+
+        assertTrue(telecom.allOutgoingCalls.isEmpty())
+        assertNull(shadowOf(app).nextStartedService)
+        assertTrue(getDataActiveCalls(app).isEmpty())
+    }
+
+    @Test
+    fun aCallWhoseNotificationAndroidRefusesIsStillTheAppsToEnd() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        val refusing = object : ContextWrapper(app) {
+            override fun startForegroundService(service: Intent): ComponentName? =
+                throw IllegalStateException("refused")
+        }
+        startCall(plugin, "bare", receiving = refusing)
+        createCall()
+        val connection = CallkitConnection.find("bare")
+        assertEquals(Connection.STATE_DIALING, connection?.state)
+
+        bridge.dispose()
+
+        assertEnded("bare", connection)
     }
 
     /** Stopped before it is in the foreground, Android would end the app. */

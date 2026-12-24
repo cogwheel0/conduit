@@ -295,6 +295,8 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
 
                 "startCall" -> {
                     val data = Data(call.arguments() ?: HashMap())
+                    // Before the broadcast, so the call can be ended before it.
+                    addCall(context, data, true)
                     context?.sendBroadcast(
                         CallkitIncomingBroadcastReceiver.getIntentStart(
                             requireNotNull(context),

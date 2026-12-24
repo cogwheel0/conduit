@@ -38,6 +38,10 @@ an Android call menu, and that report is unconfirmed.
 In `android/src/main/kotlin/com/hiennv/flutter_callkit_incoming/`, a call off
 the plugin's list of active calls is over, also for what is still on its way:
 
+- `startCall` puts the call on the list before its broadcast, and
+  `CallkitIncomingBroadcastReceiver` does not start one that is off it by then.
+  Upstream lists it last, and not at all when Android refuses the service its
+  notification needs, after which the plugin cannot end it.
 - `CallkitConnectionService.onCreateOutgoingConnection` refuses it. Upstream
   creates the connection, however late, and nothing ends it then.
 - `CallkitNotificationService.stopService` does nothing while a start is on its
