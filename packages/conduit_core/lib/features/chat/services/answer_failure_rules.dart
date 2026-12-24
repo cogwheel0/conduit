@@ -107,6 +107,7 @@ String answerErrorEnglish(
     AnswerErrorCode.tooManyTools => en.answerErrorTooManyTools,
     AnswerErrorCode.optionsConflict => en.answerErrorOptionsConflict,
     AnswerErrorCode.accountBlocked => en.answerErrorAccountBlocked(kind),
+    AnswerErrorCode.httpsOnly => en.serverTakesHttpsOnly,
     AnswerErrorCode.hermesReadOnly => en.answerErrorHermesReadOnly,
     AnswerErrorCode.hermesChatGone => en.answerErrorHermesChatGone,
     AnswerErrorCode.hermesUnsure => en.answerErrorHermesUnsure,

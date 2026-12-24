@@ -37,6 +37,9 @@ enum AnswerErrorCode {
   tooManyTools,
   optionsConflict,
   accountBlocked,
+
+  /// The server sends its http address on to https, and only reads follow.
+  httpsOnly,
   hermesReadOnly,
   hermesChatGone,
 

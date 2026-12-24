@@ -5907,6 +5907,7 @@
   "commandLost": "指令連線已中斷",
   "commandNoOutput": "無輸出",
   "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
+  "serverTakesHttpsOnly": "此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",
   "savedServersUnread": "Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。",
