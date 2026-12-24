@@ -57,5 +57,6 @@ extension type const ModelService._(String _name) {
 
   bool get isHermes => this == _hermes;
   bool get isLibreChat => this == _libreChat;
+  bool get isOpenWebUi => this == _openWebUi;
   bool get isDirect => _name.startsWith('direct:');
 }

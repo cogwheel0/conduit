@@ -13,14 +13,15 @@ mixin _ModelsApi on _ApiServiceBase {
     );
 
     final rawModels = _rawModelList(response.data);
-    if (rawModels == null) return const [];
+    // A sign-in proxy's page, say: not a server without models.
+    if (rawModels == null) {
+      throw const FormatException('The answer holds no model list.');
+    }
     return _modelsFrom(rawModels, includeHidden: includeHidden);
   }
 
   /// The models the server lists, hidden ones included, for the Admin
-  /// Panel's model lists. Stricter than [getModels]: an answer that holds no
-  /// model list throws a [FormatException], so it is never taken for a
-  /// server with no models (an empty list is a real answer).
+  /// Panel's model lists.
   Future<List<Model>> getServerModels({
     required ApiAuthSnapshot authSnapshot,
   }) async {

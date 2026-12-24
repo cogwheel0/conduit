@@ -5,13 +5,20 @@ import 'dart:isolate';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
+import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show
+        authStatusProvider,
+        isAuthLoadingProvider2,
+        isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, reviewerModeProvider;
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -30,6 +37,15 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:test/test.dart' show addTearDown;
 
 import 'fake_owui_auth_server.dart';
+
+/// For a bare container: nobody is signed in to Open WebUI, and it is not the
+/// App Review demo.
+final List<Override> signedOut = <Override>[
+  reviewerModeProvider.overrideWithValue(false),
+  isAuthenticatedProvider2.overrideWithValue(false),
+  isAuthLoadingProvider2.overrideWithValue(false),
+  authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+];
 
 /// The core as the service tests host it, with nothing of the desktop's:
 /// preferences and credentials in memory, Hive and the account databases

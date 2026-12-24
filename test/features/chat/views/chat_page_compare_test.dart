@@ -121,6 +121,7 @@ void main() {
     WidgetTester tester, {
     AppDatabase? db,
     bool ordinarySend = false,
+    bool online = true,
     bool modelPicked = true,
     Future<List<Model>>? modelList,
     bool holdDrain = false,
@@ -192,7 +193,7 @@ void main() {
         chatMessagesProvider.overrideWith(() => _Messages(transcript)),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         isChatStreamingProvider.overrideWith((ref) => false),
-        isOnlineProvider.overrideWithValue(true),
+        isOnlineProvider.overrideWithValue(online),
         conversationsProvider.overrideWith(_Conversations.new),
         modelsProvider.overrideWith(() => _Models(modelList)),
         foldersProvider.overrideWith(_Folders.new),
@@ -394,6 +395,7 @@ void main() {
       tester,
       db: db,
       ordinarySend: true,
+      online: false,
       overrides: [
         attachedFilesProvider.overrideWith(() => _Tray([checked])),
       ],
@@ -406,6 +408,7 @@ void main() {
         .firstWhere((message) => message.role == 'user');
     expect(sent.attachmentIds, ['file-checked']);
     expect(container.read(attachedFilesProvider), [same(later)]);
+    expect(find.text(l10n.chatQueuedSnackBar), findsOneWidget);
   });
 
   // With no model picked, the send waits for the model list. What it was asked
@@ -946,7 +949,9 @@ void main() {
 
     final container = await compareOnPage(
       tester,
+      db: AppDatabase(NativeDatabase.memory()),
       ordinarySend: true,
+      online: false,
       newChat: true,
       model: model,
       directProfile: profile,
@@ -976,6 +981,8 @@ void main() {
       ..add(const DirectStreamDone());
     await tester.runAsync(adapter.finish);
     await settle(tester);
+    // Answered, so nothing waits in the queue.
+    expect(find.text(l10n.chatQueuedSnackBar), findsNothing);
 
     // Turn 2 on the same stored Direct chat: text must clear and attachment
     // must retire at onTurnStarted and stay retired if the stream fails.

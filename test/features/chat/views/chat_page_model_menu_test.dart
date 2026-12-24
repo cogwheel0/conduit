@@ -15,6 +15,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/services/librechat_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -98,6 +99,9 @@ class _Speech extends TextToSpeechController {
 
 class _Storage extends Fake implements OptimizedStorageService {
   @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
   Future<void> saveLocalDefaultModel(Model? model) async {}
 }
 
@@ -147,6 +151,7 @@ void main() {
     Future<List<Model>>? pendingModels,
     Conversation? active,
     bool unpicked = false,
+    bool signedIn = false,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -159,7 +164,7 @@ void main() {
         activeConversationProvider.overrideWith(() => _Active(active)),
         appDatabaseProvider.overrideWith((ref) => null),
         connectivityServiceProvider.overrideWithValue(_Connectivity()),
-        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
         reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWith(
           () => _SelectedModel(unpicked: unpicked),
@@ -406,6 +411,31 @@ void main() {
 
       expect(find.text('No models available'), findsOneWidget);
       expect(draft(tester), 'Hello');
+      await outlastBanner(tester);
+      await closeChat(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    "a send in an account whose models can't be read asks for a model, with "
+    'another service on offer',
+    (tester) async {
+      useIOS18();
+      final container = await pumpChat(
+        tester,
+        pinned: const [],
+        models: [hermesSyntheticModel()],
+        unpicked: true,
+        signedIn: true,
+      );
+
+      await send(tester, 'Hello');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Please select a model first'), findsOneWidget);
+      expect(draft(tester), 'Hello');
+      expect(container.read(selectedModelProvider), isNull);
       await outlastBanner(tester);
       await closeChat(tester);
     },

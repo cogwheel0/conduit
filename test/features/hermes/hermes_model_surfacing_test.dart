@@ -781,38 +781,15 @@ void main() {
       },
     );
 
-    test('a missing Open WebUI model is replaced only by another one', () {
-      final local = DirectModelRegistry().replaceProfileModels(
-        DirectConnectionProfile(
-          id: 'local-profile',
-          name: 'On device',
-          adapterKey: 'ollama',
-          baseUrl: 'http://localhost:11434',
-        ),
-        [DirectRemoteModel(id: 'local-model')],
-      ).single;
-      const missing = Model(id: 'owui-gone', name: 'Gone');
-      const other = Model(id: 'owui-other', name: 'Other');
-
-      check(
-        replacementForUnavailableLocalModel(
-          models: [local, hermesSyntheticModel()],
-          current: missing,
-        ),
-      ).isNull();
-      check(
-        replacementForUnavailableLocalModel(
-          models: [local, other],
-          current: missing,
-        ),
-      ).identicalTo(other);
-    });
-
     test(
-      'authenticated default still selects Hermes when the api is unavailable',
+      'authenticated default still selects a preferred Hermes when the api is '
+      'unavailable',
       () async {
         final container = ProviderContainer(
           overrides: [
+            preferredBackendProvider.overrideWith(
+              () => _FakePreferredBackendController(PreferredBackend.hermes),
+            ),
             reviewerModeProvider.overrideWithValue(false),
             isAuthenticatedProvider2.overrideWithValue(true),
             apiServiceProvider.overrideWithValue(null),

@@ -8,6 +8,8 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart';
+
 final class _Catalog extends Models {
   static List<core.Model> _offers(bool images, [String name = 'A']) => [
     core.Model(
@@ -33,7 +35,7 @@ final class _Catalog extends Models {
 void main() {
   test('stable ids announce image support and model name changes', () async {
     final container = ProviderContainer(
-      overrides: [modelsProvider.overrideWith(_Catalog.new)],
+      overrides: [...signedOut, modelsProvider.overrideWith(_Catalog.new)],
     );
     addTearDown(container.dispose);
     final bus = EventBus();

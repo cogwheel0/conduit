@@ -35,6 +35,8 @@ import 'package:conduit_core/features/direct_connections/services/model_logo_cat
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesFastTierSelectionProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
+    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -1216,7 +1218,7 @@ final class ModelsService {
     core.Model? among(List<core.Model> models) {
       final regular = models.where((m) => !isTerminalAgentModel(m));
       return regular.where((m) => m.id == id).firstOrNull ??
-          unpickedSendModelAmong(regular, primary);
+          automaticModel(_container.read, regular);
     }
 
     final now = among(models);
@@ -1227,7 +1229,11 @@ final class ModelsService {
     }
     // Sends reconsider the default once the catalog arrives.
     try {
-      await modelForUnpickedSend(_container.read);
+      await _container.read(libreChatModelCatalogProvider.future);
+    } on Object {
+      // A refresh that failed keeps the models it last listed.
+    }
+    try {
       return among(await _models());
     } on Object {
       return null;

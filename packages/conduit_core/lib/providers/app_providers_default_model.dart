@@ -366,9 +366,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
-    final standalone =
-        _modelForPreferredBackend(models, preferredBackend) ??
-        models.firstOrNull;
+    final standalone = automaticModel(ref.read, models);
     if (standalone != null && !_pickedElsewhere(ref)) {
       ref.read(selectedModelProvider.notifier).offer(standalone);
       return standalone;
@@ -623,19 +621,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       scope: 'models/default',
       data: {'count': models.length},
     );
-    // An Open WebUI account whose models did not load (an expired proxy
-    // session, a failed fetch) must not fall through to an on-device, Direct
-    // or Hermes model the user never chose for it.
-    final selectedModel =
-        _modelForPreferredBackend(models, preferredBackend) ??
-        models
-            .where(
-              (model) =>
-                  !isLocallyMintedDirectModel(model) &&
-                  !isHermesModel(model) &&
-                  !isLibreChatModel(model),
-            )
-            .firstOrNull;
+    final selectedModel = automaticModel(ref.read, models);
     if (selectedModel == null) {
       DebugLogger.warning('no-models', scope: 'models/default');
       return null;
@@ -750,14 +736,12 @@ Model? accountlessSelection({
       _matchesPreferredBackend(currentMatch, preferredBackend)) {
     return currentMatch;
   }
-  return _modelForPreferredBackend(available, preferredBackend) ??
-      switch (preferredBackend) {
-        PreferredBackend.owui ||
-        PreferredBackend.unset => available.firstOrNull,
-        PreferredBackend.direct ||
-        PreferredBackend.hermes ||
-        PreferredBackend.libreChat => null,
-      };
+  return automaticModelAmong(
+    available,
+    preferred: preferredBackend,
+    openWebUiAccount: false,
+    openWebUiListRead: false,
+  );
 }
 
 bool _matchesPreferredBackend(Model model, PreferredBackend preferredBackend) =>
