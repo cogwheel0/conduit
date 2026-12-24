@@ -24,16 +24,31 @@ void _noteWhoAnswered(
     );
   }
   final status = response.statusCode;
+  final jsonInBytes = options.extra[_jsonInBytesKey] == true;
+  final refusal = status == 401 || status == 403;
+  final byOpenWebUi =
+      refusal &&
+      isOpenWebUiError(
+        jsonInBytes
+            ? Response(
+                requestOptions: options,
+                headers: response.headers,
+                data: _jsonInBytes(response.data),
+              )
+            : response,
+      );
   // Only asked about, so in doubt it can be a proxy's: a body taken as bytes
   // or still to be read, or a page in place of JSON.
   final byProxy =
       refused ||
-      ((status == 401 || status == 403) && !isOpenWebUiError(response)) ||
+      (refusal && !byOpenWebUi) ||
       (status == 200 &&
-          options.responseType == ResponseType.json &&
+          (jsonInBytes || options.responseType == ResponseType.json) &&
           answeredWithWebPage(response.headers));
   // Any other failure tells nothing: a gateway's, or an address not there.
-  if (byProxy || (status != null && status >= 200 && status < 300)) {
+  if (byProxy ||
+      byOpenWebUi ||
+      (status != null && status >= 200 && status < 300)) {
     api.onAnswered?.call(byProxy: byProxy);
   }
 }
