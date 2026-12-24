@@ -3058,9 +3058,9 @@ class HermesSessionsController
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
-    read();
     final sessions = _hermesSessionSummaries(raw);
     if (!replaced) {
+      read();
       for (final session in sessions) {
         _noteHermesSessionTitle(service, session.id, session.title);
       }

@@ -399,12 +399,14 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     await settle()
     XCTAssertEqual(asked(), before)
 
+    let roomsBefore = host.count(Methods.HermesRoomsList.self)
     host.answer(Methods.HermesSessions.self, conversations)
     host.answer(Methods.HermesBotsList.self, roster("wren", connection: "first"))
     host.answer(Methods.HermesRoomsList.self, rooms("r1", connection: "first"))
     model.onScreen = true
     await model.settled()
     XCTAssertEqual(asked(), before.map { $0 + 1 })
+    XCTAssertEqual(host.count(Methods.HermesRoomsList.self), roomsBefore + 1)
     XCTAssertEqual(ids(model), read)
     model.onScreen = false
     model.onScreen = true
@@ -487,6 +489,44 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(ids(model).last, "session:a")
   }
 
+  /// A pull is over only once the conversations were read again too, after
+  /// the schedules it read have recovered: a search says nothing of a failure
+  /// that is no more.
+  func testAPullWaitsForWhatIsReadAgainMeanwhile() async {
+    host.answer(Methods.HermesStatus.self, status(jobs: true, connection: "first"))
+    host.fail(Methods.HermesJobs.self, .connectionFailed)
+    host.answer(
+      Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("a")], offered: true))
+    let model = await opened("a")
+    model.search("seed")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(model.searchState, .results)
+
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    host.hold(Methods.HermesJobs.self)
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    let pull = Task { await model.refresh() }
+    let held = await host.untilHeld(Methods.HermesJobs.self)
+    XCTAssertTrue(held)
+    await settle()
+    XCTAssertEqual(model.loadError, .connectionFailed)
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    host.hold(Methods.HermesSessions.self)
+    host.unhold(Methods.HermesJobs.self)
+    host.release(Methods.HermesJobs.self)
+    let readAgain = await host.untilHeld(Methods.HermesSessions.self)
+    XCTAssertTrue(readAgain)
+    await settle()
+    XCTAssertNil(model.failure, "said before the read again has ended")
+    host.unhold(Methods.HermesSessions.self)
+    host.release(Methods.HermesSessions.self)
+    await pull.value
+    XCTAssertNil(model.loadError)
+    XCTAssertNil(model.failure)
+  }
+
   /// A read on its way is not doubled, and none follows it once the history
   /// has gone.
   func testAReadOnItsWayIsTheOnlyOne() async {
@@ -497,10 +537,12 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     model.onScreen = false
     host.hold(Methods.HermesSessions.self)
     model.onScreen = true
-    await settle()
+    let held = await host.untilHeld(Methods.HermesSessions.self)
+    XCTAssertTrue(held)
     model.onScreen = false
     model.onScreen = true
     model.onScreen = false
+    host.unhold(Methods.HermesSessions.self)
     host.release(Methods.HermesSessions.self)
     await model.settled()
     XCTAssertEqual(host.count(Methods.HermesSessions.self), before + 1)

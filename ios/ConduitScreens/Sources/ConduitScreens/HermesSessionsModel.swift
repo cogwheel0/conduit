@@ -539,19 +539,21 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     }
   }
 
-  /// Waits for the list on its way, and any it asks for after it, the jobs,
-  /// the bots and their pictures.
+  /// Waits until no read is on its way: the list, the jobs, the bots, the
+  /// rooms, their pictures, and what any of them has read again.
   public func settled() async {
-    while let listing { await listing.value }
-    while let scheduling { await scheduling.value }
-    while let preferencing {
-      await preferencing.value
-      if self.preferencing == preferencing { self.preferencing = nil }
-    }
-    while let rostering { await rostering.value }
-    while let rooming { await rooming.value }
-    await roomsCalls?.last?.value
-    while let picturing { await picturing.value }
+    repeat {
+      while let listing { await listing.value }
+      while let scheduling { await scheduling.value }
+      while let preferencing {
+        await preferencing.value
+        if self.preferencing == preferencing { self.preferencing = nil }
+      }
+      while let rostering { await rostering.value }
+      while let rooming { await rooming.value }
+      await roomsCalls?.last?.value
+      while let picturing { await picturing.value }
+    } while listing != nil || scheduling != nil || rostering != nil || rooming != nil
   }
 
   /// Reads the jobs once the ones on their way are in, and first whether

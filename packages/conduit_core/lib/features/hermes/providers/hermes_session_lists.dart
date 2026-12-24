@@ -20,9 +20,7 @@ Future<List<HermesSessionSummary>> hermesSessionsListedBy(
 Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
   HermesBackendService service,
 ) async {
-  final read = _beginListRead(service, archived: true);
   final raw = await service.listArchivedSessions();
-  read();
   if (raw == null) {
     return hermesReadFrom(
       service,
@@ -55,7 +53,12 @@ final hermesArchivedSessionsProvider =
     FutureProvider<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      return hermesArchivedSessionsListedBy(service);
+      var replaced = false;
+      ref.onDispose(() => replaced = true);
+      final read = _beginListRead(service, archived: true);
+      final sessions = await hermesArchivedSessionsListedBy(service);
+      if (!replaced) read();
+      return sessions;
     }, retry: doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
@@ -103,7 +106,8 @@ final Expando<
 _hermesLastConfirmed = Expando('hermes-last-confirmed-sessions');
 
 /// Begins a read of one of the two lists; the answer is to be called once it
-/// has been read. A change confirmed meanwhile is newer than the read.
+/// has been read, unless a newer read replaced it: its rows are shown nowhere.
+/// A change confirmed meanwhile is newer than the read.
 void Function() _beginListRead(
   HermesBackendService service, {
   required bool archived,
