@@ -387,9 +387,13 @@ final class _HeldDraftStore extends ComposerDraftStore {
   Completer<void>? gate;
 
   @override
-  Future<void> save(String scope, String chatId, String content) async {
+  Future<void> saveOver(
+    String scope,
+    String chatId,
+    String Function(String row) content,
+  ) async {
     await gate?.future;
-    return super.save(scope, chatId, content);
+    return super.saveOver(scope, chatId, content);
   }
 }
 

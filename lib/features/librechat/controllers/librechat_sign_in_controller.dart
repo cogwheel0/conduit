@@ -5,6 +5,8 @@ import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
@@ -298,7 +300,7 @@ class LibreChatSignInController extends ChangeNotifier {
         issue = refused;
       } else {
         issue = LibreChatSignInIssue.rejected;
-        serverMessage = error.message;
+        serverMessage = libreChatRefusalText(error);
       }
     } catch (error, stackTrace) {
       // Saving an accepted sign-in (secure storage, the account list) can

@@ -33,17 +33,28 @@ ChatMessageError libreChatAnswerError(
     _ => null,
   };
   if (code != null) return answerErrorFor(code, source);
-  // Conduit's own words, with nothing of the server's to go by.
+  // Conduit's own words, with nothing of the server's to go by, or a proxy's
+  // to a renewal.
   if (error.statusCode == null && error.code == null && !error.said) {
-    return ChatMessageError(content: error.message);
+    return ChatMessageError(content: libreChatRefusalText(error));
   }
   return libreChatReplyError(
     error.said ? error.message : null,
-    source,
+    AnswerSource(
+      source.kind,
+      name: source.name,
+      secrets: source.secrets.followedBy(error.sent),
+    ),
     status: error.statusCode,
     type: error.code,
   );
 }
+
+/// What a refusal of LibreChat's says as text alone, without what its request
+/// carried: [LibreChatApiException.message] can quote any of it.
+String libreChatRefusalText(LibreChatApiException error) =>
+    withoutSecrets(error.message, error.sent) ??
+    'The LibreChat server refused the request.';
 
 /// The error a LibreChat reply that ended with [failed] keeps.
 ChatMessageError libreChatTurnError(
