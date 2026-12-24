@@ -6,7 +6,7 @@
 use conduit_protocol::{ChatMessageDto, MessageBlockDto, MessageBlockKind};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::{ChatStore, LiveTurn, Row};
+use super::{ChatStore, LiveTurn, Row, RowItem};
 
 /// Where an answer row sits in its answer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +25,22 @@ pub enum AnswerGroup {
     },
     /// An earlier part: no row of its own, `owner`'s acts on it.
     Part { owner: String },
+}
+
+/// Whether an answer of `blocks` failed in a way that leaves open if its turn
+/// did the work all the same (the core's `turnMayHaveRun`): nothing offers to
+/// run it again.
+fn may_have_run(blocks: &[MessageBlockDto]) -> bool {
+    blocks.iter().any(|b| {
+        b.kind == MessageBlockKind::Error && b.r#type.as_deref() == Some("failure.hermesUnsure")
+    })
+}
+
+impl RowItem {
+    /// [`may_have_run`], of the answer shown.
+    pub fn may_have_run(&self) -> bool {
+        may_have_run(&self.blocks)
+    }
 }
 
 impl AnswerGroup {
@@ -172,9 +188,14 @@ impl ChatStore {
     }
 
     /// The message Chat › Regenerate names: the newest answer's first part,
-    /// so an answer of several messages is answered again whole.
+    /// so an answer of several messages is answered again whole. None for one
+    /// that may have done its work.
     pub fn last_answer_to_regenerate(&self) -> Option<String> {
         let (id, group) = self.newest_answer()?;
+        let newest = self.messages().iter().find(|m| m.id == id)?;
+        if may_have_run(&newest.blocks) {
+            return None;
+        }
         Some(group.parts().first().cloned().unwrap_or(id))
     }
 

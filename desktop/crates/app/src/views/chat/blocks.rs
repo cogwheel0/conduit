@@ -1413,6 +1413,9 @@ impl AssistantRow {
             }
             MessageBlockKind::Error => {
                 let text = error_text(block, &l10n);
+                let retry = self.flags.can_regenerate()
+                    && !self.item.streaming
+                    && !self.item.may_have_run();
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)
@@ -1443,7 +1446,7 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when(self.flags.can_regenerate() && !self.item.streaming, |d| {
+                    .when(retry, |d| {
                         let store = self.host.store.clone();
                         let regen = key.clone();
                         d.child(

@@ -119,6 +119,31 @@ fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn an_answer_that_may_have_done_its_work_is_not_run_again(cx: &mut TestAppContext) {
+    for (kind, again) in [
+        ("failure.hermesUnsure", None),
+        ("failure.serverProblem", Some("a1")),
+    ] {
+        let daemon = FakeDaemon::new();
+        let mut messages = chat_with_a_turn_of_three();
+        let mut error = empty_block(MessageBlockKind::Error);
+        error.r#type = Some(kind.into());
+        messages.last_mut().unwrap().blocks.push(error);
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        let (store, _) = open(&daemon, "c1", cx);
+
+        assert_eq!(
+            item(&store, 5, cx).may_have_run(),
+            again.is_none(),
+            "{kind}"
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.last_answer_to_regenerate().as_deref(), again, "{kind}");
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn an_answer_alone_is_copied_and_regenerated_as_before(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
     let mut messages = chat_with_a_turn_of_three();
