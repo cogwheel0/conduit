@@ -1686,6 +1686,9 @@ abstract class _ApiServiceBase {
     bool includeClientModelFields = true,
     bool memoryDefault = false,
   }) {
+    // Open WebUI 0.9 stores it over the saved question; the text of its
+    // documents is in this device's row, which a pull keeps.
+    if (userMessage != null) userMessage = withoutDeviceText(userMessage);
     bool isImageFile(Map<String, dynamic> file) {
       if (file['type'] == 'image') {
         return true;
@@ -1755,11 +1758,9 @@ abstract class _ApiServiceBase {
 
     void addRequestFiles(Iterable<Map<String, dynamic>> requestFiles) {
       for (final file in requestFiles) {
-        // Text a Direct model read on this device, which the server does not
-        // read. It stays in `user_message`: Open WebUI 0.9 stores that over
-        // the saved question, and the text would be gone from both.
-        final normalizedFile = Map<String, dynamic>.from(file)
-          ..remove(kDirectDocumentTextKey);
+        final normalizedFile = Map<String, dynamic>.from(
+          withoutDeviceText(file),
+        );
         // Generated videos are tool output like generated images, which
         // were all typed `image` until videos got their own type. Uploaded
         // videos are typed `file` and are still sent.

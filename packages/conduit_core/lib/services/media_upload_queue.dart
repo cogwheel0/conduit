@@ -135,13 +135,19 @@ extension _UploadExecution on MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     required UploadAttempt inflight,
+    AttachedFor? attachedFor,
   }) async {
     _throwIfOperationNotActive(filePath, inflight);
     final lowerName = fileName.toLowerCase();
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
     // The model decides where the file goes: that of the chat it was added in.
-    final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
+    final chat = attachedFor == null
+        ? _ref.read(activeConversationProvider)
+        : attachedFor.chat;
+    final asked = attachedFor == null
+        ? chatTurnModel(_ref, chat)
+        : attachedFor.model;
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&
@@ -252,6 +258,20 @@ extension _UploadExecution on MediaUploadCoordinator {
       });
       _throwIfOperationNotActive(filePath, inflight);
       return;
+    }
+
+    // An open chat whose send refuses its message: its files go to no server.
+    if (chat != null) {
+      final route = attachmentRouteForChat(
+        _ref,
+        chat: chat,
+        model: selectedModel,
+      );
+      if (route.destination == AttachmentDestination.refused ||
+          route.destination == AttachmentDestination.pending &&
+              isDirectLocalConversation(chat)) {
+        throw AttachmentRouteRefusedException(route.sendRefusal);
+      }
     }
 
     // Upload all files (including images) to the server — mirrors OpenWebUI:

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart'
     show ServerChatBulkScope;
@@ -352,7 +353,7 @@ final class ChatDataControlsService {
       );
     }
     return ChatExport(
-      envelope: _asUpstreamEnvelope(envelope),
+      envelope: withoutDeviceText(_asUpstreamEnvelope(envelope)),
       hasUnsyncedChanges: unsynced,
       fromServer: false,
     );

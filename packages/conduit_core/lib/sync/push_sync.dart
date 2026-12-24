@@ -9,6 +9,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart'
 import 'package:conduit_core/database/daos/outbox_update_edits.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
     show
@@ -143,7 +144,7 @@ class PushSync {
       }
       final messages = await _db.messagesDao.getForChat(localId);
       final rows = chatRowsFromDb(chat, messages);
-      final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
+      final blob = withoutDeviceText(ChatBlobMapper.rowsToBlob(rows)..['id'] = '');
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
@@ -335,7 +336,9 @@ class PushSync {
       )).withHistoryFromMessagesList();
 
       Map<String, dynamic> updateBlob() {
-        final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
+        final blob = withoutDeviceText(
+          ChatBlobMapper.rowsToBlob(_forServer(rows)),
+        );
         if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
           if (!edit.title) blob.remove('title');

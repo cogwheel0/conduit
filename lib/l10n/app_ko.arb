@@ -5363,6 +5363,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "이 채팅은 이 기기에만 저장됩니다. 직접 연결의 모델을 선택하세요.",
   "chatBackendHermesTurnedOff": "Hermes Agent가 꺼져 있습니다. 설정 → Hermes Agent에서 켠 후 다시 시도하세요.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."

@@ -512,6 +512,11 @@ final class ShareImport {
       if (attachments.isNotEmpty) {
         final nativePayloadId = payload.id;
         final selectedModel = ref.read(selectedModelProvider);
+        // Handed on: the model can change before each file's turn.
+        final attachedFor = (
+          model: selectedModel,
+          chat: ref.read(activeConversationProvider),
+        );
         // Plugin shares have no exact-ID record to deduplicate after restart.
         if (nativePayloadId == null ||
             nativeShareOwnership(
@@ -534,6 +539,7 @@ final class ShareImport {
                     filePath: attachment.file.path,
                     fileName: attachment.displayName,
                     fileSize: prepared.fileSize,
+                    attachedFor: attachedFor,
                   )
                   .catchError(
                     (Object error) => DebugLogger.warning(
@@ -563,6 +569,7 @@ final class ShareImport {
                 itemOrdinal: index,
               ),
               publishAttachment: attachment,
+              attachedFor: attachedFor,
             );
             receiptKeys.add(acceptance.receiptKey);
             if (acceptance.providedPathOwned) {

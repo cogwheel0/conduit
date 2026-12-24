@@ -648,6 +648,28 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
   }
 
+  /// [serverMessages] with the text of the documents this device read, which
+  /// a copy straight from the server does not have.
+  List<ChatMessage> _withDeviceText(List<ChatMessage> serverMessages) {
+    final known = {
+      for (final message in _messages)
+        if (message.files?.any((f) => f[kDirectDocumentTextKey] != null) ??
+            false)
+          message.id: message.files!,
+    };
+    if (known.isEmpty) return serverMessages;
+    return [
+      for (final message in serverMessages)
+        if ((message.files, known[message.id]) case (
+          final files?,
+          final earlier?,
+        ))
+          message.copyWith(files: filesWithDeviceText(files, earlier))
+        else
+          message,
+    ];
+  }
+
   /// Whether this device read more in [error] than its text.
   static bool _readHere(ChatMessageError error) =>
       error.relay != null || error.failure != null;
@@ -658,7 +680,9 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     if (_messages.isEmpty || incomingMessages.isEmpty) {
       return incomingMessages;
     }
-    final serverMessages = _withLocalTetherRecords(incomingMessages);
+    final serverMessages = _withDeviceText(
+      _withLocalTetherRecords(incomingMessages),
+    );
 
     final localTrailingUserId = _messages
         .where((message) => message.role == 'user')

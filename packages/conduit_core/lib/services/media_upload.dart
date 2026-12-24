@@ -22,12 +22,17 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatTurnModel;
+    show attachmentRouteForChat, chatTurnModel;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -110,6 +115,30 @@ final class NativeShareUploadAcceptance {
   /// False means this attempt joined an earlier row and skipped publishing a
   /// duplicate composer attachment; the caller may roll this extra copy back.
   final bool providedPathOwned;
+}
+
+/// What a file was attached for, decided before a wait: the [model] its
+/// message goes to, and its [chat] (null: a new one).
+typedef AttachedFor = ({Model? model, Conversation? chat});
+
+/// What the user is told of a file in a chat kept on the device by a Direct
+/// connection, while the model chosen is not one of a Direct connection.
+const String kDirectChatOtherModelMessage =
+    'On-device direct chats can only continue with a direct connection model.';
+
+/// A file of a message its chat's send will refuse, for [refusal]: it is
+/// uploaded nowhere.
+final class AttachmentRouteRefusedException implements Exception {
+  const AttachmentRouteRefusedException(this.refusal);
+
+  final ChatSendRefusal? refusal;
+
+  @override
+  String toString() => switch (refusal) {
+    ChatSendRefusal.libreChatChatOtherModel =>
+      'A LibreChat chat continues only with a LibreChat model.',
+    _ => kDirectChatOtherModelMessage,
+  };
 }
 
 enum NativeShareOwnership { composer, durableQueue, unavailable }
@@ -485,12 +514,16 @@ class MediaUploadCoordinator {
   /// `task_worker._performUploadMediaInner`: image conversion for unsupported
   /// formats, instant-display byte pre-cache, share-staging cleanup on terminal
   /// status, and `userFilesProvider` sync on completion.
+  ///
+  /// [attachedFor] is given by a caller that waited since the file was
+  /// attached; null reads the chat and its model now.
   Future<void> upload({
     required String filePath,
     required String fileName,
     int? fileSize,
     String? mimeType,
     String? checksum,
+    AttachedFor? attachedFor,
   }) {
     return _startUpload(
       filePath: filePath,
@@ -498,6 +531,7 @@ class MediaUploadCoordinator {
       fileSize: fileSize,
       mimeType: mimeType,
       checksum: checksum,
+      attachedFor: attachedFor,
     ).inflight.terminalFuture;
   }
 
@@ -539,8 +573,10 @@ class MediaUploadCoordinator {
     String? mimeType,
     String? checksum,
     LocalAttachment? publishAttachment,
+    AttachedFor? attachedFor,
   }) async {
     final inflight = await _enqueueUploadOwned(
+      attachedFor: attachedFor,
       filePath: filePath,
       fileName: fileName,
       fileSize: fileSize,
@@ -614,6 +650,7 @@ class MediaUploadCoordinator {
     required String? checksum,
     required LocalAttachment? publishAttachment,
     NativeShareUploadIdentity? nativeShareIdentity,
+    AttachedFor? attachedFor,
   }) {
     var attachmentPublished = false;
 
@@ -648,6 +685,7 @@ class MediaUploadCoordinator {
       mimeType: mimeType,
       checksum: checksum,
       nativeShareIdentity: nativeShareIdentity,
+      attachedFor: attachedFor,
       onLocalOwnershipAcquired: publishAttachmentOnce,
       onQueueOwnershipAcquired: publishAttachmentOnce,
     );
@@ -708,6 +746,7 @@ class MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     FileUploadState? attachment,
+    AttachedFor? attachedFor,
   }) {
     final existing = _inflight[filePath];
     if (existing != null && existing.isJoinable) {
@@ -734,6 +773,7 @@ class MediaUploadCoordinator {
       onLocalOwnershipAcquired: onLocalOwnershipAcquired,
       onQueueOwnershipAcquired: onQueueOwnershipAcquired,
       inflight: inflight,
+      attachedFor: attachedFor,
     );
     inflight.bindTerminal(terminal);
     return (inflight: inflight, started: true);
@@ -749,9 +789,11 @@ class MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     required UploadAttempt inflight,
+    required AttachedFor? attachedFor,
   }) async {
     try {
       await _uploadInner(
+        attachedFor: attachedFor,
         filePath: filePath,
         fileName: fileName,
         fileSize: fileSize,

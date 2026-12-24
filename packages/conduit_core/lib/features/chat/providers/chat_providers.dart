@@ -57,6 +57,7 @@ import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
+import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because it used to live in this library and a dozen callers
 // still reach it through here. An imported symbol is not re-exported, so

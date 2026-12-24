@@ -158,6 +158,47 @@ void main() {
           .equals(failure);
     });
 
+    test('the text of a document stays on this device', () async {
+      final wire = _Wire();
+      final realApi = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'save-test',
+          name: 'Harbour home',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'synthetic-token',
+      )..dio.httpClientAdapter = wire;
+      final ref = container(
+        realApi: realApi,
+        messages: [
+          _message('user', 'Read this').copyWith(
+            files: const [
+              {
+                'source': 'direct_local',
+                'name': 'tides.txt',
+                'direct_extracted_text': 'High tide at six.',
+              },
+            ],
+          ),
+          _message('assistant', 'Sure'),
+        ],
+      );
+
+      final outcome = await saveTemporaryChat(ref);
+
+      check(outcome).equals(TemporaryChatSaveOutcome.saved);
+      check(wire.sent.single)
+        ..contains('tides.txt')
+        ..not((it) => it.contains('High tide at six.'));
+      // The chat's first pull finds it here.
+      final kept = await ref
+          .read(appDatabaseProvider)!
+          .messagesDao
+          .getForChat(ref.read(activeConversationProvider)!.id);
+      check(kept.single.payload).contains('High tide at six.');
+    });
+
     test('a successful save makes the chat a server conversation', () async {
       final ref = container(folderId: 'folder-1');
 
