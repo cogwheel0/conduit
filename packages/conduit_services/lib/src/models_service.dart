@@ -404,7 +404,9 @@ final class ModelsService {
         final offered = showImageGenerationModel(models);
         // Whether the server has none decides the default where the list of
         // the other models stays the same.
-        final hasNone = _container.read(modelsProvider.notifier).openWebUiHasNone;
+        final hasNone = _container
+            .read(modelsProvider.notifier)
+            .openWebUiHasNone;
         final changed = images != offered || none != hasNone;
         images = offered;
         none = hasNone;

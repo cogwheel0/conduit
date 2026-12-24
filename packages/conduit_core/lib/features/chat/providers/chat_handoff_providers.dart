@@ -27,8 +27,7 @@ final chatHandoffPromptProvider = Provider<ChatHandoffPrompt?>((ref) => null);
 /// attachments, which only it can do.
 final chatHandoffOpenerProvider =
     Provider<void Function(Model model, String prompt)>(
-      (ref) =>
-          (model, prompt) => openChatHandoff(ref, model, prompt),
+      (ref) => (model, prompt) => openChatHandoff(ref, model, prompt),
     );
 
 /// Answers the `chat:handoff` events of the signed-in account's socket. Kept

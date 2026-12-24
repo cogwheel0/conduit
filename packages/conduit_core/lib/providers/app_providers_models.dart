@@ -51,7 +51,8 @@ String _modelBackendForDiagnostics(Model? model) {
 
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
-/// charge, its catalog is waited for first. Null when there is none to take, or it can't be worked out.
+/// charge, its catalog is waited for first. Null when there is none to take,
+/// or it can't be worked out.
 Future<Model?> modelForUnpickedSend(
   T Function<T>(ProviderListenable<T> provider) read,
 ) async {
@@ -80,9 +81,9 @@ Future<Model?> modelForUnpickedSend(
 /// the first of the [preferred] backend, or with an Open WebUI account in use
 /// ([openWebUiAccount]) the first of its server.
 ///
-/// An account's chats never go to another service unasked: only once its
-/// server's last answer was that it has no models ([openWebUiHasNone]) does another
-/// service's stand in, as the default everyone sees.
+/// An account's chats never go to another service unasked: only when its
+/// server's last answer was that it has no models ([openWebUiHasNone]) does
+/// another service's stand in, as the default everyone sees.
 Model? automaticModelAmong(
   Iterable<Model> models, {
   required PreferredBackend preferred,
@@ -1379,7 +1380,7 @@ class SelectedModel extends _$SelectedModel {
         final accountChanged = _accountChanged;
         _accountChanged = false;
         if (!ref.mounted) return;
-        _dropUnpickedSelection(accountChanged: accountChanged);
+        dropUnpicked(accountChanged: accountChanged);
         final current = state;
         final staleLocalTransport =
             current != null &&
@@ -1414,23 +1415,27 @@ class SelectedModel extends _$SelectedModel {
     );
   }
 
-  /// A model nobody picked belongs to the account, or the time without one,
-  /// that it was chosen for: once another is signed in it goes, before its
-  /// default is known, unless it would be chosen there too.
-  void _dropUnpickedSelection({required bool accountChanged}) {
+  /// Clears a model nobody picked for a new chat of the account signed in,
+  /// before the default is known, unless it could be that default: another
+  /// service's only by the rule ([automaticModel]) or as the Default Model in
+  /// Settings, and the server's own unless [accountChanged].
+  void dropUnpicked({bool accountChanged = false}) {
     final current = state;
     if (current == null ||
         ref.read(reviewerModeProvider) ||
         ref.read(isManualModelSelectionProvider) ||
-        ref.read(activeConversationProvider) != null ||
-        !ref.read(_modelAuthReadinessProvider).authenticated) {
+        ref.read(activeConversationProvider) != null) {
       return;
     }
-    final stays = ModelService.of(current).isOpenWebUi
-        ? !accountChanged
-        : current.id == ref.read(appSettingsProvider).defaultModel ||
-              automaticModel(ref.read, [current]) != null;
-    if (!stays) clear();
+    if (ModelService.of(current).isOpenWebUi) {
+      if (accountChanged) clear();
+      return;
+    }
+    if (ref.read(_modelAuthReadinessProvider).authenticated &&
+        current.id != ref.read(appSettingsProvider).defaultModel &&
+        automaticModel(ref.read, [current]) == null) {
+      clear();
+    }
   }
 
   void set(Model? model, {bool allowHidden = false}) {

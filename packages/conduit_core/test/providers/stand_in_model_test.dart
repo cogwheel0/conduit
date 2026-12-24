@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show startNewChat;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -58,13 +60,19 @@ final class _Server implements HttpClientAdapter {
   /// While set, the models are not answered until it completes.
   Completer<void>? held;
 
+  /// The same for the server's default model.
+  Completer<void>? heldDefault;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.path != '/api/models') return _answer('{}', status: 404);
+    if (options.path != '/api/models') {
+      await heldDefault?.future;
+      return _answer('{}', status: 404);
+    }
     await held?.future;
     return switch (list) {
       _List.refused => _answer('{}', status: 403),
@@ -376,6 +384,38 @@ void main() {
     server.list = _List.one;
     await c.read(modelsProvider.notifier).refresh();
     check((await modelForUnpickedSend(c.read))?.id).equals('tide');
+  });
+
+  test('New Chat after a chat on a Direct model does not keep it while the '
+      'default is looked up', () async {
+    for (final list in [_List.refused, _List.one]) {
+      final c = await app(list);
+      c.listen(defaultModelProvider, (_, _) {});
+      await c.read(defaultModelProvider.future);
+      // Picked by hand, in the chat that is open.
+      c.read(selectedModelProvider.notifier).set(reef);
+      c.read(isManualModelSelectionProvider.notifier).set(true);
+      final held = server.heldDefault = Completer<void>();
+
+      startNewChat(c);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)).isNull();
+      final sent = modelForUnpickedSend(c.read);
+      held.complete();
+      check((await sent)?.id).equals(list == _List.one ? 'tide' : null);
+    }
+  });
+
+  test('a Default Model in Settings of another service is used while the '
+      'account has no client yet', () async {
+    final c = await app(_List.empty, client: false);
+    (c.read(appSettingsProvider.notifier) as _Settings).choose(reef.id);
+    check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+    check(c.read(selectedModelProvider)?.id).equals(reef.id);
+    // Asked for again, it stays.
+    c.invalidate(defaultModelProvider);
+    check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+    check(c.read(selectedModelProvider)?.id).equals(reef.id);
   });
 
   test('a refusal takes back that the server has none', () async {
