@@ -487,7 +487,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (text.isEmpty) {
       // Silence or a cough is not a request, and must not get a reply.
       if (failed) {
-        _unheard(spokenAt);
+        // Speech nobody noted the start of was muted: the call ignored it.
+        if (began != null) _unheard(began);
         _host.notice(ChatVoiceModeNotice.transcriptionFailed);
       }
       _flush();

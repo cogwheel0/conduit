@@ -690,6 +690,7 @@ void main() {
   for (final (ending, stays) in [
     ('speech that could not be made out', false),
     ('speech that could not, before the reply was over', false),
+    ('speech muted throughout that could not, before the reply was over', true),
     ('speech cut off by muting', false),
     ('muting with nobody speaking', true),
   ]) {
@@ -697,12 +698,13 @@ void main() {
         () async {
       final early = ending.endsWith('was over');
       await plays([.asks, early ? .beginsAnswer : .answers]);
-      if (!stays) begins('unheard');
+      if (ending.contains('throughout')) engine.setMuted(true);
+      if (ending.startsWith('speech')) begins('unheard');
       await _settle();
       ending.contains('could not') ? fails('unheard') : engine.setMuted(true);
       await (early ? replyEnds('resp-0') : _settle());
       check(engine.state.answeredByVoice).equals(stays);
-      check(engine.state.assistantCaption).equals(stays ? 'Done.' : '');
+      check(engine.state.assistantCaption.isNotEmpty).equals(stays);
     });
   }
 
@@ -768,11 +770,7 @@ void main() {
     check(engine.state.userSpeaking).isFalse();
     check(engine.state.assistantCaption).isEmpty();
     check(engine.state.answeredByVoice).isFalse();
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.completed',
-      'item_id': 'cough',
-      'transcript': '',
-    });
+    ends('cough', '');
     await _settle();
     check(engine.state.assistantCaption).equals('Done.');
     check(engine.state.answeredByVoice).isTrue();

@@ -212,17 +212,23 @@ fn mark(store: &CallStore, size: f32, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Whether a Realtime call is over: it can take a moment to wind up, and its
+/// voice says nothing more.
+fn is_over(state: &CallState) -> bool {
+    state.mode == Some(CallMode::Realtime)
+        && matches!(state.phase, CallPhase::Ending | CallPhase::Ended)
+}
+
 /// What the strip shows as the words: the answer while it is said, else what
 /// the user said. The end of a long one. In a Realtime call the core says
 /// which words of the voice show, by sending no others: its phase is `Muted`
 /// while the voice goes on, and an answer of its own stays once it was said.
-/// Nothing once the call is over, which can take a moment to wind up.
+/// Nothing once the call [`is_over`].
 fn caption(state: &CallState) -> Option<(String, bool)> {
-    let realtime = state.mode == Some(CallMode::Realtime);
-    if realtime && matches!(state.phase, CallPhase::Ending | CallPhase::Ended) {
+    if is_over(state) {
         return None;
     }
-    let replies = realtime || state.phase == CallPhase::Speaking;
+    let replies = state.mode == Some(CallMode::Realtime) || state.phase == CallPhase::Speaking;
     let (text, reply) = if replies && !state.reply.trim().is_empty() {
         (state.reply.as_str(), true)
     } else if !state.transcript.trim().is_empty() {
@@ -386,7 +392,7 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     let own_answer = state
         .model_name
         .as_deref()
-        .filter(|_| state.answered_by_voice)
+        .filter(|_| state.answered_by_voice && !is_over(&state))
         .map(|model| {
             let text = l10n.voice_call_answered_by_voice(model);
             const NAME: &str = "\u{1}";
@@ -767,6 +773,17 @@ mod tests {
         // Of a long reply its end is seen.
         assert!(all.size.height > words.size.height, "not a long reply");
         assert_eq!(all.bottom(), words.bottom());
+
+        // Both go as the call ends, whatever is still told of it.
+        let over = show(
+            width,
+            serde_json::json!({
+                "phase": "ending", "call": 1, "mode": "realtime", "chatId": "c1",
+                "modelName": "Kestrel 8B", "reply": "Done.", "answeredByVoice": true
+            }),
+        );
+        assert!(over[1].is_none() && over[2].is_none());
+        assert_eq!(over[0], quiet[0], "the strip moved");
 
         // Beside the side pane, a long name: the sentence takes both its lines
         // and no more, and the strip is as high as in a wide window.
