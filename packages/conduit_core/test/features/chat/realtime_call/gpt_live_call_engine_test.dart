@@ -442,6 +442,8 @@ void main() {
       if (opening) back = engine.openAudio();
       // The session has yet to confirm its close.
       final ending = engine.end();
+      // Released as the call ends, not once the opening is through.
+      if (opening) check(media.held).isTrue();
       back ??= engine.openAudio();
       gate.complete();
       await back;
@@ -659,14 +661,17 @@ void main() {
     const quiet = Duration(seconds: 3);
     const note = 'Create a note about the shelf';
 
-    void live(void Function(FakeAsync async) body) => fakeAsync((async) {
+    void live(
+      void Function(FakeAsync async) body, {
+      Duration closeTimeout = const Duration(milliseconds: 20),
+    }) => fakeAsync((async) {
       media = _Media();
       host = _Host();
       engine = GptLiveCallEngine(
         media: media,
         host: host,
         clock: () => clock.now(),
-        closeTimeout: const Duration(milliseconds: 20),
+        closeTimeout: closeTimeout,
         open: (_, _) async => 'v=0\r\nanswer\r\n',
       );
       unawaited(engine.connect(engine.openAudio()));
@@ -705,6 +710,30 @@ void main() {
         check(engine.state.answeredByVoice).isFalse();
       });
     });
+
+    for (final (what, words) in [
+      ('cut off by hanging up', "I've created "),
+      ('without a word', ' '),
+    ]) {
+      test('is not told of a reply $what', () {
+        live((async) {
+          says(note);
+          async.elapse(const Duration(seconds: 2));
+          voiceSays(words);
+          if (words == ' ') {
+            async.elapse(quiet);
+          } else {
+            // What was on its way still comes while the session closes.
+            async.flushMicrotasks();
+            unawaited(engine.end());
+            voiceSays('the note.');
+            async.elapse(quiet);
+            check(engine.state.phase).equals(RealtimeCallPhase.live);
+          }
+          check(engine.state.answeredByVoice).isFalse();
+        }, closeTimeout: const Duration(seconds: 15));
+      });
+    }
 
     test('is taken back when the voice passes the words on after all', () {
       live((async) {
