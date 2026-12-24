@@ -46,6 +46,12 @@ const proxyAnswers = <String, ProxyAnswer>{
     location: null,
     body: '{"error":"forbidden"}',
   ),
+  'a 401 that gives its type twice': (
+    status: 401,
+    type: 'application/json,application/json',
+    location: null,
+    body: '{}',
+  ),
   'a 401 in plain text': (
     status: 401,
     type: 'text/plain; charset=utf-8',
@@ -104,7 +110,8 @@ final class BehindProxy implements HttpClientAdapter {
       answer.body,
       answer.status,
       headers: {
-        if (answer.type case final type?) Headers.contentTypeHeader: [type],
+        if (answer.type case final type?)
+          Headers.contentTypeHeader: type.split(','),
         if (answer.location case final location?) 'location': [location],
       },
     );

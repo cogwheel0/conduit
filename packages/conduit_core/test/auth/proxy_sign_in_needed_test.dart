@@ -215,6 +215,11 @@ void main() {
         ('a chat', 'a 401 in plain text', (api) => api.getChatRaw('c')),
         (
           'a chat',
+          'a 401 that gives its type twice',
+          (api) => api.getChatRaw('c'),
+        ),
+        (
+          'a chat',
           'a page in place of the answer',
           (api) => api.getChatRaw('c'),
         ),
@@ -330,6 +335,39 @@ void main() {
         });
       },
     );
+  }
+
+  for (final (where, inPlace, first) in [
+    ('a host that says nothing in place', false, account),
+    (
+      "an account without a proxy's cookie",
+      true,
+      const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+    ),
+  ]) {
+    for (final status in [401, 403]) {
+      test("Open WebUI's own $status for a chat is no connection issue on "
+          '$where', () {
+        onFakeTime(() async {
+          final process = await signedIn(first: first, inPlace: inPlace);
+          await later();
+          server
+            ..proxy = (
+              status: status,
+              type: 'application/json',
+              location: null,
+              body: '{"detail":"Not enough permissions"}',
+            )
+            ..proxied = ((path) => path != '/api/v1/auths/');
+          await quietly(
+            process.container.read(apiServiceProvider)!.getChatRaw('c'),
+          );
+          await later();
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      });
+    }
   }
 
   for (final what in ['a page in place of the answer', 'a 401 in plain text']) {

@@ -26,20 +26,7 @@ void _noteWhoAnswered(
   final status = response.statusCode;
   final jsonInBytes = options.extra[_jsonInBytesKey] == true;
   final refusal = status == 401 || status == 403;
-  final byOpenWebUi =
-      refusal &&
-      isOpenWebUiError(
-        jsonInBytes &&
-                Transformer.isJsonMimeType(
-                  response.headers.value(Headers.contentTypeHeader),
-                )
-            ? Response(
-                requestOptions: options,
-                headers: response.headers,
-                data: _jsonInBytes(response.data),
-              )
-            : response,
-      );
+  final byOpenWebUi = refusal && isOpenWebUiError(response);
   // Only asked about, so in doubt it can be a proxy's: a body taken as bytes
   // or still to be read, or a page in place of JSON.
   final byProxy =
