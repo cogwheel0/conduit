@@ -5,6 +5,8 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_user_agent.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 
@@ -39,10 +41,14 @@ abstract final class LibreChatRequestExtra {
 ///   addresses. Redirects are not followed by the HTTP client; same-origin
 ///   ones are replayed through this Dio again.
 /// - A request refused with 401 renews the session once and runs again.
+///
+/// [routerFor] routes it, for a check of a server about to be saved with
+/// another Tailscale routing; without one, the app's own router does.
 final class LibreChatHttpClient {
   LibreChatHttpClient({
     required this.server,
     this.session,
+    TailscaleRouter Function()? routerFor,
     HttpClientAdapter? adapter,
     String? userAgent,
     DateTime Function()? clock,
@@ -65,6 +71,7 @@ final class LibreChatHttpClient {
         dio,
         server.toTlsServerConfig(),
         userAgent: this.userAgent,
+        routerFor: routerFor,
       );
     }
     dio.interceptors

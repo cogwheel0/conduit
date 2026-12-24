@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/error/api_error.dart' show ApiError;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
@@ -22,6 +23,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -47,16 +50,24 @@ import 'package:conduit_core/models/model_controls.dart'
 import 'package:conduit_core/features/integrations/personal_connection_display.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show tailscaleRefusalIn;
+import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tools/tool_sign_in.dart'
+    show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show answeredWithWebPage;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -87,6 +98,71 @@ final class ComposerService {
   /// no host gives one.
   final Future<Conversation> Function(String chatId)? _readChat;
 
+  static ToolSummary _toolSummary(Tool tool) => ToolSummary(
+    id: tool.id,
+    name: tool.name,
+    description: tool.description,
+    device: isTetherToolId(tool.id),
+    needsSignIn: tool.needsSignIn,
+  );
+
+  /// `composer.beginToolSignIn`.
+  Future<ToolSignInStarted> beginToolSignIn(ToolSignInStart request) =>
+      _toolSignIn((signIns) async {
+        final started = await signIns.begin(request.toolId);
+        return ToolSignInStarted(
+          attemptId: started.attempt,
+          approvalUrl: started.signInUrl.toString(),
+          callbackPrefix: started.callback,
+        );
+      });
+
+  /// `composer.completeToolSignIn`.
+  Future<ToolSummary> completeToolSignIn(WebSignInCallback callback) =>
+      _toolSignIn(
+        (signIns) async =>
+            _toolSummary(await signIns.complete(callback.callbackUrl)),
+      );
+
+  /// `composer.cancelToolSignIn`.
+  CancelledResult cancelToolSignIn(ToolSignInCancel request) => CancelledResult(
+    cancelled: _container
+        .read(toolSignInProvider.notifier)
+        .cancel(request.attemptId),
+  );
+
+  Future<T> _toolSignIn<T>(Future<T> Function(ToolSignIns signIns) run) async {
+    try {
+      return await run(_container.read(toolSignInProvider.notifier));
+    } on ToolSignInException catch (error) {
+      throw RpcError(
+        code: error.failure == ToolSignInFailure.superseded
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.signInFailed,
+        args: <String, String>{'reason': error.failure.name},
+      );
+    } on Exception catch (error) {
+      // An ApiError is the tools', read to see how it went.
+      if (error is! DioException && error is! ApiError) rethrow;
+      // Tailscale's own refusal is said as any refused call's is.
+      if (tailscaleRefusalIn(error) != null) rethrow;
+      final status = switch (error) {
+        // A proxy's own page is no word on the account's session.
+        DioException(:final response?)
+            when answeredWithWebPage(response.headers) =>
+          null,
+        DioException(:final response) => response?.statusCode,
+        ApiError(:final statusCode) => statusCode,
+        _ => null,
+      };
+      throw RpcError(
+        code: status == 401
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.connectionFailed,
+      );
+    }
+  }
+
   /// Bound to the account it was asked under ([AccountScope]): the tools,
   /// personal tool servers and models are that account's, or refused.
   Future<ComposerOptions> options([
@@ -105,12 +181,7 @@ final class ComposerService {
       all = await readSettled(_container, toolsListProvider.future);
       tools = <ToolSummary>[
         for (final tool in all)
-          ToolSummary(
-            id: tool.id,
-            name: tool.name,
-            description: tool.description,
-            device: isTetherToolId(tool.id),
-          ),
+          _toolSummary(tool),
       ];
     } on Object catch (error) {
       // A server with no tools, or none this account may use, should
@@ -146,7 +217,21 @@ final class ComposerService {
       DebugLogger.error('mcp-failed', scope: 'daemon/composer', error: error);
     }
 
-    final model = await _shownModel(query.modelId);
+    // The chat is read for the account that asked, or not at all.
+    final chatId = query.chatId;
+    if (chatId != null) account.require('the chat is read');
+    final chatRead = chatId == null ? null : await _conversation(chatId);
+    final conversation = chatRead?.chat;
+    // A window that names no model shows none, in a new chat too: its message
+    // would be refused, and the account's selection may be of another service.
+    // The app's open chat uses the selection, and a Hermes session's chat is
+    // always its gateway's.
+    final open = _container.read(activeConversationProvider);
+    final showsNone =
+        query.modelId == null && (open == null || query.chatId != open.id);
+    final model = showsNone && !isNativeHermesConversation(conversation)
+        ? null
+        : await _shownModel(query.modelId);
     final read = _container.read;
     // The interpreter as the + menu offers it with nothing chosen yet (the
     // core's offer); why it would not run, for a choice the window holds.
@@ -179,11 +264,6 @@ final class ComposerService {
         : const <QuickPillCandidate>[];
     final voiceCall = await _voiceCallAdmitted(model);
     // A chat a coding agent answers takes only new messages at its end.
-    final chatId = query.chatId;
-    // The chat is read for the account that asked, or not at all.
-    if (chatId != null) account.require('the chat is read');
-    final chatRead = chatId == null ? null : await _conversation(chatId);
-    final conversation = chatRead?.chat;
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,

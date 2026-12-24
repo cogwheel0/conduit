@@ -24,7 +24,9 @@ extension TurnsQueue on TurnsService {
   /// only Stop ends.
   Future<QueueState> queueRead(String chatId) async {
     if (hasScope(chatId)) return queueGet(chatId);
+    final account = AccountScope.capture(_container);
     final stored = await readStoredConversation(_container, chatId);
+    account.require('reading the queue');
     final state = queueGet(chatId);
     if (stored == null || hasScope(chatId)) return state;
     final facts = storedReplyFacts(

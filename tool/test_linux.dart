@@ -3,8 +3,8 @@
 // read-only, to catch macOS-vs-Linux differences (such as `InternetAddress`
 // parsing, path handling, or POSIX errno differences) before pushing to CI.
 //
-//   dart run tool/test_linux.dart --package=packages/conduit_core test/foo_test.dart
-//   dart run tool/test_linux.dart [--image=dart:3.14.0] <package-dir> [test args...]
+//   dart tool/test_linux.dart --package=packages/conduit_core test/foo_test.dart
+//   dart tool/test_linux.dart [--image=dart:3.14.0] <package-dir> [test args...]
 //
 // Requires Docker and a locally pulled `dart` image (no network access is
 // used). Pure-Dart tests that load native SQLite assets still need a Linux
@@ -129,7 +129,7 @@ Future<void> main(List<String> args) async {
       image = arg.substring('--image='.length);
     } else if (arg == '-h' || arg == '--help') {
       stdout.writeln(
-        'Usage: dart run tool/test_linux.dart [--image=dart:X.Y.Z] '
+        'Usage: dart tool/test_linux.dart [--image=dart:X.Y.Z] '
         '--package=<packages/name> [test args...]',
       );
       return;

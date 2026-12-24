@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 /// Debug builds only: registers `ext.conduit.screenDump`, which answers
 /// with what the app's view shows as the screen dump
 /// `tool/screen_check.dart` judges (its header describes the shape).
-/// `dart run tool/screen_check.dart flutter-dump <vm-service-url> <path>`
+/// `dart tool/screen_check.dart flutter-dump <vm-service-url> <path>`
 /// calls it and writes the answer to `<path>`; the app writes nothing.
 ///
 /// [brightness] is the app's own choice of light or dark, null while it

@@ -44,9 +44,14 @@ class ProxyAuthConfig {
   /// session would sign straight back in as the current user.
   final bool freshSession;
 
+  /// The page that opened this one owns the web views' store: it emptied and
+  /// marked it before, and wipes it after, whatever this page left there.
+  final bool storeIsOpeners;
+
   const ProxyAuthConfig({
     required this.serverConfig,
     this.onFinished,
     this.freshSession = false,
+    this.storeIsOpeners = false,
   });
 }

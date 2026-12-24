@@ -1,5 +1,3 @@
-import 'package:conduit_core/utils/profile_avatar.dart'
-    show extractAvatarInitials;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
@@ -44,13 +42,7 @@ class SettingsRowGlyph extends StatelessWidget {
     }
     final avatarName = item.avatarName;
     if (avatarName != null) {
-      // Its initials, as the native sheet draws them; the whole name does
-      // not fit the circle.
-      return UserAvatar(
-        size: side,
-        imageUrl: null,
-        fallbackText: extractAvatarInitials(avatarName),
-      );
+      return UserAvatar(size: side, imageUrl: null, fallbackText: avatarName);
     }
     final symbolColor = item.symbolColor;
     final color = item.destructive
@@ -69,7 +61,7 @@ class SettingsRowGlyph extends StatelessWidget {
                 asset,
                 width: item.iconSize ?? IconSize.medium,
                 height: item.iconSize ?? IconSize.medium,
-                color: _assetTinted(asset) ? color : null,
+                color: color,
               )
             : Icon(
                 settingsMaterialIcon(item.sfSymbol),
@@ -79,9 +71,6 @@ class SettingsRowGlyph extends StatelessWidget {
       ),
     );
   }
-
-  /// Monochrome marks take the row's tint; logos keep their colours.
-  static bool _assetTinted(String asset) => asset.contains('hermes_agent');
 }
 
 /// What a row that opens, chooses or toggles something does. The page

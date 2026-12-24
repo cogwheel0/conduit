@@ -4,7 +4,13 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show SttPreference;
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
@@ -40,19 +46,59 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool allowOnlineFallback = false,
     bool emitAudio = false,
   }) async {
+    starts++;
     if (startError case final error?) throw error;
     return events.stream;
   }
+  int stops = 0;
+  int starts = 0;
+  Completer<void>? stopGate;
+  Completer<void>? detachGate;
   @override
-  Future<void> stopListening() async {}
+  Future<void> stopListening() async {
+    stops++;
+    await stopGate?.future;
+  }
+
+  @override
+  Future<void> detachListeningEvents() async => detachGate?.future;
+}
+
+class _ServerSpeech extends Fake implements ServerSpeechProvider {
+  _ServerSpeech(this.source);
+
+  @override
+  final ServerSpeechSource source;
+  @override
+  bool get canTranscribe => true;
+}
+
+class _Config extends BackendConfigNotifier {
+  _Config(this._config);
+
+  final BackendConfig? _config;
+
+  @override
+  Future<BackendConfig?> build() async => _config;
 }
 
 class _Capture extends VoiceCapture {
-  _Capture(Ref ref) : this._(ref, _Speech());
-  _Capture._(Ref ref, this.speech)
+  _Capture(Ref ref) : this._(ref, _Speech(), server: () => true);
+  _Capture.server(
+    Ref ref,
+    bool Function() server, [
+    ServerSpeechSource source = ServerSpeechSource.direct,
+  ]) : this._(ref, _Speech(), server: server, source: source);
+  _Capture._(
+    Ref ref,
+    this.speech, {
+    required bool Function() server,
+    ServerSpeechSource source = ServerSpeechSource.direct,
+  })
     : super(
         ref: ref,
         nativeStt: speech,
+        serverSpeech: () => server() ? _ServerSpeech(source) : null,
         vadHandlerFactory: () => fail('unexpected server capture'),
       );
   final _Speech speech;
@@ -60,7 +106,7 @@ class _Capture extends VoiceCapture {
   Future<bool>? permission;
 
   @override
-  PhoneVoiceHost get host => PhoneVoiceHost.android;
+  PhoneVoiceHost host = PhoneVoiceHost.android;
   @override
   bool get isSimulator => false;
   @override
@@ -76,6 +122,50 @@ class _Capture extends VoiceCapture {
     if (!requested.isCompleted) requested.complete();
     return permission ?? Future.value(true);
   }
+}
+
+/// What a listen reports when the device's recognizer fails with [code].
+Future<Object> _nativeError(
+  String code, {
+  bool server = true,
+  bool serverFoundLate = false,
+  String? heard,
+  ServerSpeechSource source = ServerSpeechSource.direct,
+  BackendConfig? config,
+}) async {
+  final container = ProviderContainer(
+    overrides: [
+      backendConfigProvider.overrideWith(() => _Config(config)),
+      activeServerProvider.overrideWith(
+        (ref) async => const ServerConfig(
+          id: 'harbour',
+          name: 'Harbour',
+          url: 'https://harbour.example',
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await container.read(backendConfigProvider.future);
+  await container.read(activeServerProvider.future);
+  var serverFound = server && !serverFoundLate;
+  final capture = container.read(
+    Provider((ref) => _Capture.server(ref, () => serverFound, source)),
+  );
+  addTearDown(capture.dispose);
+  if (serverFoundLate) capture.updatePreference(SttPreference.serverOnly);
+  final errors = <Object>[];
+  (await capture.beginListeningEvents()).listen((_) {}, onError: errors.add);
+  serverFound = server;
+  if (heard != null) {
+    // Android's recognizers can clear their caption before they fail.
+    for (final text in [heard, '']) {
+      capture.speech.events.add(NativeSttEvent(type: 'result', text: text));
+    }
+  }
+  capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
+  await pumpEventQueue();
+  return errors.single;
 }
 
 void main() {
@@ -124,6 +214,58 @@ void main() {
       expect(ownership.use, isNull);
     },
   );
+
+  for (final (moment, detaching) in [
+    ('as it begins', false),
+    ('while events detach', true),
+  ]) {
+    test('a stop during the hand-over to the wait for a reply, $moment, stops '
+        "the iPhone's recognizer", () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new))
+        ..host = PhoneVoiceHost.ios;
+      addTearDown(capture.dispose);
+      await capture.beginListeningEvents();
+      expect(capture.isUsingNativeLocalStt, isTrue);
+      final gate = capture.speech.detachGate = Completer<void>();
+
+      final handing = capture.prepareResponseWaitHandoff();
+      if (detaching) await pumpEventQueue();
+      expect(capture.speech.stops, 0);
+      await capture.stopListening();
+      expect(capture.speech.stops, 1);
+
+      gate.complete();
+      expect(await handing, isFalse);
+      await capture.stopListening();
+      expect(capture.speech.stops, 1);
+      expect(container.read(recorderOwnershipProvider).use, isNull);
+    });
+  }
+
+  test('a listen waits for the recognizer the wait for a reply was given to '
+      'stop', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new))
+      ..host = PhoneVoiceHost.ios;
+    addTearDown(capture.dispose);
+    await capture.beginListeningEvents();
+    await capture.prepareResponseWaitHandoff();
+    final gate = capture.speech.stopGate = Completer<void>();
+    final stopping = capture.stopListening();
+    final starting = capture.beginListeningEvents();
+    await pumpEventQueue();
+    expect(capture.speech.starts, 1);
+
+    gate.complete();
+    await stopping;
+    await starting;
+    expect(capture.speech.starts, 2);
+    expect(capture.isListening, isTrue);
+    await capture.stopListening();
+  });
 
   test('a recognizer refused as it starts says so to whoever listens to what '
       'it returned, and leaves nothing running', () async {
@@ -194,6 +336,27 @@ void main() {
     });
   }
 
+  test('a start the device refuses is named by its code; one with no known '
+      'code stays as it is', () async {
+    for (final (code, reason) in [
+      ('IOS_SPEECH_UNAVAILABLE', isA<VoiceInputUnavailableException>()),
+      ('ANDROID_SPEECH_START_FAILED', isA<VoiceInputDeviceFailedException>()),
+      (null, isA<NativeSttException>()),
+    ]) {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      capture.speech.startError = NativeSttException('Refused', code: code);
+
+      await expectLater(capture.beginListeningEvents(), throwsA(reason));
+      await expectLater(
+        await capture.beginListening(),
+        emitsInOrder([emitsError(reason), emitsDone]),
+      );
+    }
+  });
+
   test('a start that is cancelled does not throw why an earlier one failed, '
       'and one that failed itself still does', () async {
     final container = ProviderContainer();
@@ -225,6 +388,121 @@ void main() {
     await expectLater(
       capture.beginListeningEvents(),
       throwsA(isA<VoiceInputMicrophoneRefusedException>()),
+    );
+  });
+
+  const failed = 'VoiceInputDeviceFailedException';
+  const powerSaving = 'VoiceInputPowerSaveException';
+  const general = 'NativeSttException';
+  for (final (code, meaning, named) in const [
+    ('ANDROID_SPEECH_1', 'network timeout', general),
+    ('ANDROID_SPEECH_2', 'network', general),
+    ('ANDROID_SPEECH_3', 'audio recording', general),
+    ('ANDROID_SPEECH_4', 'recognizer error', failed),
+    ('ANDROID_SPEECH_5', 'recognizer client', failed),
+    ('ANDROID_SPEECH_6', 'no speech', general),
+    ('ANDROID_SPEECH_7', 'no match', general),
+    ('ANDROID_SPEECH_8', 'busy', general),
+    ('ANDROID_SPEECH_9', 'permission', general),
+    ('ANDROID_SPEECH_10', 'too many requests', general),
+    ('ANDROID_SPEECH_11', 'recognizer disconnected', failed),
+    ('ANDROID_SPEECH_12', 'language not supported', general),
+    ('ANDROID_SPEECH_13', 'language not downloaded', general),
+    ('ANDROID_SPEECH_14', 'support check', general),
+    ('ANDROID_SPEECH_15', 'download events', general),
+    ('ANDROID_SPEECH_99', 'not known yet', general),
+    ('ANDROID_SPEECH_POWER_SAVE', 'Power saving', powerSaving),
+    ('MLKIT_ERROR', 'any exception', general),
+    // ML Kit sends this for silence and a refused microphone too.
+    ('MLKIT_ERROR_0', 'unknown', general),
+    ('MLKIT_ERROR_4', 'request refused', general),
+    ('MLKIT_ERROR_7', 'cancelled', general),
+    ('MLKIT_ERROR_8', 'not available on this device', failed),
+    ('MLKIT_ERROR_9', 'busy', general),
+    ('MLKIT_ERROR_20', 'permission', general),
+    ('MLKIT_ERROR_27', 'battery quota', general),
+    ('MLKIT_ERROR_30', 'in the background', general),
+    ('MLKIT_ERROR_34', 'Power saving', powerSaving),
+    ('MLKIT_ERROR_-101', 'AICore missing or too old', failed),
+    // iOS reports silence this way too.
+    ('SFSPEECH_ERROR', 'any iOS failure', general),
+  ]) {
+    test('$code ($meaning) before any words is a $named', () async {
+      for (final server in [true, false]) {
+        final error = await _nativeError(code, server: server);
+        expect('${error.runtimeType}', named);
+        final names = switch (error) {
+          VoiceInputDeviceFailedException(:final serverTakesSpeech) ||
+          VoiceInputPowerSaveException(
+            :final serverTakesSpeech,
+          ) => serverTakesSpeech,
+          _ => server,
+        };
+        expect(names, server, reason: 'Server is named only where there is one');
+      }
+    });
+  }
+
+  // The device listens while the server's speech is still being looked up.
+  test('Server is not named where it is chosen already', () async {
+    expect(
+      await _nativeError('ANDROID_SPEECH_5', serverFoundLate: true),
+      isA<VoiceInputDeviceFailedException>().having(
+        (error) => error.serverTakesSpeech,
+        'serverTakesSpeech',
+        isFalse,
+      ),
+    );
+    expect(
+      await _nativeError('ANDROID_SPEECH_POWER_SAVE', serverFoundLate: true),
+      isA<VoiceInputPowerSaveException>().having(
+        (error) => error.serverTakesSpeech,
+        'serverTakesSpeech',
+        isFalse,
+      ),
+    );
+  });
+
+  // Its audio endpoints are there whatever its admin chose.
+  test('Server is named for Open WebUI only where it transcribes', () async {
+    for (final (config, named) in [
+      (const BackendConfig(serverId: 'harbour'), true),
+      (const BackendConfig(serverId: 'harbour', sttProvider: 'openai'), true),
+      (
+        const BackendConfig(serverId: 'harbour', enableAudioInput: false),
+        false,
+      ),
+      (
+        BackendConfig.fromJson(const {
+          'server_id': 'harbour',
+          'audio': {
+            'stt': {'engine': 'web'},
+          },
+        }),
+        false,
+      ),
+      // Still the settings of the server used before.
+      (const BackendConfig(serverId: 'lighthouse'), false),
+      (null, false),
+    ]) {
+      final error = await _nativeError(
+        'ANDROID_SPEECH_5',
+        source: ServerSpeechSource.openWebUi,
+        config: config,
+      );
+      expect(
+        (error as VoiceInputDeviceFailedException).serverTakesSpeech,
+        named,
+        reason: '${config?.enableAudioInput} ${config?.sttProvider}',
+      );
+    }
+  });
+
+  test('a recognizer that heard words works, so its failure is another',
+      () async {
+    expect(
+      await _nativeError('ANDROID_SPEECH_5', heard: 'two'),
+      isA<NativeSttException>(),
     );
   });
 

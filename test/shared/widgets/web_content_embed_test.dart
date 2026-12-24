@@ -22,6 +22,8 @@ import 'package:html_unescape/html_unescape.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/embed_rule.dart';
+
 abstract interface class _ExternalLinkLauncher {
   Future<bool> call(String url);
 }
@@ -372,6 +374,43 @@ void main() {
     check(document).contains('const fillAvailableHeight = false;');
     check(document).contains(r'frame.style.height = `${clamped}px`;');
   });
+
+  // Asked about as it will be loaded, not as it is written.
+  for (final source in [
+    'https://ai.internal.lan/app',
+    ' https://ai.internal.lan/app',
+    '//ai.internal.lan/app',
+  ])
+    testWidgets('a web page ("$source") waits for the Tailscale rule, and says '
+        'it can\'t be shown where a rule it needs can\'t be set', (
+      tester,
+    ) async {
+      final read = holdEmbedsAsAtStart(takesRules: false);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: WebContentEmbed(
+              source: source,
+              deferUntilExpanded: false,
+              debugTreatAsSupported: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      check(find.text('Unable to load embedded content.').evaluate()).isEmpty();
+      check(tester.takeException()).isNull();
+      read();
+      await tester.pump();
+      await tester.pump();
+      check(find.text('Unable to load embedded content.').evaluate())
+          .isNotEmpty();
+      check(tester.takeException()).isNull();
+    });
 
   testWidgets('collapsed source changes clear stale controllers', (
     tester,

@@ -52,12 +52,17 @@ on:
       - '.github/workflows/desktop.yml'
       - '.github/workflows/release-desktop.yml'
       - '.github/actions/build-runner-cache/**'
+  # The packaging rehearsals on main (see `rehearsal-due`), every two hours.
+  schedule:
+    - cron: '23 */2 * * *'
   # Every job, on any branch: Actions › Desktop › Run workflow.
   workflow_dispatch:
 
+# A push replaces the run before it. A rehearsal runs to its end whatever is
+# merged meanwhile, and a run started by hand is replaced by nothing.
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-${{ github.event_name == 'schedule' && 'rehearsal' || github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -77,10 +82,12 @@ env:
 # Caches: Cargo's registry and git checkouts, and the jobs' target folders
 # with the workspace's own crates cleaned out (they rebuild every run
 # anyway). Only pushes to main save them, so pull requests restore main's
-# and never evict each other's. The release workflow uses no cache.
+# and never evict each other's. The packaging jobs download their crates
+# again, a small part of jobs that mostly compile. The release workflow uses
+# no Cargo cache.
 jobs:
-  # What a pull request needs from the two macOS jobs. Pushes to main, and
-  # runs started by hand, run both.
+  # What a pull request needs from the two macOS jobs. Pushes to main run the
+  # workspace job, the schedule the bundle, runs started by hand both.
   #
   # macOS runners are few and every pull request queues for them, so on a
   # pull request into another one's branch (a stacked one) both skip: they
@@ -100,6 +107,7 @@ jobs:
       workspace: ${{ steps.diff.outputs.workspace }}
       bundle: ${{ steps.diff.outputs.bundle }}
       packages: ${{ steps.diff.outputs.packages }}
+      disk-images: ${{ steps.diff.outputs.disk-images }}
     steps:
       # The checked-out ref is the merge commit, so its first parent is the
       # base branch and the diff between them is the pull request's.
@@ -150,13 +158,85 @@ jobs:
           fi
           bundle=$packages
           [ "$macos" = true ] || bundle=false
+          # Whether release_test.sh mounts a real disk image, which a
+          # hosted runner can refuse for minutes (#2071).
+          disk_images=$FULL
+          if git diff --name-only HEAD^1 HEAD -- \
+              desktop/packaging .github/workflows/desktop.yml | grep -q .; then
+            disk_images=true
+          fi
           {
             echo "macos=$macos"
             echo "protocol=$protocol"
             echo "workspace=$workspace"
             echo "bundle=$bundle"
             echo "packages=$packages"
+            echo "disk-images=$disk_images"
           } >> "$GITHUB_OUTPUT"
+
+  # On main the packaging jobs (the bundle, the installers, their notices,
+  # feeds and install smokes) run every two hours instead of at every merge:
+  # together they hold machines for two hours, and the next merge cancelled
+  # most of them half done. They run only when something the packages can
+  # depend on changed since the last rehearsal that passed, which leaves an
+  # artifact for a week (`rehearsal`). One that failed leaves none, so the
+  # next one covers its commits again, and main stays red until one passes.
+  rehearsal-due:
+    name: Rehearsal due
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      since: ${{ steps.due.outputs.since }}
+    steps:
+      # The whole history, without the files' contents.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Only main's own runs count: a pull request can upload any name.
+          # One page holds a week of them, which is how long they are kept.
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desktop-rehearsal-passed&per_page=100" --jq '
+            .artifacts[] | select(.expired | not) | .workflow_run |
+            select(.head_branch == "main" and .head_repository_id == .repository_id) | .head_sha')"
+          # The passed commit nearest to this one, whichever run ended last.
+          since="$(git log --format=%H | grep -m1 -Fxf <(echo "$passed") || true)"
+          # Everything counts but what no package, script or smoke test reads,
+          # so a new file is never forgotten.
+          paths=(
+            . ':(exclude,glob)*.md' ':(exclude)desktop/README.md'
+            ':(exclude)'{.github,packages,tool}'/*.md'
+            ':(exclude)'{android,docs,ios,push,relay,server-plugins,test}
+            ':(exclude)'lib/{core,features,platform,shared,main.dart}
+          )
+          [ -z "$since" ] ||
+            commits="$(git log --first-parent --no-renames --format='- %h %s' "$since..HEAD" -- "${paths[@]}")"
+          due=true
+          if [ -z "$since" ]; then
+            echo "No earlier rehearsal to compare with: it runs." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$commits" ]; then
+            printf 'Rehearses these commits, since the last one that passed (%s):\n\n%s\n' "${since:0:9}" "$commits" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            due=false
+            echo "Nothing that goes into a package changed since ${since:0:9}, the last rehearsal that passed." |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "due=$due"
+            echo "since=$since"
+          } >>"$GITHUB_OUTPUT"
 
   # desktop/crates/protocol/src/generated.rs and the Swift types in
   # ios/ConduitProtocol must be exactly what the generators write from the
@@ -165,7 +245,7 @@ jobs:
   protocol-codegen:
     name: Protocol codegen drift
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -173,31 +253,32 @@ jobs:
           persist-credentials: false
       # The pub workspace resolves the app's path dependencies too, so the
       # third_party/ submodules are needed for `pub get`.
+      # Not beside the Flutter action: its pub cache key searches the whole
+      # tree for pubspec.lock, and fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
       - run: flutter pub get
-      - name: Regenerate the Rust protocol types
+      # Each checks its language's entries of the protocol version, and Dart's.
+      - name: Fail if the Rust protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
-        run: dart run tool/generate_rust.dart
-      - name: Fail if generated.rs drifted from the Dart source
         run: |
-          git diff --exit-code -- desktop/crates/protocol/src/generated.rs || {
-            echo "::error::generated.rs is stale: run 'dart run tool/generate_rust.dart' in packages/conduit_protocol and commit it."
+          dart run tool/generate_rust.dart --check || {
+            echo "::error::The Rust protocol types or the version's entries are stale (the log says which): run 'dart tool/generate_rust.dart', 'dart tool/generate_swift.dart' and 'dart tool/dump_goldens.dart' in packages/conduit_protocol and commit what they write."
             exit 1
           }
       - name: Fail if the Swift protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
         run: |
           dart run tool/generate_swift.dart --check || {
-            echo "::error::Generated.swift is stale: run 'dart run tool/generate_swift.dart' in packages/conduit_protocol and commit it."
+            echo "::error::The Swift protocol types or the version's entries are stale (the log says which): run 'dart tool/generate_rust.dart', 'dart tool/generate_swift.dart' and 'dart tool/dump_goldens.dart' in packages/conduit_protocol and commit what they write."
             exit 1
           }
 
@@ -206,7 +287,7 @@ jobs:
   protocol:
     name: Protocol crate (${{ matrix.os }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -254,7 +335,7 @@ jobs:
   other-os:
     name: Workspace (${{ matrix.name }})
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workspace != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.workspace != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -375,7 +456,7 @@ jobs:
   macos:
     name: Workspace (macOS)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.outputs.macos != 'false' && needs.changes.outputs.workspace != 'false')) }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || (needs.changes.outputs.macos != 'false' && needs.changes.outputs.workspace != 'false')) }}
     # Apple silicon with Xcode 27 (macOS 27 SDK) for the complete Apple
     # On-Device engine; still runs on Xcode 26 if DESKTOP_MACOS_RUNNER
     # overrides it. The same image as the bundle job and the release.
@@ -439,9 +520,11 @@ jobs:
             cargo clean -p gpui-pre
           fi
       # The release scripts' safeguards, against synthetic feeds and stubs:
-      # independent of Cargo, so run it beside clippy and tests.
+      # independent of Cargo, so run it beside clippy and tests. A pull
+      # request that leaves those scripts alone mounts no real disk image;
+      # main, a run by hand and the release workflow always do.
       - name: Release script checks
-        run: packaging/macos/release_test.sh
+        run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -495,8 +578,8 @@ jobs:
   # fallback strip (Apple's) is the one exercised here.
   bundle:
     name: Release bundle (rehearsal, ad hoc) + smoke
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.bundle != 'false') }}
+    needs: [changes, rehearsal-due]
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.bundle != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 120
     steps:
@@ -522,24 +605,11 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
           - name: Make sure the Metal compiler is installed
             run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-          # Cargo's downloads only: the release target (line tables, for the
-          # dSYMs) would crowd the cache out.
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-
           # bundle.sh builds whisper.cpp with CMake after the Rust build; a
           # missing one would only show half an hour in.
           - name: Make sure CMake is installed
@@ -595,15 +665,6 @@ jobs:
       - name: Disk left
         if: always()
         run: df -h / | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the DMG and the dSYMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -630,33 +691,24 @@ jobs:
   # the target's dependency graph, so Linux makes Windows' too.
   notices:
     name: Third-party notices (Windows, Linux)
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') }}
+    needs: [changes, rehearsal-due]
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
       - name: Restore cargo-about
         id: cargo-about-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -704,8 +756,8 @@ jobs:
   # find nothing newer.
   update-feeds:
     name: Update feeds (rehearsal)
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') }}
+    needs: [changes, rehearsal-due]
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -763,6 +815,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       # The build libraries as the workspace job's, the checks the packages
       # get (desktop-file-validate, lintian, rpmlint, and rpm to list the
       # .rpm's modes), and room for the release target.
@@ -779,24 +833,13 @@ jobs:
                 dpkg-dev desktop-file-utils lintian rpm rpmlint
               wait "$rm_pid"
               df -h / | tail -1
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
           - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
             with:
               name: conduit-desktop-notices-${{ github.sha }}
@@ -854,15 +897,6 @@ jobs:
       - name: Disk left
         if: always()
         run: df -h / | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -881,7 +915,7 @@ jobs:
   install-linux:
     name: Linux install smoke
     needs: package-linux
-    # On a push or a run by hand, `changes` is skipped: without this the
+    # Outside a pull request, `changes` is skipped: without this the
     # install job would be skipped with it, though package-linux ran.
     if: ${{ !cancelled() && needs.package-linux.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -959,20 +993,9 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
           - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
             with:
               name: conduit-desktop-notices-${{ github.sha }}
@@ -1029,15 +1052,6 @@ jobs:
         if: always()
         shell: bash
         run: df -h . | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1052,7 +1066,7 @@ jobs:
   install-windows:
     name: Windows install smoke
     needs: package-windows
-    # On a push or a run by hand, `changes` is skipped: without this the
+    # Outside a pull request, `changes` is skipped: without this the
     # install job would be skipped with it, though package-windows ran.
     if: ${{ !cancelled() && needs.package-windows.result == 'success' }}
     runs-on: windows-latest
@@ -1087,3 +1101,41 @@ jobs:
           name: conduit-desktop-windows-smoke-${{ github.sha }}
           path: ${{ runner.temp }}/conduit-smoke
           retention-days: 5
+
+  # What a scheduled rehearsal came to. Passed: the artifact the next one
+  # counts from (`rehearsal-due`). Failed: which commits it covers.
+  rehearsal:
+    name: Rehearsal result
+    needs: [rehearsal-due, bundle, notices, update-feeds, package-linux, install-linux, package-windows, install-windows]
+    if: ${{ !cancelled() && needs.rehearsal-due.outputs.due == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say what passed, and which commits this covers
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          SINCE: ${{ needs.rehearsal-due.outputs.since }}
+        shell: bash
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [ -n "$SINCE" ]; then
+            range="$repo/compare/$SINCE...$GITHUB_SHA"
+          else
+            range="$repo/commits/$GITHUB_SHA (no earlier pass is known)"
+          fi
+          failed="$(jq -r 'to_entries | map(select(.value.result != "success") | "\(.key) (\(.value.result))") | join(", ")' <<<"$RESULTS")"
+          if [ -z "$failed" ]; then
+            echo "Passed. Covers $range" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "$GITHUB_SHA" >passed.txt
+            exit 0
+          fi
+          printf 'Failed: %s\n\nThe commit is in %s. To try one: push it as a branch, then Run workflow on that branch.\n' "$failed" "$range" >>"$GITHUB_STEP_SUMMARY"
+          echo "::error title=Desktop packaging rehearsal failed::$failed. Covers $range"
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-rehearsal-passed
+          path: passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

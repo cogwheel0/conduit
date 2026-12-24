@@ -269,6 +269,16 @@ final knowledgeLimitsSupportedProvider = Provider<bool>((ref) {
       true;
 });
 
+/// Whether the active Open WebUI server transcribes speech
+/// ([BackendConfig.transcribes]). False until a config confirmed to belong to
+/// it says so.
+final serverTranscribesProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  return config.serverId == activeId && config.transcribes;
+});
+
 /// Whether the active Open WebUI server relays its terminals' events socket
 /// and browser sessions (0.13.0 and later). False until a config confirmed to
 /// belong to the active server reports such a version: an older server has
@@ -543,6 +553,32 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
     ),
   );
 });
+
+/// Whether what a full reset could not delete stays hidden although the
+/// sign-out it was part of has been finished for a new sign-in: that clears
+/// Open WebUI's data only. Until a sign-in is kept, a reset succeeds or the
+/// app starts again, as [IncompleteLogoutFence] held it.
+final failedResetHoldProvider = NotifierProvider<FailedResetHold, bool>(
+  FailedResetHold.new,
+);
+
+final class FailedResetHold extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool held) {
+    if (state != held) state = held;
+  }
+}
+
+/// Whether Direct connections and Hermes are held back by an unfinished
+/// sign-out ([incompleteLogoutFenceProvider]) or a reset that failed
+/// ([failedResetHoldProvider]).
+final deviceConnectionsHeldProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(incompleteLogoutFenceProvider) ||
+      ref.watch(failedResetHoldProvider),
+);
 
 /// Fail-closed process/restart fence for an incomplete logout.
 ///

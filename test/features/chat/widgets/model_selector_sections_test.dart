@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:conduit/features/chat/widgets/model_selector_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -16,10 +14,12 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/temporary_folder.dart';
 
 class _NoActive extends ActiveConversationNotifier {
   @override
@@ -49,20 +49,9 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     // Model rows draw an avatar through a cache that asks for a temp folder.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (call) async => Directory.systemTemp.path,
-        );
+    useTemporaryFolder();
   });
-  tearDown(() async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-    await db.close();
-  });
+  tearDown(() => db.close());
 
   Future<ProviderContainer> openMoreModels(WidgetTester tester) async {
     // The first four models are featured; the rest of the second endpoint

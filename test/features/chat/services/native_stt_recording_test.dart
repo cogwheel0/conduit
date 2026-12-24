@@ -9,7 +9,17 @@ void main() {
   const channel = MethodChannel('app.cogwheel.conduit/native_stt');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  const events = EventChannel('app.cogwheel.conduit/native_stt/events');
+  setUp(
+    () => messenger.setMockStreamHandler(
+      events,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    ),
+  );
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockStreamHandler(events, null);
+  });
 
   test(
     'cancellation belongs to one saved recording, not another owner',
@@ -45,6 +55,29 @@ void main() {
       expect(cancelled, [ids.first]);
     },
   );
+
+  test('a refused start carries the code the device gave it', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'start'
+          ? {
+              'available': false,
+              'reason': 'Refused',
+              'code': 'IOS_SPEECH_UNAVAILABLE',
+            }
+          : null,
+    );
+    await expectLater(
+      _PhoneSttService().startListening(),
+      throwsA(
+        isA<NativeSttException>().having(
+          (error) => error.code,
+          'code',
+          'IOS_SPEECH_UNAVAILABLE',
+        ),
+      ),
+    );
+  });
 
   test('empty transcription reports a retryable failure', () async {
     var attempts = 0;
@@ -88,4 +121,9 @@ void main() {
       expect(await second, 'new');
     },
   );
+}
+
+class _PhoneSttService extends NativeSttService {
+  @override
+  bool get isSupportedPlatform => true;
 }

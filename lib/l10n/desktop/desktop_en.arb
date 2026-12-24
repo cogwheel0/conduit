@@ -4797,31 +4797,6 @@
   "@desktopChannelCancelReply": {
     "description": "Tooltip of the close button on the \"Replying to …\" bar above the channel composer."
   },
-  "desktopChannelTypingOne": "{name} is typing…",
-  "@desktopChannelTypingOne": {
-    "description": "Line above a channel's composer while one person ({name}) is typing.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopChannelTypingTwo": "{first} and {second} are typing…",
-  "@desktopChannelTypingTwo": {
-    "description": "Line above a channel's composer while two people are typing.",
-    "placeholders": {
-      "first": {
-        "type": "String"
-      },
-      "second": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopChannelTypingMany": "Several people are typing…",
-  "@desktopChannelTypingMany": {
-    "description": "Line above a channel's composer while three or more people are typing."
-  },
   "desktopChannelMessageHint": "Message {channel}",
   "@desktopChannelMessageHint": {
     "description": "Placeholder of a channel's composer; {channel} is its name or, for a direct message, the people in it.",
@@ -6428,9 +6403,9 @@
   "@desktopHermesRefresh": {
     "description": "Button that reads the Hermes server's status again."
   },
-  "desktopHermesStatusFailed": "Couldn't read the server's status.",
-  "@desktopHermesStatusFailed": {
-    "description": "Shown when the Hermes status could not be read."
+  "desktopServerStatusFailed": "Couldn't read the server's status.",
+  "@desktopServerStatusFailed": {
+    "description": "Shown when a server's status could not be read: a Hermes server's, or an API key's in the account's settings."
   },
   "desktopHermesReviewSchedules": "Review Schedules",
   "@desktopHermesReviewSchedules": {
@@ -6844,158 +6819,6 @@
     "description": "VoiceOver's name for a code block in an answer (never shown). {language} is the language's display name, e.g. 'Python code'.",
     "placeholders": {
       "language": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopStatusSearchingKnowledge": "Searching Knowledge for “{query}”",
-  "@desktopStatusSearchingKnowledge": {
-    "description": "A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.",
-    "placeholders": {
-      "query": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopStatusSearching": "Searching",
-  "@desktopStatusSearching": {
-    "description": "A line of an answer's status timeline once its web searches are under way."
-  },
-  "desktopStatusQuerying": "Querying",
-  "@desktopStatusQuerying": {
-    "description": "A line of an answer's status timeline once its knowledge queries are under way."
-  },
-  "desktopStatusSources": "{count, plural, =0{No sources found} =1{Retrieved 1 source} other{Retrieved # sources}}",
-  "@desktopStatusSources": {
-    "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "desktopStatusProcessing": "Processing",
-  "@desktopStatusProcessing": {
-    "description": "A line of an answer's status timeline for an update that says nothing more."
-  },
-  "desktopCallRefusalModelRequired": "Choose a model before starting a voice call.",
-  "@desktopCallRefusalModelRequired": {
-    "description": "Why a voice call can't start: no model is chosen. Shown where the call would be."
-  },
-  "desktopCallRefusalHermesLoading": "Hermes is still loading. Try again in a moment.",
-  "@desktopCallRefusalHermesLoading": {
-    "description": "Why a voice call can't start: Hermes's settings are still being read."
-  },
-  "desktopCallRefusalHermesUnavailable": "Hermes is unavailable. Check its server URL and API key.",
-  "@desktopCallRefusalHermesUnavailable": {
-    "description": "Why a voice call can't start: Hermes has no usable server URL or API key."
-  },
-  "desktopCallRefusalDirectUnavailable": "The selected Direct connection is unavailable.",
-  "@desktopCallRefusalDirectUnavailable": {
-    "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
-  },
-  "desktopCallRefusalSignIn": "Sign in to start a voice call.",
-  "@desktopCallRefusalSignIn": {
-    "description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."
-  },
-  "desktopHermesCadenceNone": "No schedule",
-  "@desktopHermesCadenceNone": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. The job has none."
-  },
-  "desktopHermesCadenceEveryMinute": "Every minute",
-  "@desktopHermesCadenceEveryMinute": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron."
-  },
-  "desktopHermesCadenceEveryMinutes": "{count, plural, =1{Every minute} other{Every # minutes}}",
-  "@desktopHermesCadenceEveryMinutes": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. {count} is 2 or more.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "desktopHermesCadenceEveryHour": "Every hour",
-  "@desktopHermesCadenceEveryHour": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. On the hour."
-  },
-  "desktopHermesCadenceEveryHourAt": "Every hour at :{minute}",
-  "@desktopHermesCadenceEveryHourAt": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. {minute} is the minute past the hour, two digits ('05').",
-    "placeholders": {
-      "minute": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceEveryHours": "{count, plural, =1{Every hour} other{Every # hours}}",
-  "@desktopHermesCadenceEveryHours": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. {count} (2 or more) hours, on the hour.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "desktopHermesCadenceEveryHoursAt": "{count, plural, =1{Every hour at :{minute}} other{Every # hours at :{minute}}}",
-  "@desktopHermesCadenceEveryHoursAt": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "minute": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceDaily": "Every day at {time}",
-  "@desktopHermesCadenceDaily": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. {time} is the time of day as this Mac writes it.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceWeekdays": "Weekdays at {time}",
-  "@desktopHermesCadenceWeekdays": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. Monday to Friday; {time} is the time of day.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceWeekends": "Weekends at {time}",
-  "@desktopHermesCadenceWeekends": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. Saturday and Sunday; {time} is the time of day.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceWeekly": "{weekday, select, 0{Every Sunday at {time}} 1{Every Monday at {time}} 2{Every Tuesday at {time}} 3{Every Wednesday at {time}} 4{Every Thursday at {time}} 5{Every Friday at {time}} 6{Every Saturday at {time}} other{Every Monday at {time}}}",
-  "@desktopHermesCadenceWeekly": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.",
-    "placeholders": {
-      "weekday": {
-        "type": "String"
-      },
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesCadenceMonthly": "{day, plural, =1{Monthly on the 1st at {time}} =2{Monthly on the 2nd at {time}} =3{Monthly on the 3rd at {time}} =21{Monthly on the 21st at {time}} =22{Monthly on the 22nd at {time}} =23{Monthly on the 23rd at {time}} =31{Monthly on the 31st at {time}} other{Monthly on the #th at {time}}}",
-  "@desktopHermesCadenceMonthly": {
-    "description": "On a Hermes scheduled agent's card (Scheduled Agents): its schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.",
-    "placeholders": {
-      "day": {
-        "type": "int"
-      },
-      "time": {
         "type": "String"
       }
     }

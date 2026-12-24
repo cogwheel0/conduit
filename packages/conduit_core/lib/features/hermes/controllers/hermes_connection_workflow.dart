@@ -45,6 +45,7 @@ final class HermesConnectionMessages {
     required this.unreachable,
     required this.tailscaleAlwaysNotConnected,
     required this.tailscaleAlwaysNotInBuild,
+    required this.tailscaleAlwaysNoRoute,
     required this.persistenceFailed,
     required this.activationFailed,
   });
@@ -55,9 +56,11 @@ final class HermesConnectionMessages {
   final String unreachable;
 
   /// What a probe refused for a server set to Always use Tailscale says,
-  /// while Tailscale isn't connected and when the build lacks it.
+  /// while Tailscale isn't connected, when the build lacks it and when it
+  /// has no route to the address.
   final String tailscaleAlwaysNotConnected;
   final String tailscaleAlwaysNotInBuild;
+  final String tailscaleAlwaysNoRoute;
   final String persistenceFailed;
   final String activationFailed;
 
@@ -67,6 +70,7 @@ final class HermesConnectionMessages {
         error,
         notConnected: tailscaleAlwaysNotConnected,
         notInBuild: tailscaleAlwaysNotInBuild,
+        noRoute: tailscaleAlwaysNoRoute,
       ) ??
       unreachable;
 }

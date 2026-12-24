@@ -711,6 +711,8 @@ void main() {
     final said = await answeredChat(chatId);
     final chats = owui.chats;
     final elsewhere = chats.runElsewhere(chatId);
+    // The app knows of that answer, and nothing else is sending.
+    await clock.during(syncAtRest(runtime));
     final deletes = chats.holdMessageDeletes = Completer<void>();
     final sending = clock.during(
       turns.send(

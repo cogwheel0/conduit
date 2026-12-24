@@ -734,7 +734,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     navigatorKey: NavigationService.navigatorKey,
     initialLocation: Routes.splash,
-    refreshListenable: notifier,
     redirect: notifier.redirect,
     routes: appRoutes,
     observers: [
@@ -752,6 +751,21 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       );
     },
   );
+
+  // Checks the redirects again on the pages open now. go_router's own refresh
+  // starts from the route it last reported, which still has a page popped
+  // since the last frame, and would open that page again.
+  void recheckRedirects() {
+    final open = router.routerDelegate.currentConfiguration;
+    if (open.isEmpty) {
+      router.refresh();
+    } else {
+      router.restore(open);
+    }
+  }
+
+  notifier.addListener(recheckRedirects);
+  ref.onDispose(() => notifier.removeListener(recheckRedirects));
 
   NavigationService.attachRouter(router);
   if (kNativeScreensBuilt) {

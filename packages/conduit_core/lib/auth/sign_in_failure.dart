@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kTailscaleNotConnectedMessage,
+        kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage,
         tailscaleAlwaysRefusalMessage;
 
@@ -69,6 +70,10 @@ enum SignInFailure {
   /// Not sent: the server is set to Always use Tailscale, which this build
   /// lacks.
   tailscaleAlwaysNotInBuild,
+
+  /// Not sent: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  tailscaleAlwaysNoRoute,
 
   /// The request never reached the server.
   unreachable,
@@ -158,6 +163,9 @@ SignInFailure classifySignInFailure(String error) {
   }
   if (error.contains(kTailscaleNotInBuildMessage)) {
     return SignInFailure.tailscaleAlwaysNotInBuild;
+  }
+  if (error.contains(kTailscaleNoRouteMessage)) {
+    return SignInFailure.tailscaleAlwaysNoRoute;
   }
   if (error.contains('401') || error.contains('Unauthorized')) {
     return SignInFailure.invalidCredentials;

@@ -18,10 +18,13 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import '../services/hermes_schedule_text.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart';
+
+import 'hermes_list_look.dart';
 
 const _nativeJobTogglePrefix = 'hermes-job-toggle:';
 const _nativeJobsSheetId = 'hermes-scheduled-agents';
@@ -32,6 +35,11 @@ enum _HermesJobsSheetAction { manage }
 /// Opens the compact scheduled-agents surface. iOS uses the native sheet
 /// bridge; other platforms use the matching Flutter bottom sheet.
 Future<void> showHermesJobsSheet(BuildContext context) async {
+  // The native sheet reads the list once.
+  ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(hermesJobsProvider.notifier).opened();
   if (Platform.isIOS) {
     try {
       final usedNative = await _showNativeHermesJobsSheet(context);
@@ -55,7 +63,7 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
       maxHeight: MediaQuery.sizeOf(context).height * 0.78,
     ),
     padding: EdgeInsets.zero,
-    builder: (_) => const HermesJobsSheet(),
+    builder: (_) => const HermesJobsLook(child: HermesJobsSheet()),
   );
   if (action == _HermesJobsSheetAction.manage && context.mounted) {
     context.pushNamed(RouteNames.hermesJobs);
@@ -65,9 +73,6 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
 Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
   final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
   final container = ProviderScope.containerOf(context, listen: false);
-  final writable =
-      container.read(hermesCapabilitiesProvider).asData?.value.jobsAdmin ??
-      true;
 
   List<HermesJob> jobs;
   Object? loadError;
@@ -79,16 +84,18 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
   }
   if (!context.mounted) return true;
 
+  final following = loadError == null
+      ? null
+      : followUnreadNativeJobs(container, l10n: l10n);
   final subscription = NativeSheetBridge.instance.events.listen((event) {
     if (event case NativeSheetControlChanged(:final id, :final value)
         when id.startsWith(_nativeJobTogglePrefix) && value is bool) {
       final encodedId = id.substring(_nativeJobTogglePrefix.length);
       unawaited(
-        _toggleNativeJob(
+        toggleNativeJob(
           container,
           Uri.decodeComponent(encodedId),
           value,
-          writable: writable,
           l10n: l10n,
         ),
       );
@@ -106,7 +113,7 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
         maxHeightFraction: 0.78,
         items: _nativeJobItems(
           jobs,
-          writable: writable,
+          writable: _jobsWritable(container),
           loadError: loadError,
           l10n: l10n,
         ),
@@ -117,32 +124,93 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
       context.pushNamed(RouteNames.hermesJobs);
     }
   } finally {
+    following?.call();
     await subscription.cancel();
   }
   return true;
 }
 
-Future<void> _toggleNativeJob(
+/// Puts the jobs in the native sheet, which opened without them, once they can
+/// be read; asks for them meanwhile. Answers what ends it.
+@visibleForTesting
+VoidCallback followUnreadNativeJobs(
+  ProviderContainer container, {
+  required AppLocalizations l10n,
+}) {
+  final list = container.read(hermesJobsProvider.notifier);
+  final sheet = Object();
+  List<HermesJob>? latest;
+  Timer? again;
+  Future<void> show(List<HermesJob> jobs) async {
+    final shown = await NativeSheetBridge.instance.applyDetailPatch(
+      detailId: _nativeJobsSheetId,
+      subtitle: l10n.hermesJobsSheetReview,
+      items: _nativeJobItems(
+        jobs,
+        writable: _jobsWritable(container),
+        l10n: l10n,
+      ),
+    );
+    // iOS presents the sheet once the one before it has closed, and until
+    // then has nothing to put the jobs in.
+    if (!shown && identical(jobs, latest)) {
+      again = Timer(const Duration(milliseconds: 300), () => show(jobs));
+    }
+  }
+
+  final reads = container.listen(hermesJobsProvider, (_, next) {
+    final jobs = next.value;
+    if (jobs == null || next.hasError || next.isLoading) return;
+    again?.cancel();
+    latest = jobs;
+    unawaited(show(jobs));
+  });
+  list.looking(sheet, true);
+  return () {
+    latest = null;
+    again?.cancel();
+    list.looking(sheet, false);
+    reads.close();
+  };
+}
+
+/// Whether the account may change jobs, as far as is known now: the answer can
+/// come after the sheet has opened.
+bool _jobsWritable(ProviderContainer container) =>
+    container.read(hermesCapabilitiesProvider).asData?.value.jobsAdmin ?? true;
+
+/// Switches job [jobId] on or off. One that may not be, or fails, is drawn
+/// again as it is.
+@visibleForTesting
+Future<void> toggleNativeJob(
   ProviderContainer container,
   String jobId,
   bool enabled, {
-  required bool writable,
   required AppLocalizations l10n,
 }) async {
-  if (!writable) return;
-  try {
-    await container
-        .read(hermesJobsProvider.notifier)
-        .setEnabled(jobId, enabled);
-  } catch (_) {
-    _logHermesJobToggleFailure(enabled: enabled);
+  var changed = false;
+  if (_jobsWritable(container)) {
+    try {
+      await container
+          .read(hermesJobsProvider.notifier)
+          .setEnabled(jobId, enabled);
+      changed = true;
+    } catch (_) {
+      _logHermesJobToggleFailure(enabled: enabled);
+    }
+  }
+  if (!changed) {
     final jobs = container.read(hermesJobsProvider).asData?.value;
     if (jobs != null) {
       try {
         await NativeSheetBridge.instance.applyDetailPatch(
           detailId: _nativeJobsSheetId,
           title: l10n.hermesScheduledAgentsTitle,
-          items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
+          items: _nativeJobItems(
+            jobs,
+            writable: _jobsWritable(container),
+            l10n: l10n,
+          ),
         );
       } catch (_) {
         DebugLogger.error('toggle-rollback-failed', scope: 'hermes/jobs-sheet');
@@ -200,8 +268,8 @@ String _nativeJobSubtitle(HermesJob job, AppLocalizations l10n) {
   final preview = prompt.length <= 110
       ? prompt
       : '${prompt.substring(0, 110)}…';
-  final cadence = describeHermesCronSchedule(job.schedule);
-  final timing = hermesJobTimingDetail(job);
+  final cadence = hermesScheduleText(l10n, job.schedule);
+  final timing = hermesJobTimingText(l10n, job);
   final status = job.enabled ? cadence : '$cadence · ${l10n.hermesJobPaused}';
   final rawSchedule = job.schedule.trim();
   return [
@@ -236,6 +304,7 @@ class HermesJobsSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -278,12 +347,13 @@ class HermesJobsSheet extends ConsumerWidget {
           ),
         ),
         Divider(height: 1, color: theme.cardBorder),
-        Expanded(
+        Flexible(
           child: jobsAsync.when(
             skipLoadingOnRefresh: true,
             data: (jobs) {
               if (jobs.isEmpty) return const _JobsEmptyState();
               return ListView.separated(
+                shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
                 itemCount: jobs.length,
                 separatorBuilder: (_, _) => Padding(
@@ -297,8 +367,15 @@ class HermesJobsSheet extends ConsumerWidget {
                 ),
               );
             },
-            loading: () => const Center(child: AdaptiveProgressIndicator()),
+            loading: () => const Padding(
+              padding: EdgeInsets.all(Spacing.xl),
+              child: Center(
+                heightFactor: 1,
+                child: AdaptiveProgressIndicator(),
+              ),
+            ),
             error: (_, _) => Center(
+              heightFactor: 1,
               child: Padding(
                 padding: const EdgeInsets.all(Spacing.xl),
                 child: Text(
@@ -339,8 +416,7 @@ class _HermesJobSheetRowState extends ConsumerState<_HermesJobSheetRow> {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     final job = widget.job;
-    final locale = Localizations.localeOf(context).toString();
-    final cadence = describeHermesCronSchedule(job.schedule);
+    final cadence = hermesScheduleText(l10n, job.schedule);
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -392,7 +468,7 @@ class _HermesJobSheetRowState extends ConsumerState<_HermesJobSheetRow> {
                 ),
                 const SizedBox(height: Spacing.xxs),
                 Text(
-                  hermesJobTimingDetail(job, locale: locale),
+                  hermesJobTimingText(l10n, job),
                   style: AppTypography.bodySmallStyle.copyWith(
                     color: theme.textSecondary,
                   ),
@@ -481,6 +557,7 @@ class _JobsEmptyState extends StatelessWidget {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     return Center(
+      heightFactor: 1,
       child: Padding(
         padding: const EdgeInsets.all(Spacing.xl),
         child: Column(

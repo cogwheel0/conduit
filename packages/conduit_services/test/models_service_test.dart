@@ -1304,7 +1304,8 @@ void main() {
         final unnamed = _Outcome(models.modelFor('plain-chat'));
         time.elapse(Duration.zero);
         check(unnamed.value).isNull();
-        check(unnamed.refusal).equals(ConduitErrorCodes.unsupported);
+        // Its own model's account is not signed in here.
+        check(unnamed.refusal).equals(ConduitErrorCodes.unauthenticated);
       });
     });
 
@@ -1751,7 +1752,8 @@ void main() {
             asked = _Growing.asked!.future;
             container.invalidate(modelsProvider);
         }
-        final answer = models.modelFor(chatId);
+        // Refused, it may be before it is read below.
+        final answer = models.modelFor(chatId)..ignore();
         await asked;
         // The pick is recorded once the list is read; its own answer then
         // reads the chat too, so it is awaited once the waits are let go.
@@ -2033,7 +2035,9 @@ void main() {
     final list = await ModelsService(container).list();
 
     expect(list.models, hasLength(2));
-    expect(list.selectedId, isNull);
+    // The list names what a turn there runs on; nothing is selected by it.
+    expect(list.selectedId, list.models.first.id);
+    expect(container.read(selectedModelProvider), isNull);
   });
 
   List<core.Model> catalogFor(List<String> models) => libreChatCatalog(

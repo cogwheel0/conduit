@@ -14,6 +14,7 @@ DirectEditorMessages directEditorMessages(AppLocalizations l10n) =>
       reachFailed: l10n.directConnectionReachFailed,
       tailscaleAlwaysNotConnected: l10n.tailscaleAlwaysNotConnected,
       tailscaleAlwaysNotInBuild: l10n.tailscaleAlwaysNotInBuild,
+      tailscaleAlwaysNoRoute: l10n.tailscaleAlwaysNoRoute,
       saveConflict: l10n.directConnectionSaveConflict,
       saveFailed: l10n.directConnectionSaveFailed,
       unavailable: l10n.openWebUiDirectConnectionsUnavailable,

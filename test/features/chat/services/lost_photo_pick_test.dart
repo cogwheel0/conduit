@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
@@ -43,6 +44,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 const _heron = Model(id: 'heron', name: 'Heron');
@@ -187,6 +189,7 @@ void main() {
     Model model = _heron,
     HermesCapabilities? hermes,
     Future<Conversation>? chatLoad,
+    List<Override> extra = const [],
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -247,6 +250,7 @@ void main() {
           askedPlugin++;
           return lost;
         }),
+        ...extra,
       ],
     );
     addTearDown(container.dispose);
@@ -323,6 +327,36 @@ void main() {
       await pumpEventQueue();
     }
   }
+
+  test('waits while LibreChat\'s models cannot be read, and goes in once its '
+      'chat shows its model again', () async {
+    const kept = Model(id: 'librechat:Sample:kept', name: 'Kept');
+    await closedBehindCamera(chat: harbour, model: kept);
+    lost = [await photo(30)];
+    final after = run(
+      extra: [
+        libreChatModelCatalogProvider.overrideWith(
+          (ref) async => throw StateError('the server is away'),
+        ),
+      ],
+    );
+    await loaded(after);
+    await after
+        .read(libreChatModelCatalogProvider.future)
+        .then((_) {}, onError: (Object _) {});
+
+    final recovery = after.read(lostPhotoPickProvider);
+    await settle();
+    check(tray(after)).isEmpty();
+    check(PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick))
+        .isTrue();
+
+    (after.read(modelsProvider.notifier) as _Models).list(kept);
+    open(after, harbour);
+    after.read(selectedModelProvider.notifier).set(kept);
+    await recovery;
+    check(tray(after)).deepEquals(['shore.png']);
+  });
 
   test('is refused by a model that takes no pictures', () async {
     await closedBehindCamera(chat: harbour);
@@ -617,10 +651,12 @@ void main() {
     lost = [await photo(30)];
     final load = Completer<Conversation>();
     final after = run(chatLoad: load.future);
+    final loading = Completer<void>();
+    after.listen(isLoadingConversationProvider, (_, now) {
+      if (now) loading.complete();
+    });
     final back = after.read(lostPhotoPickProvider);
-    while (!after.read(isLoadingConversationProvider)) {
-      await pumpEventQueue();
-    }
+    await loading.future;
     (after.read(modelsProvider.notifier) as _Models).list(_blind);
     load.complete(harbour);
     await back;

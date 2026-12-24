@@ -1,12 +1,12 @@
-import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
-    show voiceCallLibreChatRefusal;
 import 'package:conduit_core/voice/voice_session.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../voice_call/presentation/voice_call_launcher.dart';
 
 /// The text a voice call error shows, in the user's language.
 ///
-/// [kind] says why the call failed; [message] is only shown as it is for
+/// [kind] says why the call failed, and [refusal] why it was not let start;
+/// [message] is only shown as it is for
 /// [ChatVoiceModeError.message], which carries text meant for the user.
 /// Anything else (including an error with no kind) never prints [message],
 /// which for those is an exception's text kept for logs.
@@ -16,7 +16,9 @@ String? voiceModeErrorText(
   AppLocalizations l10n, {
   required ChatVoiceModeError? kind,
   required String? message,
+  required VoiceCallRefusal? refusal,
 }) {
+  if (refusal != null) return _refusalText(l10n, refusal);
   if (kind == null && message == null) return null;
   return switch (kind) {
     ChatVoiceModeError.microphoneDenied => l10n.microphonePermissionDenied,
@@ -25,9 +27,13 @@ String? voiceModeErrorText(
     ChatVoiceModeError.inputUnavailable => l10n.voiceInputUnavailable,
     ChatVoiceModeError.timeout => l10n.voiceCallStartTimeout,
     ChatVoiceModeError.noSpeech => l10n.voiceCallNoSpeech,
-    ChatVoiceModeError.onDeviceSttPowerSave => l10n.voiceCallPowerSaveBlocked,
-    ChatVoiceModeError.message when message == voiceCallLibreChatRefusal =>
-      l10n.voiceCallLibreChatUnavailable,
+    ChatVoiceModeError.onDeviceSttPowerSave =>
+      l10n.voiceCallPowerSaveBlockedNoServer,
+    ChatVoiceModeError.onDeviceSttPowerSaveUseServer =>
+      l10n.voiceCallPowerSaveBlocked,
+    ChatVoiceModeError.onDeviceSttFailed => l10n.onDeviceSpeechNotWorking,
+    ChatVoiceModeError.onDeviceSttFailedUseServer =>
+      l10n.onDeviceSpeechNotWorkingUseServer,
     ChatVoiceModeError.message when message != null && message.isNotEmpty =>
       message,
     ChatVoiceModeError.message ||
@@ -35,6 +41,27 @@ String? voiceModeErrorText(
     null => l10n.voiceCallFailed,
   };
 }
+
+/// The text a call that did not start shows, in the user's language.
+String voiceCallStartErrorText(
+  AppLocalizations l10n,
+  VoiceCallStartException error,
+) => voiceModeErrorText(
+  l10n,
+  kind: error.kind,
+  message: error.message,
+  refusal: error.refusal,
+)!;
+
+String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
+    switch (refusal) {
+      VoiceCallRefusal.modelRequired => l10n.voiceCallModelRequired,
+      VoiceCallRefusal.hermesLoading => l10n.voiceCallHermesLoading,
+      VoiceCallRefusal.hermesUnavailable => l10n.voiceCallHermesUnavailable,
+      VoiceCallRefusal.directUnavailable => l10n.voiceCallDirectUnavailable,
+      VoiceCallRefusal.signInRequired => l10n.voiceCallSignInRequired,
+      VoiceCallRefusal.backendUnsupported => l10n.voiceCallLibreChatUnavailable,
+    };
 
 /// The text a call notice shows, in the user's language.
 String voiceModeNoticeText(AppLocalizations l10n, ChatVoiceModeNotice notice) =>

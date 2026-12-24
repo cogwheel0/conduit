@@ -173,9 +173,7 @@ Map<String, dynamic> withStoredContextSummary(
   String? stored,
 ) {
   const key = 'contextSummary';
-  if (incoming[key] is String ||
-      stored == null ||
-      !stored.contains('"$key"')) {
+  if (incoming[key] is String || stored == null || !stored.contains('"$key"')) {
     return incoming;
   }
   final Object? decoded;
@@ -276,16 +274,23 @@ class ChatRows {
   /// not overwrite it.
   final Map<String, dynamic> historyExtra;
 
-  /// These rows in [folderId].
-  ChatRows inFolder(String? folderId) => folderId == chat.folderId
+  /// These rows with [pinned], [archived] and [folderId].
+  ChatRows withEnvelope({
+    required bool pinned,
+    required bool archived,
+    required String? folderId,
+  }) =>
+      pinned == chat.pinned &&
+          archived == chat.archived &&
+          folderId == chat.folderId
       ? this
       : ChatRows(
           chat: ChatRowData(
             id: chat.id,
             title: chat.title,
             folderId: folderId,
-            pinned: chat.pinned,
-            archived: chat.archived,
+            pinned: pinned,
+            archived: archived,
             currentMessageId: chat.currentMessageId,
             createdAt: chat.createdAt,
             updatedAt: chat.updatedAt,

@@ -56,7 +56,7 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
       'the palette',
     )
     ..writeln(
-      '// and run `dart run packages/conduit_theme/bin/export_theme_swift'
+      '// and run `dart packages/conduit_theme/bin/export_theme_swift'
       '.dart`.',
     )
     ..writeln('//')

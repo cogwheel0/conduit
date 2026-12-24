@@ -42,7 +42,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
-import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -58,6 +57,7 @@ import '../../../shared/widgets/utility_components.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
 import '../services/server_address_wording.dart';
+import '../services/sign_in_field_wording.dart';
 import '../../profile/widgets/account_actions.dart'
     show
         abandonAddedAccount,
@@ -205,10 +205,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool get _awaitingSavedAddress =>
       _editingRoutes && widget.endpointId != null && _editedFrom == null;
 
-  /// The route form takes no input while its address is checked, or before
-  /// the saved address it edits is read.
-  bool get _formLocked =>
-      _editingRoutes && (_isConnecting || _awaitingSavedAddress);
+  /// The form takes no input while its address is checked, or before the
+  /// saved address it edits is read.
+  bool get _formLocked => _isConnecting || _awaitingSavedAddress;
 
   bool get _embedded => widget.onChecked != null;
 
@@ -555,9 +554,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Check what validation would return
-    final validationResult = InputValidationService.validateUrl(urlValue);
+    final addressProblem = validateServerAddressInput(urlValue);
     DebugLogger.log(
-      'URL validation result: ${validationResult ?? "valid"}',
+      'URL validation result: ${addressProblem?.name ?? "valid"}',
       scope: 'auth/connection',
     );
 
@@ -582,12 +581,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
-      final rawUrl = _urlController.text.trim();
-      String url = _validateAndFormatUrl(rawUrl);
-      if (!_hasExplicitHttpScheme(rawUrl)) {
-        url = await _canonicalizeSchemeLessServerUrl(url);
-        if (!mounted) return;
-      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      final url = await resolveServerAddressInput(
+        _urlController.text.trim(),
+        routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+      );
+      if (!mounted) return;
 
       final tempConfig = withSessionHeadersOf(
         _filledFrom,
@@ -613,11 +612,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final checkConfig = await _withKeptAddressCookie(tempConfig);
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
-
       final workerManager = ref.read(workerManagerProvider);
       final api = buildAddressCheckApi(
-        ProviderScope.containerOf(context, listen: false),
+        container,
         checkConfig,
+        route: _checkRoute(url, _tailscaleRouting),
       );
       connectionApi = api;
 
@@ -800,18 +799,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
-    // Build updated headers with proxy cookies
-    var updatedHeaders = Map<String, String>.from(tempConfig.customHeaders);
-    if (result.cookies != null && result.cookies!.isNotEmpty) {
-      updatedHeaders = mergeCapturedProxyCookiesIntoHeaders(
-        headers: updatedHeaders,
-        capturedCookies: result.cookies!,
-      );
-      DebugLogger.log(
-        'Merged ${result.cookies!.length} freshly captured proxy cookies',
-        scope: 'auth/connection',
-      );
-    }
+    final updatedHeaders = withCapturedProxyCookies(
+      tempConfig.customHeaders,
+      result.cookies ?? const {},
+    );
 
     // Create an updated cookie-scoped config. A discovered JWT is supplied
     // only to the operation-scoped API client below; it is never embedded in a
@@ -832,11 +823,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Create new API service with updated config
-    final apiWithCookies = ApiService(
-      serverConfig: configWithCookies,
-      workerManager: workerManager,
+    final apiWithCookies = _apiWithProxySession(
+      configWithCookies,
+      workerManager,
       // If we have a JWT token, use it as auth token
-      authToken: result.jwtToken,
+      result.jwtToken,
     );
 
     try {
@@ -1056,13 +1047,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     }
   }
 
-  String _validateAndFormatUrl(String input) => formatServerAddressInput(input);
-
-  bool _hasExplicitHttpScheme(String input) => hasExplicitHttpScheme(input);
-
-  Future<String> _canonicalizeSchemeLessServerUrl(String url) =>
-      upgradeSchemeLessServerUrl(url, routing: _tailscaleRouting);
-
   /// The saved server's own name while the form still reaches it: saving an
   /// added account's connection renames the server it joins after it, for
   /// every account on that server. Otherwise the address's host.
@@ -1269,7 +1253,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                 _buildReviewerModeSection(),
                 const SizedBox(height: Spacing.xl),
               ],
-              // An address is saved as it was checked, and the editor then
+              // An address is saved as it was checked, and the form then
               // closes: an edit made during the check would be lost. Nor
               // does the form take input before the saved address is read:
               // its save is told apart from that address, field by field.
@@ -1445,14 +1429,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             hint: l10n.serverUrlHint,
             controller: _urlController,
             focusNode: _urlFocusNode,
-            validator: (value) {
-              final v = value ?? _urlController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) =>
-                    InputValidationService.validateUrl(val, required: true),
-              ])(v);
-            },
+            validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             autocorrect: false,
@@ -1528,14 +1506,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               // saved servers, and a hidden tab's field would take it.
               autofocus: !_editingRoutes && !_embedded,
               autofillHints: const [AutofillHints.url],
-              validator: (value) {
-                final v = value ?? _urlController.text;
-                return InputValidationService.combine([
-                  InputValidationService.validateRequired,
-                  (val) =>
-                      InputValidationService.validateUrl(val, required: true),
-                ])(v);
-              },
+              validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
               onSubmitted: (_) => _connectToServer(),
             ),
             AuthGroupedRow(

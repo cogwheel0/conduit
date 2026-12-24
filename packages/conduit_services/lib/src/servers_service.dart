@@ -4,7 +4,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
-    show mergeCapturedProxyCookiesIntoHeaders;
+    show withCapturedProxyCookies;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
@@ -335,9 +335,16 @@ final class ServersService {
     // to: resolved first (the probe carries no header), so a saved address
     // reached again by its host alone keeps its values.
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
-      formatted = await core.upgradeSchemeLessServerUrl(
-        formatted,
-        routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+      formatted = await core.resolveServerAddressInput(
+        form.url,
+        routeAt: (url) => core.addressCheckRoute(
+          _container,
+          url,
+          serverId: server.id,
+          endpointId: endpointId,
+          editedFrom: saved,
+          routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+        ),
       );
     }
     final draft = _draftFor(saved, resolvedUrl: formatted);
@@ -616,15 +623,24 @@ final class ServersService {
         debugMessage: 'captured origin is not the checked address',
       );
     }
-    final headers = mergeCapturedProxyCookiesIntoHeaders(
-      headers: checked.config.customHeaders,
-      capturedCookies: proxy.cookies,
+    final headers = withCapturedProxyCookies(
+      checked.config.customHeaders,
+      proxy.cookies,
     );
     final config = checked.config.copyWith(customHeaders: headers);
+    final route = core.addressCheckRoute(
+      _container,
+      config.url,
+      serverId: checked.serverId,
+      endpointId: checked.endpointId,
+      editedFrom: checked.saved,
+      routing: config.tailscaleRouting,
+    );
     final api = ApiService(
-      serverConfig: config,
+      serverConfig: config.copyWith(tailscaleRouting: route.routing),
       workerManager: _container.read(workerManagerProvider),
       authToken: proxy.token,
+      routerFor: route.routerFor,
     );
     try {
       final answered = await refusingAlways(api.verifyAndGetConfig);
