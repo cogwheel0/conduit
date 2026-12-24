@@ -50,11 +50,39 @@ SocketService? _readSocketServiceOrNull(dynamic ref) {
   }
 }
 
-SocketService? _readOpenWebUiSocketForApi(dynamic ref, Object? api) {
-  final socket = _readSocketServiceOrNull(ref);
+SocketService? _readOpenWebUiSocketForApi(dynamic ref, Object? api) =>
+    _openWebUiSocketForApi(_readSocketServiceOrNull(ref), api);
+
+SocketService? _openWebUiSocketForApi(SocketService? socket, Object? api) {
   if (socket == null || api is! ApiService) return null;
   return socket.serverConfig.id == api.serverConfig.id ? socket : null;
 }
+
+typedef _OpenWebUiContext = ({
+  AppDatabase? database,
+  Object? api,
+  SocketService? socket,
+  Object? authSessionEpoch,
+});
+
+/// What an open Open WebUI chat goes by, followed together: a listener hears
+/// once all of it is new, and needs none of it read (see [afterRefresh]).
+final _openWebUiContextProvider = Provider<_OpenWebUiContext>((ref) {
+  T? orNull<T>(ProviderListenable<T?> provider) {
+    try {
+      return ref.watch(provider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  return (
+    database: orNull(appDatabaseProvider),
+    api: orNull(apiServiceProvider),
+    socket: orNull(socketServiceProvider),
+    authSessionEpoch: orNull(openWebUiAuthSessionEpochProvider),
+  );
+});
 
 bool _openWebUiContextTupleIsCoherent(
   dynamic ref, {

@@ -20,6 +20,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import '../utils/sign_in_failure_messages.dart';
 import '../utils/sign_in_windows.dart';
 import '../utils/web_view_load_failure.dart';
 import 'proxy_auth_result.dart';
@@ -284,22 +285,64 @@ final class ProxyAuthCaptureQueue {
 ///
 /// The user will then be redirected to the normal sign-in flow, where the
 /// proxy cookies will be injected into API requests.
-class ProxyAuthPage extends StatelessWidget {
+class ProxyAuthPage extends StatefulWidget {
   final ProxyAuthConfig config;
 
   const ProxyAuthPage({super.key, required this.config});
 
   @override
-  Widget build(BuildContext context) => SignInWindows(
-    builder: (window) => _ProxyWindow(window: window, config: config),
+  State<ProxyAuthPage> createState() => _ProxyAuthPageState();
+}
+
+/// The host's answer is the page's, whichever of its windows gives it.
+class _ProxyAuthPageState extends State<ProxyAuthPage> {
+  bool _answered = false;
+
+  /// Answers the host, the first time only; says whether it did. Popped, the
+  /// page answers nothing more while it animates away. Nothing is answered
+  /// while the tree is locked (a pop or a dispose).
+  bool _answer(ProxyAuthResult? result) {
+    if (_answered) return false;
+    _answered = true;
+    final onFinished = widget.config.onFinished;
+    if (result == null) {
+      scheduleMicrotask(() => onFinished?.call(null));
+    } else {
+      onFinished?.call(result);
+    }
+    return true;
+  }
+
+  @override
+  void dispose() {
+    _answer(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) _answer(null);
+    },
+    child: SignInWindows(
+      builder: (window) =>
+          _ProxyWindow(window: window, config: widget.config, answer: _answer),
+    ),
   );
 }
 
 class _ProxyWindow extends ConsumerStatefulWidget {
-  const _ProxyWindow({required this.window, required this.config});
+  const _ProxyWindow({
+    required this.window,
+    required this.config,
+    required this.answer,
+  });
 
   final SignInWindow window;
   final ProxyAuthConfig config;
+
+  /// False when the page has answered already, as by Back.
+  final bool Function(ProxyAuthResult result) answer;
 
   @override
   ConsumerState<_ProxyWindow> createState() => _ProxyWindowState();
@@ -549,7 +592,6 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
   bool _isOnTargetServer = false;
   bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
-  bool _finished = false;
 
   @override
   void initState() {
@@ -565,31 +607,12 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
   @override
   void dispose() {
     _gate?.dispose();
-    if (!window.replaced) _finish(null);
     super.dispose();
   }
 
-  /// Answers the host once, and ends every capture still running: popped,
-  /// the page answers nothing more while it animates away. Nothing is
-  /// answered while the tree is locked (a pop or a dispose).
-  void _finish(ProxyAuthResult? result) {
-    if (_finished) return;
-    _finished = true;
-    _invalidateCaptureQueue();
-    final onFinished = widget.config.onFinished;
-    if (onFinished == null) return;
-    if (result == null) {
-      scheduleMicrotask(() => onFinished(null));
-    } else {
-      onFinished(result);
-    }
-  }
-
   void _leaveWith(ProxyAuthResult result) {
-    // Left already (Back): that was the answer.
-    if (_finished) return;
-    _finish(result);
-    context.pop(result);
+    _invalidateCaptureQueue();
+    if (widget.answer(result)) context.pop(result);
   }
 
   bool _ownsCaptureDocument(ProxyAuthDocumentTicket document) =>
@@ -860,7 +883,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
         'Proxy auth callback reported an OAuth error',
         scope: 'auth/proxy',
       );
-      return stop((_) => error);
+      return stop((_) => serverReasonText(error));
     }
 
     final serverUrl = widget.config.serverConfig.url;
@@ -1424,7 +1447,8 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     if (webViewLoadInterrupted(request, error)) {
       return setState(() => _isLoading = false);
     }
-    if (webViewLoadFailed(request, error)) stop((_) => error.description);
+    if (!webViewLoadFailed(request, error)) return;
+    stop((l10n) => signInFailureMessage(l10n, error)!);
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -1493,20 +1517,15 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return PopScope(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _finish(null);
-      },
-      child: ConnectionWebAuthScaffold(
-        title: l10n.proxyAuthentication,
-        backLabel: l10n.back,
-        onBack: () => context.pop(),
-        onRefresh: _controller == null ? null : _refresh,
-        bottomChrome: _shouldRenderWebView
-            ? _buildHelpBanner(l10n)
-            : null,
-        body: _buildBody(l10n),
-      ),
+    return ConnectionWebAuthScaffold(
+      title: l10n.proxyAuthentication,
+      backLabel: l10n.back,
+      onBack: () => context.pop(),
+      onRefresh: _controller == null ? null : _refresh,
+      bottomChrome: _shouldRenderWebView
+          ? _buildHelpBanner(l10n)
+          : null,
+      body: _buildBody(l10n),
     );
   }
 

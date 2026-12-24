@@ -2330,7 +2330,9 @@ pub struct ApiKeyLogin {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// Its cookies and token are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAuthCompletion {
     /// Origin the cookies belong to, so they cannot be attached to a
@@ -2353,16 +2355,51 @@ pub struct ExternalAuthCompletion {
     pub account: Option<String>,
 }
 
+impl std::fmt::Debug for ExternalAuthCompletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ExternalAuthCompletion(<redacted>)")
+    }
+}
+
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
+///
+/// Its cookies are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// The cookies the window would itself send to the account's address,
+    /// by name. They take the place of the proxy session the account kept,
+    /// for this sign-in, and are kept only once it is signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cookies: Option<BTreeMap<String, String>>,
+    /// The origin `proxyCookies` belong to, required with them: refused
+    /// when it is not the address of `proxyRefusal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_origin: Option<String>,
+    /// The refusal the window opened with, required with `proxyCookies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_refusal: Option<String>,
+}
+
+impl std::fmt::Debug for WebSignInStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebSignInStart(<redacted>)")
+    }
 }
 
 /// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
@@ -7482,10 +7519,14 @@ pub struct ToolSummary {
     /// the answer that it could not reach it.
     #[serde(default)]
     pub needs_sign_in: bool,
+    /// The user is signed in to it themselves: `composer.signOutTool` ends
+    /// that.
+    #[serde(default)]
+    pub signed_in: bool,
 }
 
-/// Params for `composer.beginToolSignIn`: the tool (`ToolSummary.id`) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool (`ToolSummary.id`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolSignInStart {
@@ -23335,6 +23376,19 @@ pub mod methods {
         type Result = super::CancelledResult;
     }
 
+    /// Signs the user out of a tool with `signedIn`, on the server. Answers
+    /// once `composer.options` says so.
+    ///
+    /// `composer.signOutTool`: ToolSignInStart -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerSignOutTool;
+
+    impl RpcMethod for ComposerSignOutTool {
+        const NAME: &'static str = "composer.signOutTool";
+        type Params = super::ToolSignInStart;
+        type Result = super::OkResult;
+    }
+
     /// The composer's draft for a chat (or a new chat), as the account's
     /// database keeps it.
     ///
@@ -28444,6 +28498,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "composer.cancelToolSignIn",
         params: Some("ToolSignInCancel"),
         result: Some("CancelledResult"),
+    },
+    MethodSpec {
+        name: "composer.signOutTool",
+        params: Some("ToolSignInStart"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "drafts.get",
@@ -33668,7 +33727,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7e6b8544d87c, // dto ToolSignInCancel
     0x120b0c1d078f, // dto ToolSignInStart
     0x9dd41ef34a3d, // dto ToolSignInStarted
-    0xe846faa59b9a, // dto ToolSummary
+    0x61487160ed1b, // dto ToolSummary
     0x68bcdf1b1951, // dto TurnBlocks
     0x88c41af1414d, // dto TurnCompleted
     0xc27d3b12cefc, // dto TurnDelta
@@ -33717,7 +33776,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0de53fb8c378, // dto WebSearchSettingsPatch
     0x844d51801f4c, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
-    0x2d1bbd459adb, // dto WebSignInStart
+    0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted
     0x3b2ad48717fa, // dto WebhookCreate
     0x4687b3197704, // dto WebhookDto
@@ -34129,6 +34188,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
     0x4c0ff9bea147, // method composer.setTemporary
+    0x50c641b2c03f, // method composer.signOutTool
     0xedb2f88c5d2b, // method computer.close
     0x242ec516c45c, // method computer.closeTab
     0xbce48e883e92, // method computer.open
@@ -34776,6 +34836,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5b0b36606b5, // name ConduitMethods.composerOptions
     0x070c935fd415, // name ConduitMethods.composerPrefix
     0x6c1d972f5d2d, // name ConduitMethods.composerSetTemporary
+    0xa36a56e0506e, // name ConduitMethods.composerSignOutTool
     0xc6c8c7dda83a, // name ConduitMethods.computerClose
     0x6b9c80bd36dd, // name ConduitMethods.computerCloseTab
     0x746191535cd1, // name ConduitMethods.computerOpen

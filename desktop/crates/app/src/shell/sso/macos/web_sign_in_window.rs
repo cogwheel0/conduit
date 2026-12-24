@@ -55,20 +55,21 @@ fn run_with_proxy(
         handle,
         callbacks,
         closed,
+        refused,
     } = page;
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let timeout = cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT);
+        let ended = tailscale_proxy::cut_short(
+            cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT),
+            refused,
+            WebSignInOutcome::TimedOut,
+            WebSignInOutcome::Failed,
+        );
         let complete = |callback_url| {
             rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
         };
-        follow(
-            callbacks,
-            closed.map(|_| ()),
-            timeout,
-            complete,
-            &end,
-            || close(handle, cx),
-        )
+        follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {
+            close(handle, cx)
+        })
         .await
     })
 }
@@ -101,9 +102,14 @@ pub fn run_tool(
                 Err(e) => return Task::ready(tool_sign_in::PageEnd::Failed(e)),
             };
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let timeout = cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT);
+                let ended = tailscale_proxy::cut_short(
+                    cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT),
+                    page.refused,
+                    tool_sign_in::PageEnd::TimedOut,
+                    tool_sign_in::PageEnd::Failed,
+                );
                 let closed = page.closed.map(|_| ());
-                let end = tool_sign_in::follow(page.callbacks, closed, stop, timeout).await;
+                let end = tool_sign_in::follow(page.callbacks, closed, stop, ended).await;
                 close(page.handle, cx);
                 end
             })
@@ -112,12 +118,13 @@ pub fn run_tool(
     )
 }
 
-/// A sign-in page's window: the callbacks it caught (one at most), and when
-/// it is closed.
+/// A sign-in page's window: the callbacks it caught (one at most), when it is
+/// closed, and why it was refused its Tailscale rule.
 struct Page {
     handle: AnyWindowHandle,
     callbacks: mpsc::UnboundedReceiver<String>,
     closed: oneshot::Receiver<()>,
+    refused: oneshot::Receiver<String>,
 }
 
 /// Opens a window at `start`, which asks `rule` about each navigation.
@@ -130,6 +137,7 @@ fn open_page(
 ) -> Result<Page, String> {
     let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
+    let (refuse, refused) = oneshot::channel::<String>();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -178,7 +186,7 @@ fn open_page(
                 tailscale_proxy_cfg.as_ref(),
                 &start,
             );
-            tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
+            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
             webview
         });
         cx.new(|_| SsoWindow {
@@ -192,6 +200,7 @@ fn open_page(
         handle,
         callbacks,
         closed,
+        refused,
     })
 }
 

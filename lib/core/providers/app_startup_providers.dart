@@ -97,7 +97,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     // attachment retirement and must not leave the departing account's
     // composer context or knowledge results visible in that interval.
     ref.read(contextAttachmentsProvider.notifier).clear();
-    ref.read(knowledgeCacheProvider.notifier).clearAllCaches();
+    clearKnowledgeCaches();
     // Capture the departing composer's exact state objects and upload
     // generations synchronously. Authentication can complete again before the
     // delayed cleanup fence settles; that new session must remain untouched.
@@ -170,7 +170,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
     if (previous == null || previous == next) return;
     ref.read(contextAttachmentsProvider.notifier).clear();
-    ref.read(knowledgeCacheProvider.notifier).clearAllCaches();
+    clearKnowledgeCaches();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
         .captureAttachmentOwnership();

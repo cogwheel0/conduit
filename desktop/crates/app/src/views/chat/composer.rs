@@ -6796,6 +6796,7 @@ mod tests {
             description: None,
             device,
             needs_sign_in: false,
+            signed_in: false,
         };
         let daemon = FakeDaemon::new();
         daemon.returns::<conduit_protocol::methods::ComposerOptions>(ComposerOptions {

@@ -824,6 +824,7 @@
     private func historyChanged() {
       let showing = hermesShowing
       guard hermes.panel.view.isHidden == showing else { return }
+      tellOnScreen()  // First: closing the search reads again what failed on screen.
       if searchOpen { toggleSearch() }
       if showing { hideArchived() }
       hermes.panel.view.isHidden = !showing
@@ -831,7 +832,6 @@
         hermes.model.activate()
         connections.activate()
       }
-      tellOnScreen()
       showConnection()
       showContent()
       pickStatusBarList()

@@ -172,6 +172,47 @@ class ToolSignIns extends Notifier<String?> {
     return true;
   }
 
+  /// Signs the user out of [toolId] on the server, and switches it off in
+  /// the app's chat. The tools, read again, say whether it worked; when they
+  /// can't be read, the server's own word does. Throws when it did not, and
+  /// the tool stays as it was.
+  Future<void> signOut(String toolId) async {
+    final serverId = toolSignInServerId(toolId);
+    if (serverId == null) return;
+    final (:owner, :auth) = _owner();
+    bool current() =>
+        ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner);
+    final ended = await owner.api.endToolSignIn(serverId, authSnapshot: auth);
+    if (!current()) return;
+    final list = ref.read(toolsListProvider.notifier);
+    List<Tool>? tools;
+    try {
+      tools = await list.readFromServer();
+    } catch (error) {
+      DebugLogger.warning(
+        'tool-sign-out-list-unread',
+        scope: 'tools/sign-in',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    if (!current()) return;
+    if (tools == null && ended) {
+      await list.markSignedOut(toolId);
+      if (!current()) return;
+    } else if (tools == null ||
+        tools.any((tool) => tool.id == toolId && tool.signedIn)) {
+      throw const ToolSignInException(ToolSignInFailure.notFinished);
+    }
+    // A tool still picked is asked for, and answered without.
+    final selected = ref.read(selectedToolIdsProvider);
+    if (selected.contains(toolId)) {
+      ref.read(selectedToolIdsProvider.notifier).set([
+        for (final id in selected)
+          if (id != toolId) id,
+      ]);
+    }
+  }
+
   void _end() {
     _waiting = null;
     state = null;

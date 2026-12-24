@@ -5198,7 +5198,12 @@ public struct ApiKeyLogin: Codable, Equatable, Sendable {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
-public struct ExternalAuthCompletion: Codable, Equatable, Sendable {
+///
+/// Its cookies and token are secret: no description of it prints them.
+public struct ExternalAuthCompletion: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ExternalAuthCompletion(<redacted>)" }
+  public var debugDescription: String { description }
+
   /// Origin the cookies belong to, so they cannot be attached to a
   /// different server than the one that issued them.
   public var origin: String
@@ -5254,33 +5259,71 @@ public struct ExternalAuthCompletion: Codable, Equatable, Sendable {
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
-public struct WebSignInStart: Codable, Equatable, Sendable {
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
+///
+/// Its cookies are secret: no description of it prints them.
+public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "WebSignInStart(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var account: String?
   public var provider: String?
+  /// The cookies the window would itself send to the account's address,
+  /// by name. They take the place of the proxy session the account kept,
+  /// for this sign-in, and are kept only once it is signed in.
+  public var proxyCookies: [String: String]?
+  /// The origin [proxyCookies] belong to, required with them: refused
+  /// when it is not the address of [proxyRefusal].
+  public var proxyOrigin: String?
+  /// The refusal the window opened with, required with [proxyCookies].
+  public var proxyRefusal: String?
 
   public init(
     account: String? = nil,
-    provider: String? = nil
+    provider: String? = nil,
+    proxyCookies: [String: String]? = nil,
+    proxyOrigin: String? = nil,
+    proxyRefusal: String? = nil
   ) {
     self.account = account
     self.provider = provider
+    self.proxyCookies = proxyCookies
+    self.proxyOrigin = proxyOrigin
+    self.proxyRefusal = proxyRefusal
   }
 
   private enum CodingKeys: String, CodingKey {
     case account
     case provider
+    case proxyCookies
+    case proxyOrigin
+    case proxyRefusal
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
     self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
+    self.proxyCookies = try container.decodeIfPresent([String: String].self, forKey: .proxyCookies)
+    self.proxyOrigin = try container.decodeIfPresent(String.self, forKey: .proxyOrigin)
+    self.proxyRefusal = try container.decodeIfPresent(String.self, forKey: .proxyRefusal)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.account, forKey: .account)
     try container.encodeIfPresent(self.provider, forKey: .provider)
+    try container.encodeIfPresent(self.proxyCookies, forKey: .proxyCookies)
+    try container.encodeIfPresent(self.proxyOrigin, forKey: .proxyOrigin)
+    try container.encodeIfPresent(self.proxyRefusal, forKey: .proxyRefusal)
   }
 }
 
@@ -17508,19 +17551,24 @@ public struct ToolSummary: Codable, Equatable, Sendable {
   /// can name it all the same: the server answers without it, and says in
   /// the answer that it could not reach it.
   public var needsSignIn: Bool
+  /// The user is signed in to it themselves: `composer.signOutTool` ends
+  /// that.
+  public var signedIn: Bool
 
   public init(
     id: String,
     name: String,
     description: String? = nil,
     device: Bool = false,
-    needsSignIn: Bool = false
+    needsSignIn: Bool = false,
+    signedIn: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
     self.device = device
     self.needsSignIn = needsSignIn
+    self.signedIn = signedIn
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -17529,6 +17577,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     case description
     case device
     case needsSignIn
+    case signedIn
   }
 
   public init(from decoder: Decoder) throws {
@@ -17538,6 +17587,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
     self.needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
+    self.signedIn = try container.decodeIfPresent(Bool.self, forKey: .signedIn) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17547,11 +17597,12 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encode(self.device, forKey: .device)
     try container.encode(self.needsSignIn, forKey: .needsSignIn)
+    try container.encode(self.signedIn, forKey: .signedIn)
   }
 }
 
-/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool ([ToolSummary.id]).
 public struct ToolSignInStart: Codable, Equatable, Sendable {
   public var toolId: String
 
@@ -51676,6 +51727,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CancelledResult
   }
 
+  /// Signs the user out of a tool with `signedIn`, on the server. Answers
+  /// once `composer.options` says so.
+  ///
+  /// `composer.signOutTool`: ToolSignInStart -> OkResult.
+  public enum ComposerSignOutTool: ConduitMethod {
+    public static let name = "composer.signOutTool"
+    public typealias Params = ConduitProtocol.ToolSignInStart
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// The composer's draft for a chat (or a new chat), as the account's
   /// database keeps it.
   ///
@@ -55014,6 +55075,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
   MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
   MethodSpec(name: "composer.cancelToolSignIn", params: "ToolSignInCancel", result: "CancelledResult"),
+  MethodSpec(name: "composer.signOutTool", params: "ToolSignInStart", result: "OkResult"),
   MethodSpec(name: "drafts.get", params: "DraftRef", result: "Draft"),
   MethodSpec(name: "drafts.save", params: "DraftSave", result: "Draft"),
   MethodSpec(name: "queue.get", params: "ChatRef", result: "QueueState"),
@@ -58573,7 +58635,7 @@ let wireEntries: [UInt64] = [
   0x7e6b8544d87c, // dto ToolSignInCancel
   0x120b0c1d078f, // dto ToolSignInStart
   0x9dd41ef34a3d, // dto ToolSignInStarted
-  0xe846faa59b9a, // dto ToolSummary
+  0x61487160ed1b, // dto ToolSummary
   0x68bcdf1b1951, // dto TurnBlocks
   0x88c41af1414d, // dto TurnCompleted
   0xc27d3b12cefc, // dto TurnDelta
@@ -58622,7 +58684,7 @@ let wireEntries: [UInt64] = [
   0x0de53fb8c378, // dto WebSearchSettingsPatch
   0x844d51801f4c, // dto WebSignInCallback
   0xb48e0f164720, // dto WebSignInCancel
-  0x2d1bbd459adb, // dto WebSignInStart
+  0x228c52d7c4f7, // dto WebSignInStart
   0xbb9ca6bb5269, // dto WebSignInStarted
   0x3b2ad48717fa, // dto WebhookCreate
   0x4687b3197704, // dto WebhookDto
@@ -59034,6 +59096,7 @@ let wireEntries: [UInt64] = [
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
   0x4c0ff9bea147, // method composer.setTemporary
+  0x50c641b2c03f, // method composer.signOutTool
   0xedb2f88c5d2b, // method computer.close
   0x242ec516c45c, // method computer.closeTab
   0xbce48e883e92, // method computer.open
@@ -59681,6 +59744,7 @@ let wireEntries: [UInt64] = [
   0xc5b0b36606b5, // name ConduitMethods.composerOptions
   0x070c935fd415, // name ConduitMethods.composerPrefix
   0x6c1d972f5d2d, // name ConduitMethods.composerSetTemporary
+  0xa36a56e0506e, // name ConduitMethods.composerSignOutTool
   0xc6c8c7dda83a, // name ConduitMethods.computerClose
   0x6b9c80bd36dd, // name ConduitMethods.computerCloseTab
   0x746191535cd1, // name ConduitMethods.computerOpen
