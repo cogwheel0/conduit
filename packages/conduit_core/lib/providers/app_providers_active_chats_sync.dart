@@ -135,6 +135,14 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
 
   int _seq = 0;
   final Map<String, int> _changedAt = {};
+  final _dropped = <String>{};
+
+  /// The chats to ask the server about: those that wait, and those a clear
+  /// dropped, which answers nothing, until the server speaks of them again.
+  Set<String> get unanswered => {...state, ..._dropped};
+
+  /// Forgets what a clear dropped: another account came into use.
+  void forgetDropped() => _dropped.clear();
 
   /// Whether the set holds a list the server gave ([setAll] with `since`)
   /// since it was last cleared, not only the events heard before it.
@@ -148,6 +156,7 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   /// Records whether [chatId] waits for an approval.
   void set(String chatId, {required bool pending}) {
     _changedAt[chatId] = ++_seq;
+    _dropped.remove(chatId);
     if (state.contains(chatId) == pending) {
       if (!pending && !_answered.isClosed) _answered.add(chatId);
       return;
@@ -166,10 +175,12 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
       _changedAt.clear();
       _loaded = false;
       _clears++;
+      _dropped.addAll(state);
       state = chatIds;
       return;
     }
     _loaded = true;
+    _dropped.clear();
     final next = <String>{
       for (final id in chatIds)
         if ((_changedAt[id] ?? 0) <= since) id,
@@ -193,6 +204,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   StreamSubscription<void>? _reconnectSub;
   SocketService? _boundSocket;
   ApiService? _boundApi;
+  String? _accountId;
   Object? _boundAuthSessionEpoch;
   int _bindingGeneration = 0;
 
@@ -212,6 +224,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     });
 
     _boundApi = ref.read(apiServiceProvider);
+    _accountId = _boundApi?.serverConfig.id;
     _boundAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _bindSocket(ref.read(socketServiceProvider));
     ref.listen<SocketService?>(socketServiceProvider, (prev, next) {
@@ -224,7 +237,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       _boundApi = next;
       _bindSocket(ref.read(socketServiceProvider), force: true);
       ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
-      ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
+      final approvals = ref.read(pendingApprovalChatIdsProvider.notifier)
+        ..setAll(const {});
+      // Between two clients there can be none: that is no other account.
+      if (next != null && next.serverConfig.id != _accountId) {
+        _accountId = next.serverConfig.id;
+        approvals.forgetDropped();
+      }
       // The same account reached another way keeps its list, which is then
       // not given again.
       _refreshListed();
@@ -448,9 +467,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     var answered = false;
     final authSessionEpoch = _boundAuthSessionEpoch;
     final activeMark = ref.read(activeChatIdsProvider.notifier).mark();
-    final pendingMark = ref.read(pendingApprovalChatIdsProvider.notifier).mark();
+    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
+    final pendingMark = approvals.mark();
     try {
-      final activity = await api.checkChatActivity(ids);
+      final activity = await api.checkChatActivity(
+        ids,
+        waiting: approvals.unanswered,
+      );
       if (!identical(asked, _asked) ||
           !identical(api, ref.read(apiServiceProvider)) ||
           !identical(socket, ref.read(socketServiceProvider)) ||

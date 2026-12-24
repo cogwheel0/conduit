@@ -2568,44 +2568,6 @@ abstract class _ApiServiceBase {
   /// Set once the server answers a knowledge upload check as an unknown
   /// route: servers before Open WebUI 0.13 have none, and no such limits.
   bool _knowledgeUploadValidationUnsupported = false;
-  // Keep the total fallback ceiling at 20 requests while reserving capacity
-  // for archived chats instead of allowing the regular list to consume all of
-  // it before the archived endpoint is attempted.
-  static const int _activeChatsListFallbackPageBudgetPerEndpoint = 10;
-
-  /// Open WebUI 0.11 replacement for `/api/v1/tasks/active/chats`.
-  ///
-  /// The regular list includes pinned and folder chats when requested. If an
-  /// id is not found there, also scan archived pages. Older servers omit the
-  /// additive `active` field, which naturally degrades to an empty set.
-  Future<ChatActivity> _checkActiveChatsFromLists(List<String> chatIds) async {
-    final remaining = chatIds.where((id) => id.isNotEmpty).toSet();
-    final active = <String>{};
-    final pendingApproval = <String>{};
-    if (remaining.isEmpty) {
-      return (active: active, pendingApproval: pendingApproval);
-    }
-
-    await _collectActiveChatsFromPagedList(
-      endpoint: '/api/v1/chats/',
-      remaining: remaining,
-      active: active,
-      pendingApproval: pendingApproval,
-      queryParameters: const {'include_pinned': true, 'include_folders': true},
-      pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
-    );
-    if (remaining.isNotEmpty) {
-      await _collectActiveChatsFromPagedList(
-        endpoint: '/api/v1/chats/archived',
-        remaining: remaining,
-        active: active,
-        pendingApproval: pendingApproval,
-        queryParameters: const {'order_by': 'updated_at', 'direction': 'desc'},
-        pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
-      );
-    }
-    return (active: active, pendingApproval: pendingApproval);
-  }
 
   Future<int> _collectActiveChatsFromPagedList({
     required String endpoint,

@@ -147,6 +147,85 @@ void main() {
       check(activity.pendingApproval).deepEquals({'a'});
     });
 
+    test('a chat known to wait that the lists do not name is read by '
+        'itself', () async {
+      Map<String, dynamic> chat(String status, {bool done = false}) => {
+        'id': 'chat',
+        'user_id': 'user-1',
+        'chat': {
+          'history': {
+            'messages': {
+              'm1': {
+                'id': 'm1',
+                'role': 'assistant',
+                'done': done,
+                'output': [
+                  {
+                    'type': 'function_call',
+                    'call_id': 'call-1',
+                    'name': 'water_plants',
+                    'arguments': '{}',
+                    'status': status,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      };
+      final adapter = _ActiveChatsAdapter(
+        statusCode: 404,
+        body: const {},
+        responseHandler: (options) => switch (options.path) {
+          '/api/v1/chats/' => _jsonResponse(const [
+            {'id': 'listed', 'pending_approval': true},
+            {'id': 'settled', 'pending_approval': false},
+          ]),
+          '/api/v1/chats/archived' => _jsonResponse(const []),
+          '/api/v1/chats/older' => _jsonResponse(chat('requires_approval')),
+          '/api/v1/chats/unreached' => _jsonResponse(chat('pending')),
+          '/api/v1/chats/answered' => _jsonResponse(
+            chat('completed', done: true),
+          ),
+          '/api/v1/chats/deleted' => _jsonResponse(const {
+            'detail': "We could not find what you're looking for :/",
+          }, statusCode: 401),
+          '/api/v1/chats/failing' => _jsonResponse(const {}, statusCode: 503),
+          _ => _jsonResponse(const {}, statusCode: 404),
+        },
+      );
+      final api = _buildApiService(adapter);
+
+      final activity = await api.checkChatActivity(
+        ['listed', 'settled', 'unreached', 'unlisted'],
+        waiting: {
+          'listed',
+          'settled',
+          'unreached',
+          'older',
+          'answered',
+          'deleted',
+          'gone',
+          'failing',
+        },
+      );
+
+      check(activity.pendingApproval)
+          .deepEquals({'listed', 'unreached', 'older', 'failing'});
+      // Neither one a list named nor one not known to wait.
+      check(adapter.requestPaths.skip(3)).unorderedEquals([
+        for (final id in [
+          'unreached',
+          'older',
+          'answered',
+          'deleted',
+          'gone',
+          'failing',
+        ])
+          '/api/v1/chats/$id',
+      ]);
+    });
+
     test('405 selects the 0.11 list fallback and caches the route', () async {
       final adapter = _ActiveChatsAdapter(
         statusCode: 405,
