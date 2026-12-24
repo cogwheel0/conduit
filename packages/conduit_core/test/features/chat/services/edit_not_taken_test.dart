@@ -25,6 +25,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -298,8 +299,9 @@ void main() {
     });
   }
 
-  test('an edit that waits to be stored is not stored by the app going to the '
-      'background', () async {
+  for (final another in [false, true]) {
+    test('an edit that waits to be stored is not stored by the app going to the '
+        'background${another ? ', though another is sent then' : ''}', () async {
     // The messages could be written, the request beside them not.
     await db.customStatement(
       'CREATE TRIGGER full BEFORE INSERT ON outbox_ops '
@@ -309,9 +311,28 @@ void main() {
     container.listen(chatMessagesProvider, (_, messages) {
       if (paused != null || !messages.any((m) => m.content == 'Rook?')) return;
       paused = Future<void>.microtask(
-        () => container
-            .read(chatMessagesProvider.notifier)
-            .persistPauseCheckpoint(),
+        () {
+          final notifier = container.read(chatMessagesProvider.notifier);
+          // The chat is busy: the write waits.
+          final busy = Completer<void>();
+          unawaited(
+            container
+                .read(chatLocksProvider)
+                .runExclusive('c1', () => busy.future),
+          );
+          final writing = notifier.persistPauseCheckpoint();
+          if (another) {
+            notifier.storeOnlyOnceAccepted(
+              chatSendPlaceholderHandleForTest(
+                ref: container,
+                assistantMessageId: 'another',
+                owner: null,
+              ),
+            );
+          }
+          busy.complete();
+          return writing;
+        },
       );
     });
     await check(
@@ -322,6 +343,7 @@ void main() {
     check(page()).deepEquals(_shown);
     check((await _chat(db)).messages.map((m) => m.content)).deepEquals(_shown);
   });
+  }
 
   test('an edit that fails leaves another account\'s chat of the same id '
       'alone', () async {
@@ -433,25 +455,35 @@ void main() {
     check(page()).deepEquals(_shown);
   });
 
-  test('a failed edit leaves what changed meanwhile', () async {
+  test('a failed edit leaves what changed meanwhile, and no link to it', () async {
     await db.customStatement(
       'CREATE TRIGGER full BEFORE INSERT ON messages '
       "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
+    Object? childrenOf(int index) =>
+        container.read(chatMessagesProvider)[index].metadata?['childrenIds'];
+    final children = childrenOf(1);
     var changed = false;
     container.listen(chatMessagesProvider, (_, messages) {
       if (changed || !messages.any((m) => m.content == 'Rook?')) return;
       changed = true;
-      scheduleMicrotask(
-        () => container
-            .read(chatMessagesProvider.notifier)
-            .updateMessageById('m1', (m) => m.copyWith(content: 'robin!')),
-      );
+      scheduleMicrotask(() {
+        container.read(chatMessagesProvider.notifier)
+          ..updateMessageById(
+            'm0',
+            (m) => m.copyWith(metadata: {...?m.metadata, 'seen': true}),
+          )
+          ..updateMessageById('m1', (m) => m.copyWith(content: 'robin!'));
+      });
     });
     await check(
       resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
     ).throws<SqliteException>();
     check(page()).deepEquals(['Robin?', 'robin!', 'Wren?', 'wren']);
+    check(
+      container.read(chatMessagesProvider).first.metadata?['seen'],
+    ).equals(true);
+    check(childrenOf(1).toString()).equals(children.toString());
   });
 
   for (final unreadable in [false, true]) {

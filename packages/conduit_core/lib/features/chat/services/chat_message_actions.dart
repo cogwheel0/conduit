@@ -476,9 +476,7 @@ Future<bool> resendEditedUserMessage(
             .setMessages([
               // One changed since is newer than what was cut.
               for (final (index, message) in page.indexed)
-                _sameButMetadata(message, cut[index])
-                    ? messages[index]
-                    : message,
+                _linkedAs(messages[index], message),
               ...messages.sublist(cut.length),
             ]);
       }
@@ -498,9 +496,16 @@ Future<bool> resendEditedUserMessage(
   }
 }
 
-/// The send itself links the message it answers to its question.
-bool _sameButMetadata(ChatMessage left, ChatMessage right) =>
-    left.copyWith(metadata: null) == right.copyWith(metadata: null);
+/// [message] with the links it had [before] a send linked it to its question.
+ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {
+  const key = 'childrenIds';
+  final links = before.metadata?[key];
+  final metadata = <String, dynamic>{...?message.metadata}..remove(key);
+  if (links != null) metadata[key] = links;
+  return message.copyWith(
+    metadata: metadata.isEmpty ? before.metadata : metadata,
+  );
+}
 
 bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
   if (left.length != right.length) return false;

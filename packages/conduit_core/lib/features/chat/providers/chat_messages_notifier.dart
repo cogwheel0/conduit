@@ -4361,9 +4361,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required ChatMessage? trailingUser,
     required ChatMessage assistant,
   }) async {
+    // The one held as this was asked: another may be by the time it is written.
+    final held = _storedOnceAccepted;
     try {
       await locks.runExclusive(chatId, () async {
-        final held = _storedOnceAccepted;
         if (held?.assistantMessageId == assistant.id && !held!._storesFailure) {
           return;
         }
