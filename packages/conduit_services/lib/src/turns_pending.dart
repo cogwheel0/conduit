@@ -118,8 +118,8 @@ extension _StoppedTurns on TurnsService {
   }
 
   /// Whether the server's own copy says [turn]'s answer is finished, or has
-  /// none. The row stored here cannot tell: the core finishes a comparison's
-  /// stopped answer there itself.
+  /// none; it is stored then, as the next read may fail. The row stored here
+  /// cannot tell: the core finishes a comparison's stopped answer there itself.
   Future<bool> _serverFinished(_ChatSession session, _Turn turn) =>
       _synced(() async {
         final chatId = session.scope.isDisposed
@@ -141,7 +141,7 @@ extension _StoppedTurns on TurnsService {
                     final answer = all[turn.messageId];
                     finished = answer is! Map || answer['done'] == true;
                   }
-                  return false;
+                  return finished;
                 },
               );
         } on Object {

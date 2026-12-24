@@ -259,14 +259,23 @@ void main() {
           .cast<Map<String, dynamic>>()
           .firstWhere((message) => message['role'] == 'assistant')['content'];
 
-  for (final late in [false, true]) {
+  for (final (:saved, :late, :once) in [
+    (saved: 'saved with', late: false, once: false),
+    (saved: 'readable only once, saved with', late: false, once: true),
+    (saved: 'also when saved after', late: true, once: false),
+  ]) {
     test('words of a stopped answer that only the server had are read before '
-        'the next message, ${late ? 'also when saved after' : 'saved with'} '
-        'its answer to the stop', () async {
+        'the next message, $saved its answer to the stop', () async {
       const chatId = 'chat-larder';
       await askSlow(chatId);
       final chats = owui.chats..textOfStopped = (text: 'The', late: late);
       if (late) meanwhile = () {};
+      if (once) {
+        chats
+          ..chatReadsToPass = 1
+          ..dropHeldChats = true
+          ..holdChatReads = (Completer<void>()..complete());
+      }
       final answered = chats.holdStop = Completer<void>();
       final stopping = clock.during(turns.stop(chatId));
       await until(() => !turns.queueGet(chatId).answering);
@@ -323,9 +332,11 @@ void main() {
   /// is known here, which the request's own answer tells.
   Future<void> stopFirst(String chatId) async {
     final first = owui.chats.compared[0];
-    while (!await clock.during(turns.stopAnswer(chatId, first))) {
+    for (var tries = 0; tries < 100; tries++) {
+      if (await clock.during(turns.stopAnswer(chatId, first))) return;
       await clock.during(pumpEventQueue());
     }
+    fail('The first answer never had a task to stop.');
   }
 
   /// Stores the first answer in [chatId] as finished with [text], as Open
