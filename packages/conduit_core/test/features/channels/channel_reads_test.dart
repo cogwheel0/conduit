@@ -317,8 +317,8 @@ void main() {
     check(shown()).deepEquals(server.ids.take(50));
   });
 
-  test('messages loaded stay when reading them again fails, and the next one '
-      'asks again', () async {
+  test('nothing counts as read while reading the messages again fails, and the '
+      'next one asks again', () async {
     await open();
     server
       ..socket.inRooms = true
@@ -329,8 +329,6 @@ void main() {
     await pumpEventQueue();
     held.completeError(TimeoutException('the page'));
     await pumpEventQueue();
-    check(container.read(channelMessagesProvider('c1')).hasError).isFalse();
-    check(shown()).deepEquals(['new', 'm2', 'm1']);
     check(server.unread).equals(4);
 
     server.page = null;

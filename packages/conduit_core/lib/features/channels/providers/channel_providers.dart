@@ -373,7 +373,7 @@ class ChannelMessages extends _$ChannelMessages {
   /// posted: the page holds none.
   int _replyHeardAt = 0;
 
-  /// The server and session the messages and [_replyHeardAt] are from.
+  /// The server and session [_replyHeardAt] is from.
   (Object?, Object?)? _session;
 
   /// The live connection, once it is in the channels' rooms.
@@ -459,9 +459,8 @@ class ChannelMessages extends _$ChannelMessages {
     final api = ref.watch(apiServiceProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     final session = (api, authSessionEpoch);
-    final sameSession = session == _session;
+    if (session != _session) _replyHeardAt = 0;
     _session = session;
-    if (!sameSession) _replyHeardAt = 0;
     if (api == null) {
       _buildRequestsInFlight -= 1;
       _whole = true;
@@ -483,11 +482,6 @@ class ChannelMessages extends _$ChannelMessages {
       _whole = true;
       _liveOn = joined;
       return messages;
-    } catch (_) {
-      // Those that were there stay; what comes next reads them again.
-      final loaded = ref.mounted && sameSession ? state.value : null;
-      if (loaded == null || loaded.isEmpty) rethrow;
-      return loaded;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);
