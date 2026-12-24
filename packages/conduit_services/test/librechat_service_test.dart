@@ -86,6 +86,35 @@ void main() {
     },
   );
 
+  test('a refused memory change quotes no token to a window', () async {
+    final bench = await _Bench.start(
+      capabilities: () async => LibreChatCapabilities.minimal,
+    );
+    bench.fake
+      ..on('GET', '/api/memories', (_, _) => _noMemories())
+      ..on('PATCH', '/api/memories/preferences', (request, _) {
+        final token = request.header('Authorization')!.split(' ').last;
+        return FakeLibreChatResponse.json({
+          'message': 'No entry for $token.',
+        }, statusCode: 403);
+      });
+    await expectLater(
+      bench.service.setMemoriesEnabled(
+        const LibreChatMemoryToggle(enabled: true),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => (e.args['detail'], e.debugMessage),
+          'what it says',
+          (
+            'No entry for [REDACTED].',
+            'LibreChat refused: No entry for [REDACTED].',
+          ),
+        ),
+      ),
+    );
+  });
+
   test('a two-step sign-in that a newer one began after puts no account in '
       'charge', () async {
     final fake = FakeLibreChatServer()

@@ -8,7 +8,9 @@ import 'package:conduit_core/features/chat/realtime_call/gpt_live_call_engine.da
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_session.dart';
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
@@ -41,7 +43,7 @@ final class _Media implements RealtimeWebRtcMediaPort {
 
   @override
   Future<String> createOffer({String dataChannel = 'oai-events'}) async =>
-      'v=0\r\noffer\r\n';
+      offerFails == null ? 'v=0\r\noffer\r\n' : throw offerFails!;
 
   @override
   Future<void> acceptAnswer(String sdp) async => answer = sdp;
@@ -67,8 +69,12 @@ final class _Media implements RealtimeWebRtcMediaPort {
 
   int? sentBeforeHeld;
 
+  /// What opening the microphone, and making the offer, fail with.
+  Object? microphoneFails, offerFails;
+
   @override
   Future<void> openMicrophone() async {
+    if (microphoneFails case final error?) throw error;
     held = false;
     await backGate?.future;
   }
@@ -227,6 +233,58 @@ void main() {
     check(media.answer).equals('v=0\r\nanswer\r\n');
     check(engine.state.phase).equals(RealtimeCallPhase.live);
     await engine.end();
+  });
+
+  group('a call that does not start says why:', () {
+    const noMicrophone = VoiceInputUnavailableException('no microphone');
+    DioException timedOut(DioExceptionType type) =>
+        DioException(requestOptions: RequestOptions(), type: type);
+    for (final (name, microphone, offer, session, kind) in [
+      (
+        'no microphone',
+        StateError('no'),
+        null,
+        null,
+        ChatVoiceModeError.inputUnavailable,
+      ),
+      // The Mac's window opens it for the offer.
+      (
+        'no microphone for the offer',
+        null,
+        noMicrophone,
+        null,
+        ChatVoiceModeError.inputUnavailable,
+      ),
+      for (final type in [
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.receiveTimeout,
+      ])
+        (type.name, null, null, timedOut(type), ChatVoiceModeError.timeout),
+      (
+        'no session',
+        null,
+        null,
+        StateError('Hermes did not open the voice call.'),
+        ChatVoiceModeError.other,
+      ),
+    ]) {
+      test(name, () async {
+        media
+          ..microphoneFails = microphone
+          ..offerFails = offer;
+        final call = GptLiveCallEngine(
+          media: media,
+          host: host,
+          closeTimeout: const Duration(milliseconds: 20),
+          open: (_, _) async => session == null ? 'answer' : throw session,
+        );
+        await check(call.connect(call.openAudio()))
+            .throws<RealtimeBridgeException>(
+              (it) => it.has((e) => e.kind, 'kind').equals(kind),
+            );
+        check(call.state.errorKind).equals(kind);
+      });
+    }
   });
 
   test(
@@ -678,7 +736,7 @@ void main() {
     await _settle();
 
     check(engine.state.phase).equals(RealtimeCallPhase.ended);
-    check(engine.state.error).isNotNull().contains('time limit');
+    check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
   });
 
   test('a session that never starts fails the call', () {

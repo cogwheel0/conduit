@@ -23,6 +23,8 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/voice/voice_events.dart'
+    show VoiceInputUnavailableException;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -870,7 +872,7 @@ void main() {
     await expectLater(
       offering,
       throwsA(
-        isA<StateError>().having(
+        isA<VoiceInputUnavailableException>().having(
           (e) => e.message,
           'message',
           'The microphone could not be opened.',
