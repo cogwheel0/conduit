@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "接続が別の場所で変更されました。もう一度お試しください。",
   "desktopAccountChangeFailed": "アカウントを変更できませんでした。もう一度お試しください。",
   "desktopAccountNothingToCancel": "そのサインインはすでに完了していたため、キャンセルするものはありませんでした。",
   "desktopAccountSignedOut": "{name} からサインアウトしました。",

@@ -272,6 +272,41 @@ void main() {
     Uint8List file(Object? value) =>
         Uint8List.fromList(utf8.encode(jsonEncode(value)));
 
+    test('takes no reason of an answer along to the server', () {
+      final preview = prepareChatImport(
+        Uint8List.fromList(
+          utf8.encode(
+            jsonEncode([
+              {
+                'id': 'c1',
+                'chat': {
+                  'title': 'Tides',
+                  'history': {
+                    'messages': {
+                      'a1': {
+                        'id': 'a1',
+                        'role': 'assistant',
+                        'error': {
+                          'content': 'Refused.',
+                          'conduitError': {
+                            'code': 'refused',
+                            'name': 'Harbour home',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ]),
+          ),
+        ),
+      );
+      check(utf8.decode(preview.body))
+        ..contains('Refused.')
+        ..not((it) => it.contains('Harbour home'));
+    });
+
     test('builds exactly the request Open WebUI sends, keeping every field '
         'inside chat, meta and variables', () {
       final chat = {

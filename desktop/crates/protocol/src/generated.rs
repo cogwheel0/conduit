@@ -3219,9 +3219,20 @@ pub struct MessageBlockDto {
     /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
-    /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
+    /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
+    /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
+    /// code's sentence, naming `errorName`, and `error` for a code they do
+    /// not know. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
+    /// `error` of a `failure.<code>` `type`: the connection or server it is
+    /// about, as the person named it, else its kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_name: Option<String>,
+    /// `error` of a `failure.<code>` `type`: what the server said, for a
+    /// second line. Untrusted: plain text, never markdown or a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_words: Option<String>,
     /// `status`: the timeline, oldest first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statuses: Option<Vec<MessageStatusDto>>,
@@ -3447,6 +3458,10 @@ pub enum StatusPhrase {
     /// "Retrieved N sources", with `MessageStatusDto.count`.
     #[serde(rename = "sourcesRetrieved")]
     SourcesRetrieved,
+    /// Hermes saved the message during a restart and runs it later: it must
+    /// not be sent again.
+    #[serde(rename = "hermesSavedMessage")]
+    HermesSavedMessage,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -8773,6 +8788,9 @@ pub struct DirectConnectionList {
     /// are the last that were.
     #[serde(default)]
     pub open_web_ui_load_failed: bool,
+    /// The connection a save wrote (`direct.save`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_id: Option<String>,
 }
 
 /// Params for `direct.save` and `direct.test`.
@@ -33256,7 +33274,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0xe0e259967dce, // dto DirectConnectionEdit
-    0xa376b6dcb3ba, // dto DirectConnectionList
+    0xe1aa0a07c10e, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
     0xbcb4483052b1, // dto DirectContextModel
@@ -33522,7 +33540,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0x3fdbd1b13f41, // dto MessageBlockDto
+    0xe5c7ef3e1ffc, // dto MessageBlockDto
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -33958,7 +33976,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0xe7d5356b52b8, // enum StatusPhrase
+    0x7cc18b4bf8cf, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

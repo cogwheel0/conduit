@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// The name a file is written under for Quick Look, which goes by its ending
 /// alone.
 enum PreviewName {
-  /// How a file a model showed from a terminal is shown.
+  /// How a file is shown.
   enum Shown: Equatable {
     /// Its text, as written.
     case words
@@ -25,7 +25,7 @@ enum PreviewName {
     let says = UTType(mimeType: type)
     let ending = UTType(filenameExtension: (name as NSString).pathExtension)
     let unsaid = type.isEmpty || type == "application/octet-stream"
-    if type.hasPrefix("text/") || type.hasSuffix("+xml") || isMarkup(says) || isMarkup(ending) { return .words }
+    if type.hasPrefix("text/") || isPage(name, contentType: type) { return .words }
     if (unsaid ? ending : says)?.conforms(to: .text) == true { return .words }
     let isMedia = ["image/", "audio/", "video/"].contains { type.hasPrefix($0) } || isMedia(says)
     guard unsaid || isMedia else { return .not }
@@ -33,6 +33,24 @@ enum PreviewName {
     if let ending, ending.conforms(to: says) || says.conforms(to: ending) { return .file(name) }
     guard let ext = says.preferredFilenameExtension else { return .not }
     return .file("\(name).\(ext)")
+  }
+
+  /// A file an Open WebUI server or the chat itself holds: a person's, or one a
+  /// model wrote. Quick Look draws what it can of it, as a document, but no
+  /// page: that is shown as its source (`preview_source.json`), and a web
+  /// archive, which has none to read, not at all.
+  static func held(_ name: String, contentType: String?) -> Shown {
+    let name = clean(name)
+    let type = (contentType ?? "").prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+    let ending = UTType(filenameExtension: (name as NSString).pathExtension)
+    if [ending, UTType(mimeType: type)].contains(where: { $0?.conforms(to: .webArchive) == true }) { return .not }
+    return isPage(name, contentType: type) ? .words : .file(name)
+  }
+
+  /// Whether the name or the type says HTML, SVG or XML; either may be wrong.
+  private static func isPage(_ name: String, contentType type: String) -> Bool {
+    type.hasSuffix("+xml") || isMarkup(UTType(mimeType: type))
+      || isMarkup(UTType(filenameExtension: (name as NSString).pathExtension))
   }
 
   private static func isMarkup(_ type: UTType?) -> Bool {

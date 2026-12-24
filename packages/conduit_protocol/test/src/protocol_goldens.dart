@@ -1586,7 +1586,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUiMovedToTether": true,
   "preferred": true,
   "usable": true,
-  "openWebUiLoadFailed": true
+  "openWebUiLoadFailed": true,
+  "savedId": "ollama"
 }''',
 
   'directPreferred': r'''
@@ -8044,6 +8045,15 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-0",
     "msg-1"
   ]
+}''',
+
+  'messageBlockFailure': r'''
+{
+  "kind": "error",
+  "error": "Ollama has a problem right now. Try again later.",
+  "type": "failure.serverProblem",
+  "errorName": "Home Ollama",
+  "serverWords": "The model is still loading."
 }''',
 
   'chatDetail': r'''

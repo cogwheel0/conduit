@@ -572,12 +572,12 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       if (message.role != 'assistant') continue;
       for (final version in message.versions) {
         if (_deviceAnswerIds.contains(version.id)) viaTether.add(version.id);
-        if (version.error case final error? when error.relay != null) {
+        if (version.error case final error? when _readHere(error)) {
           relayErrors[version.id] = error;
         }
       }
       if (answerViaTether(message)) viaTether.add(message.id);
-      if (message.error case final error? when error.relay != null) {
+      if (message.error case final error? when _readHere(error)) {
         relayErrors[message.id] = error;
       }
     }
@@ -625,6 +625,10 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     }
     return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
   }
+
+  /// Whether this device read more in [error] than its text.
+  static bool _readHere(ChatMessageError error) =>
+      error.relay != null || error.failure != null;
 
   List<ChatMessage> _preserveFreshLocalMessageState(
     List<ChatMessage> incomingMessages,
