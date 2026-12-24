@@ -41,6 +41,21 @@ typedef TemporaryChatAccess = ({
   Future<T> Function<T>(String chatId, Future<T> Function() change) change,
 });
 
+/// What the account may change of a chat's settings: nothing where that can't
+/// be read.
+Future<OpenWebUiChatSettingsAccess> chatSettingsAccess(
+  ProviderContainer container,
+) async {
+  try {
+    return await readSettled(
+      container,
+      openWebUiChatSettingsAccessProvider.future,
+    );
+  } on Object {
+    return OpenWebUiChatSettingsAccess.denied;
+  }
+}
+
 /// A refused save, as the protocol's error.
 RpcError chatSettingsFailure(OpenWebUiChatSettingsFailure reason) => RpcError(
   code: switch (reason) {
@@ -199,15 +214,7 @@ final class ChatSettingsService {
       }
     }
 
-    OpenWebUiChatSettingsAccess access;
-    try {
-      access = await readSettled(
-        _container,
-        openWebUiChatSettingsAccessProvider.future,
-      );
-    } on Object {
-      access = OpenWebUiChatSettingsAccess.denied;
-    }
+    final access = await chatSettingsAccess(_container);
     final current = await api.getUserSettings();
     final stored = Map<String, dynamic>.of(
       openWebUiGlobalParamsFromSettings(current) ?? const <String, dynamic>{},
@@ -425,15 +432,7 @@ final class ChatSettingsService {
         ? await _savedModel(conversation)
         : await _model(modelId);
     sameAccount();
-    OpenWebUiChatSettingsAccess access;
-    try {
-      access = await readSettled(
-        _container,
-        openWebUiChatSettingsAccessProvider.future,
-      );
-    } on Object {
-      access = OpenWebUiChatSettingsAccess.denied;
-    }
+    final access = await chatSettingsAccess(_container);
     sameAccount();
     // The new chat's settings are read again as the waits end: by then its
     // first message may have made it.

@@ -71,7 +71,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'chat_settings_service.dart'
-    show ChatScopeLookup, TemporaryChatAccess, chatSettingsFailure;
+    show TemporaryChatAccess, chatSettingsAccess, chatSettingsFailure;
 import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
@@ -138,7 +138,7 @@ final class ModelsService {
   }
 
   final TemporaryChatAccess? _temporary;
-  final ChatScopeLookup? _scopeOf;
+  final ProviderContainer? Function(String chatId)? _scopeOf;
 
   /// Per account ([AccountScope.identity]: the server and user, the
   /// LibreChat account, whichever backend is in charge), per chat (null:
@@ -674,15 +674,12 @@ final class ModelsService {
     if (chatId == null || model == null || !_savedOnChat(model)) {
       return options;
     }
-    final params = (await _conversation(chatId, account))?.chatParams;
-    if (params == null) return options;
-    final reasoning = options.reasoning;
-    final sent = reasoningEffortSent(
-      model,
-      chatParams: params,
-      pick: reasoning.current,
-    );
-    return options.copyWith(reasoning: reasoning.copyWith(current: sent));
+    final chat = await _conversation(chatId, account);
+    final pick = options.reasoning.current;
+    final sent = chat == null
+        ? pick
+        : reasoningEffortSent(model, chatParams: chat.chatParams, pick: pick);
+    return options.copyWith.reasoning(current: sent);
   }
 
   /// `models.setReasoningEffort`: the picker's pick, through the core's one
@@ -738,7 +735,9 @@ final class ModelsService {
     try {
       if (chatId == null) {
         await setReasoningEffortForModel(_container.read, model, effort);
-        if (_savedOnChat(model)) {
+        // A first message with settings the account may not change is refused.
+        if (_savedOnChat(model) &&
+            (await chatSettingsAccess(_container)).canEditParameters) {
           draft = <String, dynamic>{
             ...openWebUiChatParamsFrom(request.draft),
             kChatParamReasoningEffort: effort == kAutomaticReasoningEffort

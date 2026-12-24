@@ -592,6 +592,29 @@ void main() {
           .deepEquals(['low']);
     });
 
+    test('an effort picked for a new chat by an account that may not change '
+        'parameters does not hold up its first message', () async {
+      owui.permissions = <String, dynamic>{
+        'chat': <String, dynamic>{'controls': true, 'params': false},
+      };
+      runtime.container.invalidate(userPermissionsProvider);
+      final picked = await ModelsService(runtime.container).setReasoningEffort(
+        const SetReasoningEffort(modelId: 'harbor-model', effort: 'high'),
+      );
+      check(picked.reasoning.current).equals('high');
+
+      final started = await turns.send(
+        SendTurn(
+          model: 'harbor-model',
+          text: 'Hello',
+          chatParams: picked.draft ?? const <String, dynamic>{},
+        ),
+      );
+      await turns.settled(started.chatId);
+      final sent = owui.chats.completions.last['params'] as Map;
+      check(sent['reasoning_effort']).equals('high');
+    });
+
     test('a change to a temporary chat deleted meanwhile is not answered as '
         'saved', () async {
       final chatId = await temporaryChat();
