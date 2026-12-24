@@ -433,32 +433,14 @@ internal class TelecomCallBridge(
             if (getString(context, "ACTIVE_CALLS", "[]") == "[]") return
             val calls = runCatching { getDataActiveCalls(context) }.getOrDefault(emptyList())
             if (calls.isEmpty()) return
-            calls.forEach { removeCall(context, it) }
-            endCalls(
-                context,
-                calls.map { it.id },
-                Handler(Looper.getMainLooper()),
-                SystemClock.uptimeMillis() + CONNECTED_WAIT_MS,
-            )
-        }
-
-        /**
-         * Waits for a call Telecom is still creating, which could not be ended
-         * later. The service waits too: stopped between its start and its
-         * notification, it would crash the app.
-         */
-        private fun endCalls(context: Context, ids: List<String>, main: Handler, deadline: Long) {
-            val pending = ids.filter { id ->
-                val connection = CallkitConnection.find(id)
-                connection?.markEnded()
-                connection == null
+            for (call in calls) {
+                // Off the plugin's list, a call Telecom is still creating is
+                // refused once it comes, and a notification still on its way
+                // takes itself down.
+                removeCall(context, call)
+                CallkitConnection.find(call.id)?.markEnded()
             }
-            if (pending.isNotEmpty() && SystemClock.uptimeMillis() < deadline) {
-                main.postDelayed({ endCalls(context, pending, main, deadline) }, POLL_INTERVAL_MS)
-            } else if (getDataActiveCalls(context).isEmpty()) {
-                // A call started meanwhile would have the service by now.
-                CallkitNotificationService.stopService(context)
-            }
+            CallkitNotificationService.stopService(context)
         }
     }
 }

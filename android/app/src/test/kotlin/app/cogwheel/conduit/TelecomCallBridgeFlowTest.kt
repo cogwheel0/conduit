@@ -14,13 +14,16 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.nio.ByteBuffer
 import java.time.Duration
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -77,6 +80,8 @@ class TelecomCallBridgeFlowTest {
             "handle" to "Conduit AI",
             "type" to 0,
             "duration" to 7200000,
+            // The plugin's own words are resources, which these tests lack.
+            "callingNotification" to mapOf("subtitle" to "Calling", "callbackText" to "Hang Up"),
         )
         plugin.onMethodCall(MethodCall("startCall", params), Answer())
         deliverBroadcasts()
@@ -105,6 +110,27 @@ class TelecomCallBridgeFlowTest {
 
     private fun activityBridge() = TelecomCallBridge(app).apply { setup(Messenger) }
 
+    private val service = Robolectric.buildService(CallkitNotificationService::class.java)
+
+    /** Hands the notification's service the starts asked for, as Android would. */
+    private fun deliverServiceStarts() {
+        while (true) {
+            val start = shadowOf(app).nextStartedService ?: return
+            service.get().onStartCommand(start, 0, 1)
+        }
+    }
+
+    @Before
+    fun createService() {
+        service.create()
+    }
+
+    /** Also forgets the starts it was not handed, as those are static. */
+    @After
+    fun destroyService() {
+        service.destroy()
+    }
+
     private fun assertEnded(id: String, connection: Connection?) {
         assertEquals(Connection.STATE_DISCONNECTED, connection?.state)
         assertNull(state(id))
@@ -120,6 +146,7 @@ class TelecomCallBridgeFlowTest {
         val plugin = lateTelecomPlugin()
         val bridge = activityBridge()
         startCall(plugin, "running")
+        deliverServiceStarts()
         createCall()
         markConnected(plugin, "running")
         val connection = CallkitConnection.find("running")
@@ -131,39 +158,42 @@ class TelecomCallBridgeFlowTest {
     }
 
     @Test
-    fun aCallTelecomIsStillCreatingEndsOnceItIsThere() {
+    fun aCallTelecomCreatesTooLateIsRefused() {
         val plugin = lateTelecomPlugin()
         val bridge = activityBridge()
-        startCall(plugin, "starting")
+        startCall(plugin, "late")
+        deliverServiceStarts()
 
         bridge.dispose()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-        // Its notification may not be up yet.
-        assertNull(shadowOf(app).nextStoppedService)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1))
 
-        createCall()
-        val connection = CallkitConnection.find("starting")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-        assertEnded("starting", connection)
+        assertEquals(Connection.STATE_DISCONNECTED, createCall()?.state)
+        assertNull(state("late"))
     }
 
+    /** Stopped before it is in the foreground, Android would end the app. */
     @Test
-    fun aCallTelecomNeverCreatesLosesItsNotification() {
+    fun aNotificationStillOnItsWayTakesItselfDown() {
         val plugin = lateTelecomPlugin()
         val bridge = activityBridge()
-        startCall(plugin, "refused")
+        startCall(plugin, "early")
+        createCall()
 
         bridge.dispose()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertNull(state("early"))
+        assertNull(shadowOf(app).nextStoppedService)
 
-        assertTrue(getDataActiveCalls(app).isEmpty())
-        assertNotNull(shadowOf(app).nextStoppedService)
+        deliverServiceStarts()
+        val shadow = shadowOf(service.get())
+        assertNotNull(shadow.lastForegroundNotification)
+        assertTrue(shadow.isStoppedBySelf)
     }
 
     @Test
     fun theAppStartsWithoutTheCallsLeftOver() {
         val plugin = lateTelecomPlugin()
         startCall(plugin, "left")
+        deliverServiceStarts()
         createCall()
         val connection = CallkitConnection.find("left")
 
@@ -178,6 +208,7 @@ class TelecomCallBridgeFlowTest {
         val old = activityBridge()
         activityBridge()
         startCall(plugin, "next")
+        deliverServiceStarts()
         createCall()
 
         old.dispose()
@@ -192,9 +223,11 @@ class TelecomCallBridgeFlowTest {
         startCall(plugin, "left")
         activityBridge()
         startCall(plugin, "next")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+
+        deliverServiceStarts()
 
         assertEquals(listOf("next"), getDataActiveCalls(app).map { it.id })
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
         assertNull(shadowOf(app).nextStoppedService)
     }
 
