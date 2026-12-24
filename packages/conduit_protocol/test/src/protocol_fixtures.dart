@@ -410,6 +410,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     account: 'server-1',
     proxyCookies: <String, String>{'oauth2_proxy': 'opaque-session-value'},
     proxyOrigin: 'https://chat.example.com',
+    proxyRefusal: 'refusal-1',
   ),
   'webSignInStarted': const WebSignInStarted(
     approvalUrl: 'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',

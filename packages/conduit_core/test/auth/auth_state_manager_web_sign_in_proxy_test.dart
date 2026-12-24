@@ -1002,6 +1002,82 @@ void main() {
     });
   });
 
+  group('a refusal goes on once, and only its own sign-in:', () {
+    late SignOutProcess process;
+
+    setUp(() async {
+      process = await started();
+      proxy.live = 'second';
+    });
+
+    Future<void> goOn(OpenWebUiWebSignInException at) => process.auth
+        .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+
+    test('two tries of one window make one approval, which signs in',
+        () async {
+      final at = await turnedAway(process);
+      final first = goOn(at);
+      await failsWith(goOn(at), OpenWebUiWebSignInFailure.expired);
+      await first;
+      await failsWith(goOn(at), OpenWebUiWebSignInFailure.expired);
+      check(server.webSignIns).length.equals(1);
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+    });
+
+    test('a newer sign-in ends the earlier window\'s, which leaves the newer '
+        'one\'s approval alone', () async {
+      final abandoned = await turnedAway(process);
+      final at = await turnedAway(process);
+      await failsWith(goOn(abandoned), OpenWebUiWebSignInFailure.expired);
+      await goOn(at);
+      await failsWith(goOn(abandoned), OpenWebUiWebSignInFailure.expired);
+      check(server.webSignIns).length.equals(1);
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+    });
+
+    test('after a sign-out, neither the window from before it nor the late '
+        'refusal of a request it ended stands in for the new one', () async {
+      final before = await turnedAway(process);
+      proxy.hold = Completer<void>();
+      final late = failsWith(
+        process.auth.beginOpenWebUiWebSignIn(),
+        OpenWebUiWebSignInFailure.expired,
+      );
+      await proxy.asked.future;
+      final held = proxy.hold!;
+      proxy.hold = null;
+      await process.auth.logout();
+
+      final at = await turnedAway(process);
+      held.complete();
+      await late;
+      await failsWith(goOn(before), OpenWebUiWebSignInFailure.expired);
+      await goOn(at);
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+    });
+  });
+
+  test('a window that brings nothing a proxy set goes on without the session '
+      'that ran out', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    proxy.open = true;
+    server.webSignInCookies.clear();
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: OpenWebUiProxySignIn(at, const {
+        'owui-session': 'web',
+        'proxy_session': 'not a cookie',
+      }),
+    );
+    check(server.webSignInCookies.whereType<String>()).isEmpty();
+    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
+    check(await cookies()).deepEquals({'a': null, 'b': untouched['b']});
+  });
+
   test('cookies from another address than the account is reached at now are '
       'not sent, nor kept', () async {
     final process = await started();

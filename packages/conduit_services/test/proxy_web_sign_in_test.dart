@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -10,6 +11,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -67,24 +69,39 @@ void main() {
 
   Future<WebSignInStarted> begin([
     Map<String, String>? cookies,
+    String? refusal,
     String? origin,
   ]) => auth.beginWebSignIn(
     WebSignInStart(
       account: account,
       proxyCookies: cookies,
       proxyOrigin: cookies == null ? null : origin ?? owui.url,
+      proxyRefusal: refusal,
     ),
   );
+
+  /// The refusal of a sign-in the proxy turned away.
+  Future<String> turnedAway([
+    Map<String, String>? cookies,
+    String? refusal,
+  ]) async {
+    try {
+      await begin(cookies, refusal);
+    } on RpcError catch (error) {
+      expect(error.code, ConduitErrorCodes.signInFailed);
+      expect(error.args['reason'], 'proxySignInRequired');
+      expect(error.args['address'], owui.url);
+      return error.args['refusal']!;
+    }
+    fail('the proxy let it through');
+  }
 
   Matcher refused(String code, String? reason) => throwsA(
     isA<RpcError>()
         .having((e) => e.code, 'code', code)
         .having((e) => e.args['reason'], 'reason', reason),
   );
-  final atProxy = refused(
-    ConduitErrorCodes.signInFailed,
-    'proxySignInRequired',
-  );
+  final expired = refused(ConduitErrorCodes.signInFailed, 'expired');
 
   Future<String?> savedCookie() async =>
       (await runtime.container
@@ -95,15 +112,16 @@ void main() {
 
   test('refused by the proxy, it is begun again with the window\'s cookies in '
       'place of the one that ran out', () async {
-    await expectLater(begin(), atProxy);
-    await expectLater(begin({'_gate_0': 'half-way'}), atProxy);
+    final first = await turnedAway();
+    final second = await turnedAway({'_gate_0': 'half-way'}, first);
+    expect(second, isNot(first));
     expect(owui.webSignInsAccepted, isEmpty);
 
     final started = await begin({
       ...passed,
       'token': 'browser-token',
       'owui-session': 'browser-session',
-    });
+    }, second);
 
     expect(started.approvalUrl, startsWith('${owui.url}/'));
     expect(owui.webSignInsAccepted, ['_gate_0=new-a; _gate_1=new-b']);
@@ -111,30 +129,73 @@ void main() {
     expect(await savedCookie(), '_gate=old');
   });
 
-  test('cookies of another address, or of none, are refused before anything '
-      'is asked', () async {
+  test('cookies of another address, of none or of no refusal are refused '
+      'before anything is asked', () async {
+    final refusal = await turnedAway();
     owui.requests.clear();
     for (final origin in ['https://elsewhere.example', '']) {
       await expectLater(
-        begin(passed, origin),
+        begin(passed, refusal, origin),
         refused(ConduitErrorCodes.invalidParams, null),
       );
     }
-    await expectLater(
-      auth.beginWebSignIn(const WebSignInStart(proxyCookies: passed)),
-      refused(ConduitErrorCodes.invalidParams, null),
-    );
+    for (final part in [
+      const WebSignInStart(proxyCookies: passed),
+      WebSignInStart(proxyCookies: passed, proxyOrigin: owui.url),
+      WebSignInStart(proxyCookies: passed, proxyRefusal: refusal),
+      WebSignInStart(proxyRefusal: refusal),
+    ]) {
+      await expectLater(
+        auth.beginWebSignIn(part),
+        refused(ConduitErrorCodes.invalidParams, null),
+      );
+    }
+    await expectLater(begin(passed, 'made-up'), expired);
     expect(owui.requests, isEmpty);
+    // None of it used the refusal up.
+    await begin(passed, refusal);
   });
 
   test('one a sign-out ended meanwhile does not go on with them', () async {
-    await expectLater(begin(), atProxy);
+    final refusal = await turnedAway();
     await runtime.container.read(authStateManagerProvider.notifier).logout();
-    await expectLater(
-      begin(passed),
-      refused(ConduitErrorCodes.signInFailed, 'expired'),
-    );
+    await expectLater(begin(passed, refusal), expired);
     expect(owui.webSignInsAccepted, isEmpty);
+  });
+
+  test('once the account is reached at another address, an earlier window\'s '
+      'cookies go nowhere', () async {
+    final elsewhere = await FakeOwuiAuthServer.start(
+      users: const {},
+      proxyCookie: '_gate_0=new-a; _gate_1=new-b',
+    );
+    addTearDown(elsewhere.close);
+    elsewhere
+      ..version = '0.14.2'
+      ..webSignIn = true;
+    final first = await turnedAway();
+    // Stored, and not yet what the app reads.
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    await storage.saveServerConfigs([
+      for (final config in await storage.getServerConfigsStrict())
+        config.id == account ? config.copyWith(url: elsewhere.url) : config,
+    ]);
+    late String second;
+    try {
+      await begin();
+    } on RpcError catch (error) {
+      expect(error.args['address'], elsewhere.url);
+      second = error.args['refusal']!;
+    }
+
+    await expectLater(begin(passed, first), expired);
+    await expectLater(
+      begin(passed, second),
+      refused(ConduitErrorCodes.invalidParams, null),
+    );
+    expect(elsewhere.webSignInsAccepted, isEmpty);
+    await begin(passed, second, elsewhere.url);
+    expect(elsewhere.webSignInsAccepted, hasLength(1));
   });
 
   test('a window left early keeps the proxy\'s cookie for the password form, '
@@ -150,12 +211,30 @@ void main() {
     expect(await savedCookie(), '_gate_0=new-a; _gate_1=new-b');
   });
 
+  // Nothing of a proxy's in it: what ran out goes all the same.
+  for (final (what, cookies) in [
+    ('only Open WebUI\'s own cookies', {'owui-session': 'browser-session'}),
+    ('a cookie no request can carry', {'_gate_0': 'not a cookie'}),
+  ]) {
+    test('a window left early with $what leaves no old one behind', () async {
+      owui.proxyOpen = true;
+      await auth.completeExternal(
+        ExternalAuthCompletion(
+          origin: owui.url,
+          account: account,
+          cookies: cookies,
+        ),
+      );
+      expect(await savedCookie(), isNull);
+    });
+  }
+
   test('a server with no such page: a good token is kept, a bad one refused '
       'with words', () async {
     owui.webSignIn = false;
-    await expectLater(begin(), atProxy);
+    final refusal = await turnedAway();
     await expectLater(
-      begin(passed),
+      begin(passed, refusal),
       refused(ConduitErrorCodes.signInFailed, 'unsupported'),
     );
     Future<AuthSnapshot> bring(String token) => auth.completeExternal(
@@ -174,28 +253,111 @@ void main() {
     expect(signedIn.isAuthenticated, isTrue);
   });
 
-  test('no cookie reaches a log or an error', () async {
+  // As the window hears it: json_rpc_2 would send a refused request back.
+  test('no secret of a refused call is in the answer or a log', () async {
     final said = <String>[];
     DebugLogger.sink = _Records(said);
     addTearDown(() => DebugLogger.sink = const NullLogSink());
-    for (final attempt in [
-      () => begin({'_gate_0': 'made-up-secret'}),
-      () => begin({'_gate_0': 'made-up-secret'}, 'https://elsewhere.example'),
-      () => auth.completeExternal(
-        ExternalAuthCompletion(
-          origin: owui.url,
-          cookies: const {'_gate_0': 'made-up-secret'},
-        ),
+    final pipe = StreamChannelController<String>(sync: true);
+    final session = RpcSession(
+      sessionId: 'raw',
+      channel: pipe.local,
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) => fail('nothing here should stop the daemon'),
       ),
-    ]) {
-      try {
-        await attempt();
-      } on RpcError catch (error) {
-        said.add('$error ${error.args} ${error.debugMessage}');
-      }
+      events: EventBus(),
+      services: () => CoreServices(auth: auth),
+    );
+    unawaited(session.listen());
+    addTearDown(session.close);
+    final answers = StreamIterator(
+      pipe.foreign.stream.where((frame) => frame.contains('"id"')),
+    );
+    var id = 0;
+    Future<Map<String, dynamic>> call(String method, Object params) async {
+      pipe.foreign.sink.add(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': ++id,
+          'method': method,
+          'params': params,
+        }),
+      );
+      expect(await answers.moveNext(), isTrue);
+      final answer = jsonDecode(answers.current) as Map<String, dynamic>;
+      expect(answer['id'], id);
+      return answer;
     }
-    expect(said, hasLength(greaterThanOrEqualTo(3)));
-    expect(said.join('\n'), isNot(contains('made-up-secret')));
+
+    final shaken = await call(
+      ConduitMethods.systemHandshake,
+      HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0.0.0',
+        windowKind: WindowKind.headless,
+        locale: 'en',
+      ),
+    );
+    expect(shaken['error'], isNull);
+    const secret = 'made-up-secret';
+    final refusal = await turnedAway();
+    for (final (method, params, code)
+        in <(String, Map<String, Object?>, String)>[
+          (
+            ConduitMethods.authBeginWebSignIn,
+            {
+              'proxyCookies': {'_gate_0': secret},
+              'proxyOrigin': owui.url,
+              'proxyRefusal': refusal,
+            },
+            ConduitErrorCodes.signInFailed,
+          ),
+          (
+            ConduitMethods.authBeginWebSignIn,
+            {
+              'proxyCookies': {'_gate_0': secret},
+            },
+            ConduitErrorCodes.invalidParams,
+          ),
+          // One the decoder refuses.
+          (
+            ConduitMethods.authBeginWebSignIn,
+            {'proxyCookies': secret},
+            ConduitErrorCodes.invalidParams,
+          ),
+          (
+            ConduitMethods.authCompleteExternal,
+            {
+              'origin': owui.url,
+              'cookies': {'_gate_0': secret},
+              'token': secret,
+            },
+            ConduitErrorCodes.connectionFailed,
+          ),
+          (
+            ConduitMethods.authLoginWithPassword,
+            {'username': 'ada@example.com', 'password': secret},
+            ConduitErrorCodes.signInFailed,
+          ),
+          // One nobody handles.
+          (
+            'auth.noSuchMethod',
+            {'password': secret},
+            ConduitErrorCodes.unsupported,
+          ),
+        ]) {
+      final answer = await call(method, params);
+      final data = (answer['error'] as Map)['data'] as Map;
+      expect(data['code'], code, reason: '$method $answer');
+      expect(data['request'], isNull, reason: method);
+      expect(answers.current, isNot(contains(secret)), reason: method);
+    }
+    expect(said, isNotEmpty);
+    expect(said.join('\n'), isNot(contains(secret)));
   });
 }
 

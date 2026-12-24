@@ -166,8 +166,11 @@ abstract class ExternalAuthCompletion with _$ExternalAuthCompletion {
 /// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
 /// sign-in proxy in front of the server turns the request away: the window
 /// opens the server's address, where the proxy shows its page, and asks
-/// again with what that left. Such a refusal leaves nothing on the server;
-/// an accepted request does, for ten minutes, so none is asked for twice.
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
 ///
 /// Its cookies are secret: no description of it prints them.
 @freezed
@@ -185,8 +188,11 @@ abstract class WebSignInStart with _$WebSignInStart {
     Map<String, String>? proxyCookies,
 
     /// The origin [proxyCookies] belong to, required with them: refused
-    /// when it is not the account's address.
+    /// when it is not the address of [proxyRefusal].
     String? proxyOrigin,
+
+    /// The refusal the window opened with, required with [proxyCookies].
+    String? proxyRefusal,
   }) = _WebSignInStart;
 
   factory WebSignInStart.fromJson(Map<String, dynamic> json) =>

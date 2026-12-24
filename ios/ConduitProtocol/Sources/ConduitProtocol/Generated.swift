@@ -5263,8 +5263,11 @@ public struct ExternalAuthCompletion: Codable, Equatable, Sendable, CustomString
 /// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
 /// sign-in proxy in front of the server turns the request away: the window
 /// opens the server's address, where the proxy shows its page, and asks
-/// again with what that left. Such a refusal leaves nothing on the server;
-/// an accepted request does, for ten minutes, so none is asked for twice.
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
 ///
 /// Its cookies are secret: no description of it prints them.
 public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -5278,19 +5281,23 @@ public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConverti
   /// for this sign-in, and are kept only once it is signed in.
   public var proxyCookies: [String: String]?
   /// The origin [proxyCookies] belong to, required with them: refused
-  /// when it is not the account's address.
+  /// when it is not the address of [proxyRefusal].
   public var proxyOrigin: String?
+  /// The refusal the window opened with, required with [proxyCookies].
+  public var proxyRefusal: String?
 
   public init(
     account: String? = nil,
     provider: String? = nil,
     proxyCookies: [String: String]? = nil,
-    proxyOrigin: String? = nil
+    proxyOrigin: String? = nil,
+    proxyRefusal: String? = nil
   ) {
     self.account = account
     self.provider = provider
     self.proxyCookies = proxyCookies
     self.proxyOrigin = proxyOrigin
+    self.proxyRefusal = proxyRefusal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -5298,6 +5305,7 @@ public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConverti
     case provider
     case proxyCookies
     case proxyOrigin
+    case proxyRefusal
   }
 
   public init(from decoder: Decoder) throws {
@@ -5306,6 +5314,7 @@ public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConverti
     self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
     self.proxyCookies = try container.decodeIfPresent([String: String].self, forKey: .proxyCookies)
     self.proxyOrigin = try container.decodeIfPresent(String.self, forKey: .proxyOrigin)
+    self.proxyRefusal = try container.decodeIfPresent(String.self, forKey: .proxyRefusal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -5314,6 +5323,7 @@ public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConverti
     try container.encodeIfPresent(self.provider, forKey: .provider)
     try container.encodeIfPresent(self.proxyCookies, forKey: .proxyCookies)
     try container.encodeIfPresent(self.proxyOrigin, forKey: .proxyOrigin)
+    try container.encodeIfPresent(self.proxyRefusal, forKey: .proxyRefusal)
   }
 }
 
@@ -58546,7 +58556,7 @@ let wireEntries: [UInt64] = [
   0x0de53fb8c378, // dto WebSearchSettingsPatch
   0x844d51801f4c, // dto WebSignInCallback
   0xb48e0f164720, // dto WebSignInCancel
-  0x95a6b1341f65, // dto WebSignInStart
+  0x228c52d7c4f7, // dto WebSignInStart
   0xbb9ca6bb5269, // dto WebSignInStarted
   0x3b2ad48717fa, // dto WebhookCreate
   0x4687b3197704, // dto WebhookDto

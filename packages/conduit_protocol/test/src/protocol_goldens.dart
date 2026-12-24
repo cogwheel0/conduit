@@ -994,7 +994,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "proxyCookies": {
     "oauth2_proxy": "opaque-session-value"
   },
-  "proxyOrigin": "https://chat.example.com"
+  "proxyOrigin": "https://chat.example.com",
+  "proxyRefusal": "refusal-1"
 }''',
 
   'webSignInStarted': r'''

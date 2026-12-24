@@ -802,6 +802,7 @@ final class AuthService {
         // the account, as the phone's sign-in page carries it on. A server
         // with sessions for apps refuses an app that sends a browser's.
         await _keepProxyCookie(
+          server,
           backendConfig.hasAppSessions
               ? withFreshProxyCookies(server, cookies)
               : serverConfig,
@@ -837,7 +838,7 @@ final class AuthService {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: params.account,
         provider: params.provider,
-        atProxy: await _throughProxy(params),
+        atProxy: _throughProxy(params),
       );
       // Accepted, with a page to show: the sign-in owns what comes next. A
       // Settings change still out ends nothing, and its codes go; a begin
@@ -854,8 +855,7 @@ final class AuthService {
         callbackPrefix: started.callbackPrefix,
       );
     } on OpenWebUiWebSignInException catch (error) {
-      if (error.server != null) _atProxy = error;
-      throw _webSignInError(error.failure);
+      throw _webSignInError(error.failure, error);
     } on RpcError {
       rethrow;
     } catch (error) {
@@ -863,29 +863,31 @@ final class AuthService {
     }
   }
 
-  /// The last web sign-in a proxy turned away: the one that goes on with a
-  /// window's cookies, unless a sign-out ended it since.
-  OpenWebUiWebSignInException? _atProxy;
-
-  /// What the window got at the proxy, for the account's own address: its
-  /// cookies are never sent to, or kept for, another.
-  Future<OpenWebUiProxySignIn?> _throughProxy(WebSignInStart params) async {
-    final cookies = params.proxyCookies;
-    if (cookies == null) return null;
-    final origin = params.proxyOrigin;
-    final active = await readSettled(_container, activeServerProvider.future);
-    if (active == null ||
-        origin == null ||
-        origin.isEmpty ||
-        !_sameOrigin(active.url, origin)) {
+  /// What the window got at the proxy, for the refusal it opened with: its
+  /// cookies are only ever that refusal's, and of its address.
+  OpenWebUiProxySignIn? _throughProxy(WebSignInStart params) {
+    final WebSignInStart(
+      proxyCookies: cookies,
+      proxyOrigin: origin,
+      proxyRefusal: named,
+    ) = params;
+    if (cookies == null && origin == null && named == null) return null;
+    if (cookies == null || origin == null || named == null) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: "the window's cookies are not the active server's",
+        debugMessage: "a window's cookies, their origin and the refusal they "
+            'are for go together',
       );
     }
-    final refusal = _atProxy;
+    final refusal = _manager.webSignInAtProxy(named);
     if (refusal == null) {
       throw _webSignInError(OpenWebUiWebSignInFailure.expired);
+    }
+    if (!_sameOrigin(refusal.server!.url, origin)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "the window's cookies are not of the refusal's address",
+      );
     }
     return OpenWebUiProxySignIn(refusal, cookies);
   }
@@ -927,7 +929,10 @@ final class AuthService {
 
   /// A web sign-in that did not finish, as a code: another account in charge
   /// is `auth.sessionExpired`, as `auth.completeExternal` says it.
-  static RpcError _webSignInError(OpenWebUiWebSignInFailure failure) =>
+  static RpcError _webSignInError(
+    OpenWebUiWebSignInFailure failure, [
+    OpenWebUiWebSignInException? atProxy,
+  ]) =>
       RpcError(
         code: switch (failure) {
           OpenWebUiWebSignInFailure.disabled => ConduitErrorCodes.signInDisabled,
@@ -940,7 +945,11 @@ final class AuthService {
           OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{'reason': failure.name},
+        args: <String, String>{
+          'reason': failure.name,
+          'refusal': ?atProxy?.refusal,
+          'address': ?atProxy?.server?.url,
+        },
       );
 
   static ServerConfig _withoutProxyCookies(ServerConfig config) =>
@@ -966,10 +975,16 @@ final class AuthService {
   /// again. A reload of the account that then fails leaves its state
   /// unknown: never reported as kept, the window signs in again too.
   Future<void> _keepProxyCookie(
+    ServerConfig before,
     ServerConfig config,
     bool Function() unchanged,
   ) async {
-    if (!config.customHeaders.keys.any(isCapturedSessionHeader)) return;
+    // None in place of what ran out is kept too.
+    if (!before.customHeaders.keys
+        .followedBy(config.customHeaders.keys)
+        .any(isCapturedSessionHeader)) {
+      return;
+    }
     final storage = _container.read(optimizedStorageServiceProvider);
     final kept = await storage.saveCapturedSessionHeaders(
       config,

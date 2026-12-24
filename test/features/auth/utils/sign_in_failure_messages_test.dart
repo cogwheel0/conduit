@@ -17,7 +17,7 @@ void main() {
   });
 
   test('a server\'s own reason is one plain line of bounded length', () {
-    expect(serverReasonText('Not\u202e allowed.\r\n\tAsk.'), 'Not allowed. Ask.');
+    expect(serverReasonText('Not\u202e\u061c allowed.\r\n\tAsk.'), 'Not allowed. Ask.');
     expect(serverReasonText('x' * 200), 'x' * 200);
     expect(serverReasonText('x' * 201), '${'x' * 199}…');
   });

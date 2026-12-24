@@ -2368,8 +2368,11 @@ impl std::fmt::Debug for ExternalAuthCompletion {
 /// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
 /// sign-in proxy in front of the server turns the request away: the window
 /// opens the server's address, where the proxy shows its page, and asks
-/// again with what that left. Such a refusal leaves nothing on the server;
-/// an accepted request does, for ten minutes, so none is asked for twice.
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
 ///
 /// Its cookies are secret: no description of it prints them.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -2385,9 +2388,12 @@ pub struct WebSignInStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_cookies: Option<BTreeMap<String, String>>,
     /// The origin `proxyCookies` belong to, required with them: refused
-    /// when it is not the account's address.
+    /// when it is not the address of `proxyRefusal`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_origin: Option<String>,
+    /// The refusal the window opened with, required with `proxyCookies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_refusal: Option<String>,
 }
 
 impl std::fmt::Debug for WebSignInStart {
@@ -33684,7 +33690,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0de53fb8c378, // dto WebSearchSettingsPatch
     0x844d51801f4c, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
-    0x95a6b1341f65, // dto WebSignInStart
+    0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted
     0x3b2ad48717fa, // dto WebhookCreate
     0x4687b3197704, // dto WebhookDto

@@ -83,49 +83,6 @@ final _completingWebSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in-completing',
 );
 
-/// [error], a refused web sign-in request or exchange, as its failure, or
-/// null for one a later try may answer (no answer, 5xx, 429).
-OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
-  if (error is! DioException) return null;
-  final response = error.response;
-  if (response == null) return null;
-  final data = response.data;
-  final detail = data is Map ? data['detail'] : null;
-  return switch (response.statusCode) {
-    403 when detail == 'Bearer sessions are disabled.' =>
-      OpenWebUiWebSignInFailure.disabled,
-    404 || 405 => OpenWebUiWebSignInFailure.unsupported,
-    400 || 401 || 403 || 422 => OpenWebUiWebSignInFailure.refused,
-    _ => null,
-  };
-}
-
-/// Whether [error] is a sign-in proxy turning a request away, not Open
-/// WebUI: a redirect to somewhere else, a web page in place of the answer, or
-/// a refusal without the `detail` Open WebUI gives with each of its own. A
-/// page that says the server is broken or the address is wrong (404, 5xx) is
-/// not, nor is a redirect to the same path, a trailing slash aside: that
-/// address is written another way (http to https).
-bool _turnedAwayByProxy(Object error) {
-  final response = error is DioException ? error.response : null;
-  final status = response?.statusCode;
-  if (response == null || status == null) return false;
-  if (status >= 300 && status < 400) return _redirectsElsewhere(response);
-  final page = answeredWithWebPage(response.headers);
-  if (status == 200) return page;
-  final data = response.data;
-  return (status == 401 || status == 403) &&
-      (page || !(data is Map && data.containsKey('detail')));
-}
-
-bool _redirectsElsewhere(Response<dynamic> redirect) {
-  final asked = redirect.requestOptions.uri;
-  final location = Uri.tryParse(redirect.headers.value('location') ?? '');
-  return location != null &&
-      location.toString().isNotEmpty &&
-      !sameUrlPath(asked, asked.resolveUri(location));
-}
-
 extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// The session this app renews, opened with [signInToken], which a
   /// sign-in just returned for [user], or null when the token names no
@@ -608,8 +565,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// When a sign-in proxy turns the request away it fails with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired]. The host then signs in
   /// at the proxy of the address the refusal names, and begins again with
-  /// [atProxy], that refusal and all the cookies left for it: the sign-in,
-  /// unless it was ended since (by a sign-out, say), goes through
+  /// [atProxy], that refusal and all the cookies left for it. The sign-in,
+  /// which waited in its place and goes on once for each refusal, goes through
   /// them, and the account keeps them only once it is signed in
   /// ([withFreshProxyCookies]). An account reached at another address by
   /// then goes on without them. The answer's `server` is the connection the
@@ -635,8 +592,17 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // Its turn, taken before anything is awaited: a newer begin, a cancel,
     // or another operation ending sign-ins meanwhile is seen once the
     // account is known, and this one is never published over it.
-    final turn = (_webSignInTurns[this] ?? 0) + 1;
-    _webSignInTurns[this] = turn;
+    // One that goes on from a proxy has its turn, and only while it waits.
+    final waiting = atProxy?.refusal.request;
+    if (atProxy != null &&
+        !(identical(_webSignIns[this], waiting) &&
+            waiting!.goOn(atProxy.refusal.refusal))) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.expired,
+      );
+    }
+    final turn = waiting?.turn ?? (_webSignInTurns[this] ?? 0) + 1;
+    if (waiting == null) _webSignInTurns[this] = turn;
     // Made once the account is known: its callback port is never the
     // server's own on this device, nor that of a request it replaces (an
     // old window's late callback then reaches no newer request).
@@ -655,10 +621,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
-      final begunAs = atProxy?.refusal.turn ?? turn;
       bool current() =>
           stillWanted() &&
-          begunAs > (_webSignInsEndedUpTo[this] ?? 0) &&
+          turn > (_webSignInsEndedUpTo[this] ?? 0) &&
+          (waiting == null || identical(_webSignIns[this], waiting)) &&
           (_webSignIns[this]?.turn ?? 0) <= turn &&
           (_completingWebSignIns[this]?.turn ?? 0) <= turn;
       Future<ServerConfig> eligible() async {
@@ -749,11 +715,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
         if (_turnedAwayByProxy(error)) {
+          stillOwned();
           throw signOutUnfinished
               ? const OpenWebUiWebSignInException(
                   OpenWebUiWebSignInFailure.signOutUnfinished,
                 )
-              : OpenWebUiWebSignInException.atProxy(config, turn: begunAs);
+              : request.turnedAway();
         }
         final failure = _webSignInFailureFrom(error);
         if (failure == null) rethrow;
@@ -772,12 +739,18 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         server: through,
       );
     } catch (_) {
-      if (made != null && identical(_webSignIns[this], made)) {
+      final mine = made ?? waiting;
+      if (mine != null && !mine.atProxy && identical(_webSignIns[this], mine)) {
         _webSignIns[this] = null;
       }
       rethrow;
     }
   }
+
+  /// The web sign-in waiting at a sign-in proxy with [refusal], if it still
+  /// does: a host that holds only the refusal's name goes on with it.
+  OpenWebUiWebSignInException? webSignInAtProxy(String refusal) =>
+      _webSignIns[this]?.waitingWith(refusal);
 
   /// Ends the web sign-in waiting, if any, when it is the one waiting for
   /// [callbackPrefix] (any when null): a later callback is ignored, and a

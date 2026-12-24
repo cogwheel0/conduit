@@ -29,7 +29,7 @@ String? signInFailureMessage(AppLocalizations l10n, Object error) =>
 /// characters, and no longer than a sentence or two.
 String serverReasonText(String reason) {
   final line = reason
-      .replaceAll(RegExp(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+      .replaceAll(RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
       .replaceAll(RegExp(r'[\s\x00-\x1f\x7f-\x9f]+'), ' ')
       .trim();
   final characters = line.characters;
