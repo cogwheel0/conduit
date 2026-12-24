@@ -914,6 +914,9 @@ class _WorkspaceAccessGrantSheetState
           final value = entry.value;
           if (value != null) _pickGeneralAccess(value);
         },
+        focusShape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppBorderRadius.sm)),
+        ),
         child: ExcludeSemantics(child: tile),
       ),
     );

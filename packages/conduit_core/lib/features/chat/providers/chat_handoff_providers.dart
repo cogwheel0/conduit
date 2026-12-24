@@ -22,14 +22,6 @@ typedef ChatHandoffPrompt = Future<bool> Function(String modelName);
 /// is refused as unsupported, since nobody could agree to it.
 final chatHandoffPromptProvider = Provider<ChatHandoffPrompt?>((ref) => null);
 
-/// Opens the new chat for a handoff the user agreed to: [openChatHandoff] by
-/// default. The app binds one that also retires the old composer's
-/// attachments, which only it can do.
-final chatHandoffOpenerProvider =
-    Provider<void Function(Model model, String prompt)>(
-      (ref) => (model, prompt) => openChatHandoff(ref, model, prompt),
-    );
-
 /// Answers the `chat:handoff` events of the signed-in account's socket. Kept
 /// alive so a repeat is still recognised after the socket is replaced.
 final chatHandoffCoordinatorProvider = Provider<ChatHandoffCoordinator>(
@@ -57,7 +49,7 @@ final chatHandoffCoordinatorProvider = Provider<ChatHandoffCoordinator>(
       return openWebUiHandoffModel(all, modelId);
     },
     confirm: ref.watch(chatHandoffPromptProvider),
-    open: ref.watch(chatHandoffOpenerProvider),
+    open: (model, prompt) => openChatHandoff(ref, model, prompt),
   ),
 );
 
