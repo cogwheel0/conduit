@@ -864,6 +864,7 @@ final class ChatsService {
         messages: messages,
       );
       final abilities = await _abilities(conversation, temporary: true);
+      final folderId = await _temporary.folderOf(_container, id);
       final parsedMessages = await _messages(
         messages,
         chatId: id,
@@ -877,6 +878,7 @@ final class ChatsService {
           id: id,
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
+          folderId: folderId,
         ),
         messages: parsedMessages,
         temporary: true,

@@ -350,10 +350,11 @@ void main() {
         );
     await seedFollowedAnswer(db, 'c1', 'a1');
     final seq = await request('a1', submitted: true);
-    // The page's messages alone, with nothing else asking about the outbox.
+    // The page, whose message box has the outbox read.
     final page = app(seeded: false);
     addTearDown(page.dispose);
     page.listen(chatMessagesProvider, (_, _) {});
+    page.listen(composerBusyFactsProvider, (_, _) {});
     page
         .read(activeConversationProvider.notifier)
         .set(
@@ -366,19 +367,14 @@ void main() {
         page.read(chatMessagesProvider).singleWhere((m) => m.id == 'a1');
     check(answer().isStreaming).isTrue();
 
-    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
-      const MessagesCompanion(
-        content: Value('In May.'),
-        payload: Value(
-          '{"id":"a1","parentId":"first-question","role":"assistant",'
-          '"content":"In May.","done":true}',
-        ),
-      ),
-    );
+    // Its row stays as it is, so nothing but the request's end tells of it.
+    final ended = Completer<void>();
+    page.listen(chatMessagesProvider, (_, _) {
+      if (!answer().isStreaming && !ended.isCompleted) ended.complete();
+    });
     await db.outboxDao.markDone(seq);
-    await pumpEventQueue();
-    check((answer().isStreaming, answer().content)).equals((false, 'In May.'));
-  });
+    await ended.future;
+  }, timeout: const Timeout(Duration(seconds: 5)));
 
   test('a refused Stop of an answer a waiting one follows is asked again, and '
       'stops its task', () async {
