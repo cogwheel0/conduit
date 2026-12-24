@@ -34,7 +34,7 @@ class ChatListEntry {
   final bool heldTextUnstored;
 
   /// [ChatsDao.readStatesStored] when this row was read: it shows that many
-  /// of this device's reads and unreads.
+  /// of this device's reads, unreads and deletes.
   final int readStatesStored;
 
   /// The chat's share link, as stored here: null for none known.

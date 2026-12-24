@@ -369,8 +369,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
 
   int _readStatesStored = 0;
 
-  /// How many reads and unreads made on this device are stored. A chat list
-  /// read once it got here shows them all ([ChatListEntry.readStatesStored]).
+  /// How many reads, unreads and deletes made on this device are stored. A
+  /// chat list read once it got here shows them all
+  /// ([ChatListEntry.readStatesStored]).
   int get readStatesStored => _readStatesStored;
 
   /// Counts a read or unread as stored, then has the chat lists read again:
@@ -2037,12 +2038,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// Permanently removes an on-device chat. Any unexpected stale outbox rows
   /// are deleted defensively so this method cannot leave synchronizable work
   /// behind.
-  Future<void> deleteLocalOnlyChat(String chatId) {
-    return transaction(() async {
+  Future<void> deleteLocalOnlyChat(String chatId) async {
+    await transaction(() async {
       await _outboxDao.purgeFor([chatId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
       await _deleteChatRemapMetadata(chatId);
     });
+    _readStatesStored++;
   }
 
   /// A local edit adds nothing to read. Keep a read chat read through
@@ -2704,12 +2706,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// (W2): hard-deletes the chat row (FK cascades messages) AND deletes every
   /// pending outbox op for it, in one transaction — no `deleteChat` op (the
   /// chat never existed server-side). Caller holds the chat lock.
-  Future<void> dropLocalChat(String localId) {
-    return transaction(() async {
+  Future<void> dropLocalChat(String localId) async {
+    await transaction(() async {
       await _outboxDao.purgeFor([localId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(localId))).go();
       await _deleteChatRemapMetadata(localId);
     });
+    _readStatesStored++;
   }
 
   /// §7.5 reconcile purge of a CONFIRMED server-side delete: hard-deletes the
@@ -2718,6 +2721,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// the chat lock. Unlike [dropLocalChat] this is for a SERVER-keyed chat the
   /// reconcile proved gone (404/401), so any pending op for it is moot.
   Future<void> purgeReconciledChat(String chatId) {
+    noteEnvelopeChanged(chatId, deleted: true);
     return transaction(() async {
       await _outboxDao.purgeFor([chatId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
@@ -3917,12 +3921,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// Row delete; FK cascades messages; one tx.
-  Future<void> hardDelete(String chatId) {
+  Future<void> hardDelete(String chatId) async {
     noteEnvelopeChanged(chatId, deleted: true);
-    return transaction(() async {
+    await transaction(() async {
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
       await _deleteChatRemapMetadata(chatId);
     });
+    _readStatesStored++;
   }
 
   Future<void> _deleteChatRemapMetadata(String chatId) async {

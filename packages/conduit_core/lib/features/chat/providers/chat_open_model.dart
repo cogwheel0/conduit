@@ -471,18 +471,25 @@ FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
   } else if (known == null && isTerminalAgentModelId(savedId)) {
     final service = ModelService.saved(savedId, chat);
     final shown = selected?.id == savedId ? selected : null;
-    if (offeredNow(read, savedId, service, chat: chat, shown: shown) == null) {
-      // Left or gone: only what takes its place is still looked for.
-      answer = () =>
-          _inPlaceOf(read, chat, savedId, service, selected: selected);
-    } else {
-      // It runs on its own terminal, which only the open chat selects.
-      final agent = Model(
-        id: savedId,
-        name: terminalAgentDisplayName(savedId) ?? savedId,
-      );
-      answer = () => UsesModel(agent);
-    }
+    // Its terminal is asked whether it still offers it, and not selected,
+    // which only the open chat does. Null in it: left before, or gone.
+    var asked =
+        offeredNow(read, savedId, service, chat: chat, shown: shown) == null
+        ? (agent: null as Model?)
+        : null;
+    answer = () => switch (asked) {
+      null => FindingModel(() async {
+        asked = (
+          agent: await resolveTerminalAgentModel(
+            (read: read),
+            savedId,
+            chatId: chat.id,
+          ),
+        );
+      }),
+      (agent: final agent?) => UsesModel(agent),
+      _ => _inPlaceOf(read, chat, savedId, service, selected: selected),
+    };
   } else {
     answer = () => chatModelOf(read, chat, known: known, selected: selected);
   }
@@ -598,17 +605,23 @@ void showChatModel(
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
 /// and [StateError] when the chat, an account or the model changed while it
-/// waited. [temporary] is what the message was sent as ([ChatSendOwner]); null
-/// reads the switch.
+/// waited, or it is no longer [wanted]: then no gateway is switched to and the
+/// selection stays. [temporary] is what the message was sent as
+/// ([ChatSendOwner]); null reads the switch.
 ///
 /// Null when nothing had to be waited for, so the caller goes on in the same
 /// turn of the event loop.
-Future<void>? prepareChatTurnBackend(dynamic ref, {bool? temporary}) {
+Future<void>? prepareChatTurnBackend(
+  dynamic ref, {
+  bool? temporary,
+  bool Function()? wanted,
+}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
-  FutureOr<Model?> ask() => chatTurnModel(ref, chat, askedAs: owner);
+  FutureOr<Model?> ask() =>
+      chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
   final offer = _hermesConnectionSwitchOffered(ref, chat)
-      ? _offerHermesConnectionSwitchForMixedChat(ref)
+      ? _offerHermesConnectionSwitchForMixedChat(ref, wanted: wanted)
       : null;
   final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
