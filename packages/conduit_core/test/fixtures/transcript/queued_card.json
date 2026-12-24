@@ -42,6 +42,11 @@
       "expected": {"title": "pending", "line": "tailscaleNotInBuild"}
     },
     {
+      "name": "the list of saved servers could not be read",
+      "waits": {"alwaysRefused": "savedServersUnread"},
+      "expected": {"title": "pending", "line": "savedServersUnread"}
+    },
+    {
       "name": "Tailscale's refusal is said over settings that could not be read",
       "waits": {"alwaysRefused": "off", "settingsUnread": true},
       "expected": {"title": "pending", "line": "tailscaleNotConnected"}

@@ -589,6 +589,7 @@
   "desktopEmbedClose": "Cerrar vista previa",
   "desktopEmbedLoadFailed": "No se pudo mostrar este contenido.",
   "desktopEmbedNeedsTailscale": "Esta página necesita Tailscale, y Tailscale no está conectado.",
+  "desktopEmbedServersUnread": "No se puede mostrar esta página porque Conduit no pudo leer tu lista de servidores guardados. Reinicia Conduit.",
   "desktopImageViewerZoomIn": "Ampliar",
   "desktopImageViewerZoomOut": "Reducir",
   "desktopImageViewerActualSize": "Tamaño real",

@@ -116,6 +116,10 @@ final class NotingOwuiApi extends ApiService {
     toggles.add('pin $id');
   }
 
+  @override
+  Future<void> markConversationUnread(String id) async =>
+      toggles.add('unread $id');
+
   /// Runs while the server reads tags.
   void Function()? whileReadingTags;
 

@@ -18,6 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
+        kSavedServersUnreadMessage,
         kTailscaleNoRouteMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNotInBuildMessage;
@@ -431,7 +432,8 @@ void main() {
   }
 
   // A sign-in refused for a server set to Always says which refusal, so a
-  // build without the Tailscale library is told as one.
+  // build without the Tailscale library is told as one; one refused for the
+  // saved servers unread says that.
   for (final (error, args) in [
     (kTailscaleNotConnectedMessage, {'routing': 'always'}),
     (
@@ -439,6 +441,7 @@ void main() {
       {'routing': 'always', 'reason': 'notInBuild'},
     ),
     (kTailscaleNoRouteMessage, {'routing': 'always', 'reason': 'noRoute'}),
+    (kSavedServersUnreadMessage, {'reason': 'savedServersUnread'}),
   ]) {
     test('a sign-in refused with "$error" carries $args', () async {
       manager.built = AuthState(status: AuthStatus.error, error: error);

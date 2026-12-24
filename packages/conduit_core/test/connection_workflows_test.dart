@@ -33,6 +33,7 @@ void main() {
         tailscaleAlwaysNotConnected: '',
         tailscaleAlwaysNotInBuild: '',
         tailscaleAlwaysNoRoute: '',
+        savedServersUnread: '',
         saveConflict: '',
         saveFailed: '',
         unavailable: '',
@@ -78,6 +79,7 @@ void main() {
           tailscaleAlwaysNotConnected: '',
           tailscaleAlwaysNotInBuild: '',
           tailscaleAlwaysNoRoute: '',
+          savedServersUnread: '',
           persistenceFailed: '',
           activationFailed: '',
         );
@@ -127,6 +129,7 @@ void _refusedProbes() {
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
     tailscaleAlwaysNoRoute: 'no route',
+    savedServersUnread: 'list unread',
     persistenceFailed: '',
     activationFailed: '',
   );
@@ -180,6 +183,7 @@ void _refusedProbes() {
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
     tailscaleAlwaysNoRoute: 'no route',
+    savedServersUnread: 'list unread',
     saveConflict: '',
     saveFailed: '',
     unavailable: '',

@@ -49,12 +49,47 @@ ChatOwner chatOwnerOf(Conversation? conversation, {String? chatId}) {
     return ChatOwner.openWebUi;
   }
   // Its mark says who answered last; an earlier answer can be the account's.
-  return isTemporaryChat(conversation.id) &&
-          conversation.messages.any((m) => m.role == 'assistant') &&
-          !temporaryChatIsTheDevices(conversation.messages)
+  return isTemporaryChat(conversation.id) && accountAnsweredIn(conversation)
       ? ChatOwner.openWebUi
       : ChatOwner.device;
 }
+
+/// Set on an open temporary chat once an account has answered in it.
+const _kAccountAnswered = 'accountAnswered';
+
+/// Whether an account answered in the temporary chat [conversation], in an
+/// answer deleted since too ([keepAccountAnswered]).
+bool accountAnsweredIn(Conversation conversation) =>
+    conversation.metadata[_kAccountAnswered] == true ||
+    conversation.messages.any((m) => m.role == 'assistant') &&
+        !temporaryChatIsTheDevices(conversation.messages);
+
+/// [next], which takes the place of [previous]. Once an account has answered in
+/// a temporary chat, the chat is the account's for good, whichever answers are
+/// deleted later: what was asked is still in it, and its settings may be the
+/// account's too. Any other chat with a `local:` id, a Hermes session's say, is
+/// given back as it is.
+Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
+    previous.id == next.id &&
+        isTemporaryChat(next.id) &&
+        chatStorageKindOf(next) == null &&
+        next.metadata[_kAccountAnswered] != true &&
+        chatOwnerOf(previous) == ChatOwner.openWebUi &&
+        accountAnsweredIn(previous)
+    ? next.copyWith(metadata: {...next.metadata, _kAccountAnswered: true})
+    : next;
+
+/// [conversation] for what belongs to its owner, as its settings do: a
+/// temporary chat of an account's without the mark that a Direct connection
+/// answered last.
+Conversation asItsOwners(Conversation conversation) =>
+    conversation.metadata['backend'] == kDirectTransport &&
+        isTemporaryChat(conversation.id) &&
+        chatOwnerOf(conversation) == ChatOwner.openWebUi
+    ? conversation.copyWith(
+        metadata: {...conversation.metadata}..remove('backend'),
+      )
+    : conversation;
 
 /// Whether the temporary chat [messages] is this device's: every answer in it,
 /// and every earlier version kept of one, has the mark this device gives an
