@@ -81,6 +81,11 @@ abstract class DirectConnectionList with _$DirectConnectionList {
     /// to the Open WebUI server.
     @Default(false) bool localHistory,
 
+    /// New direct chats could be saved to a signed-in Open WebUI account, so
+    /// the settings offer [localHistory]; [openWebUiAvailable] has no part in
+    /// it.
+    @Default(false) bool historyOffered,
+
     /// The signed-in server lets its users keep direct connections in their
     /// account, so the settings offer a section for them.
     @Default(false) bool openWebUiAvailable,

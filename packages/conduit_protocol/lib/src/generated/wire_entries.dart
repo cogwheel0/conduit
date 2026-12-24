@@ -287,7 +287,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto DiffLineDto': 0x0f4a9ea5d895,
   'dto DirectAttachmentLimitsDto': 0x6a788db65439,
   'dto DirectConnectionEdit': 0xe0e259967dce,
-  'dto DirectConnectionList': 0xe1aa0a07c10e,
+  'dto DirectConnectionList': 0x0785edf50bce,
   'dto DirectConnectionSummary': 0x35fbe5da3857,
   'dto DirectContextLimit': 0xe102756a4960,
   'dto DirectContextModel': 0xbcb4483052b1,

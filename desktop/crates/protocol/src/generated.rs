@@ -8807,6 +8807,11 @@ pub struct DirectConnectionList {
     /// to the Open WebUI server.
     #[serde(default)]
     pub local_history: bool,
+    /// New direct chats could be saved to a signed-in Open WebUI account, so
+    /// the settings offer `localHistory`; `openWebUiAvailable` has no part in
+    /// it.
+    #[serde(default)]
+    pub history_offered: bool,
     /// The signed-in server lets its users keep direct connections in their
     /// account, so the settings offer a section for them.
     #[serde(default)]
@@ -33333,7 +33338,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0xe0e259967dce, // dto DirectConnectionEdit
-    0xe1aa0a07c10e, // dto DirectConnectionList
+    0x0785edf50bce, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
     0xbcb4483052b1, // dto DirectContextModel

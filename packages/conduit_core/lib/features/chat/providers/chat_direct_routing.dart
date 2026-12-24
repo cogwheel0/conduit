@@ -657,6 +657,18 @@ ChatOwner newChatOwner(dynamic ref, Model? model) {
   return libreChat ? ChatOwner.libreChat : ChatOwner.openWebUi;
 }
 
+/// Whether a new Direct chat (one with an Apple model too) would be saved to
+/// the signed-in Open WebUI account if the user has nothing against it: as
+/// [_directSyncPreference] and [chatDatabaseRepositoryProvider]'s
+/// `chooseForNewDirectChat` decide. The user's choice is offered while this
+/// is true, whether or not the server keeps Direct connections of its own.
+final directChatsReachOpenWebUiProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(isAuthenticatedProvider2) &&
+      ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi &&
+      ref.watch(appDatabaseProvider) != null,
+);
+
 DirectChatSyncPreference _directSyncPreference(dynamic ref) {
   if (ref.read(isAuthenticatedProvider2) != true) {
     return DirectChatSyncPreference.localOnly;
