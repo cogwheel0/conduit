@@ -338,6 +338,47 @@ void main() {
   });
 
   // HTTP fails in tests: the check reaches no server.
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  testWidgets('saved servers at one host are told apart by their ports on '
+      '${platform.name}', (tester) async {
+    final servers = [
+      for (final port in [3000, 8080])
+        OpenWebUiServer(
+          id: 'lab-$port',
+          name: '10.0.0.9',
+          endpoints: [
+            OpenWebUiEndpoint(id: 'lab-$port', url: 'http://10.0.0.9:$port'),
+          ],
+        ),
+    ];
+    await pumpSheet(
+      tester,
+      const AddAccountRequest(),
+      platform: platform,
+      accounts: [
+        for (final server in servers)
+          OpenWebUiAccountEntry(
+            account: OpenWebUiAccount(id: server.id, serverId: server.id),
+            server: server,
+            summary: const OpenWebUiAccountSummary(),
+            isActive: false,
+            hasSession: true,
+          ),
+      ],
+    );
+    for (final port in [3000, 8080]) {
+      expect(
+        find.text(
+          platform == TargetPlatform.iOS
+              ? '10.0.0.9:$port'
+              : 'Continue with 10.0.0.9:$port',
+        ),
+        findsOne,
+      );
+    }
+  });
+  }
+
   testWidgets('a new server is checked in the sheet, which says there when '
       'it does not answer', (tester) async {
     await pumpSheet(tester, const AddAccountRequest());
@@ -477,36 +518,46 @@ void main() {
       check(container.read(accountAdditionOriginProvider)).equals('alex-home');
     });
 
-    testWidgets('a server known only by its address shows it once', (
-      tester,
-    ) async {
-      await pumpSheet(
+    // The kind of server stands under a name that says the whole address.
+    for (final (name, url, title, subtitle) in [
+      ('10.0.0.9', 'http://10.0.0.9:8080', '10.0.0.9', '10.0.0.9:8080'),
+      (
+        'nas.example',
+        'https://nas.example/chat',
+        'nas.example',
+        'nas.example/chat',
+      ),
+      ('nas.example', 'https://nas.example', 'nas.example', 'Open WebUI'),
+    ]) {
+      testWidgets('a server without a name at $url shows its whole address', (
         tester,
-        const AddAccountRequest(),
-        accounts: [
-          OpenWebUiAccountEntry(
-            account: OpenWebUiAccount(id: 'alex-lab', serverId: 'lab'),
-            server: OpenWebUiServer(
-              id: 'lab',
-              name: '10.0.0.9',
-              endpoints: [
-                OpenWebUiEndpoint(id: 'lab-lan', url: 'http://10.0.0.9:8080'),
-              ],
+      ) async {
+        await pumpSheet(
+          tester,
+          const AddAccountRequest(),
+          accounts: [
+            OpenWebUiAccountEntry(
+              account: OpenWebUiAccount(id: 'alex-lab', serverId: 'lab'),
+              server: OpenWebUiServer(
+                id: 'lab',
+                name: name,
+                endpoints: [OpenWebUiEndpoint(id: 'lab-lan', url: url)],
+              ),
+              summary: const OpenWebUiAccountSummary(name: 'Alex'),
+              isActive: true,
+              hasSession: true,
             ),
-            summary: const OpenWebUiAccountSummary(name: 'Alex'),
-            isActive: true,
-            hasSession: true,
-          ),
-        ],
-        platform: TargetPlatform.iOS,
-      );
+          ],
+          platform: TargetPlatform.iOS,
+        );
 
-      final row = tester.widget<AuthGroupedRow>(
-        find.byKey(const Key('account-sheet-server-lab')),
-      );
-      check(row.title).equals('10.0.0.9:8080');
-      check(row.subtitle).equals('Open WebUI');
-    });
+        final row = tester.widget<AuthGroupedRow>(
+          find.byKey(const Key('account-sheet-server-lab')),
+        );
+        check(row.title).equals(title);
+        check(row.subtitle).equals(subtitle);
+      });
+    }
 
     testWidgets('with no saved server the form has no headers', (tester) async {
       await pumpSheet(

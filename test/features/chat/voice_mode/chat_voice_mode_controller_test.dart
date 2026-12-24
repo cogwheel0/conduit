@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, annotateConversationStorage;
 import 'package:conduit_core/models/conversation.dart';
@@ -119,6 +120,7 @@ void main() {
     check(container.read(selectedModelProvider)).identicalTo(_fallbackModel);
     check(controller.admittedModels.single).identicalTo(_model);
     check(controller.startedByStartNewConversation.single).isTrue();
+    check(controller.accounts).isNotNull();
     // A call from a widget or shortcut shows over a phone's open sidebar.
     check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
   });
@@ -324,6 +326,7 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
     required bool startNewConversation,
     bool Function()? shouldStart,
     Model? admittedModel,
+    ChatAccounts? accounts,
   }) async {
     state = const ChatVoiceModeSnapshot(
       phase: ChatVoiceModePhase.error,
@@ -335,6 +338,7 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
 
 class _RecordingVoiceStartController extends ChatVoiceModeController {
   final admittedModels = <Model?>[];
+  ChatAccounts? accounts;
   final startedByStartNewConversation = <bool>[];
 
   @override
@@ -345,7 +349,9 @@ class _RecordingVoiceStartController extends ChatVoiceModeController {
     required bool startNewConversation,
     bool Function()? shouldStart,
     Model? admittedModel,
+    ChatAccounts? accounts,
   }) async {
+    this.accounts = accounts;
     admittedModels.add(admittedModel);
     startedByStartNewConversation.add(startNewConversation);
     state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening);
