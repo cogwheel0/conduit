@@ -4,6 +4,9 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,6 +79,14 @@ void main() {
         name: 'Other',
         url: 'https://other.example',
       );
+      // Known before the page opens, as in the app: the change to the other
+      // account is the first the page sees.
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.activeServerId: given ? other.id : server.id,
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
       final harness = AdaptiveAuthHarness(
         server: server,
         platform: TargetPlatform.android,
