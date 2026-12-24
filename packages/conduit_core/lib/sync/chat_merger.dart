@@ -11,6 +11,7 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
+import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
 import 'refused_answers.dart';
 
@@ -388,15 +389,19 @@ ChatRows withAnswersFinishedHere(
 /// at quit, the server out of reach) keeps its answers here alone, and a task
 /// that then died leaves that copy for good: taking it would lose the text.
 /// Of a refused answer the server only ever gets that copy
-/// ([ChatRowsForServer.withRefusedAnswersWaiting]): why is told here alone.
+/// ([ChatRowsForServer.withRefusedAnswersWaiting]): why is told here alone,
+/// until an answer lands there, if only as output, a file or an error. Over
+/// text finished here those do not count: a task saves some of them before its
+/// text, and may have died then.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
     local.role == 'assistant' &&
     local.payload['done'] == true &&
-    (local.content.isNotEmpty || isRefusedHere(local)) &&
     server.payload['done'] != true &&
-    server.content.isEmpty;
+    server.content.isEmpty &&
+    (local.content.isNotEmpty ||
+        isRefusedHere(local) && !savedAnswerLanded(server.payload));
 
 /// The payload keys that place a message in the graph.
 const _graphKeys = {'parentId', 'childrenIds', 'timestamp'};
