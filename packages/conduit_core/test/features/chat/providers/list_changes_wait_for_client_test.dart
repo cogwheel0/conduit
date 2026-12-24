@@ -871,6 +871,44 @@ void main() {
       check((await db.chatsDao.getChat('chat'))!.lastReadAt).isNull();
     });
 
+    for (final (outcomes, readTaken, lastReadAt) in [
+      (['refused'], true, 50),
+      (['refused'], false, null),
+      (['refused', 'refused'], true, 50),
+      (['taken', 'refused'], true, 0),
+    ]) {
+      test('${readTaken ? 'taken' : 'refused'} by the server, with Mark as '
+          'Unread ${outcomes.join(' and ')} after it, leaves the chat as the '
+          'server has it', () async {
+        final reading = asked.markAllHeld = Completer<void>();
+        final marking = markAllConversationsRead(container);
+        final sent = [
+          for (final _ in outcomes) markConversationUnread(container, 'chat'),
+        ];
+        await pumpEventQueue();
+        check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+
+        final refusal = StateError('refused');
+        var unread = asked.unreadHeld = Completer<void>();
+        final read = check(marking);
+        readTaken ? reading.complete() : reading.completeError(refusal);
+        await (readTaken ? read.completes() : read.throws<StateError>());
+        for (final (n, outcome) in outcomes.indexed) {
+          await pumpEventQueue();
+          final now = unread;
+          unread = asked.unreadHeld = Completer<void>();
+          final mark = check(sent[n]);
+          outcome == 'taken' ? now.complete() : now.completeError(refusal);
+          await (outcome == 'taken'
+              ? mark.completes()
+              : mark.throws<StateError>());
+        }
+
+        check((await db.chatsDao.getChat('chat'))!.lastReadAt)
+            .equals(lastReadAt);
+      });
+    }
+
     test('that fails before its turn does not let a later Mark as Unread past '
         'an earlier one', () async {
       final held = asked.unreadHeld = Completer<void>();

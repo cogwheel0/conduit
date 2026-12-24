@@ -26,6 +26,7 @@ import 'chats_dao_bulk_scope.dart';
 import 'folders_dao.dart';
 import 'outbox_dao.dart';
 import 'server_chat_bulk_scope.dart';
+import 'unread_marks.dart';
 
 export 'server_chat_bulk_scope.dart';
 
@@ -173,10 +174,7 @@ enum AnswerTextSave {
 /// Mark All as Read's boundary ([ChatsDao.allReadBoundary]): each chat it
 /// reads, with the date it reads it through and its hold as stored then,
 /// and the read-state clock when it was taken.
-typedef AllReadBoundary = ({
-  Map<String, ({int through, bool heldUnread, int? heldTextAt})> chats,
-  int began,
-});
+typedef AllReadBoundary = ({Map<String, ChatReadThrough> chats, int began});
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
@@ -380,7 +378,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
 
   int _readStateClock = 0;
   final _readStateTouchedAt = <String, int>{};
-  final _unreadMarksInFlight = <String, int>{};
+  final _unreadMarks = UnreadMarks();
 
   /// Advances on every read or unread made on this device. Capture it before
   /// requesting a chat list and pass it as `readStateSince`: the list's
@@ -389,13 +387,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   int get localReadStateClock => _readStateClock;
 
   bool _readStateChangedSince(String chatId, int since) =>
-      _unreadMarksInFlight.containsKey(chatId) ||
+      _unreadMarks.isUnderWay(chatId) ||
       (_readStateTouchedAt[chatId] ?? 0) > since;
 
   /// Whether a mark of unread of chat [chatId] is under way ([markUnread]
   /// until its [finishUnread]).
-  bool isMarkingUnread(String chatId) =>
-      _unreadMarksInFlight.containsKey(chatId);
+  bool isMarkingUnread(String chatId) => _unreadMarks.isUnderWay(chatId);
 
   void _touchReadState(String chatId, {bool pressed = true}) {
     _readStateTouchedAt[chatId] = ++_readStateClock;
@@ -3741,7 +3738,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           if (remapped == null) continue;
           id = remapped;
         }
-        if (_unreadMarksInFlight.containsKey(id) ||
+        if (_unreadMarks.passesOver(id, seen) ||
             (_readStatePressedAt[id] ?? 0) > boundary.began) {
           continue;
         }
@@ -3749,26 +3746,30 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         // reads through its own date.
         _touchReadState(id, pressed: false);
         read.add(id);
-        // `IS` compares NULL as a value: the hold as it was seen.
-        const same = 'held_unread = ?3 AND held_text_at IS ?4';
-        await customUpdate(
-          'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?1, '
-          'CASE WHEN $same THEN coalesce(?4, 0) ELSE 0 END), '
-          'held_unread = CASE WHEN $same THEN 0 ELSE held_unread END '
-          'WHERE id = ?2',
-          variables: [
-            Variable.withInt(seen.through),
-            Variable.withString(id),
-            Variable.withBool(seen.heldUnread),
-            Variable<int>(seen.heldTextAt),
-          ],
-          updates: {chats},
-          updateKind: UpdateKind.update,
-        );
+        await _readThrough(id, seen);
       }
     });
     _readStateStored();
     return read;
+  }
+
+  Future<void> _readThrough(String chatId, ChatReadThrough seen) {
+    // `IS` compares NULL as a value: the hold as it was seen.
+    const same = 'held_unread = ?3 AND held_text_at IS ?4';
+    return customUpdate(
+      'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?1, '
+      'CASE WHEN $same THEN coalesce(?4, 0) ELSE 0 END), '
+      'held_unread = CASE WHEN $same THEN 0 ELSE held_unread END '
+      'WHERE id = ?2',
+      variables: [
+        Variable.withInt(seen.through),
+        Variable.withString(chatId),
+        Variable.withBool(seen.heldUnread),
+        Variable<int>(seen.heldTextAt),
+      ],
+      updates: {chats},
+      updateKind: UpdateKind.update,
+    );
   }
 
   /// A change of chat [chatId] made by this device dated it [at], adding
@@ -3868,7 +3869,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// request is sent, and returns the value it replaced. Every call must be
   /// followed by [finishUnread]; until then no chat list overrides it.
   Future<int?> markUnread(String chatId) async {
-    _unreadMarksInFlight.update(chatId, (n) => n + 1, ifAbsent: () => 1);
+    _unreadMarks.begin(chatId);
     _touchReadState(chatId);
     try {
       final previous = await transaction(() async {
@@ -3882,13 +3883,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       _readStateStored();
       return previous;
     } catch (_) {
-      _endUnreadMark(chatId);
+      await _endUnreadMark(chatId, refused: true);
       rethrow;
     }
   }
 
   /// Ends [markUnread]. When the server [refused], [previous] comes back
-  /// unless the chat was read again meanwhile.
+  /// unless the chat was read again meanwhile, and a Mark All as Read the
+  /// server took before it counts here too.
   Future<void> finishUnread(
     String chatId, {
     required bool refused,
@@ -3905,18 +3907,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       );
       _readStateStored();
     } finally {
-      _endUnreadMark(chatId);
+      await _endUnreadMark(chatId, refused: refused);
     }
   }
 
-  void _endUnreadMark(String chatId) {
-    final remaining = (_unreadMarksInFlight[chatId] ?? 1) - 1;
-    if (remaining > 0) {
-      _unreadMarksInFlight[chatId] = remaining;
-    } else {
-      _unreadMarksInFlight.remove(chatId);
-    }
+  Future<void> _endUnreadMark(String chatId, {required bool refused}) async {
+    final passedOver = _unreadMarks.end(chatId, refused: refused);
     _touchReadState(chatId, pressed: false);
+    if (passedOver == null) return;
+    await _readThrough(chatId, passedOver);
+    _readStateStored();
   }
 
   /// Applies a `last_read_at` from a chat list requested at [since]
