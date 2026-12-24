@@ -366,6 +366,7 @@ Future<void> _resolvePermissionsIfNeeded(
 ) async {
   final model = ref.read(selectedModelProvider);
   if (model == null ||
+      isLibreChatModel(model) ||
       !voiceCallUsesOpenWebUiTransport(ref, model) ||
       ref.read(authNavigationStateProvider) !=
           AuthNavigationState.authenticated ||

@@ -74,10 +74,9 @@ final class CarPlayCoordinator {
   bool _sceneConnected = false;
   bool _voiceListenerAttached = false;
   int _sceneGeneration = 0;
-  Completer<void>? _sceneDisconnectSignal;
 
-  /// Completed by End, for the starts still waiting then.
-  Completer<void>? _endSignal;
+  /// One for each start under way, completed by End or as the scene goes.
+  final _starts = <Completer<void>>{};
   String? _lastSentStateKey;
 
   void initialize() {
@@ -148,9 +147,20 @@ final class CarPlayCoordinator {
       return _success();
     }
 
-    final disconnectSignal = _sceneDisconnectSignal!;
-    final ended = _endSignal ??= Completer<void>();
-    bool isWanted() => _isCurrentScene(sceneGeneration) && !ended.isCompleted;
+    final cancelled = Completer<void>();
+    _starts.add(cancelled);
+    try {
+      return await _start(sceneGeneration, cancelled);
+    } finally {
+      _starts.remove(cancelled);
+    }
+  }
+
+  Future<Map<String, Object?>> _start(
+    int sceneGeneration,
+    Completer<void> cancelled,
+  ) async {
+    bool isWanted() => !cancelled.isCompleted;
     // End is no failure: the scene shows it is ready for the next call.
     Map<String, Object?> unwanted() => _isCurrentScene(sceneGeneration)
         ? _success()
@@ -159,7 +169,7 @@ final class CarPlayCoordinator {
     try {
       eligibility = await resolveVoiceCallEligibility(
         _ref,
-        cancellationSignal: Future.any([disconnectSignal.future, ended.future]),
+        cancellationSignal: cancelled.future,
         cancellationRequested: () => !isWanted(),
       );
     } on VoiceCallEligibilityResolutionCancelled {
@@ -216,8 +226,7 @@ final class CarPlayCoordinator {
   }
 
   Future<Map<String, Object?>> _endVoiceConversation() async {
-    _endSignal?.complete();
-    _endSignal = null;
+    _cancelStarts();
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (snapshot.isActive || snapshot.phase == ChatVoiceModePhase.error) {
       await _ref.read(chatVoiceModeControllerProvider.notifier).stop();
@@ -260,7 +269,6 @@ final class CarPlayCoordinator {
     if (!_sceneConnected) {
       _sceneConnected = true;
       _sceneGeneration++;
-      _sceneDisconnectSignal = Completer<void>();
     }
     return _sceneGeneration;
   }
@@ -269,12 +277,15 @@ final class CarPlayCoordinator {
     if (_sceneConnected) {
       _sceneConnected = false;
       _sceneGeneration++;
-      final disconnectSignal = _sceneDisconnectSignal;
-      _sceneDisconnectSignal = null;
-      if (disconnectSignal != null && !disconnectSignal.isCompleted) {
-        disconnectSignal.complete();
-      }
+      _cancelStarts();
     }
+  }
+
+  void _cancelStarts() {
+    for (final start in _starts) {
+      start.complete();
+    }
+    _starts.clear();
   }
 
   bool _isCurrentScene(int generation) {

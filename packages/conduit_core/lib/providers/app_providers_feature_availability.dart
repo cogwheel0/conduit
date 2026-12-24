@@ -228,7 +228,32 @@ bool _imageGenerationAvailable(Ref ref) =>
 bool imageGenerationAvailableFor(
   FeatureAvailabilityReader read,
   Model? selectedModel,
-) {
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () =>
+      _modelSupportsFeature(selectedModel, 'image_generation') &&
+      _openWebUiAllowsImageGeneration(read),
+);
+
+/// Whether Regenerate on a generated picture asks for a picture again. Only
+/// the account's permission refuses it here: with its switch off a server may
+/// still edit the question's picture, and it doesn't hold every model to its
+/// capabilities.
+bool imageRetryAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () => _accountMayGenerateImages(read),
+);
+
+bool _imageGenerationFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel, {
+  required bool Function() openWebUi,
+}) {
   // LibreChat turns carry no Open WebUI feature toggles; its own tools are
   // offered by the LibreChat tool selection.
   if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
@@ -241,8 +266,7 @@ bool imageGenerationAvailableFor(
         selectedModel.capabilities?['image_generation'] == true;
   }
 
-  return _modelSupportsFeature(selectedModel, 'image_generation') &&
-      _openWebUiAllowsImageGeneration(read);
+  return openWebUi();
 }
 
 /// Whether the signed-in Open WebUI account may generate images, whatever
@@ -281,12 +305,16 @@ bool _openWebUiAllowsImageGeneration(FeatureAvailabilityReader read) {
       config?.serverId == read(activeServerProvider).asData?.value?.id) {
     return false;
   }
-  return _userCanUseFeature(
-    user: read(currentUserProvider2),
-    permissions: currentServerAnswer(read(userPermissionsProvider)) ?? const {},
-    featureKey: 'image_generation',
-  );
+  return _accountMayGenerateImages(read);
 }
+
+bool _accountMayGenerateImages(FeatureAvailabilityReader read) =>
+    _userCanUseFeature(
+      user: read(currentUserProvider2),
+      permissions:
+          currentServerAnswer(read(userPermissionsProvider)) ?? const {},
+      featureKey: 'image_generation',
+    );
 
 /// Whether Image Generation has a place in the app's settings: not while the
 /// server or the account has it switched off.
@@ -329,10 +357,19 @@ bool _openWebUiChatAllows(
           DirectModelSource.openWebUi) {
     return true;
   }
+  return _accountMay(read, permission);
+}
+
+bool _accountMay(FeatureAvailabilityReader read, String permission) {
   if (read(currentUserProvider2)?.role == 'admin') return true;
   final chat = currentServerAnswer(read(userPermissionsProvider))?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
+
+/// Whether the Open WebUI account may make calls, whatever model is selected.
+final openWebUiCallsSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'call'),
+);
 
 /// How the selected Direct model would search the web, or `null` when the
 /// selected model is not a Direct model.

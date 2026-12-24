@@ -41,6 +41,15 @@ final _resolvedCall = FutureProvider<VoiceCallEligibility>(
 );
 
 void main() {
+  final libreChat = libreChatCatalog(
+    startupConfig: const <String, dynamic>{},
+    endpoints: const <String, dynamic>{
+      'Sample': <String, dynamic>{'order': 0},
+    },
+    models: const <String, List<String>>{
+      'Sample': <String>['sample-model'],
+    },
+  ).single;
   final registry = DirectModelRegistry();
   Model direct(DirectModelSource source) {
     final profile = DirectConnectionProfile(
@@ -200,15 +209,6 @@ void main() {
       }
 
       test('$permission off says nothing of another backend', () async {
-        final libreChat = libreChatCatalog(
-          startupConfig: const <String, dynamic>{},
-          endpoints: const <String, dynamic>{
-            'Sample': <String, dynamic>{'order': 0},
-          },
-          models: const <String, List<String>>{
-            'Sample': <String>['sample-model'],
-          },
-        ).single;
         for (final (model, allowed) in [
           (null, true),
           (hermesSyntheticModel(), true),
@@ -225,11 +225,14 @@ void main() {
   });
 
   group('a call from outside the app', () {
-    ProviderContainer cold(Future<Map<String, dynamic>> Function() read) {
+    ProviderContainer cold(
+      Future<Map<String, dynamic>> Function() read, {
+      Model model = _model,
+    }) {
       final container = ProviderContainer(
         overrides: [
           currentUserProvider2.overrideWithValue(_member),
-          selectedModelProvider.overrideWithValue(_model),
+          selectedModelProvider.overrideWithValue(model),
           reviewerModeProvider.overrideWithValue(false),
           authNavigationStateProvider.overrideWithValue(
             AuthNavigationState.authenticated,
@@ -248,6 +251,17 @@ void main() {
         'chat': {'call': false},
       });
       check((await call).refusal).equals(VoiceCallRefusal.notAllowed);
+    });
+
+    test('of a LibreChat model asks no Open WebUI permissions', () async {
+      final asked = <void>[];
+      final c = cold(() {
+        asked.add(null);
+        return Completer<Map<String, dynamic>>().future;
+      }, model: libreChat);
+      check((await c.read(_resolvedCall.future)).refusal)
+          .equals(VoiceCallRefusal.backendUnsupported);
+      check(asked).isEmpty();
     });
 
     test('starts when the permissions cannot be read', () async {
