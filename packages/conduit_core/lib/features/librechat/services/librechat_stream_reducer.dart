@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:collection/collection.dart';
+
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
+import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
 
 /// Builds a LibreChat reply's parts from its stream, for display while it
 /// streams.
@@ -79,6 +84,56 @@ final class LibreChatStreamReducer {
         return true;
       case LibreChatStreamIgnored():
         return false;
+    }
+  }
+
+  /// Whether [state], a snapshot of the reply, says something else than what
+  /// is shown here, or than the pause here. Taking it whole makes the two
+  /// alike, so a part the server only words differently is told once at most.
+  bool differs(Map<String, dynamic> state) {
+    final content = state['aggregatedContent'];
+    final action = state['pendingAction'];
+    return (action is Map ? action['actionId'] : null) !=
+            pendingAction?['actionId'] ||
+        // An empty snapshot never replaces what is shown ([_applySync]).
+        content is List &&
+            content.isNotEmpty &&
+            !const DeepCollectionEquality().equals(
+              _shown(content),
+              _shown(_parts),
+            );
+  }
+
+  /// What [parts] show, in one form for the server's and the stream's: the
+  /// items a reply is drawn from, without their ids, with a tool's arguments
+  /// and output as the values they stand for. A part no item is made of, such
+  /// as an image, is itself.
+  static List<Object?> _shown(List<Object?> parts) {
+    final maps = [
+      for (final part in parts)
+        if (part is Map) Map<String, dynamic>.from(part),
+    ];
+    return [
+      for (final item in LibreChatMessageMapper.outputItems(maps))
+        {
+          ...item,
+          'id': null,
+          'call_id': null,
+          'arguments': _valueOf(item['arguments']),
+          'output': _valueOf(item['output']),
+        },
+      for (final part in maps)
+        if (!const {'text', 'think', 'tool_call'}.contains(part['type'])) part,
+    ];
+  }
+
+  /// The JSON [text] holds, else [text] itself.
+  static Object? _valueOf(Object? text) {
+    if (text is! String) return text;
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return text;
     }
   }
 
