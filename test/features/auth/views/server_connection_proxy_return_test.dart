@@ -209,9 +209,10 @@ void main() {
 
   // Change fills the form from the account just signed out of, before what
   // that sign-out left was cleared.
-  for (final clears in [true, false]) {
+  for (final (clears, late) in [(true, false), (false, false), (true, true)]) {
     testWidgets('an earlier sign-out is ${clears ? 'finished' : 'not '
-        'finishable'} as Connect is pressed: the cookie the form remembers is '
+        'finishable'} as Connect is pressed: the cookie the form remembers'
+        '${late ? ', though read only then,' : ''} is '
         'forgotten, and the new one is ${clears ? 'kept' : 'refused, and why '
         'is said'}', (tester) async {
       debugIsWebViewSupportedOverride = true;
@@ -226,7 +227,14 @@ void main() {
         ),
       );
       addTearDown(harness.dispose);
-      harness.signOutUnfinished(clears: clears);
+      final cleaned = Completer<void>();
+      if (late) {
+        harness
+          ..signOutUnfinished(clears: clears, answers: cleaned.future)
+          ..activeServerHeld = Completer<void>();
+      } else {
+        harness.signOutUnfinished(clears: clears);
+      }
       await tester.pumpWidget(
         harness.build(initialLocation: Routes.serverConnection),
       );
@@ -242,6 +250,12 @@ void main() {
       final connect = find.byType(ConduitButton).last;
       await tester.ensureVisible(connect);
       await tester.tap(connect);
+      if (late) {
+        await tester.pump();
+        harness.activeServerHeld!.complete();
+        await tester.pump();
+        cleaned.complete();
+      }
       await settle(tester);
       await tester.runAsync(() async {});
       await settle(tester);

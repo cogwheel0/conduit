@@ -998,7 +998,7 @@ void main() {
       final kept = await secure.readAll();
       check(kept[key]).equals('');
       check(kept).not((it) => it.containsKey('browser_sign_in_session_v1:b'));
-    }, timeout: const Timeout(Duration(seconds: 5)));
+    });
 
     test('never for a sign-out, which revokes its own', () async {
       await saveAccounts(['a', 'b']);

@@ -18,11 +18,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
+import '../../automations/scheduled_task_format.dart';
+import '../../hermes/services/hermes_schedule_text.dart';
 import '../../hermes/widgets/hermes_job_delivery_field.dart'
     show describeHermesJobDelivery, hermesDeliveryOptionLabel;
 import '../../hermes/widgets/hermes_job_editor.dart' show hermesJobCatchUpLabel;
@@ -209,7 +210,7 @@ NativeSheetItemConfig _jobRow(
     id: hermesJobPageId(job.id),
     title: job.displayName,
     subtitle: [
-      describeHermesCronSchedule(job.schedule),
+      hermesScheduleText(l10n, job.schedule),
       if (stopping)
         l10n.hermesJobStopping
       else if (live)
@@ -252,7 +253,7 @@ NativeSheetItemConfig _jobRow(
 }
 
 String _formatTime(AppLocalizations l10n, DateTime value) =>
-    DateFormat.yMMMd(l10n.localeName).add_jm().format(value.toLocal());
+    formatTaskDateTime(taskClockFor(l10n), value.toLocal());
 
 /// A scheduled agent's page: whether it runs, when, where its results go,
 /// how its last run went, Run Now and Stop, its editor, its recent runs
@@ -338,8 +339,8 @@ NativeSheetDetailConfig buildHermesJobPage(
             'schedule',
             l10n.hermesJobScheduleLabel,
             hermesScheduleNeedsRawDisplay(job.schedule)
-                ? '${describeHermesCronSchedule(job.schedule)}\n${job.schedule}'
-                : describeHermesCronSchedule(job.schedule),
+                ? '${hermesScheduleText(l10n, job.schedule)}\n${job.schedule}'
+                : hermesScheduleText(l10n, job.schedule),
             'clock',
           ),
           if (state.desktop) ...[

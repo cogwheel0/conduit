@@ -82,9 +82,9 @@ void main() {
   Future<_Window> signIn(WidgetTester tester, WebSignInRig rig) async {
     final page = _Window();
     final window = InAppWebViewController.fromPlatform(platform: page);
-    rig.view!.onWebViewCreated!(window);
+    rig.lastWebView!.onWebViewCreated!(window);
     await wait(tester, 1);
-    rig.view!.onLoadStop!(window, page.url);
+    rig.lastWebView!.onLoadStop!(window, page.url);
     await wait(tester, 5);
     return page;
   }
@@ -145,7 +145,7 @@ void main() {
     await signIn(tester, rig);
     check(actions.askedFor).length.equals(1);
     final built = rig.webViewsBuilt;
-    final old = rig.view!;
+    final old = rig.lastWebView!;
 
     cleaning = Completer<void>();
     await tester.tap(find.text('Retry'));
@@ -209,13 +209,13 @@ void main() {
           tester.element(find.byType(SsoAuthPage)),
         )!.ssoLoadingLogin,
       );
-      rig.view!.onLoadStop!(window, WebUri('https://idp.example/'));
+      rig.lastWebView!.onLoadStop!(window, WebUri('https://idp.example/'));
       await wait(tester, 1);
       expect(loading, findsNothing);
-      rig.view!.onLoadStart!(window, WebUri('https://idp.example/file'));
+      rig.lastWebView!.onLoadStart!(window, WebUri('https://idp.example/file'));
       await wait(tester, 1);
       expect(loading, findsOneWidget);
-      rig.view!.onReceivedError!(
+      rig.lastWebView!.onReceivedError!(
         window,
         WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
         error,
@@ -234,9 +234,9 @@ void main() {
     await wait(tester);
     final page = _Window();
     final window = InAppWebViewController.fromPlatform(platform: page);
-    rig.view!.onWebViewCreated!(window);
+    rig.lastWebView!.onWebViewCreated!(window);
     await wait(tester, 1);
-    void fails() => rig.view!.onReceivedError!(
+    void fails() => rig.lastWebView!.onReceivedError!(
       window,
       WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
       WebResourceError(type: WebResourceErrorType.HOST_LOOKUP, description: ''),
@@ -275,7 +275,7 @@ void main() {
     await wait(tester);
     await signIn(tester, rig);
     expect(find.text('Retry'), findsOneWidget);
-    rig.view!.onLoadStart!(
+    rig.lastWebView!.onLoadStart!(
       InAppWebViewController.fromPlatform(platform: _Window()),
       WebUri('${opened.url}/auth'),
     );

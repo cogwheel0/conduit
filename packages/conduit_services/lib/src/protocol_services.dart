@@ -87,6 +87,7 @@ final class ProtocolHostPorts {
     this.offersSettingsPages = false,
     this.chatDataFiles = const ChatDataFiles(),
     this.embedNetwork = WebEmbedNetwork.blocked,
+    this.embedReady,
   });
 
   /// The ports the windows answer; the container must hold the overrides
@@ -133,6 +134,12 @@ final class ProtocolHostPorts {
   /// Whether the page `embeds.document` gives may reach the network: the
   /// phones allow it, as their own embeds do; the Mac's pages block it.
   final WebEmbedNetwork embedNetwork;
+
+  /// Waits until an embed may load, and answers whether it may: the web page
+  /// at the address given, or, without one, HTML that may ask for any
+  /// address. A host whose web views take the Tailscale rule asks for it
+  /// here; null for one that asks elsewhere.
+  final Future<bool> Function([Uri? page])? embedReady;
 }
 
 /// What a host that shares an app's container does not serve: the app does
@@ -270,6 +277,7 @@ final class ProtocolServices {
       events,
       uiRequests: uiRequests,
       embedNetwork: ports.embedNetwork,
+      embedReady: ports.embedReady,
     );
     _accounts = AccountsService(
       container,

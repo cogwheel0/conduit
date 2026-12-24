@@ -199,10 +199,6 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "Zakończ sesję",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "signOutOptionsDescription": "Wylogowanie czyści preferencje aplikacji oraz połączenia Direct i Hermes z tego urządzenia. Zapisane rozmowy i dane na serwerze pozostają nietknięte.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
@@ -7078,6 +7074,36 @@
       }
     }
   },
+  "hermesCadenceNone": "Brak harmonogramu",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Co minutę",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, one{Co minutę} few{Co {count} minuty} many{Co {count} minut} other{Co {count} minuty}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Co godzinę",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Co godzinę o :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, one{Co godzinę} few{Co {count} godziny} many{Co {count} godzin} other{Co {count} godziny}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, one{Co godzinę o :{minute}} few{Co {count} godziny o :{minute}} many{Co {count} godzin o :{minute}} other{Co {count} godziny o :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Codziennie o {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "W dni robocze o {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "W weekendy o {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{W każdą niedzielę o {time}} 1{W każdy poniedziałek o {time}} 2{W każdy wtorek o {time}} 3{W każdą środę o {time}} 4{W każdy czwartek o {time}} 5{W każdy piątek o {time}} 6{W każdą sobotę o {time}} other{W każdy poniedziałek o {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "Co miesiąc {day}. dnia o {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Następne uruchomienie: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Ostatnie uruchomienie: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Nie podano następnego uruchomienia",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "Rozmowa bez tytułu",
   "hermesSessionFork": "Rozgałęź",
   "hermesSessionRenameTitle": "Zmień nazwę rozmowy",
@@ -8792,6 +8818,14 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Nazwa",
   "authFieldRequired": "Wymagane",
+  "formFieldRequired": "To pole jest wymagane",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Nazwa użytkownika musi mieć co najmniej 3 znaki",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Nazwa użytkownika może mieć co najwyżej 20 znaków",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Nazwa użytkownika może zawierać tylko litery, cyfry i podkreślenia",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Opcjonalne",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Token",
@@ -9976,6 +10010,16 @@
   },
   "hermesShowScheduledRunsAction": "Pokaż",
   "voiceCallLibreChatUnavailable": "Połączenia głosowe nie są dostępne w czatach LibreChat.",
+  "voiceCallModelRequired": "Przed rozpoczęciem połączenia głosowego wybierz model.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes wciąż się wczytuje. Spróbuj ponownie za chwilę.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes jest niedostępny. Sprawdź adres URL serwera i klucz API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "Wybrane połączenie bezpośrednie jest niedostępne.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Zaloguj się, aby rozpocząć połączenie głosowe.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Zapytaj {modelName}",
   "@messageHintTextForModel": {
     "description": "Placeholder in the chat message input naming the chat's selected model (its display name, cut short with an ellipsis after 24 characters). Falls back to messageHintText when no model is chosen.",
@@ -10489,5 +10533,15 @@
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
-  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale."
+  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
+  "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
+  "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  }
 }

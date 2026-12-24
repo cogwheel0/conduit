@@ -21,6 +21,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import '../push/push_test_support.dart';
 
@@ -31,12 +32,14 @@ HermesJob _job({
   String? error,
   String run = 'exec-1',
   String deliver = 'local',
+  DateTime? next,
 }) => HermesJob.fromJson({
   'id': 'job-1',
   'name': 'Morning digest',
   'prompt': 'Summarize the overnight notes',
   'schedule': '0 7 * * *',
   'deliver': deliver,
+  'next_run_at': ?next?.toIso8601String(),
   if (status != null)
     'latest_execution': {'id': run, 'status': status, 'error': error},
 })!;
@@ -372,6 +375,9 @@ Future<_Rig> _pump(
 }
 
 void main() {
+  // The app's localizations load this.
+  setUpAll(initializeDateFormatting);
+
   group('stop', () {
     testWidgets('holds Stopping… until the run is cancelled', (tester) async {
       final jobs = _Jobs([_job(status: 'running')]);
@@ -984,6 +990,22 @@ void main() {
     await rig.change(action(_l10n.hermesJobResume)!.id);
     check(jobs.toggled).deepEquals([('job-1', false), ('job-1', true)]);
     check(rig.notice).equals(_l10n.hermesJobResumed);
+    rig.leave();
+  });
+
+  testWidgets("a job's page says its schedule and next run on the device's "
+      'clock', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final jobs = _Jobs([_job(next: DateTime(2026, 12, 28, 7))]);
+    final rig = await _pump(tester, jobs);
+    final page = hermesJobPageId('job-1');
+    await rig.open(page);
+
+    String? value(String id) =>
+        rig.rows(page).singleWhere((row) => row.id == '$page-$id').subtitle;
+    check(value('schedule')).equals('Every day at 07:00\n0 7 * * *');
+    check(value('next')).equals('Dec 28, 2026 07:00');
     rig.leave();
   });
 

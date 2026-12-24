@@ -52,6 +52,7 @@ final class InProcessProtocolHost {
     bool holdsDirectFiles = false,
     ChatDataFiles chatDataFiles = const ChatDataFiles(),
     bool offersAppleModels = false,
+    Future<bool> Function([Uri? page])? embedReady,
     this.maxUnacknowledged = 64,
   }) : _container = container,
        _sendBytes = sendBytes,
@@ -71,6 +72,7 @@ final class InProcessProtocolHost {
         chatDataFiles: chatDataFiles,
         // As the app's own embeds do.
         embedNetwork: WebEmbedNetwork.allowed,
+        embedReady: embedReady,
         // A protocol chat may stream with no Flutter frame to come: its
         // flushes cannot wait for one.
         chatScopeOverrides: () => <Override>[

@@ -45,7 +45,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
-import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -62,6 +61,7 @@ import '../utils/sign_in_attempts.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
 import '../services/server_address_wording.dart';
+import '../services/sign_in_field_wording.dart';
 import '../../profile/widgets/account_actions.dart'
     show
         abandonAddedAccount,
@@ -491,8 +491,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   Future<void> _prefillFromState() async {
+    final untouched = _formContents();
     final activeServer = await ref.read(activeServerProvider.future);
     if (!mounted || activeServer == null) return;
+    // Filled in by hand, and maybe connecting: what is remembered came too
+    // late, its proxy cookie included.
+    if (_formContents() != untouched) return;
     _applyConfig(activeServer);
   }
 
@@ -560,9 +564,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Check what validation would return
-    final validationResult = InputValidationService.validateUrl(urlValue);
+    final addressProblem = validateServerAddressInput(urlValue);
     DebugLogger.log(
-      'URL validation result: ${validationResult ?? "valid"}',
+      'URL validation result: ${addressProblem?.name ?? "valid"}',
       scope: 'auth/connection',
     );
 
@@ -592,6 +596,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final url = await resolveServerAddressInput(
         _urlController.text.trim(),
         routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+        saved: _editedFrom?.url ?? _filledFrom?.url,
       );
       if (!mounted) return;
 
@@ -1451,14 +1456,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             hint: l10n.serverUrlHint,
             controller: _urlController,
             focusNode: _urlFocusNode,
-            validator: (value) {
-              final v = value ?? _urlController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) =>
-                    InputValidationService.validateUrl(val, required: true),
-              ])(v);
-            },
+            validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             autocorrect: false,
@@ -1534,14 +1533,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               // saved servers, and a hidden tab's field would take it.
               autofocus: !_editingRoutes && !_embedded,
               autofillHints: const [AutofillHints.url],
-              validator: (value) {
-                final v = value ?? _urlController.text;
-                return InputValidationService.combine([
-                  InputValidationService.validateRequired,
-                  (val) =>
-                      InputValidationService.validateUrl(val, required: true),
-                ])(v);
-              },
+              validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
               onSubmitted: (_) => _connectToServer(),
             ),
             AuthGroupedRow(

@@ -450,14 +450,10 @@ void main() {
       final drawer = tester.state<ResponsiveDrawerLayoutState>(
         find.byType(ResponsiveDrawerLayout),
       );
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(SidebarDestinationPage)),
-      )!;
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(NavigationService.currentRoute, Routes.chat);
       expect(drawer.isOpen, isFalse);
-      expect(find.text(l10n.endYourSession), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
