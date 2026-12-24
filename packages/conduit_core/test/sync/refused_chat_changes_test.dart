@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -301,6 +302,29 @@ void main() {
       check(told).length.equals(1);
     });
 
+    test('an answer behind it still waits while the next change takes it '
+        'along', () async {
+      await change(title: const Value('Nests'));
+      await drainer.drain();
+      await ask();
+      await change(archived: const Value(true));
+
+      final sent = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: clock.now,
+        busyChatIds: {},
+      );
+
+      check(sent!.kind).equals(OutboxKind.updateChat.name);
+      final ops = await db.outboxDao.chatQueueWithCompletions('heron');
+      check(answerStates(ops, isOnline: true)).deepEquals({
+        'heron': {'heron-a': AnswerState.waiting},
+      });
+      check(queuedCompletionDisplaysOf(ops, isOnline: true)['heron-a'])
+          .isNotNull()
+        ..has((shown) => shown.showsFailed, 'showsFailed').isFalse()
+        ..has((shown) => shown.lastError, 'lastError').isNull();
+    });
+
     /// Runs [meanwhile] while the server is asked about a refused rename.
     Future<void> whileAsked(Future<void> Function() meanwhile) async {
       final hold = client.holdRead = Completer<void>();
@@ -373,6 +397,33 @@ void main() {
     check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
     check(await queued()).isEmpty();
   });
+
+  for (final sameSession in [true, false]) {
+    test('a change of a chat found gone by the read before it is told '
+        '${sameSession ? 'once' : 'to no other session'}', () async {
+      await (db.update(db.chats)..where((t) => t.id.equals('heron'))).write(
+        const ChatsCompanion(serverUpdatedAt: Value(null)),
+      );
+      client.readRefusals['heron'] = _gone;
+      await db.chatsDao.patchChatParamsWithOutbox(
+        'heron',
+        set: const {'seed': 3},
+        updatedAt: 2,
+      );
+      final hold = client.holdRead = Completer<void>();
+      final drained = drainer.drain();
+      await client.reading.future;
+      if (!sameSession) session = Object();
+      hold.complete();
+      await drained;
+
+      check(client.updateChatCalls).equals(0);
+      check(told)
+          .deepEquals([if (sameSession) (ChatRefusal.gone, 'About the heron')]);
+      check(await queued())
+          .deepEquals(['updateChat ${sameSession ? 'failed' : 'pending'}']);
+    });
+  }
 
   for (final piece in ['pin', 'archive', 'move']) {
     test('a refused $piece keeps no other part of the update from the server, '
