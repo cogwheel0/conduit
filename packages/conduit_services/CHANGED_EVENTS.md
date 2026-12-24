@@ -6,7 +6,8 @@ A new subscriber gets no replay, except what is still open: on each
 `events.subscribe` the session is sent again every `ui.request` and
 `handoff.requested` still waiting and every `notifications.waiting` opening
 not yet closed. A `notes.changed` that says a note could not be deleted, and
-that no window heard, goes to the first session that subscribes to it, once.
+that no window heard, goes to the first session that subscribes to it, once,
+if the note's account is still in charge; otherwise nothing is said.
 Read other initial state explicitly. A scoped event uses the named scope, all
 others are unscoped unless directed to one session.
 
