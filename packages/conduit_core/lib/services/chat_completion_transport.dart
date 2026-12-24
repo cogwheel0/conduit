@@ -93,6 +93,7 @@ final class ChatCompletionSession {
     this.byteStream,
     this.jsonPayload,
     this.abort,
+    this.refusal,
   });
 
   /// Direct HTTP streamed completion.
@@ -102,6 +103,7 @@ final class ChatCompletionSession {
     String? conversationId,
     required Stream<List<int>> byteStream,
     required Future<void> Function() abort,
+    AnswerFailure? refusal,
   }) => ChatCompletionSession._(
     transport: ChatCompletionTransport.httpStream,
     messageId: messageId,
@@ -109,6 +111,7 @@ final class ChatCompletionSession {
     conversationId: conversationId,
     byteStream: byteStream,
     abort: abort,
+    refusal: refusal,
   );
 
   /// Task/socket-based completion where content arrives via WebSocket events.
@@ -175,6 +178,10 @@ final class ChatCompletionSession {
 
   /// Which transport mode the server chose.
   final ChatCompletionTransport transport;
+
+  /// Why the server refused the request whose saved answer this session reads
+  /// instead: an error saved with it often has the words alone.
+  final AnswerFailure? refusal;
 
   /// The assistant message ID for this completion.
   final String messageId;

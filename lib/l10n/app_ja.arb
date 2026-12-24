@@ -7588,7 +7588,7 @@
   "answerErrorCutOff": "回答が途中で止まりました。もう一度お試しください。",
   "answerErrorKeyRejected": "{name} が API キーを受け付けませんでした。設定で確認してください。",
   "answerErrorSignedOut": "{name} からサインアウトしています。サインインしてから、もう一度お試しください。",
-  "answerErrorNoCredit": "{name} の残高がありません。{name} で追加してから、もう一度お試しください。",
+  "answerErrorNoCredit": "このモデルの残高がありません。残高を追加するか、別のモデルを選んでください。",
   "answerErrorTooManyRequests": "{name} へのリクエストが多すぎます。少し待ってから、もう一度お試しください。",
   "answerErrorDailyLimit": "{name} の 1 日の上限に達しました。後でもう一度試すか、別のモデルを選んでください。",
   "answerErrorServerProblem": "{name} で現在問題が発生しています。後でもう一度お試しください。",

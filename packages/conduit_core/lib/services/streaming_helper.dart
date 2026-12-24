@@ -2090,7 +2090,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final followUps = _parseFollowUpsField(followUpsRaw);
       final errorContent = extractServerErrorContent(serverMsg['error']);
       final rawError = serverMsg['error'];
-      final error = errorContent == null
+      var error = errorContent == null
           ? null
           : answerError(
               errorContent.isEmpty ? null : errorContent,
@@ -2099,6 +2099,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                   : null,
               raw: rawError,
             );
+      if (error != null && session.refusal != null) {
+        error = keptAnswerError(
+          error,
+          error.copyWith(failure: session.refusal),
+        );
+      }
 
       // Check completion status
       final isDone =
@@ -2592,7 +2598,11 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           final savedError = switch (assistant.error) {
             null => null,
             ChatMessageError(:final failure?) && final saved => saved.copyWith(
-              failure: failure.named(api.serverConfig.name),
+              failure: ownAnswerFailure(
+                failure,
+                serverName: api.serverConfig.name,
+                sensitiveValues: api.sentSecrets,
+              ),
             ),
             final saved => answerError(saved.content, recorded: saved.relay),
           };

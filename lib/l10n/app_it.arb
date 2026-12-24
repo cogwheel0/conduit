@@ -5757,7 +5757,7 @@
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",
   "answerErrorKeyRejected": "{name} non ha accettato la chiave API. Controllala nelle impostazioni.",
   "answerErrorSignedOut": "La tua sessione su {name} è terminata. Accedi, poi riprova.",
-  "answerErrorNoCredit": "Non c'è più credito su {name}. Aggiungine lì, poi riprova.",
+  "answerErrorNoCredit": "Non c'è più credito per questo modello. Aggiungi credito o scegli un altro modello.",
   "answerErrorTooManyRequests": "{name} sta ricevendo troppe richieste. Attendi un momento, poi riprova.",
   "answerErrorDailyLimit": "Il limite giornaliero di {name} è esaurito. Riprova più tardi o scegli un altro modello.",
   "answerErrorServerProblem": "{name} ha un problema in questo momento. Riprova più tardi.",

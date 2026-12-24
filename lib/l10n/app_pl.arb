@@ -10614,15 +10614,7 @@
       }
     }
   },
-  "answerErrorNoCredit": "W {name} nie ma już środków. Doładuj tam konto i spróbuj ponownie.",
-  "@answerErrorNoCredit": {
-    "description": "Shown under an answer that failed. The person's account at the provider has no money left. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "answerErrorNoCredit": "Dla tego modelu nie ma już środków. Doładuj konto lub wybierz inny model.",
   "answerErrorTooManyRequests": "{name} otrzymuje zbyt wiele żądań. Poczekaj chwilę i spróbuj ponownie.",
   "@answerErrorTooManyRequests": {
     "description": "Shown under an answer that failed. A rate limit, or the server is busy. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

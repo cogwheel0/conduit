@@ -89,8 +89,6 @@ final class AnswerFailure {
   /// [code], or null for one this version does not know: `content` is shown.
   AnswerErrorCode? get known => AnswerErrorCode.parse(code);
 
-  AnswerFailure named(String name) => AnswerFailure._(code, name, words);
-
   static AnswerFailure? fromJson(Object? json) {
     if (json is! Map) return null;
     final code = json['code'];

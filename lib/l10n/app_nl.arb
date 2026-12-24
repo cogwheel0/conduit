@@ -5756,7 +5756,7 @@
   "answerErrorCutOff": "Het antwoord stopte voordat het af was. Probeer het opnieuw.",
   "answerErrorKeyRejected": "{name} accepteerde de API-sleutel niet. Controleer die in Instellingen.",
   "answerErrorSignedOut": "Je bent uitgelogd bij {name}. Log in en probeer het opnieuw.",
-  "answerErrorNoCredit": "Er is geen tegoed meer bij {name}. Vul het daar aan en probeer het opnieuw.",
+  "answerErrorNoCredit": "Er is geen tegoed meer voor dit model. Vul het tegoed aan of kies een ander model.",
   "answerErrorTooManyRequests": "{name} krijgt te veel verzoeken. Wacht even en probeer het opnieuw.",
   "answerErrorDailyLimit": "De daglimiet voor {name} is bereikt. Probeer het later opnieuw of kies een ander model.",
   "answerErrorServerProblem": "{name} heeft op dit moment een probleem. Probeer het later opnieuw.",

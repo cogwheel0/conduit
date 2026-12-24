@@ -6165,17 +6165,15 @@ void main() {
     // -----------------------------------------------------------------------
     // 7. httpStream premature end recovers from newer server state
     // -----------------------------------------------------------------------
-    test(
-      'empty httpStream adopts a persisted assistant error and finishes once',
+    // Its reason is in the saved error, or known from the refused request.
+    for (final coded in [true, false]) test(
+      'empty httpStream adopts a persisted error and finishes once ($coded)',
       () async {
         final log = _CallbackLog();
+        final saved = {'content': 'Gone.', if (coded) 'code': 'model_not_found'};
         final api = _buildFakeApi(
           pollResponse: _serverConversationResponse(
-            messages: [
-              _serverAssistantMessage(
-                error: const {'content': 'Gone.', 'code': 'model_not_found'},
-              ),
-            ],
+            messages: [_serverAssistantMessage(error: saved)],
           ),
         );
 
@@ -6185,6 +6183,9 @@ void main() {
             conversationId: 'conv-1',
             byteStream: const Stream<List<int>>.empty(),
             abort: () async {},
+            refusal: coded
+                ? null
+                : AnswerFailure(AnswerErrorCode.modelUnavailable),
           ),
           log: log,
           api: api,
@@ -6192,10 +6193,7 @@ void main() {
         );
 
         await waitForCondition(() => log.finishCount == 1);
-        for (var index = 0; index < 5; index++) {
-          await pumpMicrotasks();
-        }
-
+        await pumpEventQueue();
         final error = log.messages.last.error!;
         check(error.content).equals('Gone.');
         check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);

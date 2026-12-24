@@ -56,6 +56,18 @@ AnswerFailure? savedAnswerFailure(Object? saved) {
   );
 }
 
+/// [saved], a [savedAnswerFailure] read with no account at hand, for the
+/// server it came from: with its name, and without what this app sent it.
+AnswerFailure ownAnswerFailure(
+  AnswerFailure saved, {
+  required String serverName,
+  required Iterable<String> sensitiveValues,
+}) => AnswerFailure(
+  saved.known ?? AnswerErrorCode.unknown,
+  name: AnswerSource(_kind, name: serverName).shownName,
+  words: answerServerWords(saved.words, sensitiveValues: sensitiveValues),
+);
+
 AnswerFailure _failureOf(
   Object? error, {
   required String name,

@@ -444,7 +444,8 @@ List<Map<String, dynamic>> _normalizeMapListWorker(
 /// epoch-second ints intact. Returns null when the body is JSON `null`
 /// (the route's `response_model` allows `None`).
 Map<String, dynamic>? decodeChatResponseEnvelopeWorker(Uint8List bytes) {
-  final decoded = jsonDecode(utf8.decode(bytes));
+  // A server's answer: a reason it claims to have is not this device's.
+  final decoded = withoutAnswerFailures(jsonDecode(utf8.decode(bytes)));
   if (decoded is Map<String, dynamic>) return decoded;
   if (decoded is Map) return Map<String, dynamic>.from(decoded);
   return null;

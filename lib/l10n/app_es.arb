@@ -5757,7 +5757,7 @@
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",
   "answerErrorKeyRejected": "{name} no aceptó la clave de API. Compruébala en Ajustes.",
   "answerErrorSignedOut": "Tu sesión en {name} está cerrada. Inicia sesión e inténtalo de nuevo.",
-  "answerErrorNoCredit": "No queda saldo en {name}. Añade saldo allí e inténtalo de nuevo.",
+  "answerErrorNoCredit": "No queda saldo para este modelo. Añade saldo o elige otro modelo.",
   "answerErrorTooManyRequests": "{name} está recibiendo demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
   "answerErrorDailyLimit": "Se ha agotado el límite diario de {name}. Inténtalo más tarde o elige otro modelo.",
   "answerErrorServerProblem": "{name} tiene un problema en este momento. Inténtalo más tarde.",

@@ -7894,7 +7894,7 @@
   "answerErrorCutOff": "Odpověď se zastavila dřív, než byla hotová. Zkuste to znovu.",
   "answerErrorKeyRejected": "{name} nepřijal klíč API. Zkontrolujte ho v nastavení.",
   "answerErrorSignedOut": "Jste odhlášeni ze serveru {name}. Přihlaste se a zkuste to znovu.",
-  "answerErrorNoCredit": "U {name} už nezbývá žádný kredit. Dobijte ho tam a zkuste to znovu.",
+  "answerErrorNoCredit": "Pro tento model už nezbývá žádný kredit. Dobijte kredit, nebo vyberte jiný model.",
   "answerErrorTooManyRequests": "{name} dostává příliš mnoho požadavků. Chvíli počkejte a zkuste to znovu.",
   "answerErrorDailyLimit": "Denní limit pro {name} je vyčerpán. Zkuste to později nebo vyberte jiný model.",
   "answerErrorServerProblem": "{name} má právě potíže. Zkuste to později.",

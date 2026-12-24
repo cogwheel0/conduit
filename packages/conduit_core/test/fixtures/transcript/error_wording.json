@@ -161,7 +161,7 @@
     {"code": "cutOff", "key": "answerErrorCutOff", "named": false},
     {"code": "keyRejected", "key": "answerErrorKeyRejected", "named": true},
     {"code": "signedOut", "key": "answerErrorSignedOut", "named": true},
-    {"code": "noCredit", "key": "answerErrorNoCredit", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "noCredit", "key": "answerErrorNoCredit", "named": false, "words": "Tide data needs a paid plan."},
     {"code": "tooManyRequests", "key": "answerErrorTooManyRequests", "named": true, "words": "Tide data needs a paid plan."},
     {"code": "dailyLimit", "key": "answerErrorDailyLimit", "named": true},
     {"code": "serverProblem", "key": "answerErrorServerProblem", "named": true, "words": "Tide data needs a paid plan."},

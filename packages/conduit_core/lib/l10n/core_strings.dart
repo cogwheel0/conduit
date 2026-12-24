@@ -1099,10 +1099,10 @@ abstract base class CoreStrings {
   /// Shown under an answer that failed. The sign-in to the server has ended. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
   String answerErrorSignedOut(Object name);
 
-  /// There's no credit left at {name}. Add some there, then try again.
+  /// There's no credit left for this model. Add credit, or pick another model.
   ///
-  /// Shown under an answer that failed. The person's account at the provider has no money left. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
-  String answerErrorNoCredit(Object name);
+  /// Shown under an answer that failed. The money for this model is used up: at its provider, or the balance the server keeps for the person.
+  String get answerErrorNoCredit;
 
   /// {name} is getting too many requests. Wait a moment, then try again.
   ///
@@ -1856,7 +1856,7 @@ final class _CoreStringsEn extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'You\'re signed out of $name. Sign in, then try again.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'There\'s no credit left at $name. Add some there, then try again.';
+  String get answerErrorNoCredit => 'There\'s no credit left for this model. Add credit, or pick another model.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name is getting too many requests. Wait a moment, then try again.';
@@ -2568,7 +2568,7 @@ final class _CoreStringsCs extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Jste odhlášeni ze serveru $name. Přihlaste se a zkuste to znovu.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'U $name už nezbývá žádný kredit. Dobijte ho tam a zkuste to znovu.';
+  String get answerErrorNoCredit => 'Pro tento model už nezbývá žádný kredit. Dobijte kredit, nebo vyberte jiný model.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name dostává příliš mnoho požadavků. Chvíli počkejte a zkuste to znovu.';
@@ -3280,7 +3280,7 @@ final class _CoreStringsDe extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Du bist bei $name abgemeldet. Melde dich an und versuche es erneut.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'Bei $name ist kein Guthaben mehr übrig. Lade es dort auf und versuche es erneut.';
+  String get answerErrorNoCredit => 'Für dieses Modell ist kein Guthaben mehr übrig. Lade Guthaben auf oder wähle ein anderes Modell.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name erhält gerade zu viele Anfragen. Warte einen Moment und versuche es erneut.';
@@ -3992,7 +3992,7 @@ final class _CoreStringsEs extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Tu sesión en $name está cerrada. Inicia sesión e inténtalo de nuevo.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'No queda saldo en $name. Añade saldo allí e inténtalo de nuevo.';
+  String get answerErrorNoCredit => 'No queda saldo para este modelo. Añade saldo o elige otro modelo.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name está recibiendo demasiadas solicitudes. Espera un momento e inténtalo de nuevo.';
@@ -4704,7 +4704,7 @@ final class _CoreStringsFr extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Vous êtes déconnecté de $name. Connectez-vous, puis réessayez.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'Il ne reste plus de crédit chez $name. Ajoutez-en là-bas, puis réessayez.';
+  String get answerErrorNoCredit => 'Il ne reste plus de crédit pour ce modèle. Ajoutez du crédit ou choisissez un autre modèle.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name reçoit trop de requêtes. Attendez un instant, puis réessayez.';
@@ -5416,7 +5416,7 @@ final class _CoreStringsIt extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'La tua sessione su $name è terminata. Accedi, poi riprova.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'Non c\'è più credito su $name. Aggiungine lì, poi riprova.';
+  String get answerErrorNoCredit => 'Non c\'è più credito per questo modello. Aggiungi credito o scegli un altro modello.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name sta ricevendo troppe richieste. Attendi un momento, poi riprova.';
@@ -6128,7 +6128,7 @@ final class _CoreStringsJa extends CoreStrings {
   String answerErrorSignedOut(Object name) => '$name からサインアウトしています。サインインしてから、もう一度お試しください。';
 
   @override
-  String answerErrorNoCredit(Object name) => '$name の残高がありません。$name で追加してから、もう一度お試しください。';
+  String get answerErrorNoCredit => 'このモデルの残高がありません。残高を追加するか、別のモデルを選んでください。';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name へのリクエストが多すぎます。少し待ってから、もう一度お試しください。';
@@ -6840,7 +6840,7 @@ final class _CoreStringsKo extends CoreStrings {
   String answerErrorSignedOut(Object name) => '$name에서 로그아웃되었습니다. 로그인한 후 다시 시도하세요.';
 
   @override
-  String answerErrorNoCredit(Object name) => '$name에 남은 크레딧이 없습니다. 충전한 후 다시 시도하세요.';
+  String get answerErrorNoCredit => '이 모델에 남은 크레딧이 없습니다. 크레딧을 충전하거나 다른 모델을 선택하세요.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name에 요청이 너무 많습니다. 잠시 기다린 후 다시 시도하세요.';
@@ -7552,7 +7552,7 @@ final class _CoreStringsNl extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Je bent uitgelogd bij $name. Log in en probeer het opnieuw.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'Er is geen tegoed meer bij $name. Vul het daar aan en probeer het opnieuw.';
+  String get answerErrorNoCredit => 'Er is geen tegoed meer voor dit model. Vul het tegoed aan of kies een ander model.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name krijgt te veel verzoeken. Wacht even en probeer het opnieuw.';
@@ -8264,7 +8264,7 @@ final class _CoreStringsPl extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Nie jesteś już zalogowany w $name. Zaloguj się i spróbuj ponownie.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'W $name nie ma już środków. Doładuj tam konto i spróbuj ponownie.';
+  String get answerErrorNoCredit => 'Dla tego modelu nie ma już środków. Doładuj konto lub wybierz inny model.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name otrzymuje zbyt wiele żądań. Poczekaj chwilę i spróbuj ponownie.';
@@ -8976,7 +8976,7 @@ final class _CoreStringsRu extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Вы вышли из $name. Войдите и повторите попытку.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'На счёте в $name не осталось средств. Пополните его там и повторите попытку.';
+  String get answerErrorNoCredit => 'Для этой модели не осталось средств. Пополните счёт или выберите другую модель.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name получает слишком много запросов. Немного подождите и повторите попытку.';
@@ -9688,7 +9688,7 @@ final class _CoreStringsSk extends CoreStrings {
   String answerErrorSignedOut(Object name) => 'Ste odhlásení zo servera $name. Prihláste sa a skúste to znova.';
 
   @override
-  String answerErrorNoCredit(Object name) => 'V $name už nezostáva žiadny kredit. Dobite ho tam a skúste to znova.';
+  String get answerErrorNoCredit => 'Pre tento model už nezostáva žiadny kredit. Dobite kredit alebo vyberte iný model.';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name dostáva príliš veľa požiadaviek. Chvíľu počkajte a skúste to znova.';
@@ -10400,7 +10400,7 @@ final class _CoreStringsZh extends CoreStrings {
   String answerErrorSignedOut(Object name) => '您已退出 $name。请登录后重试。';
 
   @override
-  String answerErrorNoCredit(Object name) => '$name 的余额已用完。请在那里充值，然后重试。';
+  String get answerErrorNoCredit => '此模型的余额已用完。请充值，或选择其他模型。';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name 收到的请求过多。请稍等片刻，然后重试。';
@@ -11112,7 +11112,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String answerErrorSignedOut(Object name) => '您已登出 $name。請登入後再試一次。';
 
   @override
-  String answerErrorNoCredit(Object name) => '$name 的餘額已用完。請在那裡儲值，然後再試一次。';
+  String get answerErrorNoCredit => '此模型的餘額已用完。請儲值，或選擇其他模型。';
 
   @override
   String answerErrorTooManyRequests(Object name) => '$name 收到的請求過多。請稍候片刻，然後再試一次。';

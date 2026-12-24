@@ -5757,7 +5757,7 @@
   "answerErrorCutOff": "回答未完成就中断了。请重试。",
   "answerErrorKeyRejected": "{name} 未接受 API 密钥。请在设置中检查。",
   "answerErrorSignedOut": "您已退出 {name}。请登录后重试。",
-  "answerErrorNoCredit": "{name} 的余额已用完。请在那里充值，然后重试。",
+  "answerErrorNoCredit": "此模型的余额已用完。请充值，或选择其他模型。",
   "answerErrorTooManyRequests": "{name} 收到的请求过多。请稍等片刻，然后重试。",
   "answerErrorDailyLimit": "{name} 的每日限额已用完。请稍后重试，或选择其他模型。",
   "answerErrorServerProblem": "{name} 目前出现问题。请稍后重试。",

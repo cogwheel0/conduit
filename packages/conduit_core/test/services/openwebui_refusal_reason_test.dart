@@ -17,10 +17,13 @@ import 'package:test/test.dart';
 
 /// Answers every request with [body] and keeps what it was sent.
 final class _Server implements HttpClientAdapter {
-  _Server(this.status, this.body);
+  _Server(this.status, this.body, {this.saved});
 
   final int status;
   final Object body;
+
+  /// The chat a read is answered with, if not [body].
+  final Object? saved;
   final sent = <String>[];
 
   @override
@@ -30,9 +33,10 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (requestStream != null) sent.add(await utf8.decodeStream(requestStream));
+    final read = options.method == 'GET' && saved != null;
     return ResponseBody.fromString(
-      jsonEncode(body),
-      status,
+      jsonEncode(read ? saved : body),
+      read ? 200 : status,
       headers: {
         'content-type': ['application/json'],
       },
@@ -44,13 +48,19 @@ final class _Server implements HttpClientAdapter {
 }
 
 const _headerKey = 'tide-table-9f3k2';
+const _cookieKey = 'orchardDoor77';
+const _bearer = 'lanternRow4821';
 
 ApiService _api(_Server server) => ApiService(
   serverConfig: const ServerConfig(
     id: 'study',
     name: 'Study',
     url: 'http://localhost:0',
-    customHeaders: {'X-Gate': _headerKey},
+    customHeaders: {
+      'X-Gate': _headerKey,
+      'Cookie': 'gate=$_cookieKey; mode=app',
+      'X-Upstream-Authorization': 'Bearer $_bearer',
+    },
   ),
   workerManager: WorkerManager(),
   authToken: 'synthetic-token',
@@ -93,11 +103,51 @@ void main() {
     }
 
     test('keeps no key of a custom header it quotes', () async {
-      final error = await refused(403, {'detail': 'No entry for $_headerKey.'});
-      check(error.failure!.words!)
-        ..contains('No entry')
-        ..not((it) => it.contains(_headerKey));
-      check(error.content!).not((it) => it.contains(_headerKey));
+      for (final key in [_headerKey, _cookieKey, _bearer]) {
+        final error = await refused(403, {
+          'detail': 'No entry for $key in this app.',
+        });
+        check(error.failure!.words!)
+          ..contains('No entry')
+          ..contains('in this app')
+          ..not((it) => it.contains(key));
+        check(error.content!).not((it) => it.contains(key));
+      }
+    });
+
+    test('hands its reason to the saved answer read instead', () async {
+      final session = await _api(
+        _Server(
+          429,
+          {
+            'error': {'message': 'Limit reached', 'code': 'insufficient_quota'},
+          },
+          saved: {
+            'id': 'c1',
+            'chat': {
+              'history': {
+                'messages': {
+                  'a1': {
+                    'id': 'a1',
+                    'role': 'assistant',
+                    'content': '',
+                    'done': true,
+                    'error': {'content': 'Limit reached'},
+                  },
+                },
+              },
+            },
+          },
+        ),
+      ).sendMessageSession(
+        messages: const [
+          {'role': 'user', 'content': 'hi'},
+        ],
+        model: 'tide-model',
+        conversationId: 'c1',
+        responseMessageId: 'a1',
+      );
+      check(session.refusal!.known).equals(AnswerErrorCode.noCredit);
     });
   });
 
@@ -147,7 +197,11 @@ void main() {
       }
     });
 
-    test('is not taken from a server', () {
+    test('is not taken from a server', () async {
+      final shared = await _api(_Server(200, served)).getSharedChatRaw('s1');
+      check(jsonEncode(shared))
+        ..contains('Refused.')
+        ..not((it) => it.contains('Harbour home'));
       final conversation = parseFullConversationModelWorker(
         Uint8List.fromList(utf8.encode(jsonEncode(served))),
       );

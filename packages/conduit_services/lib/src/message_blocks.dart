@@ -322,7 +322,8 @@ final class MessageBlocks {
       type: block.toolsUnsupported
           ? 'directToolsUnsupported'
           : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
-                isDirectTooManyImagesError(block.text)
+                (block.failure == null &&
+                    isDirectTooManyImagesError(block.text))
           ? 'directTooManyImages'
           : block.failure != null
           ? 'failure.${block.failure!.code}'

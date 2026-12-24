@@ -74,7 +74,7 @@ String answerErrorEnglish(
     AnswerErrorCode.cutOff => en.answerErrorCutOff,
     AnswerErrorCode.keyRejected => en.answerErrorKeyRejected(kind),
     AnswerErrorCode.signedOut => en.answerErrorSignedOut(kind),
-    AnswerErrorCode.noCredit => en.answerErrorNoCredit(kind),
+    AnswerErrorCode.noCredit => en.answerErrorNoCredit,
     AnswerErrorCode.tooManyRequests => en.answerErrorTooManyRequests(kind),
     AnswerErrorCode.dailyLimit => en.answerErrorDailyLimit(kind),
     AnswerErrorCode.serverProblem => en.answerErrorServerProblem(kind),
@@ -217,7 +217,7 @@ AnswerErrorCode answerErrorCodeOf({
       return;
     }
     if (value is! Map) return;
-    for (final key in const ['error', 'detail', 'content', 'message']) {
+    for (final key in const ['error', 'detail']) {
       read(value[key], depth + 1);
     }
     for (final key in const ['code', 'type']) {
@@ -232,6 +232,11 @@ AnswerErrorCode answerErrorCodeOf({
     }
     final given = value['status'] ?? value['status_code'];
     if (given is int && given >= 400 && given < 600) status ??= given;
+    if (code != null) return;
+    // No code of its own: a gateway can pass one on inside the text.
+    for (final key in const ['content', 'message']) {
+      read(value[key], depth + 1);
+    }
   }
 
   read(body, 0);

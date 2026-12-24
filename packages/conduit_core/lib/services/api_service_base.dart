@@ -240,17 +240,6 @@ abstract class _ApiServiceBase {
     // 1. Auth interceptor (must be first to add auth headers)
     _dio.interceptors.add(_authInterceptor);
 
-    // Here, where no request can pass it by: a message's stored error may
-    // name the user's own connections, which no server is told.
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          options.data = withoutAnswerFailures(options.data);
-          handler.next(options);
-        },
-      ),
-    );
-
     // 2. Same-origin redirect recovery. Base options disable redirect
     // following because Dart's client cannot guarantee credential stripping on
     // cross-origin Location hops. Reverse proxies still commonly redirect API
@@ -275,6 +264,13 @@ abstract class _ApiServiceBase {
     final connectivityOrigin = Uri.tryParse(serverConfig.url);
     _dio.interceptors.add(
       InterceptorsWrapper(
+        // Where no request can pass it by: a message's stored error may name
+        // the user's own connections, which no server is told. Not in an
+        // interceptor of its own, which would hold every request back a step.
+        onRequest: (options, handler) {
+          options.data = withoutAnswerFailures(options.data);
+          handler.next(options);
+        },
         onResponse: (response, handler) {
           try {
             if ((response.statusCode ?? 0) >= 200 &&
@@ -2231,6 +2227,7 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    AnswerFailure? refusal,
   }) {
     final persistedChatId = conversationId?.trim();
     if (persistedChatId == null ||
@@ -2252,6 +2249,7 @@ abstract class _ApiServiceBase {
       conversationId: conversationId,
       byteStream: const Stream<List<int>>.empty(),
       abort: abort,
+      refusal: refusal,
     );
   }
 
@@ -2305,6 +2303,11 @@ abstract class _ApiServiceBase {
           sessionId: sessionId,
           conversationId: conversationId,
           abort: abort,
+          refusal: _refusedCompletion(
+            status,
+            refusal,
+            viaTether: viaTether,
+          ).failure,
         );
       }
     }
@@ -2384,11 +2387,23 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// What requests carry that a refusal must not leave in a saved answer.
-  Iterable<String> get sentSecrets => [
+  /// What requests carry that a refusal must not leave in a saved answer: a
+  /// header whole and, as a server may quote one cookie of several or a token
+  /// without its scheme, in parts.
+  Iterable<String> get sentSecrets => {
     ?authToken,
-    ...serverConfig.customHeaders.values,
-  ];
+    for (final header in serverConfig.customHeaders.values) ...[
+      header,
+      for (final part in header.split(';'))
+        for (final secret in [
+          part,
+          part.substring(part.indexOf('=') + 1),
+          part.trim().split(RegExp(r'\s+')).last,
+        ])
+          // A short part ("mode=app") is no secret, but a piece of words.
+          if (secret.trim().length >= 6) secret.trim(),
+    ],
+  };
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

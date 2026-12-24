@@ -112,6 +112,21 @@ void main() {
       }
     });
 
+    test('by its own code, not one its text quotes', () {
+      final quoted = jsonEncode({'code': 'server_error'});
+      check(
+        providerErrorCodeIn({
+          'error': {'code': 'insufficient_quota', 'message': quoted},
+        }).code,
+      ).equals('insufficient_quota');
+      // Without one of its own, the quoted one is all there is.
+      check(
+        providerErrorCodeIn({
+          'error': {'code': 429, 'message': quoted},
+        }),
+      ).equals((status: 429, code: 'server_error'));
+    });
+
     test('names no setting that has no say in what was sent', () {
       check(
         answerErrorCodeOf(status: 400, words: 'At most 4 images per request.'),

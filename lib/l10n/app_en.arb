@@ -13452,14 +13452,9 @@
       }
     }
   },
-  "answerErrorNoCredit": "There's no credit left at {name}. Add some there, then try again.",
+  "answerErrorNoCredit": "There's no credit left for this model. Add credit, or pick another model.",
   "@answerErrorNoCredit": {
-    "description": "Shown under an answer that failed. The person's account at the provider has no money left. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
+    "description": "Shown under an answer that failed. The money for this model is used up: at its provider, or the balance the server keeps for the person."
   },
   "answerErrorTooManyRequests": "{name} is getting too many requests. Wait a moment, then try again.",
   "@answerErrorTooManyRequests": {

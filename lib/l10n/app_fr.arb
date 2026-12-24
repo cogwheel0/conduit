@@ -5757,7 +5757,7 @@
   "answerErrorCutOff": "La réponse s'est arrêtée avant la fin. Réessayez.",
   "answerErrorKeyRejected": "{name} n'a pas accepté la clé API. Vérifiez-la dans les réglages.",
   "answerErrorSignedOut": "Vous êtes déconnecté de {name}. Connectez-vous, puis réessayez.",
-  "answerErrorNoCredit": "Il ne reste plus de crédit chez {name}. Ajoutez-en là-bas, puis réessayez.",
+  "answerErrorNoCredit": "Il ne reste plus de crédit pour ce modèle. Ajoutez du crédit ou choisissez un autre modèle.",
   "answerErrorTooManyRequests": "{name} reçoit trop de requêtes. Attendez un instant, puis réessayez.",
   "answerErrorDailyLimit": "La limite quotidienne de {name} est atteinte. Réessayez plus tard ou choisissez un autre modèle.",
   "answerErrorServerProblem": "{name} rencontre un problème en ce moment. Réessayez plus tard.",
