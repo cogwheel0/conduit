@@ -10906,6 +10906,14 @@
   "@hermesArchivedLoadError": {
     "description": "Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows."
   },
+  "hermesBotsLoadError": "Couldn't load bots.",
+  "@hermesBotsLoadError": {
+    "description": "Shown under the Bots header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows."
+  },
+  "hermesRoomsLoadError": "Couldn't load rooms.",
+  "@hermesRoomsLoadError": {
+    "description": "Shown under the Rooms header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows."
+  },
   "hermesClarifyProgress": "{answered} of {total} done",
   "@hermesClarifyProgress": {
     "description": "Counter on a Hermes question form: how many of its questions have an answer or were skipped, out of all of them.",
