@@ -192,3 +192,11 @@ extension _FailedSend on TurnsService {
     _ => '$error',
   };
 }
+
+/// Save Chat for an account that may only have temporary chats: its server
+/// would refuse the chat ([temporaryChatEnforcedProvider]).
+const _keptTemporary = RpcError(
+  code: ConduitErrorCodes.unsupported,
+  args: <String, String>{'reason': 'temporaryChatsOnly'},
+  debugMessage: 'the account may only have temporary chats',
+);
