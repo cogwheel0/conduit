@@ -85,34 +85,39 @@ class AccessibleFormField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Wrap(
-            spacing: Spacing.textSpacing,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                label!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: context.conduitTheme.textPrimary,
-                ),
-              ),
-              if (isRequired)
+          // The field below is named by it.
+          ExcludeSemantics(
+            child: Wrap(
+              spacing: Spacing.textSpacing,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
                 Text(
-                  '*',
+                  label!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTypography.standard.copyWith(
-                    color: context.conduitTheme.error,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
+                    color: context.conduitTheme.textPrimary,
                   ),
                 ),
-            ],
+                if (isRequired)
+                  Text(
+                    '*',
+                    style: AppTypography.standard.copyWith(
+                      color: context.conduitTheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
           ),
           SizedBox(height: isCompact ? Spacing.xs : Spacing.sm),
         ],
         Semantics(
-          label: semanticLabel ?? label ?? _fallbackLabel(context),
+          label: _spokenName(context),
+          hint: _spokenHint,
           textField: true,
+          isRequired: isRequired ? true : null,
           child: _buildInput(
             context,
             suffix: suffixIcon,
@@ -199,7 +204,6 @@ class AccessibleFormField extends StatelessWidget {
 
   Widget _buildIosSettingsRow(BuildContext context, bool hasExternalError) {
     final theme = context.conduitTheme;
-    final resolvedLabel = semanticLabel ?? label!;
     final labelStyle = AppTypography.bodyMediumStyle.copyWith(
       color: theme.textPrimary,
       fontWeight: FontWeight.w400,
@@ -228,11 +232,13 @@ class AccessibleFormField extends StatelessWidget {
                     // In an iOS settings list, required fields are conveyed by
                     // validation and Save availability. Red asterisks make the
                     // row read like a web form and add visual noise.
-                    child: Text(
-                      label!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: labelStyle,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        label!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: labelStyle,
+                      ),
                     ),
                   ),
                   const SizedBox(width: Spacing.md),
@@ -241,8 +247,10 @@ class AccessibleFormField extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Semantics(
-                            label: resolvedLabel,
+                            label: _spokenName(context),
+                            hint: _spokenHint,
                             textField: true,
+                            isRequired: isRequired ? true : null,
                             child: _buildInput(
                               context,
                               textAlign: TextAlign.end,
@@ -313,8 +321,20 @@ class AccessibleFormField extends StatelessWidget {
     );
   }
 
-  String _fallbackLabel(BuildContext context) =>
-      AppLocalizations.of(context)?.inputField ?? 'Input field';
+  /// The field's name for a screen reader: the one on the screen, which voice
+  /// control goes by, with that it is required. Neither TalkBack nor VoiceOver
+  /// is told [SemanticsProperties.isRequired], and a hint can be switched off
+  /// in VoiceOver.
+  String _spokenName(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final name = label ?? semanticLabel ?? l10n?.inputField ?? 'Input field';
+    if (!isRequired) return name;
+    return '$name, ${l10n?.requiredFieldHelper ?? 'Required field'}';
+  }
+
+  /// A [semanticLabel] that says more than the label on the screen.
+  String? get _spokenHint =>
+      label == null || semanticLabel == label ? null : semanticLabel;
 
   Widget _buildInput(
     BuildContext context, {

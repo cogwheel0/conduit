@@ -1,0 +1,101 @@
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../tool/generate_ios_app_strings.dart';
+
+Map<String, Object?> _en(
+  String text, {
+  Map<String, String> placeholders = const {},
+}) => {
+  'note': text,
+  '@note': {
+    'description': 'Invented.',
+    'placeholders': {
+      for (final MapEntry(:key, :value) in placeholders.entries)
+        key: {'type': value},
+    },
+  },
+};
+
+Map<String, String> _generate(
+  Map<String, Map<String, Object?>> arbs, {
+  String name = 'app.note',
+}) => generateIosAppStrings(arbs, {name: 'note'});
+
+void main() {
+  test('each locale goes to the folder iOS looks for it in, escaped', () {
+    final files = _generate({
+      'zh_Hant': {'note': '你好'},
+      'zh': {'note': '你好'},
+      'en': _en('Say "hi" \\ 100%\nnext'),
+    });
+    check(files.keys).deepEquals([
+      'en.lproj/Localizable.strings',
+      'zh-Hans.lproj/Localizable.strings',
+      'zh-Hant.lproj/Localizable.strings',
+    ]);
+    check(files.values.first)
+        .contains(r'"app.note" = "Say \"hi\" \\ 100%\nnext";');
+  });
+
+  test('one placeholder is written as SwiftUI looks it up, several keep '
+      'their number', () {
+    final one = _generate({
+      'en': _en('{n} of 100%', placeholders: {'n': 'int'}),
+    }, name: '%ld of 100%%');
+    check(one.values.single).contains('"%ld of 100%%" = "%ld of 100%%";');
+
+    final two = _generate({
+      'en': _en('{name}: {n}', placeholders: {'name': 'String', 'n': 'int'}),
+      'de': {'note': '{n} – {name}'},
+    });
+    check(two['en.lproj/Localizable.strings']!)
+        .contains(r'"app.note" = "%1$@: %2$ld";');
+    check(two['de.lproj/Localizable.strings']!)
+        .contains(r'"app.note" = "%2$ld – %1$@";');
+  });
+
+  test('a plural and a missing translation stop the run', () {
+    for (final (arbs, why) in [
+      (
+        {'en': _en('{n, plural, one{# file} other{# files}}')},
+        'note (en): a plural',
+      ),
+      ({'en': _en('Hello'), 'de': <String, Object?>{}}, 'note (de)'),
+    ]) {
+      check(() => _generate(arbs))
+          .throws<StringsException>()
+          .has((error) => error.message, 'message')
+          .contains(why);
+    }
+  });
+
+  // A key looked up by its English and gone from the list, or reworded,
+  // shows English in every language without a word.
+  test('every text Swift asks for is in the list', () {
+    final asked = <String>{};
+    final byKey = RegExp(r'\b[a-z]\w*Localized\(\s*"([^"]+)"');
+    final byEnglish = RegExp(
+      r'(?:LocalizedStringResource = |Text\(|accessibilityLabel\(|name: )'
+      r'"([^"\\]+)"',
+    );
+    for (final path in [
+      'ios/Runner',
+      'ios/ShareExtension',
+      'ios/ConduitWidget',
+    ]) {
+      for (final file in Directory(path).listSync().whereType<File>()) {
+        if (!file.path.endsWith('.swift')) continue;
+        final source = file.readAsStringSync();
+        asked.addAll([for (final m in byKey.allMatches(source)) m[1]!]);
+        if (path == 'ios/ConduitWidget') {
+          asked.addAll([for (final m in byEnglish.allMatches(source)) m[1]!]);
+        }
+      }
+    }
+    check(asked.length).isGreaterThan(60);
+    check(asked.difference(iosAppStrings.keys.toSet())).isEmpty();
+  });
+}

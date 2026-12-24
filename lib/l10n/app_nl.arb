@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Dat was moeilijk te verstaan. Zeg het nog eens.",
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
+  "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesproken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3182,6 +3190,8 @@
   "notificationWaitingTitle": "Wacht op jou",
   "notificationWaitingDescription": "Melden wanneer een chat je goedkeuring of een antwoord nodig heeft. Hermes kan ook melden als Conduit gesloten is; andere backends alleen zolang het actief is.",
   "notificationTargetUnavailable": "Het account of de verbinding van deze melding staat niet meer op dit apparaat.",
+  "notificationDeviceChatGone": "Deze chat staat niet meer op dit apparaat.",
+  "notificationTemporaryChatGone": "Deze chat was tijdelijk en is niet meer beschikbaar.",
   "notificationsEnabledDescription": "Ontvang meldingen wanneer de app op de achtergrond draait en in de app.",
   "notificationsEnabledTitle": "Meldingen inschakelen",
   "notificationsPermissionDenied": "Meldingen zijn uitgeschakeld in de systeeminstellingen.",
@@ -5138,6 +5148,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nieuwe melding",
+  "appIntentStartVoiceCallTitle": "Spraakoproep starten",
+  "appIntentSendTextTitle": "Naar Conduit sturen",
+  "appIntentSendLinkTitle": "Link naar Conduit sturen",
+  "appIntentSendImageTitle": "Afbeelding naar Conduit sturen",
+  "appIntentAskDescription": "Start een Conduit-chat met een optionele prompt.",
+  "appIntentStartVoiceCallDescription": "Start een live spraakoproep met Conduit.",
+  "appIntentSendTextDescription": "Start een Conduit-chat met de opgegeven tekst.",
+  "appIntentSendLinkDescription": "Stuur een URL naar Conduit voor samenvatting of analyse.",
+  "appIntentSendImageDescription": "Stuur een afbeelding naar Conduit voor analyse.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Tekst",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Afbeelding",
+  "appIntentAskPrompt": "Wat moet Conduit beantwoorden?",
+  "appIntentSendTextPrompt": "Wat moet Conduit verwerken?",
+  "appIntentSendLinkPrompt": "Welke link moet Conduit analyseren?",
+  "appIntentSendImagePrompt": "Kies een afbeelding voor Conduit.",
+  "appIntentAppNotReady": "App is niet klaar",
+  "appIntentOnlyImagesSupported": "Alleen afbeeldingsbestanden worden ondersteund.",
+  "appIntentImageTooLarge": "De afbeelding is te groot (maximaal 20 MB).",
+  "appIntentOpeningChat": "Chat openen",
+  "appIntentStartingVoiceCall": "Spraakoproep starten",
+  "appIntentSentText": "Verzonden naar Conduit",
+  "appIntentSentLink": "Link verzonden naar Conduit",
+  "appIntentSentImage": "Afbeelding verzonden naar Conduit",
+  "appIntentUnableOpenChat": "Kan Conduit-chat niet openen",
+  "appIntentUnableStartVoiceCall": "Kan spraakoproep niet starten",
+  "appIntentUnableSendText": "Kan tekst niet verzenden",
+  "appIntentUnableSendLink": "Kan link niet verzenden",
+  "appIntentUnableSendImage": "Kan afbeelding niet verzenden",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Model kiezen",
+  "iosClear": "Wissen",
+  "iosProfileCustomGender": "Aangepast geslacht",
+  "iosProfileDateOfBirth": "Geboortedatum",
+  "iosDone": "Gereed",
+  "iosProfileEdit": "Profiel bewerken",
+  "iosProfileGenderPreferNotToSay": "Zeg ik liever niet",
+  "iosKeepServerDetails": "Servergegevens bewaren",
+  "iosMessage": "Bericht",
+  "iosDropdownNoOptions": "Dropdownopties ontbreken",
+  "iosProfileNoEmail": "Geen e-mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Profiel opslaan",
+  "iosSelect": "Selecteren",
+  "iosSelectDateTitle": "Datum selecteren",
+  "iosStatusSearches": "Zoekopdrachten",
+  "iosStatusSources": "Bronnen",
+  "iosDropdownUnavailable": "Kan native dropdown niet tonen",
+  "iosProfileUpload": "Uploaden",
+  "iosPushFallbackBody": "Nieuwe melding",
+  "iosWidgetDescription": "Snelle toegang tot chat, camera, foto’s en spraak.",
+  "voiceShortcut": "Spraak",
+  "homeWidgetClipboard": "Klembord",
+  "iosRecordingAudio": "Audio wordt opgenomen",
+  "iosRecordingInterrupted": "Opname onderbroken",
+  "iosRecordingSecondsSaved": "Opgeslagen: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Opname stoppen",
+  "iosRecordingInterruptedDetail": "Opname onderbroken. Open Conduit om de opgeslagen audio te herstellen.",
+  "carPlayUpdateIos": "Werk iOS bij om Conduit in CarPlay te gebruiken",
+  "carPlayRequiresIos": "CarPlay vereist iOS 26.4",
+  "carPlayStarting": "Conduit wordt gestart",
+  "carPlayStartingShort": "Starten",
+  "carPlayListening": "Conduit luistert",
+  "carPlayListeningShort": "Luistert",
+  "carPlayPaused": "Gesprek gepauzeerd",
+  "carPlayOpenOnPhone": "Open Conduit op de iPhone",
+  "carPlayUnavailable": "Conduit niet beschikbaar",
+  "carPlayStart": "Start",
+  "carPlayEnd": "Stop",
+  "shareExtensionTimedOut": "De import duurde te lang; niet alle bijlagen zijn geladen.",
+  "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Alleen de eerste {count} gedeelde items zijn verwerkt.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Er kon geen opslag worden gereserveerd voor de gedeelde inhoud.",
+  "shareExtensionImageOverLimit": "De gedeelde afbeelding is groter dan de limiet.",
+  "shareExtensionImageTooLarge": "De gedeelde afbeelding is te groot om te importeren.",
+  "shareExtensionAttachmentFailedReason": "Gedeelde bijlage kon niet worden geïmporteerd: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Het gedeelde bestand kon niet worden geïmporteerd.",
+  "shareExtensionTextTooLarge": "De gedeelde tekst is te lang om te importeren.",
+  "shareExtensionTextUnreadable": "De gedeelde tekst kon niet worden gelezen.",
+  "shareExtensionUrlTooLarge": "De gedeelde URL is te lang om te importeren.",
+  "shareExtensionTotalOverLimit": "De gedeelde bijlagen zijn samen groter dan de limiet.",
+  "shareExtensionFileOverLimit": "Bestand is groter dan de limiet: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Importeren mislukt: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nieuw antwoord",
   "pushReplyFailedTitle": "Antwoord mislukt",
   "pushReplyFailedBody": "Het antwoord kon niet worden voltooid.",
