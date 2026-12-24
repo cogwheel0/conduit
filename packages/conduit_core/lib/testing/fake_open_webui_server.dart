@@ -21,18 +21,18 @@
 ///   folder ownership check in `routers/chats.py` (`create_new_chat`:
 ///   `if form_data.folder_id is not None: if not await
 ///   Folders.get_folder_by_id_and_user_id(...): raise HTTPException(404)`).
-/// * `updateChat` mirrors `POST /api/v1/chats/{id}` (`update_chat_by_id`
-///   route): the stored blob becomes `{**existing, **incoming}` — a SHALLOW
-///   top-level merge, not a full replace. Then, before persisting, every
-///   assistant message in `merged['history']['messages']` whose `output` is
-///   a non-empty list AND deep-differs from the same message id's `output`
-///   in the previously stored blob gets `content` rewritten to
-///   `serialize_output(output)` (the route's output-to-content
-///   re-derivation; `utils/middleware.py` `serialize_output`). Finally
-///   `updated_at` is restamped and the title re-derived from the merged
-///   blob. There is no concurrency control: stale writes are never
-///   rejected. An assistant message stored, or sent, as not done keeps its
-///   stored copy, as `update_chat_by_id`'s guard keeps it.
+/// * `updateChat` mirrors `POST /api/v1/chats/{id}` (`update_chat_by_id`)
+///   of 0.14.3: the stored blob becomes `{**existing, **incoming}`, a
+///   SHALLOW top-level merge, but for the history. Its messages are merged
+///   by id, so one the update leaves out stays (since 0.10.0), and the
+///   chat's end moves to the last reply below the current message (since
+///   0.13.4). `updated_at` is restamped only when messages were sent, and
+///   the title re-derived from the merged blob. There is no concurrency
+///   control: stale writes are never rejected. An assistant message stored,
+///   or sent, as not done keeps its stored copy.
+/// * `getChatById` mirrors `GET /api/v1/chats/{id}`: the history comes from
+///   the message rows (`fake_open_webui_history.dart`), and the chat's end is
+///   repaired as on a save. A legacy `messages` list is read as a history.
 /// * `deleteChat` mirrors `DELETE /api/v1/chats/{id}`: missing ids fail
 ///   (the route raises 404), existing ids are removed.
 ///
@@ -44,6 +44,8 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
+
+import 'fake_open_webui_history.dart';
 
 /// Error equivalent of an upstream `HTTPException` (e.g. the 404 raised by
 /// `create_new_chat` for an unknown or unowned `folder_id`).
@@ -156,6 +158,11 @@ class FakeOpenWebUiServer {
   /// 0.14.1 ([moveChatToFolder]). Off, the move keeps the pin, as 0.14.1
   /// does.
   bool moveUnpins = true;
+
+  /// Whether a chat holds its messages itself, as before Open WebUI 0.13.5:
+  /// one without a `history`, or with a legacy `messages` list, is then read
+  /// as it was stored. Set before the chats are made.
+  bool messagesInChat = false;
 
   // ---- Notes clock (CDT-RFC-001 R-09: NANOSECONDS, a SEPARATE clock domain
   // from the chat seconds clock above — the two are NEVER unit-converted nor
@@ -361,17 +368,19 @@ class FakeOpenWebUiServer {
       throw FakeOpenWebUiHttpException(404, 'Not found');
     }
     final blob = _cleanNullBytes(_deepCopy(chatBlob)) as Map<String, dynamic>;
+    setAuthors(blob, userId);
     final now = _now();
     final record = _ChatRecord(
       id: _uuid.v4(),
       title: _titleFromBlob(blob),
-      chat: blob,
+      chat: messagesInChat ? blob : _asRows(blob, now, userId),
       createdAt: now,
       updatedAt: now,
       folderId: folderId,
     );
     _chats[record.id] = record;
-    return _toChatResponse(record);
+    // As it was sent: only a read builds it from the rows.
+    return _toChatResponse(record, chat: blob);
   }
 
   /// Mirrors `GET /api/v1/chats/{id}`. Returns null when missing/deleted.
@@ -381,76 +390,129 @@ class FakeOpenWebUiServer {
     return _toChatResponse(record);
   }
 
-  /// Mirrors `POST /api/v1/chats/{id}`: the stored blob becomes
-  /// `{**existing, **incoming}` (shallow top-level merge); then assistant
-  /// messages whose `output` changed get `content` re-derived via
-  /// [serializeOutput] (the route's output-to-content re-derivation —
-  /// content set independently of output, e.g. by a `replace` event or an
-  /// outlet filter, is NOT reverted when output is unchanged); finally
-  /// `updated_at` is restamped from the clock and the title re-derived from
-  /// the merged blob. Stale writes are never rejected.
-  Map<String, dynamic>? updateChat(String id, Map<String, dynamic> blob) {
-    final record = _chats[id];
-    if (record == null) return null;
-
-    final incoming = _cleanNullBytes(_deepCopy(blob)) as Map<String, dynamic>;
-    final merged = <String, dynamic>{...record.chat, ...incoming};
-    if (incoming.containsKey('history')) {
-      _keepUnfinishedAnswers(existing: record.chat, merged: merged);
-    }
-    return _store(record, merged);
-  }
+  /// Mirrors `POST /api/v1/chats/{id}` (see the library's notes). Null when
+  /// missing. The answer is the chat as it was merged, not as it reads next:
+  /// what a message's row keeps of a key the update left out is not in it.
+  Map<String, dynamic>? updateChat(String id, Map<String, dynamic> blob) =>
+      _update(id, blob, fromClient: true);
 
   /// [blob] saved into chat [id] by the server itself, as a running answer's
   /// task saves its text: [updateChat] without its guard for unfinished
   /// answers, which only a client's update meets.
-  Map<String, dynamic>? saveFromTask(String id, Map<String, dynamic> blob) {
+  Map<String, dynamic>? saveFromTask(String id, Map<String, dynamic> blob) =>
+      _update(id, blob, fromClient: false);
+
+  Map<String, dynamic>? _update(
+    String id,
+    Map<String, dynamic> blob, {
+    required bool fromClient,
+  }) {
     final record = _chats[id];
     if (record == null) return null;
-    final incoming = _cleanNullBytes(_deepCopy(blob)) as Map<String, dynamic>;
-    return _store(record, <String, dynamic>{...record.chat, ...incoming});
-  }
-
-  Map<String, dynamic> _store(_ChatRecord record, Map<String, dynamic> merged) {
-    _rederiveContentFromOutput(existing: record.chat, merged: merged);
-    record.chat = merged;
-    record.title = _titleFromBlob(merged);
-    record.updatedAt = _now();
-    return _toChatResponse(record);
-  }
-
-  /// `update_chat_by_id`'s guard (`models/chats.py`, Open WebUI 0.13.2 and
-  /// 0.13.4): each assistant message it stores as not done (`done: false`),
-  /// or that the update sends as not done, keeps its stored copy whatever
-  /// the update sends. A running answer's own saves are left to its task.
-  static void _keepUnfinishedAnswers({
-    required Map<String, dynamic> existing,
-    required Map<String, dynamic> merged,
-  }) {
-    final storedHistory = existing['history'];
-    final storedMessages = storedHistory is Map
-        ? storedHistory['messages']
-        : null;
-    final mergedHistory = merged['history'];
-    if (storedMessages is! Map || mergedHistory is! Map) return;
-    final sentMessages = mergedHistory['messages'];
-    final messages = <String, dynamic>{
-      if (sentMessages is Map)
-        for (final entry in sentMessages.entries) '${entry.key}': entry.value,
-    };
-    for (final entry in storedMessages.entries) {
-      final stored = entry.value;
-      final sent = messages['${entry.key}'];
-      if (stored is Map &&
-          stored['role'] == 'assistant' &&
-          (stored['done'] == false || (sent is Map && sent['done'] == false))) {
-        messages['${entry.key}'] = _deepCopy(Map<String, dynamic>.from(stored));
+    var sent = _cleanNullBytes(_deepCopy(blob)) as Map<String, dynamic>;
+    if (fromClient) setAuthors(sent, userId);
+    final owner = record.ownerId ?? userId;
+    final touches =
+        sent.containsKey('history') || sent.containsKey('messages');
+    if (messagesInChat) {
+      final updated = {...record.chat, ...sent};
+      if (sent['history'] case final Map history) {
+        final stored = record.chat['history'];
+        updated['history'] = _mergedOver(
+          {if (stored is Map) ...stored},
+          Map<String, dynamic>.from(history),
+          owner: owner,
+          fromClient: fromClient,
+        );
+      }
+      record.chat = updated;
+      record.title = _titleFromBlob(updated);
+      if (touches) record.updatedAt = _now();
+      return _toChatResponse(record, chat: updated);
+    }
+    final stored = record.chat['history'] as Map<String, dynamic>;
+    final rows = stored['messages'] as FakeMessages;
+    if (!sent.containsKey('history') && sent['messages'] is List) {
+      // Only a chat kept by its list takes it.
+      final listed = sentMessages(sent);
+      if (rows.isEmpty || listed.keys.any(rows.containsKey)) {
+        sent = {
+          ...sent,
+          'history': {'messages': listed},
+        };
       }
     }
-    merged['history'] = <String, dynamic>{
-      for (final entry in mergedHistory.entries) '${entry.key}': entry.value,
-      'messages': messages,
-    };
+    final updated = {...record.chat, ...sent};
+    if (sent['history'] case final Map history) {
+      final kept = {...stored, 'messages': readRows(rows)};
+      final incoming = Map<String, dynamic>.from(history);
+      final merged = _mergedOver(
+        kept,
+        incoming,
+        owner: owner,
+        fromClient: fromClient,
+      );
+      updated['history'] = merged;
+      for (final key in sentMessages({'history': incoming}).keys) {
+        final message = (merged['messages'] as FakeMessages)[key]!;
+        if (!_deepEq.equals(message, (kept['messages'] as FakeMessages)[key])) {
+          upsertRow(rows, key, _deepCopy(message), now: _now(), owner: owner);
+        }
+      }
+      stored['currentId'] = merged['currentId'];
+    }
+    record.chat = {...updated, 'history': stored}..remove('messages');
+    record.title = _titleFromBlob(updated);
+    if (touches) record.updatedAt = _now();
+    return _toChatResponse(
+      record,
+      chat: sent.containsKey('history') ? updated : null,
+    );
+  }
+
+  /// [incoming] merged over [kept], with the messages only the server's own
+  /// save may change as they were, and the chat's end repaired.
+  static Map<String, dynamic> _mergedOver(
+    Map<String, dynamic> kept,
+    Map<String, dynamic> incoming, {
+    required String owner,
+    required bool fromClient,
+  }) {
+    var merged = mergeHistory(kept, incoming);
+    if (fromClient) {
+      final messages = merged['messages'] as FakeMessages;
+      for (final MapEntry(:key, :value)
+          in sentMessages({'history': kept}).entries) {
+        final unfinished =
+            value['role'] == 'assistant' &&
+            (value['done'] == false || messages[key]!['done'] == false);
+        if (unfinished || (value['user_id'] ?? owner) != owner) {
+          messages[key] = value;
+        }
+      }
+      merged = mergeHistory(merged, const {});
+    }
+    repairCurrentId(merged);
+    return merged;
+  }
+
+  /// [blob] with its messages as rows, as `insert_new_chat` keeps them.
+  Map<String, dynamic> _asRows(
+    Map<String, dynamic> blob,
+    int now,
+    String owner,
+  ) {
+    final rows = <String, Map<String, dynamic>>{};
+    for (final MapEntry(:key, :value) in sentMessages(blob).entries) {
+      upsertRow(rows, key, value, now: now, owner: owner);
+    }
+    return {
+      ...blob,
+      'history': <String, dynamic>{
+        'messages': rows,
+        'currentId': sentCurrentId(blob),
+      },
+    }..remove('messages');
   }
 
   /// The tasks running in each chat, by chat id.
@@ -519,49 +581,6 @@ class FakeOpenWebUiServer {
     }
   }
 
-  /// The `update_chat_by_id` route's output-to-content pass
-  /// (`routers/chats.py`): for every assistant message in
-  /// `merged['history']['messages']` whose `output` is a non-empty list and
-  /// deep-differs from the previously stored message's `output`, rewrite
-  /// `content = serialize_output(output)`.
-  ///
-  /// Non-Map `history`/`messages` containers are skipped (upstream would
-  /// raise a 500 on those; the fake tolerates them since the chats table
-  /// enforces no schema and other routes accept such blobs).
-  static void _rederiveContentFromOutput({
-    required Map<String, dynamic> existing,
-    required Map<String, dynamic> merged,
-  }) {
-    final existingHistory = existing['history'];
-    final existingMessages = existingHistory is Map
-        ? existingHistory['messages']
-        : null;
-
-    final mergedHistory = merged['history'];
-    if (mergedHistory is! Map) return;
-    final mergedMessages = mergedHistory['messages'];
-    if (mergedMessages is! Map) return;
-
-    for (final entry in mergedMessages.entries) {
-      final message = entry.value;
-      if (message is! Map || message['role'] != 'assistant') continue;
-      // Python `msg.get('output')` truthiness: only a non-empty list reaches
-      // serialize_output without erroring upstream.
-      final output = message['output'];
-      if (output is! List || output.isEmpty) continue;
-
-      final existingMessage = existingMessages is Map
-          ? existingMessages[entry.key]
-          : null;
-      final existingOutput = existingMessage is Map
-          ? existingMessage['output']
-          : null;
-      if (!_deepEq.equals(output, existingOutput)) {
-        message['content'] = serializeOutput(output);
-      }
-    }
-  }
-
   /// Mirrors `DELETE /api/v1/chats/{id}`: false when the id does not exist
   /// (the vendored route raises 404), true after removal.
   bool deleteChat(String id) => _chats.remove(id) != null;
@@ -575,8 +594,10 @@ class FakeOpenWebUiServer {
     final record = _chats[chatId];
     if (record == null) return false;
     final history = record.chat['history'];
-    final messages = history is Map ? history['messages'] : null;
-    if (messages is! Map || messages[messageId] is! Map) return true;
+    if (history is! Map<String, dynamic>) return true;
+    final messages = readRows(sentMessages({'history': history}));
+    if (!messages.containsKey(messageId)) return true;
+    history['messages'] = messages;
     final parentId = (messages[messageId] as Map)['parentId'];
     List<Object?> below(Object? id) => [
       if (messages[id] case {'childrenIds': final List children})
@@ -608,7 +629,8 @@ class FakeOpenWebUiServer {
       current = next.last;
       next = below(current);
     }
-    (history as Map)['currentId'] = current;
+    history['currentId'] = current;
+    repairCurrentId(history);
     record.updatedAt = _now();
     return true;
   }
@@ -1280,7 +1302,9 @@ class FakeOpenWebUiServer {
     _chats[id] = _ChatRecord(
       id: id,
       title: _titleFromBlob(copy),
-      chat: copy,
+      chat: messagesInChat
+          ? copy
+          : _asRows(copy, createdAt, ownerId ?? userId),
       createdAt: createdAt,
       updatedAt: updatedAt,
       folderId: folderId,
@@ -1292,145 +1316,21 @@ class FakeOpenWebUiServer {
     );
   }
 
-  /// Dart port of `serialize_output` from
-  /// `openwebui-src/backend/open_webui/utils/middleware.py` for the item
-  /// types the fixtures exercise:
-  ///
-  /// * `message` — the trimmed `text` of each content part carrying a
-  ///   `text` key is appended verbatim (no HTML escaping upstream).
-  /// * `reasoning` — text parts of `summary` (or `content` as fallback) are
-  ///   concatenated, trimmed, each line prefixed with `> ` unless it already
-  ///   starts with `>`, then HTML-escaped (Python `html.escape` semantics,
-  ///   including `"`/`'`) and wrapped in a `<details type="reasoning">`
-  ///   block whose done-ness mirrors upstream (`status == 'completed'`, a
-  ///   present `duration`, or not being the last item).
-  /// * `function_call_output` — skipped here (upstream renders it inline
-  ///   with its matching `function_call`).
-  /// * Unknown item types — silently skipped, exactly like upstream's
-  ///   if/elif chain.
-  ///
-  /// Item types whose exact HTML/`json.dumps` rendering is NOT ported
-  /// (`function_call`, `web_search_call`, `file_search_call`,
-  /// `computer_call`, `open_webui:code_interpreter`) throw
-  /// [UnsupportedError] so the fake can never silently diverge from the
-  /// vendored source; extend the port if a test needs them.
-  ///
-  /// Parts are joined with `\n` and the result trimmed, mirroring
-  /// `'\n'.join(parts).strip()`.
-  static String serializeOutput(List<dynamic> output) {
-    final parts = <String>[];
-
-    for (var idx = 0; idx < output.length; idx++) {
-      final item = output[idx];
-      if (item is! Map) continue;
-      final itemType = item['type'] ?? '';
-
-      switch (itemType) {
-        case 'message':
-          final content = item['content'];
-          if (content is List) {
-            for (final part in content) {
-              if (part is Map && part.containsKey('text')) {
-                final textValue = part['text'];
-                final text = textValue is String ? textValue.trim() : '';
-                if (text.isNotEmpty) {
-                  parts.add(text);
-                }
-              }
-            }
-          }
-        case 'reasoning':
-          // `item.get('summary', []) or item.get('content', [])`.
-          final summaryValue = item['summary'];
-          final contentValue = item['content'];
-          final sourceList = (summaryValue is List && summaryValue.isNotEmpty)
-              ? summaryValue
-              : (contentValue is List ? contentValue : const <Object?>[]);
-
-          final reasoningParts = <String>[];
-          for (final part in sourceList) {
-            if (part is Map && part.containsKey('text')) {
-              final textValue = part['text'];
-              if (textValue is String) {
-                reasoningParts.add(textValue);
-              }
-            }
-          }
-          final reasoningContent = reasoningParts.join().trim();
-
-          final duration = item['duration'];
-          final status = item['status'] ?? 'in_progress';
-          final isLastItem = idx == output.length - 1;
-
-          final display = _pyHtmlEscape(
-            const LineSplitter()
-                .convert(reasoningContent)
-                .map((line) => line.startsWith('>') ? line : '> $line')
-                .join('\n'),
-          );
-
-          // Python `{duration or 0}`.
-          final Object shownDuration = (duration == null || duration == 0)
-              ? 0
-              : duration;
-
-          if (status == 'completed' || duration != null || !isLastItem) {
-            parts.add(
-              '<details type="reasoning" done="true" '
-              'duration="$shownDuration">\n'
-              '<summary>Thought for $shownDuration seconds</summary>\n'
-              '$display\n</details>',
-            );
-          } else {
-            parts.add(
-              '<details type="reasoning" done="false">\n'
-              '<summary>Thinking…</summary>\n$display\n</details>',
-            );
-          }
-        case 'function_call_output':
-          // Rendered inline with its matching `function_call` upstream; on
-          // its own it produces nothing.
-          break;
-        case 'function_call':
-        case 'web_search_call':
-        case 'file_search_call':
-        case 'computer_call':
-        case 'open_webui:code_interpreter':
-          throw UnsupportedError(
-            'FakeOpenWebUiServer.serializeOutput: output item type '
-            '"$itemType" is not ported from serialize_output '
-            '(utils/middleware.py); extend the port before using it in '
-            'tests.',
-          );
-        default:
-          // Unknown types fall through upstream's if/elif chain unrendered.
-          break;
-      }
-    }
-
-    return parts.join('\n').trim();
-  }
-
-  /// Python `html.escape(s)` with the default `quote=True`: `&`, `<`, `>`,
-  /// `"`, and `'` are escaped (in that order, `&` first).
-  static String _pyHtmlEscape(String value) => value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#x27;');
-
   /// `form_data.chat['title'] if 'title' in form_data.chat else 'New Chat'`
   /// — a key-presence check, mirroring `insert_new_chat`/`update_chat_by_id`.
   static String _titleFromBlob(Map<String, dynamic> blob) =>
       blob['title'] is String ? blob['title'] as String : 'New Chat';
 
   /// `ChatResponse` shape from the vendored `models/chats.py`.
-  Map<String, dynamic> _toChatResponse(_ChatRecord record) => <String, dynamic>{
+  /// [chat], or the chat as it reads now.
+  Map<String, dynamic> _toChatResponse(
+    _ChatRecord record, {
+    Map<String, dynamic>? chat,
+  }) => <String, dynamic>{
     'id': record.id,
     'user_id': record.ownerId ?? userId,
     'title': record.title,
-    'chat': _deepCopy(record.chat),
+    'chat': _named(chat ?? _read(record), record.ownerId ?? userId),
     'updated_at': record.updatedAt,
     'created_at': record.createdAt,
     'share_id': null,
@@ -1441,6 +1341,29 @@ class FakeOpenWebUiServer {
     'tasks': null,
     'summary': null,
   };
+
+  Map<String, dynamic> _named(Map<String, dynamic> chat, String owner) {
+    final copy = _deepCopy(chat);
+    nameAuthors(copy, owner);
+    return copy;
+  }
+
+  Map<String, dynamic> _read(_ChatRecord record) {
+    if (messagesInChat) {
+      final copy = _deepCopy(record.chat);
+      if (copy['history'] case final Map<String, dynamic> history) {
+        repairCurrentId(history);
+      }
+      return copy;
+    }
+    final history = record.chat['history'] as Map<String, dynamic>;
+    final read = {
+      ...history,
+      'messages': readRows(history['messages'] as FakeMessages),
+    };
+    repairCurrentId(read);
+    return {...record.chat, 'history': read};
+  }
 
   /// Deep copy via JSON round-trip so callers can never alias server state.
   static Map<String, dynamic> _deepCopy(Map<String, dynamic> value) =>
