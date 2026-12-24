@@ -9,6 +9,7 @@ import 'package:conduit/features/settings/pages/workspace_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/workspace/widgets/workspace_export_controller.dart';
+import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
@@ -410,13 +411,13 @@ final class _Rig {
       for (var i = 0; i < value; i++) key,
   ];
 
-  Future<void> open(String id) async {
+  Future<void> open(String id, [AppLocalizations? l10n]) async {
     if (!container.read(settingsPagesProvider).contains(id)) {
       container.read(settingsPagesProvider.notifier).register([
         buildNativeLoadingDetail(l10n: _l10n, id: id, title: ''),
       ]);
     }
-    await settle(_owner(id).hydrate(id, _l10n));
+    await settle(_owner(id).hydrate(id, l10n ?? _l10n));
   }
 
   Future<void> change(String id, [Object? value = true]) => settle(() async {
@@ -479,12 +480,15 @@ void main() {
     List<FileInfo> userFiles = const [],
     Object? Function()? userFilesError,
     bool newBaseReadable = true,
+    WorkspacePrincipalDirectory? directory,
   }) async {
     late final _Surface surface;
     final export = _Export();
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
+        if (directory != null)
+          workspacePrincipalDirectoryProvider.overrideWithValue(directory),
         reviewerModeProvider.overrideWithValue(false),
         currentUserProvider2.overrideWith(
           (ref) => ref.watch(_signedInProvider) ?? user ?? _user(),
@@ -799,6 +803,36 @@ void main() {
         email: 'grace@example.com',
         role: 'user',
       );
+
+      testWidgets('described again while the groups load, it loads them once '
+          'and shows them in the language then', (tester) async {
+        final german = lookupAppLocalizations(const Locale('de'));
+        final asked = <Completer<List<WorkspacePrincipalPreview>>>[];
+        final rig = await pump(
+          tester,
+          directory: WorkspacePrincipalDirectory(
+            searchUsers: (_) async => const [],
+            loadGroups: () {
+              asked.add(Completer());
+              return asked.last.future;
+            },
+          ),
+        );
+        final add = workspaceAccessAddPageId(
+          WorkspaceSection.knowledge,
+          _key,
+          groups: true,
+        );
+        await rig.open(_base1);
+        await rig.open(access);
+        await rig.open(add);
+        await rig.open(add, german);
+        check(asked).length.equals(1);
+
+        asked.single.complete(const []);
+        await rig.settle(Future<void>.value());
+        check(rig.page(add).title).equals(german.workspaceAccessAddGroups);
+      });
 
       testWidgets('stays on the list the server saved when it kept less '
           'than was sent', (tester) async {
