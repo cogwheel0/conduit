@@ -70,6 +70,11 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
     ],
     false,
   ),
+  // Begun before the request before it was passed on.
+  (
+    [.asks, .beginsAsking, .passesOn, .endsAsking, .answers, .finishes],
+    false,
+  ),
   // Asked while the result waits to be said.
   ([.asks, .passesOn, .finishes, .asks, .answers], false),
   (

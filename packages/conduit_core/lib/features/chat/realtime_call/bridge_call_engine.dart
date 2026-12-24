@@ -430,9 +430,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (_inputs.containsKey(itemId)) return;
     final began = _spokenAt.remove(itemId);
     final spokenAt = began ?? _spoken++;
-    final whileChatOwes = began == null
-        ? _chatOwes
-        : _spokenWhileChatOwes.remove(itemId);
+    // As they began, or by now.
+    final whileChatOwes = _spokenWhileChatOwes.remove(itemId) || _chatOwes;
     final failed =
         event['type'] == 'conversation.item.input_audio_transcription.failed';
     final transcript = event['transcript'];

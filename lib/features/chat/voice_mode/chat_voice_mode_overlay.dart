@@ -526,8 +526,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     final caption =
         controller.isRealtimeCall &&
             snapshot.assistantPreview.trim().isNotEmpty &&
-            (snapshot.answeredByVoice ||
-                snapshot.phase == ChatVoiceModePhase.speaking)
+            // It goes on speaking while the user is muted.
+            (snapshot.answeredByVoice || snapshot.isSpeaking)
         ? _VoiceCaption(snapshot: snapshot, onGlass: onGlass)
         : null;
 
@@ -748,12 +748,11 @@ class _VoiceCaption extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        _LastLines(
           snapshot.assistantPreview.trim(),
           style: (onGlass ? AppTypography.small : AppTypography.bodyMediumStyle)
               .copyWith(color: theme.textPrimary),
-          maxLines: _captionMaxLines,
-          overflow: TextOverflow.ellipsis,
+          lines: _captionMaxLines,
         ),
         if (snapshot.answeredByVoice && model != null) ...[
           const SizedBox(height: Spacing.xxs),
@@ -765,6 +764,39 @@ class _VoiceCaption extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The last [lines] lines of [text], which follow what is being said. A screen
+/// reader gets all of it.
+class _LastLines extends StatelessWidget {
+  const _LastLines(this.text, {required this.style, required this.lines});
+
+  final String text;
+  final TextStyle style;
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) {
+    // Every line as high as the next, whatever its script, so that none is
+    // cut through.
+    final strut = StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+    final painter = TextPainter(
+      text: TextSpan(text: '\n' * (lines - 1), style: style),
+      strutStyle: strut,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height),
+      child: SingleChildScrollView(
+        reverse: true,
+        physics: const NeverScrollableScrollPhysics(),
+        child: Text(text, style: style, strutStyle: strut),
+      ),
     );
   }
 }

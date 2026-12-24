@@ -578,6 +578,7 @@ void main() {
     test('an answer of its own is ${own ? 'told' : 'not told'} after '
         '${steps.map((step) => step.name).join(', ')}', () async {
       var item = 0;
+      var begun = 0;
       for (final (i, step) in steps.indexed) {
         switch (step) {
           case CallStep.asks:
@@ -598,10 +599,9 @@ void main() {
             }
             item = i;
           case CallStep.beginsAsking:
-            begins('item-$i');
-            item = i;
+            begins('item-${begun = i}');
           case CallStep.endsAsking:
-            ends('item-$item', 'Create note $item');
+            ends('item-${item = begun}', 'Create note $item');
           case CallStep.answers || CallStep.beginsAnswer:
             replyStarts('resp-$item', {'input_item_id': 'item-$item'});
             speaks(

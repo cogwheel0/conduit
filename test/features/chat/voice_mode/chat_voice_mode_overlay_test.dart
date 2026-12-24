@@ -488,6 +488,7 @@ void main() {
         const said = ChatVoiceModeSnapshot(
           phase: ChatVoiceModePhase.speaking,
           assistantPreview: reply,
+          isSpeaking: true,
         );
         const own = ChatVoiceModeSnapshot(
           phase: ChatVoiceModePhase.listening,
@@ -522,6 +523,13 @@ void main() {
         expect(find.text(reply), findsOneWidget);
         expect(line, findsNothing);
 
+        // Muted, the user hears it go on, and still reads it.
+        controller.update(
+          said.copyWith(phase: ChatVoiceModePhase.muted, isMuted: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(reply), findsOneWidget);
+
         // Everything stays where it is as the line comes and goes.
         controller.update(
           const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening),
@@ -547,6 +555,16 @@ void main() {
         for (final shown in [find.text(reply), line]) {
           expect(at(shown).width, greaterThan(panel.width / 2));
         }
+        // Of a long reply its end is seen, two lines of it, over the line.
+        final words = at(
+          find.ancestor(
+            of: find.text(reply),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(at(find.text(reply)).height, greaterThan(words.height));
+        expect(at(find.text(reply)).bottom, moreOrLessEquals(words.bottom));
+        expect(words.bottom, lessThan(at(line).top));
         expect(tester.takeException(), isNull);
         nothingMoved();
         expect(at(line).bottom, lessThanOrEqualTo(at(end).top));
