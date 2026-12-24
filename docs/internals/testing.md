@@ -77,6 +77,10 @@ dart tool/run_test_shards.dart                     # the whole app suite
 dart tool/known_failures.dart <results.json>       # do these failures also fail on main?
 ```
 
+`dart test` keeps a program of about 115 MB per file until it ends, and runs the
+whole suite when it is given no file: name at most 20, and never a list that can
+be empty.
+
 Do not start a `dart run` or another `dart test` while a `dart test` runs in the
 same worktree. Each of them writes `.dart_tool/native_assets.yaml`, which the
 whole pub workspace shares, with the path of its own temporary copy of the
