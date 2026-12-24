@@ -63,6 +63,7 @@ export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
 part 'auth_state_manager.g.dart';
 part 'auth_state_manager_sessions.dart';
 part 'auth_state_manager_sign_out.dart';
+part 'auth_state_manager_web_sign_in_answers.dart';
 
 typedef SavedCredentialAuthApiFactory = ApiService Function({
   required ServerConfig serverConfig,

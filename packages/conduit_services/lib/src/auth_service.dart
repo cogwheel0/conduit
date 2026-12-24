@@ -806,7 +806,7 @@ final class AuthService {
         // Not an error: the UI shows its sign-in form next, whose requests
         // pass the proxy too -- so the cookie the window captured stays on
         // the account, as the phone's sign-in page carries it on.
-        await _keepProxyCookie(serverConfig, unchanged);
+        await _keepProxyCookie(server, serverConfig, unchanged);
       case ProxySessionRejected(:final failure)
           when held && failure == ProxySessionFailure.notOpenWebUi:
         throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
@@ -837,6 +837,7 @@ final class AuthService {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: params.account,
         provider: params.provider,
+        atProxy: _throughProxy(params),
       );
       // Accepted, with a page to show: the sign-in owns what comes next. A
       // Settings change still out ends nothing, and its codes go; a begin
@@ -853,12 +854,41 @@ final class AuthService {
         callbackPrefix: started.callbackPrefix,
       );
     } on OpenWebUiWebSignInException catch (error) {
-      throw _webSignInError(error.failure);
+      throw _webSignInError(error.failure, error);
     } on RpcError {
       rethrow;
     } catch (error) {
       throw _signInError(error);
     }
+  }
+
+  /// What the window got at the proxy, for the refusal it opened with: its
+  /// cookies are only ever that refusal's, and of its address.
+  OpenWebUiProxySignIn? _throughProxy(WebSignInStart params) {
+    final WebSignInStart(
+      proxyCookies: cookies,
+      proxyOrigin: origin,
+      proxyRefusal: named,
+    ) = params;
+    if (cookies == null && origin == null && named == null) return null;
+    if (cookies == null || origin == null || named == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "a window's cookies, their origin and the refusal they "
+            'are for go together',
+      );
+    }
+    final refusal = _manager.webSignInAtProxy(named);
+    if (refusal == null) {
+      throw _webSignInError(OpenWebUiWebSignInFailure.expired);
+    }
+    if (!_sameOrigin(refusal.server!.url, origin)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "the window's cookies are not of the refusal's address",
+      );
+    }
+    return OpenWebUiProxySignIn(refusal, cookies);
   }
 
   /// `auth.completeWebSignIn`: the callback the window caught, checked
@@ -898,7 +928,10 @@ final class AuthService {
 
   /// A web sign-in that did not finish, as a code: another account in charge
   /// is `auth.sessionExpired`, as `auth.completeExternal` says it.
-  static RpcError _webSignInError(OpenWebUiWebSignInFailure failure) =>
+  static RpcError _webSignInError(
+    OpenWebUiWebSignInFailure failure, [
+    OpenWebUiWebSignInException? atProxy,
+  ]) =>
       RpcError(
         code: switch (failure) {
           OpenWebUiWebSignInFailure.disabled => ConduitErrorCodes.signInDisabled,
@@ -912,11 +945,9 @@ final class AuthService {
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
         args: <String, String>{
-          // `refused` until the window signs in at the proxy first, as the
-          // phone's page does (docs/parity/desktop.md).
-          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
-              ? OpenWebUiWebSignInFailure.refused.name
-              : failure.name,
+          'reason': failure.name,
+          'refusal': ?atProxy?.refusal,
+          'address': ?atProxy?.server?.url,
         },
       );
 
@@ -943,10 +974,16 @@ final class AuthService {
   /// again. A reload of the account that then fails leaves its state
   /// unknown: never reported as kept, the window signs in again too.
   Future<void> _keepProxyCookie(
+    ServerConfig before,
     ServerConfig config,
     bool Function() unchanged,
   ) async {
-    if (!config.customHeaders.keys.any(isCapturedSessionHeader)) return;
+    // None in place of what ran out is kept too.
+    if (!before.customHeaders.keys
+        .followedBy(config.customHeaders.keys)
+        .any(isCapturedSessionHeader)) {
+      return;
+    }
     final storage = _container.read(optimizedStorageServiceProvider);
     final kept = await storage.saveCapturedSessionHeaders(
       config,
