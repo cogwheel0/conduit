@@ -2973,25 +2973,6 @@ final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
   'hermes-known-session-titles',
 );
 
-/// The connection that listed [sessions], a list the chat or archived list
-/// holds; null for one no connection listed. A list reloading for another
-/// connection, or failing to, still holds the last connection's.
-HermesBackendService? hermesSessionListOwner(
-  List<HermesSessionSummary> sessions,
-) => _hermesSessionListOwners[sessions];
-
-final Expando<HermesBackendService> _hermesSessionListOwners = Expando(
-  'hermes-session-list-owner',
-);
-
-List<HermesSessionSummary> _hermesListedBy(
-  HermesBackendService service,
-  List<HermesSessionSummary> sessions,
-) {
-  _hermesSessionListOwners[sessions] = service;
-  return sessions;
-}
-
 void _noteHermesSessionTitle(
   HermesBackendService service,
   String sessionId,
@@ -3070,23 +3051,24 @@ List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
 ///
 /// Archived and hidden sessions are left out: Hermes lists a pinned one
 /// however it is flagged, and archived ones have their own row.
-class HermesSessionsController extends AsyncNotifier<List<HermesSessionSummary>>
-    with HermesListReads<List<HermesSessionSummary>> {
+class HermesSessionsController
+    extends AsyncNotifier<List<HermesSessionSummary>> {
   @override
   Future<List<HermesSessionSummary>> build() async {
-    // A read that a newer one replaced (after a rename, or a title Hermes
-    // announced) may end last, with the title from before it.
-    final ref = this.ref;
     final service = ref.watch(hermesApiServiceProvider);
     if (service == null) return const [];
     final showScheduled = ref.watch(
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
-    final raw = await noting(
-      () => service.listSessions(excludeScheduledRuns: !showScheduled),
+    // A read that a newer one replaced (after a rename, or a title Hermes
+    // announced) may end last, with the title from before it.
+    var replaced = false;
+    ref.onDispose(() => replaced = true);
+    final raw = await service.listSessions(
+      excludeScheduledRuns: !showScheduled,
     );
     final sessions = _hermesSessionSummaries(raw);
-    if (ref.mounted) {
+    if (!replaced) {
       for (final session in sessions) {
         _noteHermesSessionTitle(service, session.id, session.title);
       }
@@ -3144,7 +3126,8 @@ class HermesSessionsController extends AsyncNotifier<List<HermesSessionSummary>>
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
-    final current = state.asData?.value;
+    final failed = state.hasError;
+    final current = _shownFor(service);
     if (current == null) return;
     state = AsyncData(
       _hermesListedBy(service, [
@@ -3154,6 +3137,16 @@ class HermesSessionsController extends AsyncNotifier<List<HermesSessionSummary>>
               : candidate,
       ]),
     );
+    // Still to be read: the change alone does not make the list whole.
+    if (failed) ref.invalidateSelf();
+  }
+
+  /// The rows a change to one of them goes into: also those kept by a read
+  /// that failed.
+  List<HermesSessionSummary>? _shownFor(HermesBackendService service) {
+    if (!state.hasError) return state.asData?.value;
+    final kept = hermesSessionRowsOf(service, state);
+    return kept.isEmpty ? null : kept;
   }
 
   Future<void> _setFlags(
@@ -3247,7 +3240,7 @@ class HermesSessionsController extends AsyncNotifier<List<HermesSessionSummary>>
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
-    final current = state.asData?.value;
+    final current = _shownFor(service);
     if (current != null) {
       final updated = session.copyWith(
         pinned: flags.pinned,
@@ -3993,8 +3986,7 @@ final hermesArchivedSessionsProvider =
     FutureProvider<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      final chats = ref.read(hermesSessionsProvider.notifier);
-      return chats.beside(ref, () => hermesArchivedSessionsListedBy(service));
+      return hermesArchivedSessionsListedBy(service);
     }, retry: doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest

@@ -1,28 +1,25 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 
 import '../../../shared/widgets/on_screen_scope.dart';
 
-/// Tells [list] that somebody looks at it, while [child] is on screen
-/// ([HermesListReads.looking]).
-class HermesListLook extends ConsumerStatefulWidget {
-  const HermesListLook({super.key, required this.list, required this.child});
-
-  /// The list's notifier.
-  final ProviderListenable<HermesListReads<Object?>> list;
+/// Tells the scheduled jobs' list that somebody looks at it, while [child] is
+/// on screen ([HermesListReads.looking]).
+class HermesJobsLook extends ConsumerStatefulWidget {
+  const HermesJobsLook({super.key, required this.child});
 
   final Widget child;
 
   @override
-  ConsumerState<HermesListLook> createState() => _HermesListLookState();
+  ConsumerState<HermesJobsLook> createState() => _HermesJobsLookState();
 }
 
-class _HermesListLookState extends ConsumerState<HermesListLook> {
-  late final HermesListReads _list = ref.read(widget.list);
+class _HermesJobsLookState extends ConsumerState<HermesJobsLook> {
+  late final HermesListReads _list = ref.read(hermesJobsProvider.notifier);
   bool _looks = false;
 
   @override

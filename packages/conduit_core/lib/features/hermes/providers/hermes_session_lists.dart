@@ -32,3 +32,34 @@ Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
       if (session.archived && !session.hidden) session,
   ]);
 }
+
+/// The connection that listed [sessions], a list the chat or archived list
+/// holds; null for one no connection listed. A list reloading for another
+/// connection, or failing to, still holds the last connection's.
+HermesBackendService? hermesSessionListOwner(
+  List<HermesSessionSummary> sessions,
+) => _hermesSessionListOwners[sessions];
+
+final Expando<HermesBackendService> _hermesSessionListOwners = Expando(
+  'hermes-session-list-owner',
+);
+
+List<HermesSessionSummary> _hermesListedBy(
+  HermesBackendService service,
+  List<HermesSessionSummary> sessions,
+) {
+  _hermesSessionListOwners[sessions] = service;
+  return sessions;
+}
+
+/// The rows [list] holds when [service], the connection in use, listed
+/// them. A list that reloads for a new connection, or fails to, still holds
+/// the last connection's; a refresh that fails keeps this one's.
+List<HermesSessionSummary> hermesSessionRowsOf(
+  HermesBackendService? service,
+  AsyncValue<List<HermesSessionSummary>> list,
+) {
+  final rows = list.value;
+  if (service == null || rows == null) return const [];
+  return identical(hermesSessionListOwner(rows), service) ? rows : const [];
+}

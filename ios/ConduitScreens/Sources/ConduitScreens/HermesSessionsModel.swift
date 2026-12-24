@@ -306,7 +306,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       guard onScreen != oldValue else { return }
       if onScreen {
         activate()
-        readFailedAgain()
+        if jobsFailed { readSchedules() }
         readRooms()
       } else {
         unfollowRooms()
@@ -320,9 +320,9 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// How long typing must pause before Hermes is asked, as the Flutter
   /// sidebar's Hermes tab waits.
   static let searchDelay = Duration.milliseconds(300)
-  /// How long until a list that could not be read is asked for again, as
-  /// Flutter's are (`kHermesFailedListWait`).
-  static let failedListWait = Duration.seconds(15)
+  /// How long until schedules that could not be read are asked for again, as
+  /// Flutter's list is (`kHermesFailedListWait`).
+  static let failedSchedulesWait = Duration.seconds(15)
   /// The most hits asked for (`kHermesSessionSearchLimit`).
   static let searchLimit = 50
 
@@ -364,8 +364,6 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private var jobs: [HermesJobDto]?
   private var jobsFailed = false
   private var jobsRefusal: AlwaysRefusal?
-  /// Hermes refused the sign-in, which only the person can settle.
-  private var jobsSignInRefused = false
   /// Bumped as another connection comes into use: a schedules, roster or
   /// picture read sent before is the last connection's.
   private var readsOf = 0
@@ -374,7 +372,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private var scheduling: Task<Void, Never>?
   private var readJobsAgain = false
   private var askStatusAgain = false
-  private var failedAgain: Task<Void, Never>?
+  private var schedulesAgain: Task<Void, Never>?
 
   /// Bots: the roster last read for the connection in use (nil: none yet),
   /// whether the section is open (`AppPreferences.hermesShowBots`, which
@@ -587,36 +585,25 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       if !answer.listFailed || !answer.jobs.isEmpty { jobs = answer.jobs }
       jobsFailed = answer.listFailed
       jobsRefusal = nil
-      jobsSignInRefused = false
     } catch {
       guard asked == readsOf else { return }
       jobsFailed = true
       jobsRefusal = AlwaysRefusal(error)
-      jobsSignInRefused = (error as? RpcError)?.code == .unauthorized
     }
     republish()
-    if jobsFailed { readFailedAgainSoon() }
+    if jobsFailed { readSchedulesAgainSoon() }
   }
 
-  /// The conversations could not be read, or their archived ones.
-  private var sessionsFailed: Bool { loadError != nil || list?.archivedFailed == true }
-
-  /// What could not be read is asked for again, all of it on one timer, while
-  /// the history is on screen, or as it is next; nothing else would tell of
-  /// its return. A sign-in Hermes refused is left to the person.
-  private func readFailedAgainSoon() {
-    guard failedAgain == nil else { return }
-    failedAgain = Task { [weak self, wait] in
-      await wait(Self.failedListWait)
+  /// Schedules that could not be read are asked for again while the history
+  /// is on screen, or as it is next; nothing else would tell of their return.
+  private func readSchedulesAgainSoon() {
+    guard schedulesAgain == nil else { return }
+    schedulesAgain = Task { [weak self, wait] in
+      await wait(Self.failedSchedulesWait)
       guard let self else { return }
-      failedAgain = nil
-      if onScreen { readFailedAgain(timed: true) }
+      schedulesAgain = nil
+      if jobsFailed, onScreen { readSchedules() }
     }
-  }
-
-  private func readFailedAgain(timed: Bool = false) {
-    if sessionsFailed, !timed || loadError != .unauthorized { relist() }
-    if jobsFailed, !timed || !jobsSignInRefused { readSchedules() }
   }
 
   // MARK: Bots
@@ -909,14 +896,12 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
         loadError = nil
         loadRefusal = nil
       }
-      if answer.archivedFailed { readFailedAgainSoon() }
     } catch {
       guard request > shownAnswer else { return }
       loadError = (error as? RpcError)?.code ?? .internal
       loadRefusal = AlwaysRefusal(error)
       // Said in the list when a section above has something to show.
       republish()
-      readFailedAgainSoon()
     }
   }
 

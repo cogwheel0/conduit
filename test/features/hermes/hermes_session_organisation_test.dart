@@ -150,71 +150,140 @@ Future<void> _select(WidgetTester tester, String title, String label) async {
 }
 
 void main() {
-  testWidgets('conversations that could not be read come back by themselves; '
-      'when they fail later the rows of this connection stay', (tester) async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    final service = _FlagsService(
-      sessions: const [
-        {'id': 'chat-1', 'title': 'Tide tables'},
-      ],
-    )..gone = true;
-    final inUse = NotifierProvider<_InUse, _FlagsService>(() => _InUse(service));
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
-      ],
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
-    await tester.pump(const Duration(milliseconds: 100));
-    final failed = find.text(_l10n.hermesConversationsLoadError);
-    final row = find.text('Tide tables');
-    expect(failed, findsOneWidget);
-
-    // Behind a closed drawer nobody looks.
-    Widget drawer(bool open) => _host(
-      container,
-      OnScreenScope(onScreen: open, child: const HermesSessionsTab()),
-    );
-    await tester.pumpWidget(drawer(false));
-    await tester.pump();
-    service.gone = false;
-    await tester.pump(const Duration(minutes: 1));
-    expect(failed, findsOneWidget);
-    // Opened, it is read at once; then by itself.
-    service.gone = true;
-    await tester.pumpWidget(drawer(true));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(failed, findsOneWidget);
-    service.gone = false;
-    await tester.pump(const Duration(seconds: 15));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(failed, findsNothing);
-    expect(row, findsOneWidget);
-
-    service.gone = true;
-    container.invalidate(hermesSessionsProvider);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(failed, findsOneWidget);
-    expect(row, findsOneWidget);
-    // Nor while it is asked again.
-    await tester.pump(const Duration(seconds: 15));
-    expect(failed, findsOneWidget);
-    expect(row, findsOneWidget);
-
-    // Another connection's rows are not this one's.
-    container.read(inUse.notifier).use(_FlagsService()..gone = true);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(failed, findsOneWidget);
-    expect(row, findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    container.dispose();
-  });
-
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
+
+  group('conversations that could not be read', () {
+    final failed = find.text(_l10n.hermesConversationsLoadError);
+    final row = find.text('Tide tables');
+    final retry = find.text(_l10n.retry);
+    _FlagsService away([List<Map<String, dynamic>>? sessions]) => _FlagsService(
+      sessions:
+          sessions ??
+          [
+            {'id': 'chat-1', 'title': 'Tide tables'},
+          ],
+    )..gone = true;
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('are read again by Retry, and as the drawer opens', (
+      tester,
+    ) async {
+      final service = away();
+      final container = _container(service);
+      Widget drawer(bool open) => _host(
+        container,
+        OnScreenScope(onScreen: open, child: const HermesSessionsTab()),
+      );
+      await tester.pumpWidget(drawer(true));
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      service.gone = false;
+      await tester.tap(retry);
+      await settle(tester);
+      expect(failed, findsNothing);
+      expect(row, findsOneWidget);
+
+      await tester.pumpWidget(drawer(false));
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      service.gone = false;
+      await tester.pump(const Duration(minutes: 1));
+      expect(failed, findsOneWidget);
+      await tester.pumpWidget(drawer(true));
+      await settle(tester);
+      expect(failed, findsNothing);
+    });
+
+    testWidgets('keep the rows of the connection in use', (tester) async {
+      final service = away()..gone = false;
+      final inUse = NotifierProvider<_InUse, _FlagsService>(
+        () => _InUse(service),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(row, findsOneWidget);
+
+      container.read(inUse.notifier).use(away());
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('lose the row that was archived meanwhile', (tester) async {
+      final service = away([
+        {'id': 'chat-1', 'title': 'Tide tables'},
+        {'id': 'chat-2', 'title': 'Kite repairs', 'unread': true},
+      ])..gone = false;
+      final container = _container(service);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      final chats = container.read(hermesSessionsProvider.notifier);
+      HermesSessionSummary kept(String id) => container
+          .read(hermesSessionsProvider)
+          .value!
+          .singleWhere((session) => session.id == id);
+
+      await chats.setArchived(kept('chat-1'), true);
+      await settle(tester);
+      expect(row, findsNothing);
+      expect(find.text('Kite repairs'), findsOneWidget);
+      expect(failed, findsOneWidget);
+
+      await chats.setUnread(kept('chat-2'), false);
+      await settle(tester);
+      expect(kept('chat-2').unread, isFalse);
+      expect(failed, findsOneWidget);
+    });
+
+    testWidgets('leave the archived ones on screen', (tester) async {
+      final service = away([]);
+      final container = ProviderContainer(
+        overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      await HermesSetAsideSessionStore.remember(
+        HermesSetAsideSession(
+          scope: _scope,
+          sessionId: 'old',
+          title: 'Synthetic archived',
+          kind: HermesSetAsideKind.archived,
+          archived: false,
+          source: null,
+        ),
+      );
+      service.rows['old'] = {
+        'id': 'old',
+        'title': 'Synthetic archived',
+        'archived': true,
+      };
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(retry, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('hermes-archived-sessions')),
+        findsOneWidget,
+      );
+    });
+  });
 
   testWidgets('a session tile pins, archives and hides its chat', (
     tester,

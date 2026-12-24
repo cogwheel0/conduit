@@ -24,8 +24,6 @@ import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     as delivery
     show HermesDeliveryOptions;
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart'
-    show hermesSignInRefused;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
@@ -1936,12 +1934,9 @@ final class HermesAdminService {
     } on RpcError {
       rethrow;
     } on StateError catch (error) {
-      final refused = hermesSignInRefused(error);
       throw RpcError(
-        code: refused
-            ? ConduitErrorCodes.unauthorized
-            : ConduitErrorCodes.conflict,
-        retryable: !refused,
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
         debugMessage: error.message,
       );
     } on HermesDesktopHttpException catch (error) {

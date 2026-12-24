@@ -4,8 +4,6 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart'
-    show hermesSignInRefused;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
@@ -1810,12 +1808,9 @@ final class HermesService {
     } on RpcError {
       rethrow;
     } on StateError catch (error) {
-      final refused = hermesSignInRefused(error);
       throw RpcError(
-        code: refused
-            ? ConduitErrorCodes.unauthorized
-            : ConduitErrorCodes.conflict,
-        retryable: !refused,
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
         debugMessage: error.message,
       );
     } on DioException catch (error) {

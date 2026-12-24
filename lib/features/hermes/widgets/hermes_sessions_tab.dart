@@ -9,6 +9,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 import '../../../shared/widgets/conduit_loading.dart';
+import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../navigation/providers/sidebar_search_providers.dart';
 import '../../navigation/providers/sidebar_tab_scroll_registry.dart';
@@ -24,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show HermesSchedulesSummaryKind, hermesJobsOffered, hermesSchedulesSummary;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
@@ -116,6 +118,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final caps = ref.watch(hermesCapabilitiesProvider).asData?.value;
     final showJobs = hermesJobsOffered(caps);
     final sessionsAsync = ref.watch(hermesSessionsProvider);
+    if (OnScreenScope.of(context)) ref.watch(hermesFailedListReadsProvider);
 
     // The sidebar tab host has no Material ancestor; provide a transparent one
     // so InkWell / IconButton / CustomizationTile work inside this tab.
@@ -136,11 +139,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           ..._botSlivers(context, ref.watch(hermesBotsProvider).asData?.value),
           const HermesRoomsSection(),
           if (showJobs)
-            SliverToBoxAdapter(
-              child: HermesListLook(
-                list: hermesJobsProvider.notifier,
-                child: const _ScheduledAgentsTile(),
-              ),
+            const SliverToBoxAdapter(
+              child: HermesJobsLook(child: _ScheduledAgentsTile()),
             ),
           ..._sessionSlivers(context, sessionsAsync),
         ],
@@ -175,14 +175,11 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     );
     return Material(
       type: MaterialType.transparency,
-      child: HermesListLook(
-        list: hermesSessionsProvider.notifier,
-        child: SidebarTabScrollbar(
-          builder: (child) => context.usesCupertinoChrome
-              ? CupertinoScrollbar(controller: _scrollController, child: child)
-              : Scrollbar(controller: _scrollController, child: child),
-          child: primary,
-        ),
+      child: SidebarTabScrollbar(
+        builder: (child) => context.usesCupertinoChrome
+            ? CupertinoScrollbar(controller: _scrollController, child: child)
+            : Scrollbar(controller: _scrollController, child: child),
+        child: primary,
       ),
     );
   }
@@ -326,20 +323,24 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       ];
     }
 
-    // A list that fails to reload keeps the chats of the connection in use.
-    final kept = sessionsAsync.hasError
-        ? hermesSessionRowsOf(
-            ref.watch(hermesApiServiceProvider),
-            sessionsAsync,
-          )
-        : const <HermesSessionSummary>[];
-    if (kept.isNotEmpty) {
+    void readAgain() {
+      ref.invalidate(hermesSessionsProvider);
+      if (archivedFailed) ref.invalidate(hermesArchivedSessionsProvider);
+    }
+
+    // A list that fails to reload keeps the chats of the connection in use,
+    // and the archived ones, which are read on their own.
+    final service = ref.watch(hermesApiServiceProvider);
+    final kept = hermesSessionRowsOf(service, sessionsAsync);
+    if (sessionsAsync.hasError &&
+        (kept.isNotEmpty ||
+            hermesSessionRowsOf(service, archivedAsync).isNotEmpty)) {
       return [
         SliverToBoxAdapter(
           child: _ListLoadError(
             key: const ValueKey<String>('hermes-sessions-error'),
             message: l10n.hermesConversationsLoadError,
-            onRetry: () => ref.invalidate(hermesSessionsProvider),
+            onRetry: readAgain,
           ),
         ),
         ...rows(kept),
@@ -355,6 +356,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             Icons.error_outline,
             l10n.hermesConversationsLoadError,
             theme.error,
+            onRetry: readAgain,
           ),
         ),
       ],
@@ -441,8 +443,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     ConduitThemeExtension theme,
     IconData icon,
     String text,
-    Color color,
-  ) {
+    Color color, {
+    VoidCallback? onRetry,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(top: 80, left: 24, right: 24),
       child: Column(
@@ -454,6 +457,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             textAlign: TextAlign.center,
             style: AppTypography.bodySmallStyle.copyWith(color: color),
           ),
+          if (onRetry != null) ...[
+            const SizedBox(height: Spacing.md),
+            _RetryButton(onPressed: onRetry),
+          ],
         ],
       ),
     );
@@ -615,8 +622,7 @@ class _HiddenScheduledRuns extends StatelessWidget {
   }
 }
 
-/// Section header with an optional count badge.
-/// The archived row when its list failed to load: says so, with a retry.
+/// The row of a list that failed to load: says so, with a retry.
 class _ListLoadError extends StatelessWidget {
   const _ListLoadError({
     super.key,
@@ -630,7 +636,6 @@ class _ListLoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.md,
@@ -645,18 +650,28 @@ class _ListLoadError extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Spacing.sm),
-          AdaptiveButton(
-            onPressed: onRetry,
-            label: l10n.retry,
-            style: AdaptiveButtonStyle.tinted,
-            size: AdaptiveButtonSize.small,
-          ),
+          _RetryButton(onPressed: onRetry),
         ],
       ),
     );
   }
 }
 
+class _RetryButton extends StatelessWidget {
+  const _RetryButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AdaptiveButton(
+    onPressed: onPressed,
+    label: AppLocalizations.of(context)!.retry,
+    style: AdaptiveButtonStyle.tinted,
+    size: AdaptiveButtonSize.small,
+  );
+}
+
+/// Section header with an optional count badge.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     super.key,

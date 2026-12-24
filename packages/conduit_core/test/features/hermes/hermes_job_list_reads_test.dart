@@ -5,16 +5,16 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
-import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -75,8 +75,23 @@ final class _Lifecycle implements AppLifecyclePort {
   @override
   AppLifecyclePhase? current = AppLifecyclePhase.resumed;
 
+  final _changes = StreamController<AppLifecyclePhase>.broadcast(sync: true);
+
   @override
-  Stream<AppLifecyclePhase> get changes => const Stream.empty();
+  Stream<AppLifecyclePhase> get changes => _changes.stream;
+
+  void move(List<AppLifecyclePhase> phases) {
+    for (final phase in phases) {
+      _changes.add(current = phase);
+    }
+  }
+}
+
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool online) => state = online;
 }
 
 HermesDesktopApiService _service(
@@ -94,8 +109,7 @@ HermesDesktopApiService _service(
     dio: Dio()..httpClientAdapter = adapter,
   );
   addTearDown(service.close);
-  return service;
-}
+  return service;}
 
 ProviderContainer containerFor(HermesDesktopApiService service) {
   final container = ProviderContainer(
@@ -230,6 +244,124 @@ void main() {
     });
   });
 
+  group('conversations that could not be read', () {
+    const chats = 'GET /api/sessions';
+    const jobs = 'GET /api/cron/jobs';
+    const failure = (503, <String, Object?>{});
+    const listed = (
+      200,
+      {
+        'sessions': [
+          {'id': 'chat-1', 'title': 'Tide tables'},
+        ],
+        'total': 1,
+      },
+    );
+    final online = NotifierProvider<_Online, bool>(_Online.new);
+
+    late ProviderSubscription<void> onScreen;
+    void look(ProviderContainer container) => onScreen = container.listen(
+      hermesFailedListReadsProvider,
+      (_, _) {},
+    );
+
+    /// [event] makes the lists be read again while they are on screen, and
+    /// only once it happens.
+    void readOn(
+      String name,
+      void Function(
+        FakeAsync async,
+        ProviderContainer container,
+        _Lifecycle lifecycle,
+        _RoutesAdapter adapter,
+      )
+      event, {
+      bool reads = true,
+    }) => test('$name ${reads ? 'reads them again' : 'does not'}', () {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      fakeAsync((async) {
+        final adapter = _RoutesAdapter({chats: failure, jobs: failure});
+        final lifecycle = _Lifecycle();
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(_service(adapter)),
+            appLifecycleProvider.overrideWithValue(lifecycle),
+            isOnlineProvider.overrideWith((ref) => ref.watch(online)),
+          ],
+        );
+        addTearDown(container.dispose);
+        int asked() =>
+            adapter.requests.where((r) => r.path == '/api/sessions').length;
+        container
+          ..listen(hermesSessionsProvider, (_, _) {})
+          ..listen(hermesArchivedSessionsProvider, (_, _) {})
+          ..listen(hermesJobsProvider, (_, _) {})
+          ..listen(isOnlineProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        look(container);
+        async.elapse(const Duration(seconds: 1));
+        check(container.read(hermesSessionsProvider).hasError).isTrue();
+        final before = asked();
+
+        // Nothing happens, so nothing is asked.
+        async.elapse(const Duration(minutes: 5));
+        check(asked()).equals(before);
+
+        adapter.routes[chats] = listed;
+        event(async, container, lifecycle, adapter);
+        async.elapse(const Duration(seconds: 1));
+        check(container.read(hermesSessionsProvider).hasError).equals(!reads);
+        check(container.read(hermesArchivedSessionsProvider).hasError)
+            .equals(!reads);
+        if (!reads) return check(asked()).equals(before);
+
+        // Read, they are left alone; and so is a list nobody sees.
+        final read = asked();
+        lifecycle.move([.paused, .resumed]);
+        async.elapse(const Duration(seconds: 1));
+        check(asked()).equals(read);
+        adapter.routes[chats] = failure;
+        onScreen.close();
+        container.invalidate(hermesSessionsProvider);
+        async.elapse(const Duration(seconds: 1));
+        final hidden = asked();
+        lifecycle.move([.paused, .resumed]);
+        async.elapse(const Duration(seconds: 1));
+        check(asked()).equals(hidden);
+      });
+    });
+
+    readOn('the app coming to the front', (async, _, lifecycle, _) {
+      lifecycle.move([.inactive, .hidden, .paused, .hidden, .inactive]);
+      lifecycle.move([.resumed]);
+    });
+    readOn(
+      'a pulled notification shade',
+      (async, _, lifecycle, _) => lifecycle.move([.inactive, .resumed]),
+      reads: false,
+    );
+    readOn('the network coming back', (async, container, _, _) {
+      container.read(online.notifier).set(false);
+      async.elapse(const Duration(seconds: 1));
+      container.read(online.notifier).set(true);
+    });
+    readOn('a schedules list that can be read again', (
+      async,
+      container,
+      _,
+      adapter,
+    ) {
+      adapter.routes[jobs] = (200, <Object>[]);
+      container.read(hermesJobsProvider.notifier).looking('page', true);
+    });
+    readOn('coming on screen', (async, container, _, _) {
+      onScreen.close();
+      async.elapse(const Duration(seconds: 1));
+      look(container);
+    });
+  });
+
   for (final lateFails in [true, false]) {
     test('a reload that ${lateFails ? 'fails' : 'answers'} after a quiet read '
         'asked later leaves that one shown', () {
@@ -296,226 +428,6 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       check(async.periodicTimerCount).equals(0);
     });
-  });
-
-  group('the chat list', () {
-    const jobs = 'GET /api/cron/jobs';
-    const chats = 'GET /api/sessions';
-    const failure = (503, <String, Object?>{});
-    const refused = (401, <String, Object?>{});
-    final listed = (
-      200,
-      {
-        'sessions': [
-          {'id': 'chat-1', 'title': 'Tide tables'},
-        ],
-        'total': 1,
-      },
-    );
-
-    void looked(
-      String name,
-      void Function(
-        FakeAsync async,
-        _RoutesAdapter adapter,
-        ProviderContainer container,
-      )
-      body,
-    ) => test(name, () {
-      fakeAsync((async) {
-        PreferencesStore.debugOverride(InMemoryKeyValueStore());
-        final adapter = _RoutesAdapter({chats: failure, jobs: failure});
-        final container = ProviderContainer(
-          overrides: [
-            hermesApiServiceProvider.overrideWithValue(_service(adapter)),
-          ],
-        );
-        body(async, adapter, container);
-        container.dispose();
-        async.flushMicrotasks();
-        check(async.pendingTimers).isEmpty();
-        PreferencesStore.debugReset();
-      });
-    });
-
-    int asked(_RoutesAdapter adapter) =>
-        adapter.requests.where((r) => r.path == '/api/sessions').length;
-    void look(ProviderContainer container, [bool looks = true]) => container
-        .read(hermesSessionsProvider.notifier)
-        .looking('sidebar', looks);
-
-    looked('that could not be read comes back while somebody looks at it, '
-        'and its rows stay when it fails again', (async, adapter, container) {
-      container.listen(hermesSessionsProvider, (_, _) {});
-      look(container);
-      async.elapse(const Duration(seconds: 1));
-      check(container.read(hermesSessionsProvider).hasError).isTrue();
-
-      adapter.routes[chats] = listed;
-      async.elapse(const Duration(seconds: 15));
-      check(container.read(hermesSessionsProvider))
-        ..has((s) => s.hasError, 'hasError').isFalse()
-        ..has((s) => s.value, 'value').isNotNull().single
-            .has((s) => s.id, 'id').equals('chat-1');
-
-      adapter.routes[chats] = failure;
-      container.invalidate(hermesSessionsProvider);
-      async.elapse(const Duration(seconds: 1));
-      final failed = container.read(hermesSessionsProvider);
-      check(failed.hasError).isTrue();
-      check(hermesSessionRowsOf(container.read(hermesApiServiceProvider),
-          failed)).length.equals(1);
-    });
-
-    looked('that failed is left alone when it is only followed', (
-      async,
-      adapter,
-      container,
-    ) {
-      container
-        ..listen(hermesSessionsProvider, (_, _) {})
-        ..listen(hermesArchivedSessionsProvider, (_, _) {});
-      async.elapse(const Duration(seconds: 1));
-      final before = asked(adapter);
-      async.elapse(const Duration(minutes: 2));
-      check(asked(adapter)).equals(before);
-
-      // Looked at, both are read at once.
-      adapter.routes[chats] = listed;
-      look(container);
-      async.elapse(const Duration(milliseconds: 100));
-      check(container.read(hermesSessionsProvider).hasError).isFalse();
-      check(container.read(hermesArchivedSessionsProvider).hasError).isFalse();
-    });
-
-    looked('brings back the archived chats that failed on their own', (
-      async,
-      adapter,
-      container,
-    ) {
-      adapter.routes[chats] = listed;
-      container.listen(hermesSessionsProvider, (_, _) {});
-      look(container);
-      async.elapse(const Duration(seconds: 1));
-      adapter.routes[chats] = failure;
-      container.listen(hermesArchivedSessionsProvider, (_, _) {});
-      async.elapse(const Duration(seconds: 1));
-      check(container.read(hermesSessionsProvider).hasError).isFalse();
-      check(container.read(hermesArchivedSessionsProvider).hasError).isTrue();
-      check(async.periodicTimerCount).equals(1);
-
-      // Off screen it stops.
-      look(container, false);
-      check(async.periodicTimerCount).equals(0);
-      look(container);
-      async.elapse(const Duration(seconds: 1));
-      check(container.read(hermesArchivedSessionsProvider).hasError).isTrue();
-
-      adapter.routes[chats] = listed;
-      async.elapse(const Duration(seconds: 15));
-      check(container.read(hermesArchivedSessionsProvider).hasError).isFalse();
-      check(async.periodicTimerCount).equals(0);
-    });
-
-    looked('read anew together with the archived ones, in either order', (
-      async,
-      adapter,
-      container,
-    ) {
-      container
-        ..listen(hermesSessionsProvider, (_, _) {})
-        ..listen(hermesArchivedSessionsProvider, (_, _) {});
-      look(container);
-      async.elapse(const Duration(seconds: 1));
-      container
-        ..invalidate(hermesSessionsProvider)
-        ..invalidate(hermesArchivedSessionsProvider);
-      async.elapse(const Duration(seconds: 1));
-      container
-        ..invalidate(hermesArchivedSessionsProvider)
-        ..invalidate(hermesSessionsProvider);
-      async.elapse(const Duration(seconds: 1));
-      check(async.periodicTimerCount).equals(1);
-      adapter.routes[chats] = listed;
-      async.elapse(const Duration(seconds: 15));
-      check(container.read(hermesSessionsProvider).hasError).isFalse();
-      check(container.read(hermesArchivedSessionsProvider).hasError).isFalse();
-      check(async.periodicTimerCount).equals(0);
-    });
-
-    looked('and the schedules share one timer', (async, adapter, container) {
-      container.listen(hermesSessionsProvider, (_, _) {});
-      look(container);
-      async.elapse(const Duration(seconds: 7));
-      container.listen(hermesJobsProvider, (_, _) {});
-      container.read(hermesJobsProvider.notifier).looking('page', true);
-      async.elapse(const Duration(seconds: 1));
-      check(async.periodicTimerCount).equals(1);
-      adapter.routes
-        ..[chats] = listed
-        ..[jobs] = (200, <Object>[]);
-      async.elapse(const Duration(seconds: 7));
-      check(container.read(hermesSessionsProvider).hasValue).isTrue();
-      check(container.read(hermesJobsProvider).hasValue).isTrue();
-      check(async.periodicTimerCount).equals(0);
-    });
-
-    looked('refused for its sign-in is not asked again by itself', (
-      async,
-      adapter,
-      container,
-    ) {
-      adapter.routes
-        ..[chats] = refused
-        ..[jobs] = refused;
-      container
-        ..listen(hermesSessionsProvider, (_, _) {})
-        ..listen(hermesArchivedSessionsProvider, (_, _) {})
-        ..listen(hermesJobsProvider, (_, _) {});
-      look(container);
-      container.read(hermesJobsProvider.notifier).looking('page', true);
-      async.elapse(const Duration(seconds: 1));
-      final before = adapter.requests.length;
-      check(asked(adapter)).isGreaterThan(0);
-      async.elapse(const Duration(minutes: 2));
-      check(adapter.requests).length.equals(before);
-      check(container.read(hermesSessionsProvider).hasError).isTrue();
-
-      // Looked at anew, all are asked once.
-      adapter.routes
-        ..[chats] = listed
-        ..[jobs] = (200, <Object>[]);
-      look(container, false);
-      look(container);
-      container.read(hermesJobsProvider.notifier)
-        ..looking('page', false)
-        ..looking('page', true);
-      async.elapse(const Duration(milliseconds: 100));
-      check(container.read(hermesSessionsProvider).hasError).isFalse();
-      check(container.read(hermesArchivedSessionsProvider).hasError).isFalse();
-      check(container.read(hermesJobsProvider).hasError).isFalse();
-    });
-  });
-
-  test('a refused sign-in is told from what may pass', () {
-    DioException status(int code) => DioException.badResponse(
-      statusCode: code,
-      requestOptions: RequestOptions(),
-      response: Response(requestOptions: RequestOptions(), statusCode: code),
-    );
-    for (final (error, refused) in <(Object, bool)>[
-      (HermesGatewaySignInRequired(), true),
-      (HermesDashboardSignInExpired(401), true),
-      (const HermesDesktopHttpException(401), true),
-      (const HermesDesktopHttpException(503), false),
-      (status(401), true),
-      (status(403), true),
-      (status(404), false),
-      (status(502), false),
-      (StateError('closed'), false),
-    ]) {
-      check(because: '$error', hermesSignInRefused(error)).equals(refused);
-    }
   });
 
   test('a read from before a Stop that fails after it says nothing of '
