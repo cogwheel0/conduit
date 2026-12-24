@@ -7,7 +7,8 @@
       "id": "weather",
       "name": "Weather",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "mcpTools": [
@@ -15,7 +16,8 @@
       "id": "local_mcp:mcp-1",
       "name": "Docs",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "filters": [
@@ -24,7 +26,8 @@
       "name": "Tidy Up",
       "description": "Fix spacing",
       "device": false,
-      "needsSignIn": false
+      "needsSignIn": false,
+      "signedIn": false
     }
   ],
   "filterDefaults": [

@@ -10726,5 +10726,18 @@
         "type": "String"
       }
     }
-  }
+  },
+  "toolSignInsTitle": "Logowania do narzędzi",
+  "toolSignInsDescription": "Narzędzia na tym serwerze, do których samodzielnie się zalogowano",
+  "toolSignInsNone": "Nie zalogowano się do żadnego narzędzia.",
+  "toolSignOutConfirm": "Wylogować się z {tool}? Aby znów korzystać z narzędzia, trzeba będzie się zalogować.",
+  "@toolSignOutConfirm": {
+    "description": "Asked before signing out of one tool on the Tool Sign-Ins page; the button that goes ahead says Sign Out.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie."
 }

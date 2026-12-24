@@ -16,6 +16,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show DirectChatInputException;
@@ -125,6 +126,7 @@ final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
 ProviderContainer _directContainer(
   _WaitingAdapter adapter, {
   List<FileUploadState> tray = const [],
+  Future<List<int>> Function()? trustKey,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
@@ -157,6 +159,8 @@ ProviderContainer _directContainer(
         DirectProviderAdapterRegistry([adapter]),
       ),
       attachedFilesProvider.overrideWith(() => _Tray(tray)),
+      if (trustKey != null)
+        directDeviceTrustKeyProvider.overrideWith((ref) => trustKey()),
       webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
       imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
       codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
@@ -745,6 +749,71 @@ void main() {
       await turn2;
     },
   );
+
+  for (final temporary in [true, false]) {
+    test(
+      'what changes in a ${temporary ? 'temporary' : 'stored'} chat while a '
+      'Direct message\'s document is prepared stays as it is by then',
+      () async {
+        final directory = Directory.systemTemp.createTempSync(
+          'direct-document-',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final file = File('${directory.path}/tides.txt')
+          ..writeAsStringSync('High water at noon.');
+        const fileId = '${kDirectLocalDocumentAttachmentPrefix}tides';
+        final preparing = Completer<void>();
+        final key = Completer<List<int>>();
+        final adapter = _WaitingAdapter();
+        final container = _directContainer(
+          adapter,
+          tray: [
+            FileUploadState(
+              file: file,
+              fileName: 'tides.txt',
+              fileSize: file.lengthSync(),
+              progress: 1,
+              status: FileUploadStatus.completed,
+              fileId: fileId,
+            ),
+          ],
+          trustKey: () {
+            preparing.complete();
+            return key.future;
+          },
+        );
+        container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+        final first = durableSend(container, 'When is high water?', null);
+        await adapter.asked.future;
+        adapter.events.add(const DirectStreamDone());
+        await adapter.finish();
+        await first;
+
+        adapter.prepareNextRun();
+        final second = durableSend(container, 'And in this table?', [fileId]);
+        await preparing.future;
+        final open = container.read(activeConversationProvider)!;
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              open.copyWith(title: 'Tides', chatParams: {'temperature': 0.2}),
+            );
+        key.complete(List<int>.filled(32, 7));
+        await adapter.asked.future;
+
+        final after = container.read(activeConversationProvider)!;
+        check(after.chatParams).deepEquals({'temperature': 0.2});
+        check(after.title).equals('Tides');
+        check(after.id).equals(open.id);
+        check(after.messages.map((message) => message.content))
+            .contains('And in this table?');
+
+        adapter.events.add(const DirectStreamDone());
+        await adapter.finish();
+        await second;
+      },
+    );
+  }
 
   test('Open WebUI-stored Direct chat remap keeps placeholder ownership and '
       'supports discard', () async {

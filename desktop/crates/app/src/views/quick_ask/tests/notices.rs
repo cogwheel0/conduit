@@ -70,6 +70,7 @@ fn a_new_tool_sign_in_takes_the_last_ones_notice_away(cx: &mut TestAppContext) {
             description: None,
             device: false,
             needs_sign_in: true,
+            signed_in: false,
         }];
         s.toggle_tool("server:mcp:ferry", cx);
     });

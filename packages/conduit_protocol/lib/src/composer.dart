@@ -22,14 +22,18 @@ abstract class ToolSummary with _$ToolSummary {
     /// can name it all the same: the server answers without it, and says in
     /// the answer that it could not reach it.
     @Default(false) bool needsSignIn,
+
+    /// The user is signed in to it themselves: `composer.signOutTool` ends
+    /// that.
+    @Default(false) bool signedIn,
   }) = _ToolSummary;
 
   factory ToolSummary.fromJson(Map<String, dynamic> json) =>
       _$ToolSummaryFromJson(json);
 }
 
-/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool ([ToolSummary.id]).
 @freezed
 abstract class ToolSignInStart with _$ToolSignInStart {
   const factory ToolSignInStart({required String toolId}) = _ToolSignInStart;

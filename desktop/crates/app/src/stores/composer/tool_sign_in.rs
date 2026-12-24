@@ -314,6 +314,7 @@ mod tests {
             description: None,
             device: false,
             needs_sign_in,
+            signed_in: !needs_sign_in,
         }
     }
 
