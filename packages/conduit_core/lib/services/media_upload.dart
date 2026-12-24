@@ -131,13 +131,19 @@ const String kDirectChatOtherModelMessage =
 final class AttachmentRouteRefusedException implements Exception {
   const AttachmentRouteRefusedException(this.refusal);
 
-  final ChatSendRefusal? refusal;
+  final ChatSendRefusal refusal;
 
   @override
   String toString() => switch (refusal) {
     ChatSendRefusal.libreChatChatOtherModel =>
       'A LibreChat chat continues only with a LibreChat model.',
-    _ => kDirectChatOtherModelMessage,
+    ChatSendRefusal.libreChatModelOtherChat =>
+      'A LibreChat model can only continue a LibreChat chat.',
+    ChatSendRefusal.libreChatTemporaryChat =>
+      'LibreChat keeps every chat; turn off temporary chat to send',
+    ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
+    ChatSendRefusal.directChatOtherModel ||
+    ChatSendRefusal.noModel => kDirectChatOtherModelMessage,
   };
 }
 

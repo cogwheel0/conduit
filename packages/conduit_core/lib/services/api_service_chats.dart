@@ -141,7 +141,7 @@ mixin _ChatsApi on _ApiServiceBase {
     }
 
     // Create the chat data structure matching OpenWebUI format exactly
-    final chatData = withoutDeviceText(<String, dynamic>{
+    final chatData = {
       'chat': {
         'id': '',
         'title': title,
@@ -155,7 +155,7 @@ mixin _ChatsApi on _ApiServiceBase {
         'timestamp': DateTime.now().millisecondsSinceEpoch,
       },
       'folder_id': folderId,
-    });
+    };
 
     _traceApi('Sending chat data with proper parent-child structure');
     _traceApi('Request data: $chatData');

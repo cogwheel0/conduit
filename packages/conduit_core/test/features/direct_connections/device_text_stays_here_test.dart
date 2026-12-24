@@ -12,6 +12,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -20,7 +21,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
@@ -91,6 +91,69 @@ final class _Provider implements DirectProviderAdapter {
   }
 }
 
+/// [server] over HTTP, so that what it holds is what a request carried. With
+/// [old], one before 0.9: it takes no `user_message`.
+final class _Http implements HttpClientAdapter {
+  _Http(this.server, {this.old = false});
+
+  final FakeOpenWebUiServer server;
+  final bool old;
+
+  /// Every body sent, as JSON.
+  final sent = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = options.data;
+    if (body != null) sent.add('${options.path} ${jsonEncode(body)}');
+    final path = options.uri.path;
+    final id = RegExp(r'^/api/v1/chats/([^/]+)$').firstMatch(path)?[1];
+    final page = int.tryParse(options.uri.queryParameters['page'] ?? '');
+    final post = options.method == 'POST';
+    final (Object? answer, int status) = switch (path) {
+      '/api/v1/chats/' when !post => (server.getChatList(page: page), 200),
+      '/api/chat/completions' =>
+        (body as Map).containsKey('user_message') && old
+            ? ({'detail': 'user_message is unsupported'}, 400)
+            : ({'task_id': 'task', 'status': true}, 200),
+      _ when id == 'new' => (
+        server.createChat(Map.from((body as Map)['chat'] as Map)),
+        200,
+      ),
+      _ when id != null && post => (
+        server.updateChat(id, Map.from((body as Map)['chat'] as Map)),
+        200,
+      ),
+      _ when id != null => (server.getChatById(id), 200),
+      _ => (null, 404),
+    };
+    return ResponseBody.fromString(
+      jsonEncode(answer),
+      answer == null ? 404 : status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ApiService _api(FakeOpenWebUiServer server, {_Http? http}) => ApiService(
+  serverConfig: const ServerConfig(
+    id: 'synthetic-server',
+    name: 'Synthetic',
+    url: 'https://owui.example',
+  ),
+  workerManager: WorkerManager(),
+  authToken: 'synthetic-token',
+)..dio.httpClientAdapter = http ?? _Http(server);
+
 /// A device with a Direct model, its account on [server].
 final class _Device {
   _Device(this.server, {Conversation? open}) {
@@ -102,17 +165,7 @@ final class _Device {
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(local),
-        syncApiClientProvider.overrideWithValue(FakeSyncApiClient(server)),
-        apiServiceProvider.overrideWithValue(
-          ApiService(
-            serverConfig: const ServerConfig(
-              id: 'synthetic-server',
-              name: 'Synthetic',
-              url: 'https://owui.example',
-            ),
-            workerManager: WorkerManager(),
-          ),
-        ),
+        apiServiceProvider.overrideWithValue(_api(server)),
         isAuthenticatedProvider2.overrideWithValue(true),
         isOnlineProvider.overrideWithValue(true),
         socketServiceProvider.overrideWithValue(null),
@@ -213,7 +266,11 @@ void main() {
   late FakeOpenWebUiServer server;
   late int now;
 
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     now = 7000;
@@ -254,8 +311,9 @@ void main() {
     };
 
     test('loses its text, wherever it is, and nothing else', () {
-      check(withoutDeviceText(payload(withText: true)))
-          .deepEquals(payload(withText: false));
+      check(
+        withoutDeviceText(payload(withText: true))! as Map,
+      ).deepEquals(payload(withText: false));
       check(
         withoutDeviceText({
           'history': {
@@ -265,7 +323,7 @@ void main() {
           'files': [
             {'source': 'hermes_local', 'hermes_extracted_text': _text},
           ],
-        }),
+        })! as Map,
       ).deepEquals({
         'history': {
           'messages': {'m': payload(withText: false)},
@@ -275,8 +333,19 @@ void main() {
           {'source': 'hermes_local'},
         ],
       });
-      final clean = payload(withText: false);
-      check(withoutDeviceText(clean)).identicalTo(clean);
+      final others = {
+        'params': {'direct_extracted_text': 'kept'},
+        'files': [
+          {'source': 'elsewhere', 'direct_extracted_text': 'kept'},
+        ],
+        'history': {
+          'messages': {
+            'direct_extracted_text': {'id': 'direct_extracted_text'},
+            'openrouterFileAnnotationsV1': {'content': 'Hello'},
+          },
+        },
+      };
+      check(withoutDeviceText(others)).identicalTo(others);
     });
 
     test('gets it back from the stored one', () {
@@ -393,27 +462,41 @@ void main() {
       ..not((it) => it.contains(_text));
   });
 
-  test('a request\'s question leaves the text here too', () {
-    final request = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'synthetic-server',
-        name: 'Synthetic',
-        url: 'https://owui.example',
-      ),
-      workerManager: WorkerManager(),
-    ).buildChatCompletionPayloadForTest(
-      messages: const [],
-      model: 'server-model',
-      messageId: 'a1',
-      sessionId: 'session',
-      conversationId: 'chat-1',
-      userMessage: _message('u0', 'user', 'Read this', files: [_entry()]),
-    );
+  // A server before 0.9 has the question and its chat posted first.
+  for (final old in [false, true]) {
+    test('a question sent to ${old ? 'a server before 0.9' : 'a server'} '
+        'leaves the text here', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: _blob([_message('u0', 'user', 'Hello')]),
+        createdAt: 6000,
+        updatedAt: 6000,
+      );
+      final http = _Http(server, old: old);
 
-    check(jsonEncode(request['user_message']))
-      ..contains('tides.txt')
-      ..not((it) => it.contains(_text));
-  });
+      await _api(server, http: http).sendMessageSession(
+        messages: const [
+          {'role': 'user', 'content': 'Read this'},
+        ],
+        model: 'server-model',
+        conversationId: 'chat-1',
+        responseMessageId: 'a1',
+        parentId: 'u0',
+        userMessage: {
+          ..._message('u1', 'user', 'Read this', parent: 'u0', files: [_entry()]),
+          'metadata': {
+            'openrouterFileAnnotationsV1': {'content': _text},
+          },
+        },
+      );
+
+      check(http.sent.where((body) => body.startsWith('/api/v1/chats/chat-1')))
+          .length
+          .equals(old ? 1 : 0);
+      check(http.sent.where((body) => body.contains('tides.txt'))).isNotEmpty();
+      check(http.sent).every((it) => it.not((it) => it.contains(_text)));
+    });
+  }
 
   // Some recoveries show the server's copy before it is stored.
   test('an open chat shown from the server\'s copy keeps the text', () async {
@@ -450,6 +533,63 @@ void main() {
 
     await device.ask('And tomorrow?');
     check(device.provider.asked).contains(_text);
+  });
+
+  test('a server\'s copy on screen keeps an old Hermes document\'s text and a '
+      'PDF\'s reading', () async {
+    final shown = [
+      ChatMessage(
+        id: 'u0',
+        role: 'user',
+        content: 'Read this',
+        timestamp: DateTime.utc(2026),
+        files: const [
+          {'source': 'hermes_local', 'id': 'h1', 'hermes_extracted_text': _text},
+        ],
+      ),
+      ChatMessage(
+        id: 'a0',
+        role: 'assistant',
+        content: 'Noted.',
+        timestamp: DateTime.utc(2026),
+        metadata: const {
+          'openrouterFileAnnotationsV1': {'content': _text},
+        },
+      ),
+    ];
+    final chat = Conversation(
+      id: 'chat-1',
+      title: 'Tides',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      messages: shown,
+    );
+    final container = _Device(server, open: chat).container;
+    container.listen(chatMessagesProvider, (_, _) {});
+    container.read(chatMessagesProvider.notifier).setMessages(shown);
+
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          chat.copyWith(
+            messages: [
+              shown.first.copyWith(
+                files: const [
+                  {'source': 'hermes_local', 'id': 'h1'},
+                ],
+              ),
+              shown.last.copyWith(content: 'Noted, elsewhere.', metadata: null),
+            ],
+          ),
+        );
+    await pumpEventQueue();
+
+    final now = container.read(chatMessagesProvider);
+    check(now.last.content).equals('Noted, elsewhere.');
+    check(now.first.files!.single['hermes_extracted_text']).equals(_text);
+    check(now.last.metadata!['openrouterFileAnnotationsV1'])
+        .isA<Map>()
+        .deepEquals({'content': _text});
   });
 
   test('a temporary chat\'s text waits for its first pull', () async {

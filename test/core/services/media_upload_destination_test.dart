@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/media_upload.dart';
@@ -66,6 +67,15 @@ void main() {
   late DirectModelRegistry registry;
   late Model onDevice;
   late Model served;
+  final libreChat = libreChatCatalog(
+    startupConfig: const {},
+    endpoints: const {
+      'Gem': {'order': 1, 'type': 'custom'},
+    },
+    models: const {
+      'Gem': ['mica'],
+    },
+  ).single;
   const plain = Model(id: 'server-model', name: 'Server model');
 
   setUp(() {
@@ -192,6 +202,8 @@ void main() {
     ("kept on this device, for a Direct model of the server's", ChatStorageKind.directLocal, () => served),
     ('kept on this device, with no model', ChatStorageKind.directLocal, () => null),
     ("of LibreChat, for an Open WebUI server's model", ChatStorageKind.libreChat, () => plain),
+    ('of LibreChat, for a model of this device', ChatStorageKind.libreChat, () => onDevice),
+    ('of Open WebUI, for a LibreChat model', ChatStorageKind.openWebUi, () => libreChat),
   ]) {
     test('a file in a chat $name is not uploaded', () async {
       final container = await start(model(), chat: _chat(kind));
@@ -209,37 +221,53 @@ void main() {
     });
   }
 
-  test('a shared file goes where it was meant for when it was shared, not to '
-      'a model chosen since', () async {
-    final container = await start(onDevice);
-    final shared = file('tides.txt');
-    container
-        .read(sharedAttachmentImportStatusProvider.notifier)
-        .set(
-          const SharedAttachmentImportStatus(
-            id: 'share-1',
-            expectedFileCount: 1,
-            isInProgress: false,
-            preparedComposer: true,
-          ),
-        );
+  // While its files were staged or handed on, by the user or as the new chat
+  // took its default. Of the two models, the one that keeps the file here.
+  for (final (name, before, while_, after) in <(String, Model Function(), Model? Function(), Model? Function())>[
+    ('handed on', () => onDevice, () => null, () => plain),
+    ('staged', () => onDevice, () => plain, () => null),
+    ('staged, now for this device', () => plain, () => onDevice, () => null),
+  ]) {
+    test('a shared file is not uploaded when the model changed while it was '
+        '$name', () async {
+      final container = await start(before());
+      final shared = file('tides.txt');
+      container
+          .read(sharedAttachmentImportStatusProvider.notifier)
+          .set(
+            const SharedAttachmentImportStatus(
+              id: 'share-1',
+              expectedFileCount: 1,
+              isInProgress: false,
+              preparedComposer: true,
+            ),
+          );
+      void choose(Model? model) {
+        if (model != null) {
+          container.read(selectedModelProvider.notifier).set(model);
+        }
+      }
 
-    final result = await container.read(shareImportProvider).process(
-      IncomingShare(id: 'share-1', filePaths: [shared.path]),
-      attachmentsAvailable: () => true,
-      nativeStagingRootResolver: () async => null,
-      incomingFileStager: (path) async => (file: File(path), copied: true),
-      uploads: () {
-        container.read(selectedModelProvider.notifier).set(plain);
-        return container.read(mediaUploadControllerProvider);
-      },
-    );
-    await pumpEventQueue();
+      final result = await container.read(shareImportProvider).process(
+        IncomingShare(id: 'share-1', filePaths: [shared.path]),
+        attachmentsAvailable: () => true,
+        nativeStagingRootResolver: () async => null,
+        incomingFileStager: (path) async {
+          choose(while_());
+          return (file: File(path), copied: true);
+        },
+        uploads: () {
+          choose(after());
+          return container.read(mediaUploadControllerProvider);
+        },
+      );
+      await pumpEventQueue();
 
-    expect(result, SharedPayloadProcessResult.processed);
-    expect(uploaded, isEmpty);
-    expect(ids(container)['tides.txt'], startsWith('direct-local:'));
-  });
+      expect(result, SharedPayloadProcessResult.processed);
+      expect(uploaded, isEmpty);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+    });
+  }
 
   // Without its receipt the share counted as done, and an app that ended
   // before the upload was written lost the file.

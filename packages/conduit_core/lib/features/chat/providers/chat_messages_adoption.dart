@@ -648,23 +648,14 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
   }
 
-  /// [serverMessages] with the text of the documents this device read, which
-  /// a copy straight from the server does not have.
+  /// [serverMessages] with what this device read of their documents, which a
+  /// copy straight from the server does not have.
   List<ChatMessage> _withDeviceText(List<ChatMessage> serverMessages) {
-    final known = {
-      for (final message in _messages)
-        if (message.files?.any((f) => f[kDirectDocumentTextKey] != null) ??
-            false)
-          message.id: message.files!,
-    };
-    if (known.isEmpty) return serverMessages;
+    final shown = {for (final message in _messages) message.id: message};
     return [
       for (final message in serverMessages)
-        if ((message.files, known[message.id]) case (
-          final files?,
-          final earlier?,
-        ))
-          message.copyWith(files: filesWithDeviceText(files, earlier))
+        if (shown[message.id] case final earlier?)
+          messageWithDeviceText(message, earlier)
         else
           message,
     ];

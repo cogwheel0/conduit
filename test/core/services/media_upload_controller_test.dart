@@ -16,6 +16,7 @@ import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -4401,6 +4402,8 @@ Future<ProviderContainer> _hermesContainer({
 }) async {
   final container = ProviderContainer(
     overrides: [
+      appDatabaseProvider.overrideWithValue(null),
+      reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(null),
       if (active != null)
         activeConversationProvider.overrideWith(

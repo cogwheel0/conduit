@@ -176,11 +176,10 @@ _openWebUi(
       url: 'https://owui.example',
     ),
     workerManager: WorkerManager(),
+    authToken: 'synthetic-token',
   );
   final network = _NoNetwork();
-  api.dio
-    ..httpClientAdapter = network
-    ..interceptors.clear();
+  api.dio.httpClientAdapter = network;
   final container = ProviderContainer(
     overrides: [
       ...openWebUiStorageOpenOverrides(database: db),
@@ -234,7 +233,11 @@ Future<List<Object?>> _storedFiles(AppDatabase db) async => [
 ];
 
 void main() {
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 

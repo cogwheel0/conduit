@@ -353,7 +353,8 @@ final class ChatDataControlsService {
       );
     }
     return ChatExport(
-      envelope: withoutDeviceText(_asUpstreamEnvelope(envelope)),
+      envelope: withoutDeviceText(_asUpstreamEnvelope(envelope))!
+          as Map<String, dynamic>,
       hasUnsyncedChanges: unsynced,
       fromServer: false,
     );

@@ -158,6 +158,22 @@ extension _UploadExecution on MediaUploadCoordinator {
             NativeShareOwnership.durableQueue) {
       throw const NativeShareDurableOwnershipUnavailable();
     }
+    // A chat whose send refuses its message: its files go nowhere. A new chat
+    // is refused only by LibreChat. Hermes's own refusal is said below.
+    if (chat != null ||
+        selectedModel != null && isLibreChatModel(selectedModel)) {
+      final route = attachmentRouteForChat(
+        _ref,
+        chat: chat,
+        model: selectedModel,
+      );
+      final refusal = route.sendRefusal;
+      if (refusal != null &&
+          (route.destination == AttachmentDestination.refused ||
+              isDirectLocalConversation(chat))) {
+        throw AttachmentRouteRefusedException(refusal);
+      }
+    }
     if (selectedModel != null && isHermesModel(selectedModel)) {
       // An Open WebUI (or any other server's) chat is pushed with its
       // messages' files: refused before anything of the file is read.
@@ -258,20 +274,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       });
       _throwIfOperationNotActive(filePath, inflight);
       return;
-    }
-
-    // An open chat whose send refuses its message: its files go to no server.
-    if (chat != null) {
-      final route = attachmentRouteForChat(
-        _ref,
-        chat: chat,
-        model: selectedModel,
-      );
-      if (route.destination == AttachmentDestination.refused ||
-          route.destination == AttachmentDestination.pending &&
-              isDirectLocalConversation(chat)) {
-        throw AttachmentRouteRefusedException(route.sendRefusal);
-      }
     }
 
     // Upload all files (including images) to the server — mirrors OpenWebUI:
