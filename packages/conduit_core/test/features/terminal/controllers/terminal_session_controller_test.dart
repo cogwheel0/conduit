@@ -164,7 +164,11 @@ final class _FakeGateway implements TerminalSessionGateway {
   final _FakeChannel channel = _FakeChannel();
 
   @override
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind}) {
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  }) {
     openedUri = uri;
     return channel;
   }

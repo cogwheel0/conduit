@@ -737,13 +737,14 @@ bool _hermesSessionIsElsewhere(dynamic ref, [Conversation? chat]) {
   }
 }
 
-Future<void>? _requireAnsweringBackendReady(dynamic ref) {
+Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   final answering = ref.read(selectedModelProvider) as Model?;
   final owner = captureChatSendOwner(ref);
   final ready = requireChatBackendReady(
     ref,
     answering,
     conversation: ref.read(activeConversationProvider) as Conversation?,
+    temporary: temporary,
   );
   if (ready == null) return null;
   return ready.then((_) {
