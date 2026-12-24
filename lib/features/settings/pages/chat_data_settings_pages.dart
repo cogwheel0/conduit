@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show Offset, PlatformDispatcher, Rect;
 
-import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/features/chat/services/chat_backup_files.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart'

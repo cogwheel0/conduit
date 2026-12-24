@@ -124,6 +124,9 @@ final class FakeOwuiAuthServer {
   /// (each allowed, as Open WebUI's defaults are) unless a test sets one.
   Map<String, dynamic> permissions = <String, dynamic>{};
 
+  /// What every user is: only an `admin` may stop one answer.
+  String role = 'user';
+
   /// The chats and answers of [models]' sends.
   final FakeOwuiChats chats = FakeOwuiChats();
 
@@ -621,7 +624,7 @@ final class FakeOwuiAuthServer {
       'id': user.id,
       'email': email,
       'name': user.name,
-      'role': 'user',
+      'role': role,
       'profile_image_url': '/user.png',
       'permissions': <String, dynamic>{},
     };
