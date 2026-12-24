@@ -267,19 +267,18 @@ void main() {
       'the dashboard is refused, and does not end it', () async {
     final asked = Completer<void>();
     final rule = Completer<bool>();
+    var opened = false;
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides(const []);
     TailscaleWebViewGate.debugEmbedRule = (
-      router: TailscaleRouter()
-        ..updateState(
-          config: const TailscaleConfig(),
-          status: const TailscaleStatus(),
-        )
-        ..setServerOverrides(const [
-          (
-            url: 'https://ai.internal.lan',
-            routing: ServerTailscaleRouting.always,
-          ),
-        ]),
+      router: router,
       sync: WebViewProxySync<TailscaleRouter>((_, _) {
+        // The rule the sheet opens with is in force at once.
+        if (!opened) return Future.value(true);
         if (!asked.isCompleted) asked.complete();
         return rule.future;
       }),
@@ -296,6 +295,14 @@ void main() {
           Future<bool?> ask(String url) =>
               bridge.webSignInAllowsNavigation(request.sessionId, url);
           answers.add(await ask('https://idp.example.org/authorize'));
+          // The next page's server needs another rule, which takes its time.
+          opened = true;
+          router.setServerOverrides(const [
+            (
+              url: 'https://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]);
           final late = ask('https://ai.internal.lan/next');
           await asked.future;
           answers.add(await ask('https://hermes.example/'));
