@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "Contenuto interattivo di questa risposta. Aprilo per mostrarlo qui.",
   "desktopEmbedClose": "Chiudi anteprima",
   "desktopEmbedLoadFailed": "Impossibile mostrare questo contenuto.",
+  "desktopEmbedNeedsTailscale": "Questa pagina ha bisogno di Tailscale, e Tailscale non è connesso.",
   "desktopImageViewerZoomIn": "Ingrandisci",
   "desktopImageViewerZoomOut": "Riduci",
   "desktopImageViewerActualSize": "Dimensioni reali",

@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_chat_files.dart';
 import 'protocol_fixtures_computer.dart';
 import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_librechat.dart';
@@ -8,6 +9,7 @@ import 'protocol_fixtures_messages.dart';
 import 'protocol_fixtures_notifications.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
+import 'protocol_fixtures_server_addresses.dart';
 import 'protocol_fixtures_settings_pages.dart';
 import 'protocol_fixtures_tools.dart';
 import 'protocol_fixtures_visualizations.dart';
@@ -252,74 +254,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'serverRef': const ServerRef(
     serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
   ),
-  'serverAddressHeader': const ServerAddressHeader(
-    name: 'X-Conduit-Tenant',
-    value: 'acme',
-  ),
-  'serverAddressForm': const ServerAddressForm(
-    url: 'chat.home.example.net:8080',
-    label: 'Tailnet',
-    allowSelfSignedCertificates: true,
-    headers: <ServerAddressHeader>[
-      ServerAddressHeader(name: 'X-Conduit-Tenant'),
-      ServerAddressHeader(name: 'X-Region', value: 'north'),
-    ],
-    mtlsCertificateLabel: 'home-client.pem',
-    clearMutualTls: true,
-  ),
-  'serverAddressCheckRequest': const ServerAddressCheckRequest(
-    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
-    endpointId: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
-    form: ServerAddressForm(url: 'https://chat.example.com'),
-  ),
-  'serverAddressCheckAnswered': const ServerAddressCheckResult(
-    outcome: ServerAddressCheckOutcome.answered,
-    checkId: '5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070',
-    url: 'http://chat.home.example.net:8080',
-  ),
-  'serverAddressCheckUnusable': const ServerAddressCheckResult(
-    outcome: ServerAddressCheckOutcome.unusable,
-    problem: ServerAddressProblemCode.headerNameReserved,
-    headerName: 'Authorization',
-  ),
-  'serverAddressSaveRequest': const ServerAddressSaveRequest(
-    checkId: '5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070',
-    sendSessionConfirmed: true,
-    stopReplies: true,
-    proxy: ExternalAuthCompletion(
-      origin: 'https://chat.example.com',
-      cookies: <String, String>{'_oauth2_proxy': 'synthetic-cookie'},
-    ),
-  ),
-  'serverAddressSaveAsks': const ServerAddressSaveResult(
-    outcome: ServerAddressChangeOutcome.needsConfirmation,
-    confirmation: ServerAddressConfirmation.sendSession,
-    host: 'chat.home.example.net:8080',
-  ),
-  'serverAddressSaveRefused': const ServerAddressSaveResult(
-    outcome: ServerAddressChangeOutcome.notSaved,
-    problem: ServerAddressProblemCode.differentServer,
-  ),
-  'serverAddressRemoveRequest': const ServerAddressRemoveRequest(
-    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
-    endpointId: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
-    stopReplies: true,
-  ),
-  'serverAddressReorderRequest': const ServerAddressReorderRequest(
-    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
-    order: <String>[
-      '0a1b2c3d-4e5f-4607-8819-2a3b4c5d6e7f',
-      'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
-    ],
-  ),
-  'serverAddressEditResult': const ServerAddressEditResult(
-    outcome: ServerAddressChangeOutcome.needsConfirmation,
-    confirmation: ServerAddressConfirmation.replyInProgress,
-    addresses: ServerAddresses(
-      serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
-      name: 'Home',
-    ),
-  ),
+  ...serverAddressFixtures,
   'serversChanged': const ServersChanged(
     serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
   ),
@@ -472,8 +407,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     provider: 'example-sso',
   ),
   'webSignInStarted': const WebSignInStarted(
-    approvalUrl:
-        'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',
+    approvalUrl: 'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',
     callbackPrefix: 'http://127.0.0.1:52817',
   ),
   'webSignInCallback': const WebSignInCallback(
@@ -676,16 +610,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-assistant-2',
   ),
   ...toolFixtures,
-  'chatFile': const ChatFileDto(
-    id: 'file-1',
-    name: 'diagram.png',
-    image: true,
-    contentType: 'image/png',
-  ),
-  'chatFileLibrary': const ChatFileDto(
-    name: 'Tide chart sketch',
-    libraryKind: 'canvas',
-  ),
+  ...chatFileFixtures,
   'chatUsage': const ChatUsageDto(
     generationPerSecond: 42.5,
     generationTokens: 85,
@@ -1607,7 +1532,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     selectedId: 't1',
   ),
   'terminalSelect': const TerminalSelect(serverId: 't1', scopeId: 'c1'),
-  'terminalAttach': const TerminalAttach(serverId: 't1', scopeId: 'c1'),
+  'terminalAttach': const TerminalAttach(
+    serverId: 't1',
+    scopeId: 'c1',
+    modelId: 'm1',
+  ),
   'terminalAttached': const TerminalAttached(
     handle: 'h1',
     cwd: '/home/ada',

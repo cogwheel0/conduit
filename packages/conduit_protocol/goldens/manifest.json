@@ -242,6 +242,8 @@
   "chatExportFile": "ChatExportFile",
   "chatFile": "ChatFileDto",
   "chatFileLibrary": "ChatFileDto",
+  "chatFileTerminal": "ChatFileDto",
+  "chatFileTerminalRef": "ChatFileTerminalDto",
   "chatForked": "ChatForked",
   "chatList": "ChatList",
   "chatListFoldersOff": "ChatList",

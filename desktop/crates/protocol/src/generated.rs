@@ -6127,6 +6127,11 @@ pub struct ChatFileDto {
     /// file: its `name` alone, with no `id` and nothing to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_kind: Option<String>,
+    /// A terminal's file the model showed: nothing is loaded for it until
+    /// it is opened, a picture included. Such an entry has no `id`, as no
+    /// `/files` route holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<ChatFileTerminalDto>,
 }
 
 /// How an answer was produced, in the figures people read.
@@ -16259,6 +16264,11 @@ pub struct ServerAddressCheckRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_id: Option<String>,
     pub form: ServerAddressForm,
+    /// The form as the editor was filled when it opened on `endpointId`. What
+    /// `form` holds alike was not changed, and stays as saved now: another
+    /// window may have changed it since. Null takes all of `form`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<ServerAddressForm>,
 }
 
 /// What checking an address found.
@@ -16295,6 +16305,10 @@ pub struct ServerAddressCheckResult {
     /// followed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The Tailscale setting it was checked with, which the proxy's sign-in
+    /// window takes too: it can be another window's, not the form's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     /// The error's own words, its secrets taken out, when no `problem`
@@ -18478,6 +18492,10 @@ pub struct TerminalAttach {
     pub server_id: String,
     #[serde(default)]
     pub scope_id: String,
+    /// The model a terminal made per model is opened for, as when a reply of
+    /// another model than the chat's shows a file. Null for the scope's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// What a terminal's listening port opens in.
@@ -18697,6 +18715,21 @@ pub struct TerminalChanged {
     pub files: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ports: Option<Vec<TerminalPort>>,
+}
+
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with `serverId`, the open chat's id and the answer's
+/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `serverId` the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatFileTerminalDto {
+    pub server_id: String,
+    pub path: String,
+    /// For a document, the 1-based page to open at; null for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
 }
 
 /// Params for `turns.send`.
@@ -31270,6 +31303,7 @@ pub mod conformance {
         "ChatElicitationValueDto",
         "ChatExportFile",
         "ChatFileDto",
+        "ChatFileTerminalDto",
         "ChatForked",
         "ChatList",
         "ChatMenuAbilities",
@@ -32137,6 +32171,7 @@ pub mod conformance {
             "ChatElicitationValueDto" => roundtrip::<super::ChatElicitationValueDto>(json),
             "ChatExportFile" => roundtrip::<super::ChatExportFile>(json),
             "ChatFileDto" => roundtrip::<super::ChatFileDto>(json),
+            "ChatFileTerminalDto" => roundtrip::<super::ChatFileTerminalDto>(json),
             "ChatForked" => roundtrip::<super::ChatForked>(json),
             "ChatList" => roundtrip::<super::ChatList>(json),
             "ChatMenuAbilities" => roundtrip::<super::ChatMenuAbilities>(json),
@@ -33008,7 +33043,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x181330a97e4f, // dto ChatElicitationFieldDto
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
-    0xc20e4f34b413, // dto ChatFileDto
+    0x57c733a6d73b, // dto ChatFileDto
+    0x865b85f29ce2, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
@@ -33468,8 +33504,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xee8a5854cb31, // dto SelectModel
     0x38b9b23765fb, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
-    0xe2089fd1522a, // dto ServerAddressCheckRequest
-    0xf2328abf6823, // dto ServerAddressCheckResult
+    0x4900cda6eef7, // dto ServerAddressCheckRequest
+    0x09ebcc6e94ef, // dto ServerAddressCheckResult
     0x153ab1897408, // dto ServerAddressDto
     0xda734845a4e1, // dto ServerAddressEditResult
     0x855ac9621bc3, // dto ServerAddressForm
@@ -33536,7 +33572,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6ee8217708ee, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
-    0x860ea50bd0f9, // dto TerminalAttach
+    0x57b3ecc4ab22, // dto TerminalAttach
     0x293406cd56ed, // dto TerminalAttached
     0x587ed68ef7be, // dto TerminalChanged
     0xa4babacc67f9, // dto TerminalDisplayFile

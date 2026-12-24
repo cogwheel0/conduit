@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -119,7 +120,7 @@ final class ServersService {
       replacesHeaders: draft.customHeaders != null,
       (existing) => existing.copyWith(
         name: name,
-        url: url,
+        url: draft.url == existing.url ? existing.url : url,
         allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
         tailscaleRouting: ServerTailscaleRouting.fromStorage(
           draft.tailscaleRouting,
@@ -316,10 +317,21 @@ final class ServersService {
     if (endpointId != null && saved == null) {
       return _unusable(core.ServerAddressProblem.serverMissing);
     }
-    final form = request.form;
+    var form = request.form;
+    final filled = request.filledWith;
+    if (filled != null && saved != null) {
+      // Moved to another origin meanwhile: what was typed here, another
+      // address included, was meant for the old one.
+      if (!_isSavedOrigin(saved, filled.url)) {
+        return _unusable(core.ServerAddressProblem.serverMissing);
+      }
+      if (_maybeSavedOrigin(saved, form.url)) {
+        form = _unchangedAsSaved(form, filled, saved);
+      }
+    }
     String? formatted;
     try {
-      formatted = core.formatServerAddressInput(form.url);
+      formatted = core.formatServerAddressInput(form.url, saved: saved?.url);
     } on Object {
       formatted = null; // The core's check names what is wrong with it.
     }
@@ -337,6 +349,7 @@ final class ServersService {
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
       formatted = await core.resolveServerAddressInput(
         form.url,
+        saved: saved?.url,
         routeAt: (url) => core.addressCheckRoute(
           _container,
           url,
@@ -347,6 +360,8 @@ final class ServersService {
         ),
       );
     }
+    // Resolved to another origin after all: the form counts as typed.
+    if (saved != null && !_isSavedOrigin(saved, formatted)) form = request.form;
     final draft = _draftFor(saved, resolvedUrl: formatted);
     draft
       // The one resolved address: what was probed, what the saved values
@@ -444,6 +459,70 @@ final class ServersService {
     }
   }
 
+  /// [form] with what it holds as the window was [filled] taken from [saved]
+  /// instead: the user did not change it, but another window may have since.
+  /// Before anything is asked of the server, as the address may be set to
+  /// Always now. Only for an address that stays on the saved origin: what was
+  /// set elsewhere was meant for that one.
+  static ServerAddressForm _unchangedAsSaved(
+    ServerAddressForm form,
+    ServerAddressForm filled,
+    OpenWebUiEndpoint saved,
+  ) {
+    Set<String> names(Iterable<String> all) => {
+      for (final name in all) name.trim().toLowerCase(),
+    };
+    final before = names(filled.headers.map((h) => h.name));
+    final now = names(form.headers.map((h) => h.name));
+    final stored = names(saved.customHeaders.keys);
+    return form.copyWith(
+      url: _kept(form.url, filled.url, saved.url),
+      label: _kept(form.label, filled.label, saved.label ?? ''),
+      allowSelfSignedCertificates: _kept(
+        form.allowSelfSignedCertificates,
+        filled.allowSelfSignedCertificates,
+        saved.allowSelfSignedCertificates,
+      ),
+      tailscaleRouting: _kept(
+        form.tailscaleRouting,
+        filled.tailscaleRouting,
+        saved.tailscaleRouting.storageValue,
+      ),
+      headers: [
+        // Without one removed elsewhere, and with those added there.
+        for (final header in form.headers)
+          if (header.value != null ||
+              !before.contains(header.name.trim().toLowerCase()) ||
+              stored.contains(header.name.trim().toLowerCase()))
+            header,
+        for (final name in saved.customHeaders.keys)
+          if (!before.contains(name.toLowerCase()) &&
+              !now.contains(name.toLowerCase()))
+            ServerAddressHeader(name: name),
+      ],
+    );
+  }
+
+  static T _kept<T>(T now, T before, T stored) => now == before ? stored : now;
+
+  static bool _isSavedOrigin(OpenWebUiEndpoint saved, String? url) =>
+      url != null &&
+      openWebUiServerIdentityUrl(url) == openWebUiServerIdentityUrl(saved.url);
+
+  /// [_isSavedOrigin] of [typed] before it is resolved: without a scheme it
+  /// may turn out to be either.
+  static bool _maybeSavedOrigin(OpenWebUiEndpoint saved, String typed) {
+    final String url;
+    try {
+      url = core.formatServerAddressInput(typed);
+    } on Object {
+      return false;
+    }
+    return _isSavedOrigin(saved, url) ||
+        !core.hasExplicitHttpScheme(typed) &&
+            _isSavedOrigin(saved, url.replaceFirst('http://', 'https://'));
+  }
+
   /// What an edit of [saved] (none for a new address) starts from: the
   /// saved address with its secrets -- header values, client certificate,
   /// key and key password -- only while it stays on the origin they were
@@ -455,12 +534,7 @@ final class ServersService {
     OpenWebUiEndpoint? saved, {
     required String? resolvedUrl,
   }) {
-    final sameOrigin =
-        saved != null &&
-        resolvedUrl != null &&
-        openWebUiServerIdentityUrl(resolvedUrl) ==
-            openWebUiServerIdentityUrl(saved.url);
-    return sameOrigin
+    return saved != null && _isSavedOrigin(saved, resolvedUrl)
         ? core.ServerAddressDraft.of(saved)
         : core.ServerAddressDraft();
   }
@@ -488,6 +562,7 @@ final class ServersService {
           : ServerAddressCheckOutcome.answered,
       checkId: id,
       url: config.url,
+      tailscaleRouting: config.tailscaleRouting.storageValue,
     );
   }
 
@@ -1018,7 +1093,7 @@ final class ServersService {
   /// Not cosmetic: a `file:` or `data:` URL reaching the request layer would
   /// make the daemon read local files on behalf of the renderer.
   static String validateUrl(String url) {
-    final trimmed = url.trim();
+    final trimmed = networkAddress(url.trim());
     final parsed = Uri.tryParse(trimmed);
     if (parsed == null ||
         !parsed.isAbsolute ||

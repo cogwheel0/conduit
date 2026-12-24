@@ -282,18 +282,6 @@ final class TerminalPreviewBlock extends TerminalPreviewDecision {
   const TerminalPreviewBlock();
 }
 
-/// The cookies Open WebUI sets itself: its account token, its OAuth and MFA
-/// state and its session. A sign-in proxy in front of it sets others, which
-/// are the ones a terminal's preview may be given.
-const openWebUiCookieNames = {
-  'token',
-  'oauth_session_id',
-  'oauth_id_token',
-  'oui-session',
-  'owui-session',
-  'mfa_challenge',
-};
-
 bool isTerminalPreviewPort(int port) => port > 0 && port <= 65535;
 
 /// A history navigation or a form submission cannot be replayed as a GET.
