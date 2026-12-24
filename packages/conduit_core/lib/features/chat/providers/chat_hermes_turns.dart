@@ -361,6 +361,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           enqueueCompletion: false,
         );
         committedChatId = currentId;
+        sendHandle.accepted = true;
         ref.read(hermesTurnStartPostCommitHookProvider)?.call();
         if (!owner.backendContextIsCurrent(ref)) {
           throw StateError(

@@ -1722,6 +1722,14 @@
   "voiceCallNoticeTranscriptionFailed": "うまく聞き取れませんでした。もう一度話してください。",
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
+  "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 音声",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -4992,6 +5000,51 @@
   "noteConflictCopySuffix": "（競合コピー）",
   "notificationChannelDescription": "チャンネルまたはDMでメッセージが送信されたときに通知します。",
   "notificationChannelMessagesDescription": "返信、チャンネルメッセージ、完了した応答",
+  "homeWidgetDescription": "Conduit のチャットをすばやく開けます。カメラ、写真、クリップボードのショートカット付き",
+  "homeWidgetClipboard": "クリップボード",
+  "voiceShortcut": "音声",
+  "backgroundServiceActive": "バックグラウンドサービスが動作中です",
+  "backgroundServiceChannelName": "バックグラウンドサービス",
+  "backgroundServiceChannelDescription": "Conduit のバックグラウンドサービス",
+  "assistantSummarizePage": "ページを要約",
+  "assistantAskAboutPage": "ページについて質問",
+  "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
+  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "共有コンテンツの保存領域を確認できませんでした。もう一度お試しください。",
+  "shareImportFailed": "取り込めませんでした: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "画像の上限 20 MB を超えています: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "ファイルの上限 100 MB を超えています: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "取り込み待ちの共有コンテンツがいっぱいです。以前の共有コンテンツの取り込みを終えてから、もう一度お試しください。",
+  "shareImportNotFinished": "共有コンテンツの取り込みを完了して保存できませんでした。",
+  "shareImportUnnamedFile": "共有ファイル",
   "notificationChannelMessagesName": "メッセージ",
   "notificationChannelTitle": "チャンネルメッセージ",
   "notificationChatDescription": "表示していないチャットで応答が完了したときに通知します。",
@@ -5012,6 +5065,8 @@
   "notificationWaitingTitle": "あなたの対応待ち",
   "notificationWaitingDescription": "チャットがあなたの承認や回答を必要としているときに通知します。Hermes は Conduit を閉じていても通知できます。ほかのバックエンドは Conduit の実行中のみです。",
   "notificationTargetUnavailable": "この通知のアカウントまたは接続は、このデバイスにもうありません。",
+  "notificationDeviceChatGone": "このチャットは、このデバイスにもうありません。",
+  "notificationTemporaryChatGone": "このチャットは一時チャットだったため、もうありません。",
   "notificationsEnabledDescription": "アプリがバックグラウンドにあるときやアプリ内で通知を受け取ります。",
   "notificationsEnabledTitle": "通知を有効にする",
   "notificationsPermissionDenied": "通知はシステム設定でオフになっています。",
@@ -5711,6 +5766,7 @@
   "personalToolSettingsOwnerChanged": "ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。",
   "personalToolSettingsInvalid": "サーバーがこれらの値を受け付けませんでした。",
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
+  "noteDeleteRefused": "「{title}」を削除できませんでした。ノートを削除できるのは、編集できる人だけです。",
   "notePages": "ページ",
   "notePagesDescription": "読む・編集するページを選んでください。ページの追加・名前変更・移動はウェブ版の Open WebUI で行えます。",
   "notePageChipLabel": "ページ {page}。ノートのページを表示します。",
@@ -7020,8 +7076,6 @@
   "iosProfileUpload": "アップロード",
   "iosPushFallbackBody": "新しい通知",
   "iosWidgetDescription": "チャット、カメラ、写真、音声にすばやくアクセスできます。",
-  "voiceShortcut": "音声",
-  "homeWidgetClipboard": "クリップボード",
   "iosRecordingAudio": "音声を録音中",
   "iosRecordingInterrupted": "録音が中断されました",
   "iosRecordingSecondsSaved": "{seconds} 秒を保存済み",
@@ -7046,14 +7100,6 @@
   "carPlayStart": "開始",
   "carPlayEnd": "終了",
   "shareExtensionTimedOut": "すべての添付ファイルを読み込む前に、取り込みがタイムアウトしました。",
-  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "共有された項目のうち、最初の {count} 件のみ処理しました。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -7080,14 +7126,6 @@
   "shareExtensionTotalOverLimit": "共有された添付ファイルが合計サイズの上限を超えています。",
   "shareExtensionFileOverLimit": "ファイルがサイズの上限を超えています: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "取り込めませんでした: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

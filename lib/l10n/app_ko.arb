@@ -585,6 +585,14 @@
   "voiceCallNoticeTranscriptionFailed": "잘 알아듣지 못했습니다. 다시 말씀해 주세요.",
   "voiceCallNoticeReplyIncomplete": "음성 답변이 중간에 끊겼습니다.",
   "voiceCallNoticeTranscriptNotSaved": "통화 일부를 채팅에 저장하지 못했습니다.",
+  "voiceCallAnsweredByVoice": "음성이 답했습니다. {model}에는 묻지 않았습니다.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 음성",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -2942,6 +2950,51 @@
   "noteConflictCopySuffix": " (충돌 복사본)",
   "notificationChannelDescription": "누군가 채널이나 DM에서 메시지를 보내면 알립니다.",
   "notificationChannelMessagesDescription": "답장, 채널 메시지 및 완료된 응답",
+  "homeWidgetDescription": "카메라, 사진, 클립보드 바로가기로 Conduit 채팅을 빠르게 이용하세요",
+  "homeWidgetClipboard": "클립보드",
+  "voiceShortcut": "음성",
+  "backgroundServiceActive": "백그라운드 서비스 실행 중",
+  "backgroundServiceChannelName": "백그라운드 서비스",
+  "backgroundServiceChannelDescription": "Conduit의 백그라운드 서비스",
+  "assistantSummarizePage": "페이지 요약",
+  "assistantAskAboutPage": "페이지에 대해 질문",
+  "shareImportInterrupted": "공유한 콘텐츠 가져오기가 중단되었습니다. 파일을 다시 공유해 주세요.",
+  "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "공유 콘텐츠 저장 공간을 확인할 수 없습니다. 다시 시도해 주세요.",
+  "shareImportFailed": "가져올 수 없음: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "이미지 제한 20MB를 초과함: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "파일 제한 100MB를 초과함: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "대기 중인 공유 콘텐츠가 가득 찼습니다. 이전 공유 콘텐츠를 모두 가져온 후 다시 시도해 주세요.",
+  "shareImportNotFinished": "공유 콘텐츠 가져오기를 완료하고 저장할 수 없습니다.",
+  "shareImportUnnamedFile": "공유 파일",
   "notificationChannelMessagesName": "메시지",
   "notificationChannelTitle": "채널 메시지",
   "notificationChatDescription": "보고 있지 않은 채팅에서 응답이 완료되면 알립니다.",
@@ -2962,6 +3015,8 @@
   "notificationWaitingTitle": "사용자 응답 대기",
   "notificationWaitingDescription": "채팅에 승인이나 답변이 필요하면 알립니다. Hermes는 Conduit가 닫혀 있어도 알릴 수 있고, 다른 백엔드는 Conduit가 실행 중일 때만 알립니다.",
   "notificationTargetUnavailable": "이 알림의 계정 또는 연결이 더 이상 이 기기에 없습니다.",
+  "notificationDeviceChatGone": "이 채팅은 더 이상 이 기기에 없습니다.",
+  "notificationTemporaryChatGone": "이 채팅은 임시 채팅이어서 더 이상 남아 있지 않습니다.",
   "notificationsEnabledDescription": "앱이 백그라운드에 있을 때와 앱 내에서 알림을 받습니다.",
   "notificationsEnabledTitle": "알림 사용",
   "notificationsPermissionDenied": "알림이 시스템 설정에서 꺼져 있습니다.",
@@ -3655,6 +3710,7 @@
   "personalToolSettingsOwnerChanged": "로그인한 계정이 변경되어 아무것도 저장되지 않았습니다. 설정을 다시 열어 계속하세요.",
   "personalToolSettingsInvalid": "서버가 이 값을 받아들이지 않았습니다.",
   "noteReadOnlyNotice": "이 노트는 읽기 전용입니다. 읽을 수는 있지만 변경할 수는 없습니다.",
+  "noteDeleteRefused": "“{title}”을(를) 삭제하지 못했습니다. 노트를 편집할 수 있는 사람만 삭제할 수 있습니다.",
   "notePages": "페이지",
   "notePagesDescription": "읽거나 편집할 페이지를 선택하세요. 페이지 추가, 이름 변경, 이동은 웹의 Open WebUI에서 할 수 있습니다.",
   "notePageChipLabel": "페이지 {page}. 노트의 페이지를 표시합니다.",
@@ -4964,8 +5020,6 @@
   "iosProfileUpload": "업로드",
   "iosPushFallbackBody": "새 알림",
   "iosWidgetDescription": "채팅, 카메라, 사진, 음성을 빠르게 이용하세요.",
-  "voiceShortcut": "음성",
-  "homeWidgetClipboard": "클립보드",
   "iosRecordingAudio": "오디오 녹음 중",
   "iosRecordingInterrupted": "녹음이 중단됨",
   "iosRecordingSecondsSaved": "{seconds}초 저장됨",
@@ -4990,14 +5044,6 @@
   "carPlayStart": "시작",
   "carPlayEnd": "종료",
   "shareExtensionTimedOut": "모든 첨부 파일을 불러오기 전에 가져오기 시간이 초과되었습니다.",
-  "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "공유한 항목 중 처음 {count}개만 처리했습니다.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5024,14 +5070,6 @@
   "shareExtensionTotalOverLimit": "공유한 첨부 파일이 전체 크기 제한을 초과합니다.",
   "shareExtensionFileOverLimit": "파일이 크기 제한을 초과함: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "가져올 수 없음: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
