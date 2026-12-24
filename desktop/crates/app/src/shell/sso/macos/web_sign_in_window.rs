@@ -28,15 +28,14 @@ pub fn run(
     attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    tailscale_proxy::with_current_rule(
+    // Left while the rule is asked for, or without a window to show the page:
+    // `finish` ends the request.
+    attempt.clone().open(
         started.approval_url.clone(),
         None,
+        WebSignInOutcome::Cancelled,
         cx,
         move |rule, cx| {
-            // Left while the rule was asked for: `finish` ends the request.
-            if attempt.ended() {
-                return Task::ready(WebSignInOutcome::Cancelled);
-            }
             let WebSignInStarted {
                 approval_url: start,
                 callback_prefix,
@@ -45,7 +44,6 @@ pub fn run(
             let allowed = move |url: &str| nav(url, &callback_prefix, &[server_url.as_str()]);
             let page = match open_page(start, title, allowed, rule, cx) {
                 Ok(page) => page,
-                // No window to show the page: `finish` ends the request.
                 Err(e) => return Task::ready(WebSignInOutcome::Failed(e)),
             };
             attempt.opened(page.handle);

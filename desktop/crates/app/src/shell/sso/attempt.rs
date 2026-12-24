@@ -3,6 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[cfg(target_os = "macos")]
+use conduit_protocol::TailscaleWebViewProxyDto;
+#[cfg(target_os = "macos")]
+use gpui_kit::Task;
 use gpui_kit::{AnyWindowHandle, App};
 
 /// A sign-in under way. Its window opens only after a lookup, so leaving it
@@ -20,6 +24,27 @@ impl Attempt {
     /// Whether it was left: nothing opens for it, and nothing it hears counts.
     pub fn ended(&self) -> bool {
         self.0.borrow().ended
+    }
+
+    /// Runs `open` with the Tailscale rule for `url`
+    /// ([`with_current_rule`](super::tailscale_proxy::with_current_rule)),
+    /// unless it was left while that was asked for: then it ends as `left`.
+    #[cfg(target_os = "macos")]
+    pub fn open<T: 'static>(
+        &self,
+        url: String,
+        routing: Option<String>,
+        left: T,
+        cx: &mut App,
+        open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
+        failed: impl FnOnce(String) -> T + 'static,
+    ) -> Task<T> {
+        let attempt = self.clone();
+        let open = move |rule, cx: &mut App| match attempt.ended() {
+            true => Task::ready(left),
+            false => open(rule, cx),
+        };
+        super::tailscale_proxy::with_current_rule(url, routing, cx, open, failed)
     }
 
     /// `window` is its window, for [`Self::end`] to close.
@@ -42,11 +67,10 @@ impl Attempt {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use conduit_protocol::{TailscaleWebViewProxyDto, methods};
-    use gpui_kit::{AppContext as _, Task, TestAppContext};
+    use conduit_protocol::methods;
+    use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::*;
-    use crate::shell::sso::tailscale_proxy::with_current_rule;
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// The lookup a window waits for answers before or after the sign-in is
@@ -76,14 +100,13 @@ mod tests {
             let page = attempt.clone();
             let task = cx.update(|cx| {
                 let open = move |_, cx: &mut App| {
-                    if !page.ended() {
-                        let window =
-                            cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui_kit::Empty));
-                        page.opened(window.unwrap().into());
-                    }
-                    Task::ready(())
+                    let window =
+                        cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui_kit::Empty));
+                    page.opened(window.unwrap().into());
+                    Task::ready("opened")
                 };
-                with_current_rule("https://ai.example/".into(), None, cx, open, |_| ())
+                let url = "https://ai.example/".into();
+                attempt.open(url, None, "left", cx, open, |_| "failed")
             });
             cx.run_until_parked();
             if answered_first {
@@ -96,7 +119,8 @@ mod tests {
                 held.release();
             }
             cx.run_until_parked();
-            cx.foreground_executor().block_test(task);
+            let ended = cx.foreground_executor().block_test(task);
+            assert_eq!(ended, if answered_first { "opened" } else { "left" });
             assert_eq!(
                 cx.update(|cx| cx.windows().len()),
                 before,

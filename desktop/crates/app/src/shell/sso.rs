@@ -524,9 +524,10 @@ mod macos {
     /// `proxy`: the window renews a sign-in proxy's session
     /// ([`super::run_proxy_sso`]) and is done once the proxy lets it through.
     pub fn run(target: Target, title: String, proxy: bool, cx: &mut App) -> Task<SsoOutcome> {
-        tailscale_proxy::with_current_rule(
+        target.attempt.clone().open(
             target.start.clone(),
             target.routing.clone(),
+            SsoOutcome::Cancelled,
             cx,
             move |rule, cx| run_with_proxy(target, title, proxy, rule, cx),
             SsoOutcome::Failed,
@@ -558,9 +559,6 @@ mod macos {
             routing,
             attempt,
         } = target;
-        if attempt.ended() {
-            return Task::ready(SsoOutcome::Cancelled);
-        }
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         // Set by any navigation away from the server, redirects included:
         // a flow that goes through a provider only by redirects never
