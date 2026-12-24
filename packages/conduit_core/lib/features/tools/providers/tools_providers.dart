@@ -113,6 +113,22 @@ class ToolsList extends _$ToolsList {
     }
   }
 
+  /// The server ended the user's sign-in to tool [id], and the list can't be
+  /// read again: the entry here says so too, now and on the device.
+  Future<void> markSignedOut(String id) async {
+    final tools = state.value;
+    if (tools == null) return;
+    final load = _loads.start(current: _sameAccount());
+    _publish([
+      for (final tool in tools)
+        tool.id == id
+            ? tool.copyWith(signedIn: false, needsSignIn: true)
+            : tool,
+    ], load);
+    load.finish();
+    await _loads.written;
+  }
+
   /// The tools deleted on the server, each with where the reads stood then.
   final _deleted = <String, ListLoad>{};
 

@@ -1044,6 +1044,36 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
   String get fileRefusalNotRegenerated;
 
+  /// Tool Sign-Ins
+  ///
+  /// Settings row under Chats, and the title of its page: the tools (MCP servers of an Open WebUI server) the user signed in to themselves, each with Sign Out.
+  String get toolSignInsTitle;
+
+  /// Tools on this server you signed in to yourself
+  ///
+  /// Under the Tool Sign-Ins row in Settings.
+  String get toolSignInsDescription;
+
+  /// You aren't signed in to any tool.
+  ///
+  /// On the Tool Sign-Ins page when no tool is left the user is signed in to.
+  String get toolSignInsNone;
+
+  /// Sign out of {tool}? To use it again, you'll have to sign in.
+  ///
+  /// Asked before signing out of one tool on the Tool Sign-Ins page; the button that goes ahead says Sign Out.
+  String toolSignOutConfirm(Object tool);
+
+  /// Couldn't sign out. Try again.
+  ///
+  /// On the Tool Sign-Ins page under a tool whose Sign Out did not work.
+  String get toolSignOutFailed;
+
+  /// Sign Out
+  ///
+  /// Button/title for signing out of the app.
+  String get signOut;
+
   /// {name} couldn't be reached. Check your connection, then try again.
   ///
   /// Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
@@ -1793,6 +1823,24 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 
   @override
+  String get toolSignInsTitle => 'Tool Sign-Ins';
+
+  @override
+  String get toolSignInsDescription => 'Tools on this server you signed in to yourself';
+
+  @override
+  String get toolSignInsNone => 'You aren\'t signed in to any tool.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Sign out of $tool? To use it again, you\'ll have to sign in.';
+
+  @override
+  String get toolSignOutFailed => 'Couldn\'t sign out. Try again.';
+
+  @override
+  String get signOut => 'Sign Out';
+
+  @override
   String answerErrorUnreachable(Object name) => '$name couldn\'t be reached. Check your connection, then try again.';
 
   @override
@@ -2485,6 +2533,24 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
+
+  @override
+  String get toolSignInsTitle => 'Přihlášení k nástrojům';
+
+  @override
+  String get toolSignInsDescription => 'Nástroje na tomto serveru, ke kterým jste se sami přihlásili';
+
+  @override
+  String get toolSignInsNone => 'Nejste přihlášeni k žádnému nástroji.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Odhlásit se od nástroje $tool? Chcete-li ho znovu používat, budete se muset přihlásit.';
+
+  @override
+  String get toolSignOutFailed => 'Odhlášení se nezdařilo. Zkuste to znovu.';
+
+  @override
+  String get signOut => 'Odhlásit se';
 
   @override
   String answerErrorUnreachable(Object name) => '$name není dostupný. Zkontrolujte připojení a zkuste to znovu.';
@@ -3181,6 +3247,24 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 
   @override
+  String get toolSignInsTitle => 'Werkzeug-Anmeldungen';
+
+  @override
+  String get toolSignInsDescription => 'Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast';
+
+  @override
+  String get toolSignInsNone => 'Du bist bei keinem Werkzeug angemeldet.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Bei $tool abmelden? Um es wieder zu nutzen, musst du dich erneut anmelden.';
+
+  @override
+  String get toolSignOutFailed => 'Abmelden fehlgeschlagen. Versuche es noch einmal.';
+
+  @override
+  String get signOut => 'Abmelden';
+
+  @override
   String answerErrorUnreachable(Object name) => '$name ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.';
 
   @override
@@ -3873,6 +3957,24 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
+
+  @override
+  String get toolSignInsTitle => 'Sesiones de herramientas';
+
+  @override
+  String get toolSignInsDescription => 'Herramientas de este servidor en las que iniciaste sesión';
+
+  @override
+  String get toolSignInsNone => 'No has iniciado sesión en ninguna herramienta.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => '¿Cerrar sesión en $tool? Para volver a usarla, tendrás que iniciar sesión.';
+
+  @override
+  String get toolSignOutFailed => 'No se pudo cerrar la sesión. Inténtalo de nuevo.';
+
+  @override
+  String get signOut => 'Cerrar sesión';
 
   @override
   String answerErrorUnreachable(Object name) => 'No se pudo conectar con $name. Comprueba tu conexión e inténtalo de nuevo.';
@@ -4569,6 +4671,24 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 
   @override
+  String get toolSignInsTitle => 'Connexions aux outils';
+
+  @override
+  String get toolSignInsDescription => 'Outils de ce serveur auxquels vous vous êtes connecté';
+
+  @override
+  String get toolSignInsNone => 'Vous n\'êtes connecté à aucun outil.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Se déconnecter de $tool ? Pour l\'utiliser à nouveau, vous devrez vous connecter.';
+
+  @override
+  String get toolSignOutFailed => 'Échec de la déconnexion. Réessayez.';
+
+  @override
+  String get signOut => 'Se déconnecter';
+
+  @override
   String answerErrorUnreachable(Object name) => 'Impossible de joindre $name. Vérifiez votre connexion, puis réessayez.';
 
   @override
@@ -5261,6 +5381,24 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
+
+  @override
+  String get toolSignInsTitle => 'Accessi agli strumenti';
+
+  @override
+  String get toolSignInsDescription => 'Strumenti di questo server a cui hai effettuato l\'accesso';
+
+  @override
+  String get toolSignInsNone => 'Non hai effettuato l\'accesso a nessuno strumento.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Uscire da $tool? Per usarlo di nuovo dovrai accedere.';
+
+  @override
+  String get toolSignOutFailed => 'Impossibile uscire. Riprova.';
+
+  @override
+  String get signOut => 'Esci';
 
   @override
   String answerErrorUnreachable(Object name) => 'Impossibile raggiungere $name. Controlla la connessione, poi riprova.';
@@ -5957,6 +6095,24 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 
   @override
+  String get toolSignInsTitle => 'ツールへのサインイン';
+
+  @override
+  String get toolSignInsDescription => 'このサーバーで自分でサインインしたツール';
+
+  @override
+  String get toolSignInsNone => 'サインインしているツールはありません。';
+
+  @override
+  String toolSignOutConfirm(Object tool) => '$tool からサインアウトしますか？もう一度使うにはサインインが必要です。';
+
+  @override
+  String get toolSignOutFailed => 'サインアウトできませんでした。もう一度お試しください。';
+
+  @override
+  String get signOut => 'サインアウト';
+
+  @override
   String answerErrorUnreachable(Object name) => '$name に接続できませんでした。接続を確認してから、もう一度お試しください。';
 
   @override
@@ -6649,6 +6805,24 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
+
+  @override
+  String get toolSignInsTitle => '도구 로그인';
+
+  @override
+  String get toolSignInsDescription => '이 서버에서 직접 로그인한 도구';
+
+  @override
+  String get toolSignInsNone => '로그인한 도구가 없습니다.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => '$tool에서 로그아웃할까요? 다시 사용하려면 로그인해야 합니다.';
+
+  @override
+  String get toolSignOutFailed => '로그아웃하지 못했습니다. 다시 시도하세요.';
+
+  @override
+  String get signOut => '로그아웃';
 
   @override
   String answerErrorUnreachable(Object name) => '$name에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.';
@@ -7345,6 +7519,24 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 
   @override
+  String get toolSignInsTitle => 'Aanmeldingen bij hulpmiddelen';
+
+  @override
+  String get toolSignInsDescription => 'Hulpmiddelen op deze server waarbij je zelf bent ingelogd';
+
+  @override
+  String get toolSignInsNone => 'Je bent bij geen enkel hulpmiddel ingelogd.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Uitloggen bij $tool? Om het weer te gebruiken moet je opnieuw inloggen.';
+
+  @override
+  String get toolSignOutFailed => 'Uitloggen is mislukt. Probeer het opnieuw.';
+
+  @override
+  String get signOut => 'Uitloggen';
+
+  @override
   String answerErrorUnreachable(Object name) => '$name is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.';
 
   @override
@@ -8037,6 +8229,24 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
+
+  @override
+  String get toolSignInsTitle => 'Logowania do narzędzi';
+
+  @override
+  String get toolSignInsDescription => 'Narzędzia na tym serwerze, do których samodzielnie się zalogowano';
+
+  @override
+  String get toolSignInsNone => 'Nie zalogowano się do żadnego narzędzia.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Wylogować się z $tool? Aby znów korzystać z narzędzia, trzeba będzie się zalogować.';
+
+  @override
+  String get toolSignOutFailed => 'Nie udało się wylogować. Spróbuj ponownie.';
+
+  @override
+  String get signOut => 'Wyloguj się';
 
   @override
   String answerErrorUnreachable(Object name) => 'Nie można połączyć się z $name. Sprawdź połączenie i spróbuj ponownie.';
@@ -8733,6 +8943,24 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 
   @override
+  String get toolSignInsTitle => 'Вход в инструменты';
+
+  @override
+  String get toolSignInsDescription => 'Инструменты этого сервера, в которые вы вошли сами';
+
+  @override
+  String get toolSignInsNone => 'Вы не вошли ни в один инструмент.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Выйти из $tool? Чтобы снова использовать инструмент, нужно будет войти.';
+
+  @override
+  String get toolSignOutFailed => 'Не удалось выйти. Попробуйте ещё раз.';
+
+  @override
+  String get signOut => 'Выйти';
+
+  @override
   String answerErrorUnreachable(Object name) => 'Не удалось связаться с $name. Проверьте подключение и повторите попытку.';
 
   @override
@@ -9425,6 +9653,24 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
+
+  @override
+  String get toolSignInsTitle => 'Prihlásenia k nástrojom';
+
+  @override
+  String get toolSignInsDescription => 'Nástroje na tomto serveri, ku ktorým ste sa sami prihlásili';
+
+  @override
+  String get toolSignInsNone => 'Nie ste prihlásení k žiadnemu nástroju.';
+
+  @override
+  String toolSignOutConfirm(Object tool) => 'Odhlásiť sa od nástroja $tool? Ak ho budete chcieť znova používať, budete sa musieť prihlásiť.';
+
+  @override
+  String get toolSignOutFailed => 'Odhlásenie sa nepodarilo. Skúste to znova.';
+
+  @override
+  String get signOut => 'Odhlásiť sa';
 
   @override
   String answerErrorUnreachable(Object name) => '$name nie je dostupný. Skontrolujte pripojenie a skúste to znova.';
@@ -10121,6 +10367,24 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 
   @override
+  String get toolSignInsTitle => '工具登录';
+
+  @override
+  String get toolSignInsDescription => '你在此服务器上自行登录的工具';
+
+  @override
+  String get toolSignInsNone => '你未登录任何工具。';
+
+  @override
+  String toolSignOutConfirm(Object tool) => '要退出登录 $tool 吗？再次使用时需要重新登录。';
+
+  @override
+  String get toolSignOutFailed => '无法退出登录。请重试。';
+
+  @override
+  String get signOut => '退出登录';
+
+  @override
   String answerErrorUnreachable(Object name) => '无法连接到 $name。请检查网络连接，然后重试。';
 
   @override
@@ -10813,6 +11077,24 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';
+
+  @override
+  String get toolSignInsTitle => '工具登入';
+
+  @override
+  String get toolSignInsDescription => '你在此伺服器上自行登入的工具';
+
+  @override
+  String get toolSignInsNone => '你未登入任何工具。';
+
+  @override
+  String toolSignOutConfirm(Object tool) => '要登出 $tool 嗎？再次使用時需要重新登入。';
+
+  @override
+  String get toolSignOutFailed => '無法登出。請再試一次。';
+
+  @override
+  String get signOut => '退出登錄';
 
   @override
   String answerErrorUnreachable(Object name) => '無法連線到 $name。請檢查網路連線，然後再試一次。';

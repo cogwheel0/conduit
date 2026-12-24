@@ -5899,5 +5899,10 @@
   "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding.",
   "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
-  "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden."
+  "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",
+  "toolSignInsTitle": "Aanmeldingen bij hulpmiddelen",
+  "toolSignInsDescription": "Hulpmiddelen op deze server waarbij je zelf bent ingelogd",
+  "toolSignInsNone": "Je bent bij geen enkel hulpmiddel ingelogd.",
+  "toolSignOutConfirm": "Uitloggen bij {tool}? Om het weer te gebruiken moet je opnieuw inloggen.",
+  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw."
 }

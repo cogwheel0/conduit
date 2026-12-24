@@ -974,6 +974,7 @@
   "toolSignInStarted": "ToolSignInStarted",
   "toolSummary": "ToolSummary",
   "toolSummaryDevice": "ToolSummary",
+  "toolSummarySignedIn": "ToolSummary",
   "turnBlocks": "TurnBlocks",
   "turnBlocksChange": "TurnBlocks",
   "turnCompleted": "TurnCompleted",

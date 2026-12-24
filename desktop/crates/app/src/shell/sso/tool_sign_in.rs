@@ -36,7 +36,7 @@ pub fn nav(url: &str, callback: &str, sign_in_url: &str) -> Nav {
 }
 
 /// What the window ends with.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageEnd {
     /// The navigation to the callback, for the daemon.
     Caught(String),
@@ -50,19 +50,20 @@ pub enum PageEnd {
 }
 
 /// An open window's task: the page's first of `callbacks`, unless the
-/// window is `closed`, replaced (`stop` is dropped) or out of time first.
+/// window is `closed`, replaced (`stop` is dropped) or `ended` first: out of
+/// time, or refused its Tailscale rule.
 pub async fn follow(
     mut callbacks: impl FusedStream<Item = String> + Unpin,
     closed: impl Future<Output = ()>,
     stop: oneshot::Receiver<()>,
-    timeout: impl Future<Output = ()>,
+    ended: impl Future<Output = PageEnd>,
 ) -> PageEnd {
-    let (closed, stop, timeout) = (closed.fuse(), stop.fuse(), timeout.fuse());
-    futures::pin_mut!(closed, stop, timeout);
+    let (closed, stop, ended) = (closed.fuse(), stop.fuse(), ended.fuse());
+    futures::pin_mut!(closed, stop, ended);
     futures::select_biased! {
         _ = stop => PageEnd::Replaced,
         _ = closed => PageEnd::Closed,
-        _ = timeout => PageEnd::TimedOut,
+        end = ended => end,
         url = callbacks.next() => url.map_or(PageEnd::Closed, PageEnd::Caught),
     }
 }
@@ -149,11 +150,11 @@ mod tests {
             block_on(follow(none, ready(()), stopped, pending())),
             PageEnd::Closed
         );
-        let (_stop, stopped) = oneshot::channel::<()>();
-        let (_open, none) = mpsc::unbounded::<String>();
-        assert_eq!(
-            block_on(follow(none, pending(), stopped, ready(()))),
-            PageEnd::TimedOut
-        );
+        for ended in [PageEnd::TimedOut, PageEnd::Failed("no rule".into())] {
+            let (_stop, stopped) = oneshot::channel::<()>();
+            let (_open, none) = mpsc::unbounded::<String>();
+            let end = ready(ended.clone());
+            assert_eq!(block_on(follow(none, pending(), stopped, end)), ended);
+        }
     }
 }
