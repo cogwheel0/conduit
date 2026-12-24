@@ -153,7 +153,7 @@
       line.text = [question, tool.description].filter { !$0.isEmpty }.joined(separator: "\n\n")
       // Text only, as the server sent it: nothing in it is a link or markup.
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-      arguments.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
+      arguments.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: BoldText.code)
       arguments.text = tool.shownArguments
       arguments.isHidden = tool.arguments.isEmpty
       if failed || tool.failed {
@@ -322,7 +322,8 @@
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
       super.traitCollectionDidChange(previous)
-      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let shown
+      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        || previous?.legibilityWeight != traitCollection.legibilityWeight, let shown
       else { return }
       show(shown.tool, deciding: shown.deciding, failed: shown.failed, strings: shown.strings)
     }
@@ -405,12 +406,14 @@
     /// the text size), so the editor reads as the card does at any size.
     private func sizeText() {
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-      textView.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
+      textView.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: BoldText.code)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
       super.traitCollectionDidChange(previous)
-      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { sizeText() }
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        || previous?.legibilityWeight != traitCollection.legibilityWeight
+      { sizeText() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
