@@ -311,6 +311,7 @@ Future<void> runQueuedCompletion(
       return;
     } on ChatCompletionHttpException catch (refusal) {
       if (refusal.mayPassLater) rethrow;
+      await _deferUnlessServerRefused(ref, refusal);
       await _settleRefusedOpenWebUiCompletion(
         ref,
         owner: owner,
@@ -678,6 +679,7 @@ Future<void> runHeadlessCompletion(
     return;
   } on ChatCompletionHttpException catch (refusal) {
     if (refusal.mayPassLater) rethrow;
+    await _deferUnlessServerRefused(ref, refusal);
     await _settleRefusedOpenWebUiCompletion(
       ref,
       owner: owner,
@@ -967,6 +969,16 @@ Future<void> settleStoppedOpenWebUiCompletion(
       api.endSend(id);
     }
   }
+}
+
+Future<void> _deferUnlessServerRefused(
+  dynamic ref,
+  ChatCompletionHttpException refusal,
+) async {
+  if (!mayBeProxyAnswer(refusal.statusCode) || refusal.relay != null) return;
+  final proxy =
+      ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
+  if (!await proxy.serverAnswers()) throw const RefusalUnconfirmed();
 }
 
 /// Without this a refusal went back to the outbox as a transient failure:
