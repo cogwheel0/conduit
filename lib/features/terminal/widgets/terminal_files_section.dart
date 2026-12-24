@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -114,6 +115,7 @@ class TerminalFilesSection extends StatelessWidget {
 
   Widget _buildPathCard(BuildContext context, AppLocalizations l10n) {
     final theme = context.conduitTheme;
+    final pathStyle = AppTypography.codeStyle.copyWith(color: theme.codeText);
     final canInteract = selectedServer != null;
     final parentPath = parentTerminalPath(currentPath);
     final canGoUp = canInteract && parentPath != currentPath;
@@ -145,14 +147,18 @@ class TerminalFilesSection extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: Spacing.xs),
-                SelectableText(
-                  sanitizeUtf16(currentPath),
-                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                  style: AppTypography.codeStyle.copyWith(
-                    color: theme.codeText,
+                // A path not shown as it is would be copied as another one.
+                if (undisguisedName(currentPath) case final shown
+                    when shown != currentPath)
+                  Text(sanitizeUtf16(shown), style: pathStyle)
+                else
+                  SelectableText(
+                    sanitizeUtf16(currentPath),
+                    magnifierConfiguration:
+                        nativeIosTextMagnifierConfiguration,
+                    style: pathStyle,
+                    contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
                   ),
-                  contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
-                ),
               ],
             ),
           ),
@@ -217,7 +223,7 @@ class TerminalFilesSection extends StatelessWidget {
     required bool showDivider,
   }) {
     final subtitle = entry.isDirectory
-        ? entry.path
+        ? undisguisedName(entry.path)
         : [
             if (entry.size != null)
               LocaleDisplayFormatters.bytes(context, entry.size!),
@@ -304,7 +310,9 @@ class TerminalFilesSection extends StatelessWidget {
         final confirmed = await ThemedDialogs.confirm(
           context,
           title: l10n.delete,
-          message: sanitizeUtf16(entry.displayName),
+          message: sanitizeUtf16(
+            spelledOutName(entry.name.trim().isEmpty ? entry.path : entry.name),
+          ),
           isDestructive: true,
         );
         if (confirmed && context.mounted) {
@@ -403,6 +411,34 @@ Future<void> showTerminalFilePreview(
   if (preview == null || !context.mounted || isCurrent?.call() == false) {
     return;
   }
+  // The file previewed: a tool may have named it by its name alone, and the
+  // session's folder may be another by then.
+  final read = TerminalFileEntry(
+    name: entry.name,
+    path: preview.path ?? entry.path,
+    isDirectory: false,
+  );
+  await showTerminalFileDialog(
+    context,
+    title: entry.displayName,
+    preview: preview,
+    page: page,
+    onDownload: () => coordinator.downloadEntry(operationContext, read),
+    onShown: onShown,
+  );
+}
+
+/// Shows [preview], a terminal's file already read. [path] says where the
+/// file is, for one the person did not pick from the list themselves.
+Future<void> showTerminalFileDialog(
+  BuildContext context, {
+  required String title,
+  required TerminalFileReadResult preview,
+  required VoidCallback onDownload,
+  String? path,
+  int? page,
+  void Function(ModalRoute<dynamic> route)? onShown,
+}) async {
   final l10n = AppLocalizations.of(context)!;
 
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -413,13 +449,31 @@ Future<void> showTerminalFilePreview(
     builder: (dialogContext) {
       return ThemedDialogs.buildBase(
         context: dialogContext,
-        title: sanitizeUtf16(entry.displayName),
-        content: _terminalPreviewContent(
-          dialogContext,
-          l10n,
-          preview,
-          page: page,
-        ),
+        title: sanitizeUtf16(undisguisedName(title)),
+        // Any text size or a phone on its side: the whole scrolls.
+        scrollable: path != null,
+        content: path == null
+            ? _terminalPreviewContent(dialogContext, l10n, preview, page: page)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sanitizeUtf16(undisguisedName(path)),
+                    textDirection: TextDirection.ltr,
+                    style: AppTypography.codeStyle.copyWith(
+                      color: dialogContext.conduitTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  _terminalPreviewContent(
+                    dialogContext,
+                    l10n,
+                    preview,
+                    page: page,
+                  ),
+                ],
+              ),
         actions: [
           ConduitTextButton(
             text: l10n.close,
@@ -429,7 +483,7 @@ Future<void> showTerminalFilePreview(
             text: l10n.download,
             onPressed: () {
               Navigator.of(dialogContext).pop();
-              coordinator.downloadEntry(operationContext, entry);
+              onDownload();
             },
             isPrimary: true,
           ),
@@ -507,16 +561,21 @@ Widget _terminalPreviewContent(
             decodeTarget,
           ),
           fit: BoxFit.contain,
+          // A drawing (SVG), or a picture no decoder here knows.
+          errorBuilder: (_, _, _) =>
+              Center(child: _previewUnavailable(l10n, theme)),
         ),
       ),
     );
   }
 
-  return SizedBox(
-    width: 420,
-    child: Text(
-      l10n.terminalPreviewUnavailable,
-      style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
-    ),
-  );
+  return SizedBox(width: 420, child: _previewUnavailable(l10n, theme));
 }
+
+Widget _previewUnavailable(
+  AppLocalizations l10n,
+  ConduitThemeExtension theme,
+) => Text(
+  l10n.terminalPreviewUnavailable,
+  style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
+);

@@ -166,6 +166,10 @@ void main() {
         '/home/demo/keys.txt': 'keys.txt',
         '/home/demo/../other/a b.txt': 'a b.txt',
         r'C:\Users\demo\tides.csv': 'tides.csv',
+        r'/srv/pier\log.txt': r'pier\log.txt',
+        r'pier\log.txt': r'pier\log.txt',
+        r'\notes.txt': r'\notes.txt',
+        r'\\pier\share\log.txt': 'log.txt',
         // Would read as `reportexe.png`.
         '/srv/report\u202Egnp.exe': 'report_gnp.exe',
         '/srv/tides\n.html?x=1#y': 'tides_.html?x=1#y',

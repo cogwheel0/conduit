@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
@@ -889,6 +890,11 @@ void main() {
     test('defers create while the target folder is still local', () async {
       const localId = 'local:foldered-chat';
       const folderId = 'local:folder';
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: folderId,
+        name: 'Folder',
+        createIfAbsent: true,
+      );
       await seedLocalChat(db, id: localId, folderId: folderId, messageCount: 1);
 
       await check(push.pushCreateChat(localId))
@@ -2586,6 +2592,34 @@ void main() {
       check((await db.chatsDao.getChat(chatId))!.heldUnread).isTrue();
       check(isConversationUnread(await pulled())).isTrue();
     });
+
+    for (final landed in [false, true]) {
+      test(
+        'a message deleted here that the server\'s copy still holds is not '
+        'news, its delete ${landed ? 'landed meanwhile' : 'waiting'}',
+        () async {
+          await seed(stored: kept);
+          await readHere();
+          await db.chatsDao.deleteMessagesHere(chatId, ['a1'], shown: {'a1'});
+          if (landed) {
+            await db.delete(db.outboxOps).go();
+            db.chatsDao.noteMessageDeletesLanded(chatId, ['a1']);
+          }
+
+          await PushSync(
+            client: _MergingHistoryClient(server),
+            db: db,
+            chatLocks: chatLocks,
+            folderLocks: folderLocks,
+            clock: clock,
+            remapper: remapper,
+          ).pushUpdateChat(chatId);
+
+          check(onServer('a1')['content']).equals(kept);
+          check(isConversationUnread(await pulled())).isFalse();
+        },
+      );
+    }
 
     test('the server\'s text a push took, read here while the push is on its '
         'way, stays read once it lands', () async {

@@ -361,6 +361,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           enqueueCompletion: false,
         );
         committedChatId = currentId;
+        sendHandle.accepted = true;
         ref.read(hermesTurnStartPostCommitHookProvider)?.call();
         if (!owner.backendContextIsCurrent(ref)) {
           throw StateError(
@@ -763,7 +764,10 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
 ///
 /// Must run before the send registers its run: switching cancels every live
 /// Hermes run. Completes synchronously when there is nothing to offer.
-FutureOr<void> _offerHermesConnectionSwitchForMixedChat(dynamic ref) {
+FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
+  dynamic ref, {
+  bool Function()? wanted,
+}) {
   final HermesConnectionProfile? target;
   try {
     target = _hermesConnectionOwningMixedChatSession(ref);
@@ -772,8 +776,8 @@ FutureOr<void> _offerHermesConnectionSwitchForMixedChat(dynamic ref) {
     // session could not be reused anyway.
     return null;
   }
-  if (target == null) return null;
-  return _promptHermesConnectionSwitch(ref, target);
+  if (target == null || !(wanted?.call() ?? true)) return null;
+  return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
 }
 
 @visibleForTesting
@@ -783,27 +787,28 @@ Future<void> offerHermesConnectionSwitchForMixedChatForTest(
 
 Future<void> _promptHermesConnectionSwitch(
   dynamic ref,
-  HermesConnectionProfile target,
-) async {
+  HermesConnectionProfile target, {
+  bool Function()? wanted,
+}) async {
   final conversationId =
       (ref.read(activeConversationProvider) as Conversation?)?.id;
   final prompt =
       ref.read(hermesConnectionSwitchPromptProvider)
           as HermesConnectionSwitchPrompt;
+  bool stillAsked() =>
+      (wanted?.call() ?? true) &&
+      (ref.read(activeConversationProvider) as Conversation?)?.id ==
+          conversationId;
   bool accepted;
   try {
     accepted = await prompt(target.name);
   } catch (_) {
     accepted = false;
   }
-  if (!accepted ||
-      (ref.read(activeConversationProvider) as Conversation?)?.id !=
-          conversationId) {
-    return;
-  }
+  if (!accepted || !stillAsked()) return;
   try {
     await (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-        .setActiveConnection(target.id);
+        .setActiveConnection(target.id, wanted: stillAsked);
   } catch (error) {
     DebugLogger.warning(
       'mixed-chat-connection-switch-failed',

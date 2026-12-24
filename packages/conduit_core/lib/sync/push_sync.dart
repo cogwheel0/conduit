@@ -5,8 +5,9 @@ import 'package:drift/drift.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, kFolderExpandedKey, ChatUpdateEdits;
+    show ChatUpdateEdits, OutboxKind, deletedMessageIds, kFolderExpandedKey;
 import 'package:conduit_core/database/daos/outbox_update_edits.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -27,9 +28,7 @@ import 'package:conduit_core/sync/chat_merger.dart'
     show answerAt, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
-
 import 'package:conduit_core/sync/id_remapper.dart';
-
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
@@ -52,12 +51,14 @@ class PushSync {
     required FolderLocks folderLocks,
     required SyncClock clock,
     required IdRemapper remapper,
+    String Function(String id)? folderIdNow,
   }) : _client = client,
        _db = db,
        _chatLocks = chatLocks,
        _folderLocks = folderLocks,
        _clock = clock,
-       _remapper = remapper;
+       _remapper = remapper,
+       _folderIdNow = folderIdNow ?? ((id) => id);
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -70,6 +71,9 @@ class PushSync {
   // ignore: unused_field
   final SyncClock _clock;
   final IdRemapper _remapper;
+
+  /// [SyncEngine.folderIdNow].
+  final String Function(String id) _folderIdNow;
 
   // ---- createChat (§7.3) ----
 
@@ -119,7 +123,7 @@ class PushSync {
 
     final client = _ownedClient(localId);
     return _chatLocks.runExclusive(localId, () async {
-      final chat = await _db.chatsDao.getChat(localId);
+      final (:chat, :folderGone) = await _chatAndFolder(localId);
       if (chat == null) {
         // Annihilated by a delete before we ran, or already remapped.
         return null;
@@ -127,7 +131,10 @@ class PushSync {
       final messages = await _db.messagesDao.getForChat(localId);
       final rows = chatRowsFromDb(chat, messages);
       final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
-      if (chat.folderId != null && chat.folderId!.startsWith('local:')) {
+      if (folderGone) {
+        // Outside any folder, as one the server no longer has.
+        await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+      } else if (chat.folderId?.startsWith('local:') ?? false) {
         DebugLogger.log(
           'create-defer-local-folder',
           scope: 'sync/push',
@@ -139,7 +146,10 @@ class PushSync {
       }
       Map<String, dynamic> resp;
       try {
-        resp = await client.createChat(blob, folderId: chat.folderId);
+        resp = await client.createChat(
+          blob,
+          folderId: folderGone ? null : chat.folderId,
+        );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
@@ -202,6 +212,27 @@ class PushSync {
     });
   }
 
+  /// Chat [chatId], and whether its folder is gone. A row can name a folder made
+  /// here by the id it had before the server's: written late, by a send that
+  /// began before. It takes the id the folder has now, where this session saw
+  /// it change; otherwise nothing says which folder it was. One still waiting
+  /// to be made has its row. In one transaction, as the remap moves a folder's
+  /// chats and drops its row in one.
+  Future<({ChatRow? chat, bool folderGone})> _chatAndFolder(String chatId) =>
+      _db.transaction(() async {
+        final chat = await _db.chatsDao.getChat(chatId);
+        final folderId = chat?.folderId;
+        if (folderId == null ||
+            !folderId.startsWith('local:') ||
+            await _db.foldersDao.getFolder(folderId) != null) {
+          return (chat: chat, folderGone: false);
+        }
+        final now = _folderIdNow(folderId);
+        if (now == folderId) return (chat: chat, folderGone: true);
+        await _db.chatsDao.updateEnvelope(chatId, folderId: Value(now));
+        return (chat: await _db.chatsDao.getChat(chatId), folderGone: false);
+      });
+
   // ---- updateChat (§3.iii + §7.2) ----
 
   /// Rebuild the message history and edited fields under the chat lock.
@@ -214,7 +245,7 @@ class PushSync {
   }) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
-      final chat = await _db.chatsDao.getChat(chatId);
+      final (:chat, :folderGone) = await _chatAndFolder(chatId);
       if (chat == null || chat.deleted) {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
@@ -226,6 +257,7 @@ class PushSync {
       }
       final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
       if (edit.folder &&
+          !folderGone &&
           chat.folderId != null &&
           chat.folderId!.startsWith('local:')) {
         DebugLogger.log(
@@ -383,7 +415,8 @@ class PushSync {
           });
         }
         if (movedFolder &&
-            await client.moveChatToFolder(chatId, chat.folderId) == null) {
+            (folderGone ||
+                await client.moveChatToFolder(chatId, chat.folderId) == null)) {
           movedFolder = false;
           // Open WebUI answers 404 for a folder it no longer has (a missing
           // chat is a 401): the chat stays where the server keeps it, here
@@ -459,9 +492,11 @@ class PushSync {
       // update leaves out (`merge_history`), and its own copy of an answer
       // it holds as not done, which a running task may have written on.
       final pushed = {for (final message in rows.messages) message.id: message};
+      final deleted = await _db.chatsDao.messagesDeletedHere(chatId);
       final landed = resp['chat'] is Map
           ? _serverMessages(chatId, resp['chat'])
           : null;
+      landed?.removeWhere((id, _) => deleted.contains(id));
       final ownSave =
           landed != null &&
           landed.entries.every((stored) {
@@ -1067,11 +1102,9 @@ class PushSync {
 
   /// Deletes [messageIds] from the server's copy of [chatId], all as one
   /// session. A message (or chat) already gone counts as deleted
-  /// ([SyncApiClient.deleteChatMessages]).
-  /// The local rows are not touched: whoever recorded the op already removed
-  /// them, and a pull keeps them out while the op waits
-  /// ([OutboxDao.unsentMessageDeletes]). Once the deletes land, a copy read
-  /// before them is a stale read, as one read before a push is.
+  /// ([SyncApiClient.deleteChatMessages]). Whoever recorded the op has removed
+  /// the local rows, and a pull keeps them out. Once the deletes land, a copy
+  /// read before them is a stale read, as one read before a push is.
   Future<void> pushDeleteMessages(
     String chatId,
     List<String> messageIds,
@@ -1080,19 +1113,19 @@ class PushSync {
     _db.chatsDao.noteMessageDeletesLanded(chatId, messageIds);
   }
 
-  /// Sends again each `deleteMessages` op parked on a refusal whose chat this
-  /// session still owns ([ChatOwnershipProbe]): Open WebUI refuses a delete
-  /// whose write failed as it refuses one the session may not make. One whose
-  /// chat it doesn't own, or can't say it owns, stays parked. Returns whether
-  /// a chat's check could not tell, so a later pass may ask again.
-  Future<bool> rearmOwnedMessageDeletes({required int nowEpochSeconds}) async {
+  /// Asks again for each parked `deleteMessages` op whose chat this session
+  /// still owns ([ChatOwnershipProbe]): Open WebUI refuses a delete whose write
+  /// failed as it refuses one the session may not make. The op stays parked and
+  /// holds up nothing, so the lock keeps the chat's other writes apart from it.
+  /// Returns whether one may be asked for again before long.
+  Future<bool> retryOwnedMessageDeletes() async {
     final probe = switch (_client) {
       final ChatOwnershipProbe probe => probe,
       _ => null,
     };
     if (probe == null) return false;
     final ownership = <String, ChatOwnership>{};
-    var undecided = false;
+    var again = false;
     for (final op in await _db.outboxDao.parkedOfKind(
       OutboxKind.deleteMessages,
     )) {
@@ -1100,17 +1133,22 @@ class PushSync {
       if (chatId == null) continue;
       switch (ownership[chatId] ??= await probe.chatOwnership(chatId)) {
         case ChatOwnership.owns:
-          await _db.outboxDao.requeueParked(
-            op.seq,
-            nowEpochSeconds: nowEpochSeconds,
-          );
+          try {
+            await _chatLocks.runExclusive(
+              chatId,
+              () => pushDeleteMessages(chatId, deletedMessageIds(op)),
+            );
+            await _db.outboxDao.markDone(op.seq);
+          } on Exception {
+            again = true;
+          }
         case ChatOwnership.unknown:
-          undecided = true;
+          again = true;
         case ChatOwnership.notOwner:
           break;
       }
     }
-    return undecided;
+    return again;
   }
 
   // ---- folderUpsert / folderDelete (§7.6) ----

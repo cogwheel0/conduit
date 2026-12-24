@@ -9,6 +9,7 @@ final class RealtimeCallState {
   const RealtimeCallState({
     this.phase = RealtimeCallPhase.connecting,
     this.muted = false,
+    this.held = false,
     this.userSpeaking = false,
     this.assistantSpeaking = false,
     this.working = false,
@@ -19,11 +20,15 @@ final class RealtimeCallState {
     this.voice,
     this.userCaption = '',
     this.assistantCaption = '',
+    this.ownReply = false,
     this.error,
   });
 
   final RealtimeCallPhase phase;
   final bool muted;
+
+  /// The system has the call's audio, until the call has it back.
+  final bool held;
   final bool userSpeaking;
   final bool assistantSpeaking;
 
@@ -41,8 +46,22 @@ final class RealtimeCallState {
   /// The user's latest transcribed words.
   final String userCaption;
 
-  /// What the voice is saying, or last said.
+  /// What the voice is saying. An answer of its own stays once it was said,
+  /// until somebody speaks; else there is nothing.
   final String assistantCaption;
+
+  /// Whether the voice answered the user's latest words by itself: they went
+  /// to nobody, and it finished its reply.
+  final bool ownReply;
+
+  /// [ownReply], while its words show, the call goes on and the reply is not
+  /// still playing.
+  bool get answeredByVoice =>
+      ownReply &&
+      assistantCaption.isNotEmpty &&
+      !assistantSpeaking &&
+      !working &&
+      phase == RealtimeCallPhase.live;
 
   /// Why the call ended, safe to show; null when it ended normally.
   final String? error;
@@ -50,6 +69,7 @@ final class RealtimeCallState {
   RealtimeCallState copyWith({
     RealtimeCallPhase? phase,
     bool? muted,
+    bool? held,
     bool? userSpeaking,
     bool? assistantSpeaking,
     bool? working,
@@ -60,10 +80,12 @@ final class RealtimeCallState {
     String? voice,
     String? userCaption,
     String? assistantCaption,
+    bool? ownReply,
     String? error,
   }) => RealtimeCallState(
     phase: phase ?? this.phase,
     muted: muted ?? this.muted,
+    held: held ?? this.held,
     userSpeaking: userSpeaking ?? this.userSpeaking,
     assistantSpeaking: assistantSpeaking ?? this.assistantSpeaking,
     working: working ?? this.working,
@@ -74,6 +96,7 @@ final class RealtimeCallState {
     voice: voice ?? this.voice,
     userCaption: userCaption ?? this.userCaption,
     assistantCaption: assistantCaption ?? this.assistantCaption,
+    ownReply: ownReply ?? this.ownReply,
     error: error ?? this.error,
   );
 }
@@ -87,7 +110,9 @@ abstract interface class RealtimeCallEngine {
 
   /// Connects and returns once the call is live. Throws with a message safe
   /// to show when it cannot start.
-  Future<void> connect();
+  /// Goes on once [audio], the first [openAudio] or a hold in its place, is
+  /// through, and fails with it.
+  Future<void> connect(Future<void> audio);
 
   void setMuted(bool muted);
 
@@ -97,6 +122,20 @@ abstract interface class RealtimeCallEngine {
   /// While [paused], the voice stops speaking and holds its answers; it says
   /// them once the call resumes. The microphone is [setMuted]'s.
   void setPaused(bool paused);
+
+  /// Opens the microphone and the speaker, for [connect] or before
+  /// [setHeld] ends a hold. Throws when they are unavailable.
+  Future<void> openAudio();
+
+  /// While [held], the system has the audio: the microphone and the speaker
+  /// are given up at once, also ones still opening, the voice stops and holds
+  /// its answers, and the connection stays. Apart from [setPaused] and
+  /// [setMuted], which outlast it.
+  void setHeld(bool held);
+
+  /// Completes once [end] has given up the microphone and the speaker. What
+  /// it still saves or closes after that can take a while.
+  Future<void> get audioEnded;
 
   /// Ends the call, saving what was said. Safe to call more than once:
   /// every call waits for the same ending.

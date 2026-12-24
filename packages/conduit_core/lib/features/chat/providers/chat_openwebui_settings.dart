@@ -191,80 +191,343 @@ typedef OpenWebUiGlobalSettings = ({
   String? systemPrompt,
 });
 
-/// Each account's last-seen global generation params and system prompt, in
-/// memory. It exists so a turn sent while the server cannot be reached is still
-/// admitted with the defaults that account was using, instead of with none.
-/// Keyed by server and user: another account on the same server, or the same
-/// account on another server, never reads it.
+/// What a turn gets from [OpenWebUiUserSettingsCache.read]: the settings, and
+/// whether a read of the turn's [own] brought them.
+typedef OpenWebUiTurnSettingsRead = ({
+  Map<String, dynamic> settings,
+  bool own,
+});
+
+/// The settings of the signed-in account as last read, in memory, and the one
+/// read of them the turns share.
+///
+/// A turn goes by the copy when the server is slow or away, so it never goes
+/// out without what the account has set. The copy is whole: it holds the keys
+/// of the account's own tool servers, so it is never stored. It belongs to one
+/// account and sign-in ([openWebUiSettingsOwnerKey]) and counts for an hour;
+/// Open WebUI's own page goes by its copy for as long as it is open.
 final class OpenWebUiUserSettingsCache {
-  final Map<String, OpenWebUiGlobalSettings> _entries =
-      <String, OpenWebUiGlobalSettings>{};
+  /// [time] and [pause], as `TurnsService` takes them, for a test that keeps
+  /// the time itself.
+  OpenWebUiUserSettingsCache({Clock? time, this.pause}) : _time = time;
 
-  /// Prompts saved for accounts with no copy.
-  final Map<String, String> _promptsAlone = <String, String>{};
+  final Clock? _time;
+  Clock get _clock => _time ?? clock;
+  final Future<void> Function(Duration)? pause;
 
-  OpenWebUiGlobalSettings? recall(String ownerKey) =>
-      _entries[ownerKey] ??
-      switch (_promptsAlone[ownerKey]) {
-        final prompt? => (
-          params: const <String, dynamic>{},
-          systemPrompt: prompt,
-        ),
+  /// Waits for [event], or until [limit] is over.
+  Future<void> _within(Duration limit, Future<void> event) =>
+      switch (pause) {
+        final pause? => Future.any([event, pause(limit)]),
+        null => event.timeout(limit, onTimeout: () {}),
+      };
+
+  static const Duration _lasts = Duration(hours: 1);
+
+  _SettingsCopy? _copy;
+  _SettingsRead? _last;
+
+  /// The ledger: every read takes a number as it begins, and an answer counts
+  /// only from a read that began after the line. [clear] moves it for all, a
+  /// save for its account, as it begins and again as it ends.
+  int _number = 0;
+  int _cleared = 0;
+  final _saves = <Object, ({int open, int line})>{};
+
+  /// Completes, for a new one, as the line or the copy moves: who waits looks
+  /// again.
+  Completer<void> _moved = Completer<void>();
+  void _tellMoved() {
+    final moved = _moved;
+    _moved = Completer<void>();
+    moved.complete();
+  }
+
+  /// The number of a read that begins now, for [remember].
+  int begin() => ++_number;
+
+  /// Whether what is asked now is asked for a [read], which keeps the answer
+  /// itself: kept by another as well, it would pass for a later read's.
+  bool get reading => Zone.current[this] == true;
+
+  bool _counts(Object ownerKey, int began) {
+    final saves = _saves[ownerKey];
+    return began > _cleared &&
+        (saves == null || saves.open == 0 && began > saves.line);
+  }
+
+  /// Forgets everything at once, as the account signs out or gives way to
+  /// another. A read still out makes no copy any more.
+  void clear() {
+    _copy = _last = null;
+    _saves.clear();
+    _cleared = begin();
+    _tellMoved();
+  }
+
+  /// The copy, while it counts.
+  Map<String, dynamic>? copyFor(Object? ownerKey) =>
+      _copyFor(ownerKey, _lasts)?.settings;
+
+  _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
+    final copy?
+        when copy.owner == ownerKey &&
+            _clock.now().difference(copy.at).abs() <= age =>
+      copy,
+    _ => null,
+  };
+
+  OpenWebUiGlobalSettings? recall(Object ownerKey) =>
+      switch (copyFor(ownerKey)) {
+        final settings? => _globalsIn(settings),
         null => null,
       };
 
-  void remember(String ownerKey, Map<String, dynamic>? settings) {
-    if (settings == null) return;
-    _promptsAlone.remove(ownerKey);
-    _entries[ownerKey] = (
-      params: Map<String, dynamic>.unmodifiable(
-        openWebUiGlobalParamsFromSettings(settings) ??
-            const <String, dynamic>{},
-      ),
-      systemPrompt: _extractSystemPromptFromSettings(settings),
+  /// Keeps [settings], the server's whole answer to a read that began at
+  /// [began] (now, when none is given), unless that is before the line or the
+  /// copy comes from a later read. The copy is never made or changed any other
+  /// way: neither what was saved nor what the server says it stored shows which
+  /// of its defaults are in effect.
+  void remember(Object ownerKey, Map<String, dynamic> settings, {int? began}) {
+    final at = began ?? begin();
+    final copy = _copy;
+    if (!_counts(ownerKey, at) ||
+        copy != null && copy.owner == ownerKey && copy.began > at) {
+      return;
+    }
+    _copy = (
+      owner: ownerKey,
+      settings: settings,
+      began: at,
+      at: _clock.now(),
     );
+    _tellMoved();
   }
 
-  /// Applies a system prompt just saved, [prompt] in place of [before], to
-  /// [ownerKey]'s copy: what the save proves, until the settings are read
-  /// again. With no copy the parameters stay unknown. With the prompt taken
-  /// away nobody knows whether the server has one of its own; it is the one
-  /// in effect already when the account had none.
-  void rememberPromptEdit(
-    String ownerKey, {
-    required String? before,
-    required String? prompt,
-  }) {
-    if (prompt == null && before == null) return;
-    final last = _entries[ownerKey];
-    if (last != null) {
-      _entries[ownerKey] = (params: last.params, systemPrompt: prompt);
-    } else if (prompt != null) {
-      _promptsAlone[ownerKey] = prompt;
-    } else {
-      _promptsAlone.remove(ownerKey);
+  /// A save of [ownerKey]'s settings begins, and ends as the result is called,
+  /// however it went: its copy goes, and only a read from after it makes one.
+  void Function() saving(Object? ownerKey) {
+    if (ownerKey == null) return () {};
+    final before = _saves[ownerKey];
+    final session = _cleared;
+    _saves[ownerKey] = (open: (before?.open ?? 0) + 1, line: begin());
+    if (_copy?.owner == ownerKey) _copy = null;
+    _tellMoved();
+    return () {
+      final now = _saves[ownerKey];
+      if (_cleared != session || now == null) return;
+      _saves[ownerKey] = (open: now.open - 1, line: begin());
+      _tellMoved();
+    };
+  }
+
+  /// The settings a turn of [ownerKey] goes by: from the read under way or a new
+  /// one ([_SettingsRead]), else from the copy. Null when they can't be had in
+  /// time, and the read's own error when it failed.
+  ///
+  /// Waits 10 seconds at most, or 3 with a copy to go by; both count from the
+  /// start of the read, so a second turn does not wait again for a server that
+  /// hangs. Once those 10 are up the read serves no other turn: a Retry asks
+  /// anew. A read a save overtook does not count, ended or not, so within the
+  /// same time the turn asks once more, when the save is through; it has 10
+  /// seconds then if the save took its copy. What a later read brought meanwhile
+  /// serves every turn at once. With [stored], the message was stored on a read
+  /// and goes by the copy when there is one. [brief] (a message being stored)
+  /// waits 3 seconds without a copy too, on a read no older.
+  ///
+  /// With [own], the turn joins no read and takes nothing another one brought,
+  /// but the copy once its time is up; [needed] takes no copy even then, and
+  /// waits the 10 seconds.
+  ///
+  /// Once the session has ended there is nothing for the turn, and nothing more
+  /// is asked.
+  Future<OpenWebUiTurnSettingsRead?> read(
+    Object? ownerKey, {
+    required Future<Map<String, dynamic>> Function() first,
+    required Future<Map<String, dynamic>> Function() again,
+    required bool Function() current,
+    bool stored = false,
+    bool brief = false,
+    bool own = false,
+    bool needed = false,
+  }) async {
+    final asked = _clock.stopwatch()..start();
+    // One that counted as the turn asked still does when its wait is over.
+    _SettingsCopy? copy() =>
+        needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
+    OpenWebUiTurnSettingsRead? kept() => switch (copy()) {
+      final copy? => (settings: copy.settings, own: false),
+      _ => null,
+    };
+    if (stored && !own && copy() != null) return kept();
+    var joinedAt = Duration.zero;
+    Duration left() =>
+        (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
+    bool counts(_SettingsRead read) =>
+        ownerKey == null || _counts(ownerKey, read.began);
+
+    bool saving() => (_saves[ownerKey]?.open ?? 0) > 0;
+    // What a read later than [read] brought, the settings page's say.
+    bool overtaken(_SettingsRead read) => switch (copy()) {
+      final copy? => !own && copy.began > read.began,
+      _ => false,
+    };
+
+    final session = _cleared;
+    late _SettingsRead read;
+    var joined = false;
+    for (final once in [true, false]) {
+      while (saving() && left() > Duration.zero && _cleared == session) {
+        await _within(left(), _moved.future);
+      }
+      // The session ended meanwhile: nothing is asked for it any more.
+      if (_cleared != session) return null;
+      // Nor while a save is still under way: no answer would count.
+      if (saving()) return kept();
+      final last = _last;
+      joined =
+          !own &&
+          last != null &&
+          ownerKey != null &&
+          last.owner == ownerKey &&
+          !last.hasEnded &&
+          last.age < _late &&
+          counts(last) &&
+          !overtaken(last) &&
+          !(brief && copy() == null && last.age >= _slow);
+      read = joined
+          ? last
+          : _last = _SettingsRead(
+              _clock,
+              ownerKey,
+              begin(),
+              () => runZoned(first, zoneValues: {this: true}),
+              () => runZoned(again, zoneValues: {this: true}),
+              counts: counts,
+              onAnswer: (read) {
+                if (ownerKey != null && current()) {
+                  remember(ownerKey, read.answer!, began: read.began);
+                }
+              },
+            );
+      if (once) joinedAt = read.age;
+      while (!read.hasEnded &&
+          counts(read) &&
+          !overtaken(read) &&
+          left() > Duration.zero) {
+        await _within(left(), Future.any([read.ended, _moved.future]));
+      }
+      if (counts(read) || overtaken(read) || left() <= Duration.zero) break;
+    }
+
+    if (_cleared != session) return null;
+    if (overtaken(read)) return kept();
+    if (read.answer case final answer? when counts(read)) {
+      return (settings: answer, own: !joined);
+    }
+    if (copy() == null && read.answer == null && read.error != null) {
+      throw read.error!;
+    }
+    return kept();
+  }
+
+  static const Duration _slow = Duration(seconds: 3);
+  static const Duration _late = Duration(seconds: 10);
+}
+
+/// The server's answer [settings] to a read of [owner]'s settings that began
+/// at [began] and was answered [at].
+typedef _SettingsCopy = ({
+  Object owner,
+  Map<String, dynamic> settings,
+  int began,
+  DateTime at,
+});
+
+/// One read of an account's settings. An error that comes back at once is
+/// tried once more; a time-out is not, and the read is left to end by itself.
+final class _SettingsRead {
+  _SettingsRead(
+    Clock time,
+    this.owner,
+    this.began,
+    Future<Map<String, dynamic>> Function() first,
+    Future<Map<String, dynamic>> Function() again, {
+    required bool Function(_SettingsRead read) counts,
+    required void Function(_SettingsRead read) onAnswer,
+  }) : _age = time.stopwatch()..start() {
+    unawaited(_run(first, again, counts, onAnswer));
+  }
+
+  final Object? owner;
+  final int began;
+  final Stopwatch _age;
+  Duration get age => _age.elapsed;
+
+  Map<String, dynamic>? answer;
+  Object? error;
+
+  final _ended = Completer<void>();
+  Future<void> get ended => _ended.future;
+  bool get hasEnded => _ended.isCompleted;
+
+  Future<void> _run(
+    Future<Map<String, dynamic>> Function() first,
+    Future<Map<String, dynamic>> Function() again,
+    bool Function(_SettingsRead read) counts,
+    void Function(_SettingsRead read) onAnswer,
+  ) async {
+    var retry = false;
+    Future<Map<String, dynamic>?> attempt(
+      Future<Map<String, dynamic>> Function() read,
+    ) async {
+      try {
+        return await read();
+      } catch (error) {
+        if (_saysThereAreNone(error)) return const {};
+        this.error = error;
+        retry = tailscaleRefusalIn(error) == null && !_timedOut(error);
+        return null;
+      }
+    }
+
+    try {
+      answer = await attempt(first);
+      if (answer == null && retry && counts(this)) {
+        answer = await attempt(again);
+      }
+      if (answer != null) {
+        onAnswer(this);
+      } else {
+        DebugLogger.warning('user-settings-unread', scope: 'chat/providers');
+      }
+    } catch (error) {
+      // Nobody waits for this future, and the turns wait for the end.
+      this.error = error;
+    } finally {
+      _ended.complete();
     }
   }
 
-  /// Applies a saved edit of the default parameters to [ownerKey]'s copy:
-  /// [set] written, [remove] dropped, everything else as it was. With no
-  /// copy yet, the edit applies to [from], the settings it was made on.
-  void rememberParamsEdit(
-    String ownerKey, {
-    required Map<String, dynamic> from,
-    required Map<String, dynamic> set,
-    required Iterable<String> remove,
-  }) {
-    if (!_entries.containsKey(ownerKey)) remember(ownerKey, from);
-    final last = _entries[ownerKey];
-    final params = <String, dynamic>{...?last?.params, ...set};
-    for (final key in remove) {
-      params.remove(key);
-    }
-    _entries[ownerKey] = (
-      params: Map<String, dynamic>.unmodifiable(params),
-      systemPrompt: last?.systemPrompt,
-    );
+  static bool _timedOut(Object error) =>
+      error is DioException &&
+      const {
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.sendTimeout,
+        DioExceptionType.receiveTimeout,
+      }.contains(error.type);
+
+  /// Whether the server keeps no such settings: FastAPI's own answer for a route
+  /// it lacks, which Open WebUI leaves as it is. Anything else with that status
+  /// is a proxy speaking. (Before 0.2.0, which brought these settings, a server
+  /// with its web client answers with that client's page, and a 200.)
+  static bool _saysThereAreNone(Object error) {
+    final response = error is DioException ? error.response : null;
+    return switch ((response?.statusCode, response?.data)) {
+      (404, {'detail': 'Not Found'} && Map(length: 1)) => true,
+      (405, {'detail': 'Method Not Allowed'} && Map(length: 1)) => true,
+      _ => false,
+    };
   }
 }
 
@@ -272,121 +535,92 @@ final openWebUiUserSettingsCacheProvider = Provider<OpenWebUiUserSettingsCache>(
   (ref) => OpenWebUiUserSettingsCache(),
 );
 
-/// How long admission waits for the account's current settings before it uses
-/// what it last saw. A reachable server answers well inside this; an
-/// unreachable one must not hold up the send.
-const Duration _kAdmissionSettingsTimeout = Duration(seconds: 3);
+/// Has [api] tell the account's copy of what it reads and saves of the
+/// settings, for whatever part of the app.
+void keepOpenWebUiUserSettings(ProviderContainer container, ApiService api) {
+  Object? owner(ApiAuthSnapshot? sender) =>
+      sender == null || api.authSnapshotIsCurrent(sender)
+      ? openWebUiSettingsOwnerKey(container, api)
+      : null;
+  final cache = container.read(openWebUiUserSettingsCacheProvider);
+  api
+    ..onUserSettingsRead = (sender) {
+      if (cache.reading) return null;
+      final asked = owner(sender);
+      if (asked == null) return null;
+      final began = cache.begin();
+      return (settings) {
+        if (owner(sender) == asked) {
+          cache.remember(asked, settings, began: began);
+        }
+      };
+    }
+    // The account that asked for the change, which may have given way to
+    // another by the time it is saved.
+    ..userSettingsOwner = (() => owner(null))
+    ..onUserSettingsSave = (sender, asked) =>
+        cache.saving(asked ?? owner(sender));
+}
 
-/// The cache key for the signed-in account on [api]'s server, or null when
-/// either is unknown (an account that cannot be named is never cached).
-String? openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
+/// Whose settings are read through [api]: the signed-in account and its
+/// sign-in, to compare. Null when either is unknown.
+Object? openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
   if (api is! ApiService) return null;
-  String? userId;
   try {
-    userId = (ref.read(currentUserProvider2) as User?)?.id;
+    final userId = (ref.read(currentUserProvider2) as User?)?.id;
+    if (userId == null || userId.isEmpty) return null;
+    final Object session = ref.read(openWebUiAuthSessionEpochProvider);
+    return (api.serverConfig.id, userId, session);
   } catch (_) {
     return null;
   }
-  if (userId == null || userId.isEmpty) return null;
-  return '${api.serverConfig.id}\u0000$userId';
 }
 
-/// Keeps [settings], just saved by the account [api] is signed in as, as
-/// that account's last-seen settings: a turn admitted while the server
-/// cannot be reached then carries them rather than the ones from before
-/// the save.
-void rememberSavedOpenWebUiUserSettings(
-  dynamic ref,
-  ApiService api,
-  Map<String, dynamic> settings,
-) {
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    settings,
-  );
-}
-
-/// Applies an edit of the default parameters, made on [from] and saved by the
-/// account [api] is signed in as but not read back, to that account's
-/// last-seen settings.
-void rememberSavedOpenWebUiParamsEdit(
-  dynamic ref,
-  ApiService api, {
-  required Map<String, dynamic> from,
-  required Map<String, dynamic> set,
-  required Iterable<String> remove,
-}) {
-  final ownerKey = openWebUiSettingsOwnerKey(ref, api);
-  if (ownerKey == null) return;
-  try {
-    (ref.read(openWebUiUserSettingsCacheProvider) as OpenWebUiUserSettingsCache)
-        .rememberParamsEdit(ownerKey, from: from, set: set, remove: remove);
-  } catch (_) {
-    // The cache is an offline convenience; never fail a save over it.
-  }
-}
-
-void _rememberOpenWebUiUserSettings(
-  dynamic ref,
-  String? ownerKey,
-  Map<String, dynamic>? settings,
-) {
-  if (ownerKey == null) return;
-  try {
-    (ref.read(openWebUiUserSettingsCacheProvider)
-            as OpenWebUiUserSettingsCache)
-        .remember(ownerKey, settings);
-  } catch (_) {
-    // The cache is an offline convenience; never fail a send over it.
-  }
-}
+OpenWebUiGlobalSettings _globalsIn(Map<String, dynamic> settings) => (
+  params: Map<String, dynamic>.unmodifiable(
+    openWebUiGlobalParamsFromSettings(settings) ?? const <String, dynamic>{},
+  ),
+  systemPrompt: _extractSystemPromptFromSettings(settings),
+);
 
 /// The account's global defaults to freeze into a turn being admitted.
 ///
-/// Online, the account's current settings are read through the credentials
-/// captured with [owner] (never whoever is signed in by the time the answer
-/// arrives) and remembered. When they cannot be read promptly, or the device is
-/// offline, the account's last-seen copy is used; with neither, the turn is
-/// admitted with no global defaults, and that is what replay sends.
-Future<OpenWebUiGlobalSettings> _captureAdmissionGlobalSettings(
+/// Online, they are read through the credentials captured with [owner] (never
+/// whoever is signed in by the time the answer arrives), or taken from the
+/// copy ([OpenWebUiUserSettingsCache.read]). Null when they can't be had
+/// promptly: the turn then reads them as it goes out, and is not sent without.
+Future<OpenWebUiGlobalSettings?> _captureAdmissionGlobalSettings(
   dynamic ref, {
   required ChatMutationOwnerToken owner,
-  required String? ownerKey,
+  required Object? ownerKey,
 }) async {
-  const unknown = (
-    params: <String, dynamic>{},
-    systemPrompt: null,
-  );
   final api = owner.openWebUiApi;
-  if (api is! ApiService || ownerKey == null) return unknown;
-  OpenWebUiUserSettingsCache? cache;
-  try {
-    cache = ref.read(openWebUiUserSettingsCacheProvider)
-        as OpenWebUiUserSettingsCache;
-  } catch (_) {}
+  if (api is! ApiService || ownerKey == null) return null;
+  final OpenWebUiUserSettingsCache cache = ref.read(
+    openWebUiUserSettingsCacheProvider,
+  );
   var online = true;
   try {
     online = ref.read(isOnlineProvider) as bool;
   } catch (_) {
     // Connectivity is unresolved: try the server, fall back on failure.
   }
-  if (online) {
-    try {
-      final settings = await api
-          .getUserSettings(authSnapshot: owner.openWebUiAuthSnapshot)
-          .timeout(_kAdmissionSettingsTimeout);
-      cache?.remember(ownerKey, settings);
-      return (
-        params: openWebUiGlobalParamsFromSettings(settings) ??
-            const <String, dynamic>{},
-        systemPrompt: _extractSystemPromptFromSettings(settings),
-      );
-    } catch (_) {
-      // Fall through to the last-seen copy.
-    }
+  if (!online) return cache.recall(ownerKey);
+  final ProviderContainer account = ref.read(_accountContainerProvider);
+  Future<Map<String, dynamic>> read() =>
+      api.getUserSettings(authSnapshot: owner.openWebUiAuthSnapshot);
+  try {
+    final answer = await cache.read(
+      ownerKey,
+      first: read,
+      again: read,
+      current: () => openWebUiSettingsOwnerKey(account, api) == ownerKey,
+      brief: true,
+    );
+    return answer == null ? null : _globalsIn(answer.settings);
+  } catch (_) {
+    return null;
   }
-  return cache?.recall(ownerKey) ?? unknown;
 }
 
 /// The settings one Open WebUI turn is sent with, captured under its owner.
@@ -476,16 +710,17 @@ void _insertOpenWebUiSystemMessage(
 
 /// The snapshot a durable completion is admitted with: the chat's own params,
 /// the picker's value, and the account's global defaults with the system
-/// message they resolve to. Nothing in it is read again at replay.
+/// message they resolve to. Nothing in it is read again at replay, but
+/// [globals] that could not be read, which are not the same as none set.
 OpenWebUiChatSettingsSnapshot _admissionSettingsSnapshot(
   Map<String, dynamic> chatParams, {
   required String? pickerReasoningEffort,
-  required OpenWebUiGlobalSettings globals,
+  required OpenWebUiGlobalSettings? globals,
   required String? legacyChatSystem,
 }) => OpenWebUiChatSettingsSnapshot(
   params: chatParams,
   reasoningEffort: pickerReasoningEffort,
-  baseline: OpenWebUiAdmittedBaseline(
+  baseline: globals == null ? null : OpenWebUiAdmittedBaseline(
     globalParams: globals.params,
     systemMessage: resolveOpenWebUiSystemMessage(
       chatParams: chatParams,
@@ -610,6 +845,15 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
+  Conversation? openCopy() {
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    return active != null &&
+            chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
+                token.ownerConversationId
+        ? active
+        : null;
+  }
+
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
   Map<String, dynamic>? saved;
@@ -637,7 +881,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         OpenWebUiChatSettingsFailure.unavailable,
       );
     }
-    saved = apply(conversation.chatParams);
+    // Kept nowhere but open: over what it has now, as another save may have
+    // ended since [conversation] was read, and not at all once it is gone,
+    // was saved to the server, or has another account or client.
+    final open = openCopy();
+    if (open == null || !contextIsCurrent()) {
+      throw const OpenWebUiChatSettingsException(
+        OpenWebUiChatSettingsFailure.ownerChanged,
+      );
+    }
+    saved = apply(open.chatParams);
   } else if (database != null && contextIsCurrent()) {
     try {
       unawaited(
@@ -650,11 +903,8 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     }
   }
 
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active != null &&
-      contextIsCurrent() &&
-      chatMutationOwnerScopeForConversation(active) ==
-          token.ownerConversationId) {
+  final active = openCopy();
+  if (active != null && contextIsCurrent()) {
     final savedParams = saved;
     (ref.read(activeConversationProvider.notifier)
             as ActiveConversationNotifier)

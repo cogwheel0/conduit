@@ -48,10 +48,26 @@ pub enum Nav {
 /// [`Nav`] for `url` while the sign-in waits for `callback_prefix`, for the
 /// server at `server_urls` (its own origin loads even on this Mac).
 pub fn nav(url: &str, callback_prefix: &str, server_urls: &[&str]) -> Nav {
-    let url = url.trim();
     let Ok(callback) = Url::parse(callback_prefix) else {
         return Nav::Block;
     };
+    web_nav(url, server_urls, |u, host| {
+        u.scheme() == "http"
+            && u.port().is_some()
+            && u.port() == callback.port()
+            && matches!(host, Host::Ipv4(_))
+            && Some(host.clone()) == callback.host()
+    })
+}
+
+/// The rules every sign-in page shares, around its own `is_callback`, which
+/// is asked of web addresses only.
+pub(super) fn web_nav(
+    url: &str,
+    server_urls: &[&str],
+    is_callback: impl Fn(&Url, &Host<&str>) -> bool,
+) -> Nav {
+    let url = url.trim();
     // A host that is not ASCII is read differently by each parser (WebKit
     // hands a real international name on in its `xn--` form).
     if !host_is_ascii(url) {
@@ -74,12 +90,7 @@ pub fn nav(url: &str, callback_prefix: &str, server_urls: &[&str]) -> Nav {
     let Some(host) = u.host() else {
         return Nav::Block;
     };
-    if u.scheme() == "http"
-        && u.port().is_some()
-        && u.port() == callback.port()
-        && matches!(host, Host::Ipv4(_))
-        && Some(host.clone()) == callback.host()
-    {
+    if is_callback(&u, &host) {
         return Nav::Callback;
     }
     if server_urls.iter().any(|s| same_origin(&u, s)) {

@@ -66,6 +66,9 @@ final class FakeHermesServer {
   /// Run (once) when `/v1/capabilities` is asked, before it is answered.
   Future<void> Function()? onCapabilities;
 
+  /// Run (once) when the sessions are listed, before they are.
+  void Function()? onSessionList;
+
   /// Whether `/v1/capabilities` says a run takes an approval's answer.
   bool runApprovalResponse = true;
   /// Every request's headers (names in lower case), oldest first.
@@ -286,6 +289,8 @@ final class FakeHermesServer {
         ];
         return json(<String, dynamic>{'id': id});
       case ('GET', '/api/sessions'):
+        onSessionList?.call();
+        onSessionList = null;
         // The API server lists no archived sessions.
         return json(<String, dynamic>{
           'sessions': [

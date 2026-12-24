@@ -5,7 +5,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
+import androidx.annotation.RequiresApi
 import app.cogwheel.conduit.push.FcmTransport
 import app.cogwheel.conduit.push.PushNotifier
 import java.util.concurrent.Executors
@@ -31,6 +33,12 @@ class ConduitApplication : Application() {
         }
     }
 
+    /** The phone's language may have changed while Conduit was running. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        startupExecutor.execute { createNotificationChannels() }
+    }
+
     companion object {
         private val startupExecutor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "conduit-app-startup").apply { isDaemon = true }
@@ -48,29 +56,28 @@ class ConduitApplication : Application() {
         // BackgroundStreamingService startup so an upgrade from IMPORTANCE_MIN
         // never attempts to delete a channel held by an active foreground service.
         synchronized(streamingChannelLock) {
-            if (!BackgroundStreamingService.isForegroundActive) {
-                createChannelIfNeeded(
-                    notificationManager,
-                    channelId = BackgroundStreamingService.CHANNEL_ID,
-                    channelName = "Background Service",
-                    description = "Background service for Conduit",
-                    importance = NotificationManager.IMPORTANCE_LOW,
-                    recreateIfImportanceChanged = true,
-                )
-            }
+            createChannelIfNeeded(
+                notificationManager,
+                channelId = BackgroundStreamingService.CHANNEL_ID,
+                channelName = getString(R.string.background_channel_name),
+                description = getString(R.string.background_channel_description),
+                importance = NotificationManager.IMPORTANCE_LOW,
+                recreateIfImportanceChanged = !BackgroundStreamingService.isForegroundActive,
+            )
         }
 
-        // Voice call notification channel (used by VoiceCallNotificationService)
+        // Voice call notification channel
         createChannelIfNeeded(
             notificationManager,
             channelId = "voice_call_channel",
-            channelName = "Voice Call",
-            description = "Ongoing voice call notifications",
+            channelName = getString(R.string.voice_call_channel_name),
+            description = getString(R.string.voice_call_channel_description),
             importance = NotificationManager.IMPORTANCE_HIGH,
         )
     }
 
-    private fun createChannelIfNeeded(
+    /** Makes the channel, or gives the one already there the current texts. */
+    internal fun createChannelIfNeeded(
         manager: NotificationManager,
         channelId: String,
         channelName: String,
@@ -79,6 +86,7 @@ class ConduitApplication : Application() {
         recreateIfImportanceChanged: Boolean = false,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        manager.renameChannel(channelId, channelName, description)
         val existingChannel = manager.getNotificationChannel(channelId)
         if (existingChannel != null) {
             if (existingChannel.importance == importance) {
@@ -116,4 +124,18 @@ class ConduitApplication : Application() {
 
         manager.createNotificationChannel(channel)
     }
+}
+
+/**
+ * Gives an existing channel the texts of the phone's current language. Android
+ * keeps the ones it was created with until it is created again under the same
+ * id, which leaves the user's own settings for it alone.
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun NotificationManager.renameChannel(id: String, name: String, description: String) {
+    val channel = getNotificationChannel(id) ?: return
+    if (channel.name?.toString() == name && channel.description == description) return
+    channel.name = name
+    channel.description = description
+    createNotificationChannel(channel)
 }

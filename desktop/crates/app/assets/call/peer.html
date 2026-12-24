@@ -14,7 +14,7 @@
 // build's stand-in samples), the voice played, and both sides' loudness.
 //
 // From the app (`conduitPeer.receive`): offer {dataChannel}, answer {sdp},
-// send {text}, mic {enabled}, stop. To the app (`window.ipc`): ready,
+// send {text}, mic {enabled}, release, stop. To the app (`window.ipc`): ready,
 // offer {sdp, visible}, answered, message {text}, state {state}, channel
 // {open}, levels {input, output}, stats {sent, received}, failure {reason,
 // message}.
@@ -35,6 +35,8 @@
   let source = null;
   let statsTimer = null;
   let closed = false;
+  // The call is over but for its session, which closes over the channel.
+  let released = false;
   // The microphone as the app last asked (mic {enabled}): a mute that
   // comes while the microphone is still opening holds once it opens.
   let micEnabled = true;
@@ -138,7 +140,7 @@
   function play(stream) {
     measure(stream, 1);
     // A null speaker (the E2E pass) plays nothing aloud.
-    if (!options.play) return;
+    if (!options.play || released) return;
     player = new Audio();
     player.autoplay = true;
     player.srcObject = stream;
@@ -177,7 +179,7 @@
         post({ type: 'failure', reason: 'microphone', message: String((error && error.name) || error) });
         return;
       }
-      if (closed) {
+      if (closed || released) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -233,18 +235,24 @@
     }
   }
 
+  // Quiet both ways, for good; the data channel stays open.
+  function release() {
+    released = true;
+    (microphone ? microphone.getTracks() : []).forEach((track) => track.stop());
+    if (player) {
+      player.srcObject = null;
+      player = null;
+    }
+  }
+
   function stop() {
     if (closed) return;
     closed = true;
     clearInterval(statsTimer);
     try { channel && channel.close(); } catch (_) {}
     try { peer && peer.close(); } catch (_) {}
-    (microphone ? microphone.getTracks() : []).forEach((track) => track.stop());
+    release();
     try { source && source.stop(); } catch (_) {}
-    if (player) {
-      player.srcObject = null;
-      player = null;
-    }
     try { ctx && ctx.close(); } catch (_) {}
   }
 
@@ -266,6 +274,9 @@
           (microphone ? microphone.getAudioTracks() : []).forEach((track) => {
             track.enabled = micEnabled;
           });
+          break;
+        case 'release':
+          release();
           break;
         case 'stop':
           stop();

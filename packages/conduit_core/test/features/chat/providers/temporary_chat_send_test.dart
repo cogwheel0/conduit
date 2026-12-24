@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -37,8 +39,17 @@ final class _Server implements HttpClientAdapter {
   final created = <Object?>[];
   final completions = <Map<String, dynamic>>[];
 
+  /// Holds the account's folders as [held] holds an answer.
+  bool holdsFolders = false;
+
+  /// What an answer streams from, when it does not come at once.
+  StreamController<Uint8List>? streams;
+
   Future<void> hold(_Wait wait) async {
-    if (held != wait) return;
+    if (held == wait) await _wait();
+  }
+
+  Future<void> _wait() async {
     if (!asked.isCompleted) asked.complete();
     await answer.future;
   }
@@ -76,6 +87,15 @@ final class _Server implements HttpClientAdapter {
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
         );
+        if (streams case final streams?) {
+          return ResponseBody(
+            streams.stream,
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/event-stream'],
+            },
+          );
+        }
         body = const <String, dynamic>{
           'choices': [
             {
@@ -110,6 +130,18 @@ final class _Models extends Models {
   Future<List<Model>> build() async {
     await server.hold(_Wait.model);
     return const [_model];
+  }
+}
+
+final class _Folders extends Folders {
+  _Folders(this.server);
+  final _Server server;
+
+  @override
+  Future<List<Folder>> build() async {
+    final folders = super.build();
+    if (server.holdsFolders) await server._wait();
+    return folders;
   }
 }
 
@@ -177,6 +209,7 @@ void main() {
           return Object();
         }),
         modelsProvider.overrideWith(() => _Models(server)),
+        foldersProvider.overrideWith(() => _Folders(server)),
         selectedModelProvider.overrideWith(_Selected.new),
         reviewerModeProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
@@ -270,7 +303,8 @@ void main() {
                 chat('local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10', messages),
               );
           final ended = start(container).then((_) {}, onError: (Object _) {});
-          await server.asked.future;
+          await Future.any([server.asked.future, ended]);
+          check(server.asked.isCompleted).isTrue();
 
           go(container);
           final shown = container.read(activeConversationProvider)?.id;
@@ -290,6 +324,55 @@ void main() {
 
   Future<void> list(String folder) =>
       store.foldersDao.upsertServerFolder({'id': folder, 'name': 'Work'});
+
+  // It is on screen by then: only an error tells the page to keep the words.
+  test(
+    'a temporary message whose chat is left before it goes out is refused',
+    () async {
+      final server = _Server()..holdsFolders = true;
+      final container = signedInTo(server);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            chat(
+              'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10',
+              const [],
+            ).copyWith(folderId: 'folder-1'),
+          );
+      final shown = <ChatSendPlaceholderHandle>[];
+      final refused = check(
+        durableSend(
+          container,
+          'Any egrets?',
+          null,
+          onAssistantPlaceholderCreated: shown.add,
+        ),
+      ).throws<ChatSendNotSent>();
+      await server.asked.future;
+      check(shown).length.equals(1);
+
+      startNewChat(container);
+      server.answer.complete();
+      await refused;
+      check(server.completions).isEmpty();
+    },
+  );
+
+  test('a temporary message is sent once its answer begins, not once it is '
+      'over', () async {
+    final server = _Server()
+      ..streams = (StreamController<Uint8List>()
+        ..add(
+          utf8.encode('data: {"choices":[{"delta":{"content":"Two"}}]}\n\n'),
+        ));
+    addTearDown(() => unawaited(server.streams!.close()));
+    final container = signedInTo(server);
+
+    await durableSend(container, 'Any herons?', null);
+
+    check(server.completions).length.equals(1);
+    check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
+  });
 
   // Switched while the message waits, the switch is the next message's.
   for (final temporary in [true, false]) {
@@ -544,6 +627,79 @@ void main() {
     check(server.created).isEmpty();
     check(container.read(pendingFolderIdProvider)).isNull();
   });
+
+  const localFolder = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
+
+  /// Folder [localFolder], made here, gets the id 'folder-1' from the server.
+  Future<void> makeFolder(ProviderContainer container) => container
+      .read(syncEngineProvider.notifier)
+      .remapperForTesting!
+      .remapFolder(
+        localId: localFolder,
+        serverId: 'folder-1',
+        serverUpdatedAt: 7000,
+      );
+
+  test('a temporary chat begun in a folder before the server made it names it '
+      'from then on', () async {
+    final server = _Server();
+    final container = signedInTo(server);
+    await container.read(apiServiceProvider)!.getBackendConfig();
+    await store.foldersDao.upsertFolderWithOutbox(
+      id: localFolder,
+      name: 'Work',
+      createIfAbsent: true,
+    );
+    container.read(pendingFolderIdProvider.notifier).set(localFolder);
+    await sendMessageWithContainer(container, 'Any herons?', null);
+
+    await makeFolder(container);
+    await sendMessageWithContainer(container, 'And egrets?', null);
+    check(server.completions.last['folder_id']).equals('folder-1');
+  });
+
+  // The draft's folder takes the server's id as soon as there is one.
+  for (final sent in ['message', 'comparison', 'temporary message']) {
+    test('a $sent opens its chat when the server makes its folder while it '
+        'waits for its file', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container
+          .read(temporaryChatEnabledProvider.notifier)
+          .set(sent == 'temporary message');
+      await container.read(modelsProvider.future);
+      await container.read(apiServiceProvider)!.getBackendConfig();
+      await store.foldersDao.upsertFolderWithOutbox(
+        id: localFolder,
+        name: 'Work',
+        createIfAbsent: true,
+      );
+      final folder = container.read(pendingFolderIdProvider.notifier)
+        ..set(localFolder);
+      final ended = sent == 'comparison'
+          ? durableCompareSend(
+              container,
+              'Any egrets?',
+              ['file-1'],
+              models: const [_model, _model],
+            )
+          : durableSend(container, 'Any egrets?', ['file-1']);
+      await server.asked.future;
+
+      await makeFolder(container);
+      folder.set('folder-1');
+      server.answer.complete();
+      await ended;
+
+      final open = container.read(activeConversationProvider);
+      check(open).isNotNull();
+      check(container.read(pendingFolderIdProvider)).isNull();
+      if (sent == 'temporary message') {
+        check(open!.folderId).equals('folder-1');
+        check(server.completions.single['folder_id']).equals('folder-1');
+      }
+    });
+  }
 
   test('a stored chat is found in its folder by the server itself', () async {
     final server = _Server();

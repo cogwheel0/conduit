@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/native_sheet_bridge.dart';
+import '../../core/utils/native_sheet_utils.dart';
+import '../../l10n/app_localizations.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveAlertDialog, AlertAction, AlertActionStyle;
@@ -106,6 +108,25 @@ class SettingsPages extends Notifier<SettingsPagesState> {
       );
     }
     return existing != null;
+  }
+
+  /// Puts a Change Password form drawn in another language into [l10n]'s, as
+  /// its visit begins: nothing else describes a form that is there already.
+  /// So is the note that the password was changed, which shows until the
+  /// server is asked again.
+  void wordPasswordForm(AppLocalizations l10n) {
+    final drawn = state['password'];
+    if (drawn == null) return;
+    final changed = drawn.items.any((item) => item.id == 'password-changed');
+    if (!changed && drawn.confirmActionId == null) return;
+    final page = changed
+        ? buildNativePasswordDetail(
+            l10n,
+            passwordChangeEnabled: true,
+            changed: true,
+          )
+        : buildNativePasswordForm(l10n);
+    if (page.title != drawn.title) register([page]);
   }
 
   /// Asks page [detailId], when it is open, to go back to the page that

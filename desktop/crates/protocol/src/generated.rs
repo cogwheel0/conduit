@@ -4018,6 +4018,11 @@ pub struct CallState {
     /// voice's caption in a realtime one.
     #[serde(default)]
     pub reply: String,
+    /// In a realtime call, whether `reply` is the voice's own answer to what
+    /// the user said last: the chat's model was not asked, so nothing it says
+    /// was done was. False while the voice still speaks.
+    #[serde(default)]
+    pub answered_by_voice: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4063,6 +4068,7 @@ impl Default for CallState {
             model_name: None,
             transcript: Default::default(),
             reply: Default::default(),
+            answered_by_voice: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -6395,9 +6401,10 @@ pub struct QueuedCompletionDto {
     /// `errorType` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Why it stopped retrying, when the apps have their own words for that,
-    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
-    /// does not know reads as a failure without one. Absent otherwise.
+    /// Why it stopped retrying, or why its last try failed while it waits for
+    /// the next, when the apps have their own words for that, as
+    /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
+    /// not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -14696,6 +14703,11 @@ pub struct NoteBody {
 pub struct NotesChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_id: Option<String>,
+    /// The title (empty: none) of a note its server refused to delete. Sent
+    /// once for each refusal; a window says so. The note is gone from the
+    /// list: a pull brings it back if the account may still read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_refused: Option<String>,
 }
 
 /// Reply to `notes.get`. Wrapped, as `chats.get` is: a note deleted
@@ -32991,7 +33003,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xd22d71c37945, // dto CallStart
-    0x88bdab61099d, // dto CallState
+    0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0xbea2af4c5207, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -33431,7 +33443,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xba15c7b1277f, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
-    0xd24a3fc74e4f, // dto NotesChanged
+    0x4ef4844b8ec7, // dto NotesChanged
     0xaeaf856d7e73, // dto Notice
     0x76d640b78593, // dto NotificationRoute
     0x805b0d3c3af1, // dto NotificationRouteParams

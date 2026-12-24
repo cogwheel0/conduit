@@ -38,6 +38,9 @@ abstract interface class SettingsColumnMember {
   /// Whether the page holds changes not yet saved.
   bool get holdsUnsavedChanges;
 
+  /// Whether the page holds text not done, or text in its search field.
+  bool get holdsText;
+
   /// The question the page asks before its changes go, when it has one.
   NativeSheetDiscardPrompt? get discardPrompt;
 
@@ -77,6 +80,10 @@ final class SettingsColumnMove {
   void register(SettingsColumnMember page) => _pages.add(page);
   void unregister(SettingsColumnMember page) => _pages.remove(page);
 
+  /// Whether page [pageId] holds text ([SettingsColumnMember.holdsText]).
+  bool holdsText(String pageId) =>
+      _pages.any((page) => page.pageId == pageId && page.holdsText);
+
   /// Keeps what pages [ids] hold for the pages that open again in their
   /// place. A page not drawn yet (opened by the last move a frame ago)
   /// keeps what that move kept for it.
@@ -105,6 +112,10 @@ final class SettingsColumnMove {
 
   /// What page [pageId] held before it moved, once.
   SettingsPageDraft? take(String pageId) => _drafts.remove(pageId);
+
+  /// Whether page [pageId], drawn before, is on its way to where a move puts
+  /// it: open, though nothing shows it.
+  bool isArriving(String pageId) => _arriving.contains(pageId);
 
   /// Whether page [pageId] opens again where a move put it: true once.
   bool arrives(String pageId) => _arriving.remove(pageId);

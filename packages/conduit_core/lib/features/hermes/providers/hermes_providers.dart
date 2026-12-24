@@ -58,9 +58,8 @@ import 'package:conduit_core/features/hermes/services/hermes_connection_store.da
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
-import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
-    show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
@@ -76,7 +75,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearHermesSessionThread;
+    show clearHermesSessionThread, notificationsDeliveredNow;
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
 part 'hermes_session_lists.dart';
 
@@ -1312,38 +1312,41 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   /// Makes [connectionId] the active connection.
   ///
-  /// Its secrets are read before anything changes, so a keychain failure
-  /// leaves the current connection intact. Live runs of the previous
-  /// connection are cancelled and its session is released.
-  Future<void> setActiveConnection(String connectionId) =>
-      _serializeMutation(() async {
-        await _secretsHydration;
-        _throwIfSecretsUnavailable();
-        final target = _profile(connectionId);
-        if (target == null) {
-          throw StateError('This Hermes connection no longer exists.');
-        }
-        if (state.connectionId == connectionId) return;
-        final secrets = await _readSecrets(connectionId);
-        await _withRunAdmissionBlocked(() async {
-          await _cancelActiveRuns();
-          await HermesConnectionStore.writeActiveId(connectionId);
-          final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
-          try {
-            await _writeProfiles(_replacing(used));
-          } catch (error) {
-            // Recency only orders the fallback after a delete; the switch
-            // itself is already durable.
-            DebugLogger.warning(
-              'last-used-write-failed',
-              scope: 'hermes/connections',
-              data: {'errorType': error.runtimeType.toString()},
-            );
-          }
-          _activateRuntime(_profile(connectionId) ?? used, secrets);
-          DebugLogger.log('connection-switched', scope: 'hermes/connections');
-        });
-      });
+  /// Its secrets are read first: a keychain failure, or being no longer
+  /// [wanted] by then, changes nothing. Live runs of the previous connection
+  /// are cancelled and its session is released.
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) => _serializeMutation(() async {
+    await _secretsHydration;
+    _throwIfSecretsUnavailable();
+    final target = _profile(connectionId);
+    if (target == null) {
+      throw StateError('This Hermes connection no longer exists.');
+    }
+    if (state.connectionId == connectionId) return;
+    final secrets = await _readSecrets(connectionId);
+    if (!(wanted?.call() ?? true)) return;
+    await _withRunAdmissionBlocked(() async {
+      await _cancelActiveRuns();
+      await HermesConnectionStore.writeActiveId(connectionId);
+      final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
+      try {
+        await _writeProfiles(_replacing(used));
+      } catch (error) {
+        // Recency only orders the fallback after a delete; the switch
+        // itself is already durable.
+        DebugLogger.warning(
+          'last-used-write-failed',
+          scope: 'hermes/connections',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      _activateRuntime(_profile(connectionId) ?? used, secrets);
+      DebugLogger.log('connection-switched', scope: 'hermes/connections');
+    });
+  });
 
   /// Deletes a saved connection with its secrets and local trust records.
   ///
@@ -3034,19 +3037,6 @@ void _adoptHermesSessionTitle(
   );
 }
 
-/// [raw] session rows as summaries, newest first. Rows without an id go.
-List<HermesSessionSummary> _hermesSessionSummaries(
-  Iterable<Map<String, dynamic>> raw,
-) => _newestFirst([
-  for (final item in raw) ?HermesSessionSummary.fromJson(item),
-]);
-
-List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
-  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-  return sessions
-    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
-}
-
 /// The user's Hermes sessions (server-side transcripts), newest first.
 ///
 /// Archived and hidden sessions are left out: Hermes lists a pinned one
@@ -3080,7 +3070,7 @@ class HermesSessionsController
           .firstOrNull;
       if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
     }
-    return _hermesListedBy(service, [
+    return hermesReadFrom(service, [
       for (final session in sessions)
         if (!session.archived && !session.hidden) session,
     ]);
@@ -3104,8 +3094,14 @@ class HermesSessionsController
 
   /// Marks [session] read or [unread] on the gateway, which keeps read
   /// state for every app that shows the session. Refused for a session whose
-  /// server keeps none ([HermesSessionSummary.unread] is null).
-  Future<void> setUnread(HermesSessionSummary session, bool unread) async {
+  /// server keeps none ([HermesSessionSummary.unread] is null). Marked read,
+  /// it loses the notifications it had when this began, or of [shown] when
+  /// it is one of several marked together.
+  Future<void> setUnread(
+    HermesSessionSummary session,
+    bool unread, {
+    Future<List<DeliveredNotification>>? shown,
+  }) async {
     if (session.unread == null) {
       throw StateError('This Hermes server does not keep read state.');
     }
@@ -3116,8 +3112,13 @@ class HermesSessionsController
     }
     final service = _service;
     if (service == null) return;
+    // Nothing is waited for before the request: a switch meanwhile would send
+    // it to the connection left behind.
+    final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
     await service.setSessionFlags(session.id, unread: unread);
-    if (!unread) clearHermesSessionThread(ref, service, session.id);
+    if (before != null) {
+      clearHermesSessionThread(ref, service, session.id, before);
+    }
     // Another connection since: its list is not this one's.
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(ref.read(hermesApiServiceProvider), service)) {
@@ -3126,32 +3127,47 @@ class HermesSessionsController
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
-    _confirm(session.id, session.copyWith(unread: unread));
+    _confirm(service, session.id, (row) => row.copyWith(unread: unread));
     // A list that failed is still to be read.
     if (state.hasError) ref.invalidateSelf();
     final current = state.asData?.value;
     if (current == null) return;
-    state = AsyncData(
-      _hermesListedBy(service, [
-        for (final candidate in current)
-          candidate.id == session.id
-              ? candidate.copyWith(unread: unread)
-              : candidate,
-      ]),
-    );
+    _showInstead(current, service, [
+      for (final candidate in current)
+        candidate.id == session.id
+            ? candidate.copyWith(unread: unread)
+            : candidate,
+    ]);
   }
 
-  /// Notes what the gateway confirmed of session [id] ([now], or null once
-  /// deleted) on both lists held, for as long as no newer read replaces them.
-  void _confirm(String id, HermesSessionSummary? now) {
-    for (final list in [
-      state.value,
-      if (ref.read(hermesArchivedSessionsProvider.exists))
-        ref.read(hermesArchivedSessionsProvider).value,
-    ]) {
-      if (list == null) continue;
-      (_hermesConfirmedChanges[list] ??= {})[id] = now;
-    }
+  /// Notes what the gateway confirmed of session [id] on both lists held
+  /// ([_noteConfirmedChange]). [session] is the row to list where it moves.
+  void _confirm(
+    HermesBackendService service,
+    String id,
+    HermesSessionSummary? Function(HermesSessionSummary row) change, {
+    HermesSessionSummary? session,
+  }) => _noteConfirmedChange(
+    service,
+    id,
+    change,
+    session: session,
+    sessions: state,
+    // Without starting its first read.
+    archived: ref.read(hermesArchivedSessionsProvider.exists)
+        ? ref.read(hermesArchivedSessionsProvider)
+        : const AsyncLoading(),
+  );
+
+  /// Shows [rows] in the place of [current], with what was confirmed since
+  /// that was read.
+  void _showInstead(
+    List<HermesSessionSummary> current,
+    HermesBackendService service,
+    List<HermesSessionSummary> rows,
+  ) {
+    _hermesConfirmedChanges[rows] = _hermesConfirmedChanges[current];
+    state = AsyncData(hermesReadFrom(service, rows));
   }
 
   Future<void> _setFlags(
@@ -3245,23 +3261,23 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
-    final updated = session.copyWith(
+    HermesSessionSummary flagged(HermesSessionSummary row) => row.copyWith(
       pinned: flags.pinned,
       archived: flags.archived,
       hidden: flags.hidden,
     );
-    _confirm(session.id, updated);
+    _confirm(service, session.id, flagged, session: session);
     final current = state.asData?.value;
     if (current != null) {
-      state = AsyncData(
-        _hermesListedBy(
-          service,
-          _newestFirst([
-            for (final candidate in current)
-              if (candidate.id != session.id) candidate,
-            if (!updated.archived && !updated.hidden) updated,
-          ]),
-        ),
+      final updated = flagged(session);
+      _showInstead(
+        current,
+        service,
+        _newestFirst([
+          for (final candidate in current)
+            if (candidate.id != session.id) candidate,
+          if (!updated.archived && !updated.hidden) updated,
+        ]),
       );
     }
     ref.invalidate(hermesArchivedSessionsProvider);
@@ -3783,6 +3799,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       adoptHermesSessionTitle(ref, id, title);
+      _confirm(service, id, (row) => row.copyWith(title: title));
       // An archived or hidden session's title is in another list.
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
@@ -3874,7 +3891,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       // The chat may have been set aside: neither list may keep it.
-      _confirm(id, null);
+      _confirm(service, id, (_) => null);
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();
@@ -4007,18 +4024,14 @@ final hermesHiddenSessionsProvider =
     });
 
 /// Bot Mode roster, newest activity first. Empty on gateways without Bot Mode
-/// and on the Responses backend, which hides the sidebar section entirely.
+/// and on the API server, which hides the sidebar section entirely.
 final hermesBotsProvider = FutureProvider<List<HermesBot>>((ref) async {
   final service = ref.watch(hermesApiServiceProvider);
   if (service is! HermesDesktopApiService) return const [];
   ref.watch(hermesDesktopContractProvider);
-  try {
-    return sortHermesBotsByRecency(await service.listBots());
-  } catch (_) {
-    // An older gateway rejects profiles.list outright; the roster is optional.
-    return const [];
-  }
-});
+  final bots = await service.listBots();
+  return hermesReadFrom(service, sortHermesBotsByRecency(bots));
+}, retry: doNotRetryHermesListRead);
 
 /// Roster order: most recently active first.
 ///
@@ -4348,22 +4361,9 @@ final hermesJobDeliveryOptionsProvider =
         }
       }
 
-      // Read here rather than through hermesBotsProvider, which answers a
-      // failed lookup with an empty roster: a failure must count as partial
-      // and be asked again.
-      Future<List<HermesBot>> listBots() async {
-        try {
-          return await service.listBots();
-        } on HermesDesktopRpcException catch (error) {
-          // A gateway without Bot Mode has no profiles.list: no Bot Chats.
-          if (error.code == -32601) return const [];
-          rethrow;
-        }
-      }
-
       final (targets, bots, rooms) = await (
         orElse(service.listJobDeliveryTargets(), <Map<String, dynamic>>[]),
-        orElse(listBots(), <HermesBot>[]),
+        orElse(service.listBots(), <HermesBot>[]),
         orElse(service.listRooms(), <HermesRoom>[]),
       ).wait;
       // A provider closed during the lookup has nothing left to retry.

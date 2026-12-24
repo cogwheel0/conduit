@@ -1,11 +1,16 @@
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show isHermesSessionConversation, kHermesSessionConversationIdPrefix;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show chatStorageKindOf;
+    show chatStorageKindOf, isTemporaryChat;
 
 /// Who a chat belongs to, which decides what an account change ends.
 enum ChatOwner {
@@ -35,16 +40,80 @@ ChatOwner chatOwnerOf(Conversation? conversation, {String? chatId}) {
       isHermesSessionConversation(conversation) ||
       (id != null &&
           (id.startsWith(kHermesSessionConversationIdPrefix) ||
-              ChatStorageIdentity.parse(id).rawId.startsWith(
-                'direct-local:',
-              )))) {
+              ChatStorageIdentity.parse(id).rawId
+                  .startsWith('direct-local:')))) {
     return ChatOwner.device;
   }
   if (conversation == null) return ChatOwner.openWebUi;
-  return conversationUsesOpenWebUiStorage(conversation)
+  if (conversationUsesOpenWebUiStorage(conversation)) {
+    return ChatOwner.openWebUi;
+  }
+  // Its mark says who answered last; an earlier answer can be the account's.
+  return isTemporaryChat(conversation.id) && accountAnsweredIn(conversation)
       ? ChatOwner.openWebUi
       : ChatOwner.device;
 }
+
+/// Set on an open temporary chat once an account has answered in it.
+const _kAccountAnswered = 'accountAnswered';
+
+/// Whether an account answered in the temporary chat [conversation], in an
+/// answer deleted since too ([keepAccountAnswered]).
+bool accountAnsweredIn(Conversation conversation) =>
+    conversation.metadata[_kAccountAnswered] == true ||
+    conversation.messages.any((m) => m.role == 'assistant') &&
+        !temporaryChatIsTheDevices(conversation.messages);
+
+/// [next], which takes the place of [previous]. Once an account has answered in
+/// a temporary chat, the chat is the account's for good, whichever answers are
+/// deleted later: what was asked is still in it, and its settings may be the
+/// account's too. Any other chat with a `local:` id, a Hermes session's say, is
+/// given back as it is.
+Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
+    previous.id == next.id &&
+        isTemporaryChat(next.id) &&
+        chatStorageKindOf(next) == null &&
+        next.metadata[_kAccountAnswered] != true &&
+        chatOwnerOf(previous) == ChatOwner.openWebUi &&
+        accountAnsweredIn(previous)
+    ? next.copyWith(metadata: {...next.metadata, _kAccountAnswered: true})
+    : next;
+
+/// [conversation] for what belongs to its owner, as its settings do: a
+/// temporary chat of an account's without the mark that a Direct connection
+/// answered last.
+Conversation asItsOwners(Conversation conversation) =>
+    conversation.metadata['backend'] == kDirectTransport &&
+        isTemporaryChat(conversation.id) &&
+        chatOwnerOf(conversation) == ChatOwner.openWebUi
+    ? conversation.copyWith(
+        metadata: {...conversation.metadata}..remove('backend'),
+      )
+    : conversation;
+
+/// Whether the temporary chat [messages] is this device's: every answer in it,
+/// and every earlier version kept of one, has the mark this device gives an
+/// answer it asks a Direct connection, an Apple model or Hermes for. Any other
+/// makes the chat the account's, one with no mark included. So is a chat with
+/// no answer yet.
+///
+/// A model's id proves nothing: a server may name its own as this device does.
+/// A doubt costs a temporary chat at sign-out. It never leaves an account's
+/// answer readable after it.
+bool temporaryChatIsTheDevices(Iterable<ChatMessage> messages) {
+  final answers = messages.where((message) => message.role == 'assistant');
+  return answers.isNotEmpty &&
+      answers.every(
+        (answer) =>
+            _isTheDevices(answer.metadata?['transport']) &&
+            answer.versions.every(
+              (version) => _isTheDevices(version.transport),
+            ),
+      );
+}
+
+bool _isTheDevices(Object? transport) =>
+    transport == kDirectTransport || transport == kHermesTransport;
 
 /// What changed about the accounts.
 enum AccountChange {

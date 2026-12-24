@@ -228,7 +228,7 @@ void main() {
       ('tried again while the session owns the chat', 200, 'user-1', false),
       ('terminal once the chat is another account\'s', 200, 'user-2', true),
       ('terminal once the session is refused', 401, 'user-1', true),
-      ('parked while the session can\'t be read', 503, 'user-1', true),
+      ('tried again while the session can\'t be read', 503, 'user-1', false),
     ]) {
       test('a 401 is $label', () async {
         final client = _buildClient(
@@ -411,6 +411,7 @@ void main() {
         clock: clock,
       );
       final seq = await _pendingDelete(db);
+      await _triedFourTimes(db);
 
       await drainer.drain();
       check((await db.outboxDao.opBySeq(seq))?.status)
@@ -554,6 +555,7 @@ void main() {
           kDeleteMessagesIdsKey: ['b1'],
         },
       );
+      await _triedFourTimes(db);
       await drainer.drain();
       check((await db.outboxDao.opBySeq(other))?.status)
           .equals(OutboxStatus.failed);
@@ -1040,6 +1042,11 @@ Future<int> _pendingDelete(AppDatabase db) => db.outboxDao.enqueue(
   payload: {
     kDeleteMessagesIdsKey: ['a1'],
   },
+);
+
+/// Whatever waits was refused four times: the next refusal parks a delete.
+Future<void> _triedFourTimes(AppDatabase db) => db.customStatement(
+  "UPDATE outbox_ops SET attempts = 4 WHERE status = 'pending'",
 );
 
 /// The delete of message `a1` of chat `c1`, parked on a refusal.

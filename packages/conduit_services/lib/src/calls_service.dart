@@ -348,6 +348,7 @@ final class CallsService {
         reply: snapshot.spokenResponse.trim().isNotEmpty
             ? snapshot.spokenResponse
             : snapshot.assistantPreview,
+        answeredByVoice: snapshot.answeredByVoice,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         canPause: snapshot.canPause,
@@ -895,6 +896,11 @@ final class CallAudioLink implements RealtimePcmAudioPort {
     }
   }
 
+  /// Never asked for: a call on the Mac is never held.
+  @override
+  Future<List<RealtimeRenderedItem>> release() async =>
+      const <RealtimeRenderedItem>[];
+
   @override
   Duration get outputLatency => _latency;
 
@@ -930,11 +936,11 @@ final class CallAudioLink implements RealtimePcmAudioPort {
 /// GPT-Live engine signals through it; the gateway answers the offer.
 ///
 /// Over `WS /calls/{handle}`, text frames of JSON: from the daemon `offer`
-/// (`dataChannel`), `answer` (`sdp`), `send` (`text`), `mic` (`enabled`)
-/// and `stop`; from the window `ready`, `offer` (`sdp`), `answered`,
-/// `message` (`text`), `state` (`connecting`, `connected`, `failed`,
-/// `closed`), `levels` (`input`, `output`, 0 to 1) and `failure`
-/// (`reason`: `microphone` or another; `message` for the log).
+/// (`dataChannel`), `answer` (`sdp`), `send` (`text`), `mic` (`enabled`),
+/// `release` (the microphone) and `stop`; from the window `ready`, `offer`
+/// (`sdp`), `answered`, `message` (`text`), `state` (`connecting`,
+/// `connected`, `failed`, `closed`), `levels` (`input`, `output`, 0 to 1) and
+/// `failure` (`reason`: `microphone` or another; `message` for the log).
 final class CallPeerLink implements RealtimeWebRtcMediaPort {
   CallPeerLink._(this._service, this.handle);
 
@@ -1110,6 +1116,15 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
   @override
   void setMicrophoneEnabled(bool enabled) =>
       _send(<String, Object?>{'type': 'mic', 'enabled': enabled});
+
+  /// For good: a call on the Mac is never held, so only one that ends asks.
+  @override
+  Future<void> releaseMicrophone() async =>
+      _send(<String, Object?>{'type': 'release'});
+
+  /// The window opens it with the offer.
+  @override
+  Future<void> openMicrophone() async {}
 
   @override
   Future<void> close() async {

@@ -31,10 +31,10 @@ mixin ChatEnvelopeChanges {
 
   /// Advances whenever this device changes a chat's envelope
   /// (`updateEnvelope`, `updateEnvelopeWithOutbox`, [noteEnvelopeChanged]),
-  /// deletes a chat (`hardDelete`) or a push of one lands (`notePushLanded`).
-  /// A reader of the server's pins and archives takes it before its first
-  /// request, and writes nothing over a chat [envelopeChangedSince] then:
-  /// what it read may predate that change.
+  /// deletes a chat (`hardDelete`, `purgeReconciledChat`) or a push of one
+  /// lands (`notePushLanded`). A reader of the server's pins and archives
+  /// takes it before its first request, and writes nothing over a chat
+  /// [envelopeChangedSince] then: what it read may predate that change.
   int get localEnvelopeClock => _clock;
 
   /// This device changed chat [chatId], or asked the server to. What its row

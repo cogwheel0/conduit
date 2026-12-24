@@ -300,7 +300,12 @@ final class ProtocolServices {
         chatDataFiles: ports.chatDataFiles,
       );
     }
-    _notes = NotesService(container, events: events, paths: ports.paths);
+    final notes = _notes = NotesService(
+      container,
+      events: events,
+      paths: ports.paths,
+    );
+    ports.window.noteRefusals.attach(notes.deleteRefused);
     _channels = ChannelsService(
       container,
       events: events,
@@ -357,6 +362,7 @@ final class ProtocolServices {
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),
       openChat: turns.openChat,
+      temporary: (read: turns.readTemporary, change: turns.inTemporary),
     );
     chats.chatSettings = chatSettings;
     _valves = ValvesService(container);
@@ -677,6 +683,7 @@ final class ProtocolServices {
     _channels?.dispose();
     _coreSettings?.dispose();
     _ports.window.handoff.detach();
+    _ports.window.noteRefusals.detach();
     // The window ports the host keeps reach none of this aggregate's
     // windows once it is gone.
     if (_apple != null) _ports.window.apple.unbind();

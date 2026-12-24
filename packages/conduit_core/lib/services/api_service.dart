@@ -80,7 +80,11 @@ import 'package:conduit_core/auth/openwebui_user_variables.dart';
 import 'package:conduit_core/error/api_error_interceptor.dart';
 
 import 'package:conduit_core/sync/sync_api_client.dart'
-    show ChatFolderGoneException, SyncRejectedException, SyncTerminalException;
+    show
+        ChatFolderGoneException,
+        SyncRejectedException,
+        SyncTerminalException,
+        saysChatIsGone;
 // Tool-call details are parsed in the UI layer to render collapsible blocks
 import 'package:conduit_core/services/connectivity_service.dart';
 
@@ -93,8 +97,6 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
-import 'package:conduit_core/utils/system_prompt.dart'
-    show systemPromptFromSettings;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/settings_service.dart';

@@ -125,9 +125,17 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
   /// The route this page shows as over the list, when it is one.
   Route<Object?>? _route;
 
+  /// The language around the page, whose rows hold finished text.
+  Locale? _language;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final language = Localizations.localeOf(context);
+    if (_language != null && language != _language) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _languageChanged());
+    }
+    _language = language;
     _column = SettingsPageColumn.maybeOf(context);
     final route = _column == null ? ModalRoute.of(context) : null;
     if (route != null && !identical(route, _route)) {
@@ -190,6 +198,27 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
     });
   }
 
+  /// Describes the page again in the new language. One under another page
+  /// is described as it comes back. Describing can start a new visit, which
+  /// drops what is typed, what the page answered and what is still to come:
+  /// a form, a page searched, and any page while a change is under way,
+  /// stays as it is until it is opened again.
+  void _languageChanged() {
+    if (!mounted) return;
+    // Another page moves this one aside; a picker or question does not.
+    final aside = ModalRoute.of(context)?.secondaryAnimation;
+    if (aside != null && !aside.isDismissed) return;
+    final page = ref.read(settingsPagesProvider)[widget.detailId];
+    if (_controller.changesUnderWay ||
+        widget.detailId == 'password' ||
+        page?.discardPrompt != null ||
+        (page?.search?.value.isNotEmpty ?? false) ||
+        _move.holdsText(widget.detailId)) {
+      return;
+    }
+    _appeared();
+  }
+
   void _appeared() {
     _move.appeared(widget.detailId);
     final l10n = AppLocalizations.of(context);
@@ -200,6 +229,9 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
       ref.read(settingsPagesProvider.notifier).register([
         buildNativeLoadingDetail(l10n: l10n, id: widget.detailId, title: ''),
       ]);
+    }
+    if (l10n != null && widget.detailId == 'password') {
+      ref.read(settingsPagesProvider.notifier).wordPasswordForm(l10n);
     }
     ref
         .read(settingsControllerProvider)
@@ -358,6 +390,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   @override
   bool get holdsUnsavedChanges => _hasUnsavedChanges;
 
+  /// The search field's text, also before it is sent.
+  String _searchText = '';
+
+  @override
+  bool get holdsText => _pendingText.isNotEmpty || _searchText.isNotEmpty;
+
   @override
   NativeSheetDiscardPrompt? get discardPrompt => widget.detail.discardPrompt;
 
@@ -398,6 +436,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   @override
   void didUpdateWidget(covariant SettingsPageView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.detail.search == null) _searchText = '';
     final announcement = widget.detail.announcement;
     if (announcement != null &&
         announcement.isNotEmpty &&
@@ -820,6 +859,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
           SettingsSearchField(
             search: search,
             onQuery: (query) => _send(search.id, query),
+            onText: (text) => _searchText = text,
           ),
           _sectionGap,
         ],
@@ -876,17 +916,23 @@ class SettingsSearchField extends StatefulWidget {
     super.key,
     required this.search,
     required this.onQuery,
+    this.onText,
   });
 
   final NativeSheetSearchConfig search;
   final ValueChanged<String> onQuery;
+
+  /// Told the text whenever it changes, before [onQuery].
+  final ValueChanged<String>? onText;
 
   @override
   State<SettingsSearchField> createState() => _SettingsSearchFieldState();
 }
 
 class _SettingsSearchFieldState extends State<SettingsSearchField> {
-  late final _controller = TextEditingController(text: widget.search.value);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.search.value,
+  )..addListener(() => widget.onText?.call(_controller.text));
   Timer? _debounce;
 
   /// The queries this field sent that the page has not echoed yet, oldest

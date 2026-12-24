@@ -860,6 +860,7 @@ final class ChatsService {
         messages: messages,
       );
       final abilities = await _abilities(conversation, temporary: true);
+      final folderId = await _temporary.folderOf(_container, id);
       final parsedMessages = await _messages(
         messages,
         chatId: id,
@@ -873,6 +874,7 @@ final class ChatsService {
           id: id,
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
+          folderId: folderId,
         ),
         messages: parsedMessages,
         temporary: true,
@@ -2617,8 +2619,14 @@ final class ChatsService {
       request = request.copyWith(chatId: await moved);
     }
     if (request.unread) {
+      _refuseSignedOut();
       try {
-        await markConversationUnread(_container, request.chatId);
+        await _asSession(
+          'the chat was marked unread',
+          () => markConversationUnread(_container, request.chatId),
+        );
+      } on RpcError {
+        rethrow;
       } on Object catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,

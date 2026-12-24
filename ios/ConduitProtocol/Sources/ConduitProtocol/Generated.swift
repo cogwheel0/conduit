@@ -9011,6 +9011,10 @@ public struct CallState: Codable, Equatable, Sendable {
   /// now in a Standard call (the answer so far before it speaks), the
   /// voice's caption in a realtime one.
   public var reply: String
+  /// In a realtime call, whether [reply] is the voice's own answer to what
+  /// the user said last: the chat's model was not asked, so nothing it says
+  /// was done was. False while the voice still speaks.
+  public var answeredByVoice: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9042,6 +9046,7 @@ public struct CallState: Codable, Equatable, Sendable {
     modelName: String? = nil,
     transcript: String = "",
     reply: String = "",
+    answeredByVoice: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9062,6 +9067,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = modelName
     self.transcript = transcript
     self.reply = reply
+    self.answeredByVoice = answeredByVoice
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9084,6 +9090,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case modelName
     case transcript
     case reply
+    case answeredByVoice
     case level
     case muted
     case canPause
@@ -9107,6 +9114,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
     self.transcript = try container.decodeIfPresent(String.self, forKey: .transcript) ?? ""
     self.reply = try container.decodeIfPresent(String.self, forKey: .reply) ?? ""
+    self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9130,6 +9138,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
     try container.encode(self.transcript, forKey: .transcript)
     try container.encode(self.reply, forKey: .reply)
+    try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -14710,9 +14719,10 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// The last failure, in the server's or the core's words. Absent when
   /// [errorType] names it.
   public var error: String?
-  /// Why it stopped retrying, when the apps have their own words for that,
-  /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
-  /// does not know reads as a failure without one. Absent otherwise.
+  /// Why it stopped retrying, or why its last try failed while it waits for
+  /// the next, when the apps have their own words for that, as
+  /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
+  /// not know reads as none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
@@ -35518,25 +35528,34 @@ public struct NoteBody: Codable, Equatable, Sendable {
 /// Payload of `notes.changed`. [noteId] says which, when it was one.
 public struct NotesChanged: Codable, Equatable, Sendable {
   public var noteId: String?
+  /// The title (empty: none) of a note its server refused to delete. Sent
+  /// once for each refusal; a window says so. The note is gone from the
+  /// list: a pull brings it back if the account may still read it.
+  public var deleteRefused: String?
 
   public init(
-    noteId: String? = nil
+    noteId: String? = nil,
+    deleteRefused: String? = nil
   ) {
     self.noteId = noteId
+    self.deleteRefused = deleteRefused
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
+    case deleteRefused
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.noteId = try container.decodeIfPresent(String.self, forKey: .noteId)
+    self.deleteRefused = try container.decodeIfPresent(String.self, forKey: .deleteRefused)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.noteId, forKey: .noteId)
+    try container.encodeIfPresent(self.deleteRefused, forKey: .deleteRefused)
   }
 }
 
@@ -57848,7 +57867,7 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xd22d71c37945, // dto CallStart
-  0x88bdab61099d, // dto CallState
+  0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0xbea2af4c5207, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -58288,7 +58307,7 @@ let wireEntries: [UInt64] = [
   0xba15c7b1277f, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
-  0xd24a3fc74e4f, // dto NotesChanged
+  0x4ef4844b8ec7, // dto NotesChanged
   0xaeaf856d7e73, // dto Notice
   0x76d640b78593, // dto NotificationRoute
   0x805b0d3c3af1, // dto NotificationRouteParams

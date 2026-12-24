@@ -92,6 +92,9 @@ final class _Member implements SettingsColumnMember {
   bool get holdsUnsavedChanges => pending.isNotEmpty;
 
   @override
+  bool get holdsText => pending.isNotEmpty;
+
+  @override
   NativeSheetDiscardPrompt? get discardPrompt => null;
 
   @override
@@ -295,6 +298,122 @@ void main() {
     check(_column(tester)).deepEquals(['test-list', 'test-form']);
     check(_row(NativeSheetRoutes.appearance).evaluate()).isNotEmpty();
     check(rig.router.state.uri.toString()).equals('/');
+  });
+
+  testWidgets("a page beside the list describes itself again in the device's "
+      'new language, one under another waits, and a form or one with text '
+      'typed stays', (
+    tester,
+  ) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    final rig = await _pump(tester, _tablet);
+    await _openBeside(tester, 'test-list');
+    await tester.tap(_row('test-form'));
+    await tester.pumpAndSettle();
+    final appeared = rig.controller.appeared..clear();
+
+    speak('de');
+    await tester.pumpAndSettle();
+    check(appeared).isEmpty();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-list']);
+
+    await _openBeside(tester, 'test-note');
+    appeared.clear();
+    speak('en');
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-note']);
+    await tester.enterText(find.byType(EditableText), 'amber');
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-note']);
+  });
+
+  testWidgets("a page searched stays as it is in the device's new language, "
+      'until its search is cleared', (tester) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    final rig = await _pump(tester, _tablet);
+    await _openBeside(tester, 'test-list');
+    final pages = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    ).read(settingsPagesProvider.notifier);
+    void search(String query) => pages.register([
+      NativeSheetDetailConfig(
+        id: 'test-list',
+        title: 'Test List',
+        search: NativeSheetSearchConfig(id: 'test-search', value: query),
+      ),
+    ]);
+    rig.controller.appeared.clear();
+
+    search('ada');
+    speak('de');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).isEmpty();
+    search('');
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).deepEquals(['test-list']);
+
+    // Typed, and not sent yet.
+    rig.controller.appeared.clear();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SettingsSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'grace',
+    );
+    speak('de');
+    await tester.pump();
+    await tester.pump();
+    check(rig.controller.appeared).isEmpty();
+    await tester.pumpAndSettle(settingsSearchDebounce);
+
+    // Gone with its field.
+    pages.register([
+      NativeSheetDetailConfig(id: 'test-list', title: 'Test List'),
+    ]);
+    await tester.pumpAndSettle();
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).deepEquals(['test-list']);
+  });
+
+  testWidgets('a page keeps its rows when the window narrows as the '
+      "device's language changes", (tester) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    await _pump(tester, _tablet);
+    const id = NativeSheetRoutes.appearance;
+    await _openBeside(tester, id);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    );
+    final filled = NativeSheetDetailConfig(
+      id: id,
+      title: 'Filled',
+      items: [NativeSheetItemConfig(id: 'test-row', title: 'Row')],
+    );
+    container.read(settingsPagesProvider.notifier).register([filled]);
+    await tester.pumpAndSettle();
+
+    speak('de');
+    tester.view.physicalSize = const Size(800, 1280);
+    await tester.pumpAndSettle();
+
+    check(identical(container.read(settingsPagesProvider)[id], filled))
+        .isTrue();
+    check(find.text('Row').evaluate()).length.equals(1);
   });
 
   testWidgets('another root row asks first when the page beside the list '

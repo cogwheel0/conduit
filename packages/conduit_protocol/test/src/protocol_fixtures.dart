@@ -2760,7 +2760,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       <String, dynamic>{'insert': 'Shopping'},
     ],
   ),
-  'notesChanged': const NotesChanged(noteId: 'n1'),
+  'notesChanged': const NotesChanged(
+    noteId: 'n1',
+    deleteRefused: 'Tide tables',
+  ),
   'mcpPromptArgument': const McpPromptArgument(
     name: 'topic',
     label: 'Topic',
@@ -5325,6 +5328,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     canPause: true,
     startedAtMs: 1767225600000,
     standardReason: CallStandardReason.standardChosen,
+  ),
+  'callStateAnsweredByVoice': const CallState(
+    phase: CallPhase.listening,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'Is the harbour note there',
+    reply: 'Yes, it is.',
+    answeredByVoice: true,
+    canPause: true,
   ),
   'callStateError': const CallState(
     phase: CallPhase.error,

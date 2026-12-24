@@ -103,8 +103,6 @@ internal const val MAX_PENDING_SHARE_PAYLOAD_RECORDS = 32
 internal const val MAX_PENDING_SHARE_STAGED_BYTES = 256L * 1024L * 1024L
 internal const val MAX_SHARED_IMAGE_BYTES = 20L * 1024L * 1024L
 internal const val MAX_SHARED_GENERIC_FILE_BYTES = 100L * 1024L * 1024L
-internal const val INTERRUPTED_SHARE_IMPORT_MESSAGE =
-    "Shared content import was interrupted. Please share the files again."
 
 internal data class PendingShareImportStatusState(
     val id: String,
@@ -126,14 +124,15 @@ internal fun shareImportStagingFilePrefix(id: String?): String? =
     canonicalShareImportId(id)?.let { "$it-" }
 
 internal fun interruptedShareImportStatus(
-    status: PendingShareImportStatusState?
+    status: PendingShareImportStatusState?,
+    message: String
 ): PendingShareImportStatusState? {
     if (status?.isInProgress != true) return null
     val canonicalId = canonicalShareImportId(status.id) ?: return null
     return status.copy(
         id = canonicalId,
         isInProgress = false,
-        errors = (status.errors + INTERRUPTED_SHARE_IMPORT_MESSAGE).distinct()
+        errors = (status.errors + message).distinct()
     )
 }
 
@@ -889,7 +888,7 @@ class MainActivity : FlutterFragmentActivity() {
         originalUris.forEachIndexed { index, uri ->
             if (pendingUris.size >= maxSharedFileCount) {
                 Log.w("MainActivity", "Rejected shared URI beyond count cap")
-                importErrors.add("Only the first $maxSharedFileCount shared attachments were imported.")
+                importErrors.add(getString(R.string.share_import_only_first, maxSharedFileCount))
                 return@forEachIndexed
             }
             val mimeType = mimeTypeAt(intent, index)
@@ -1039,7 +1038,7 @@ class MainActivity : FlutterFragmentActivity() {
             try {
                 var remainingAggregateBytes = remainingShareStagingBudgetBytes()
                 if (remainingAggregateBytes == null) {
-                    errors.add("Could not inspect shared content storage. Please try again.")
+                    errors.add(getString(R.string.share_import_storage_unreadable))
                 } else {
                     uris.forEach { pending ->
                         val perFileLimit = sharedUriMaximumBytes(
@@ -1083,9 +1082,7 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                             SharedUriStageOutcome.Failed -> {
                                 Log.w("MainActivity", "Failed to stage accepted shared URI")
-                                errors.add(
-                                    "Could not import ${displayNameForUri(contentResolver, pending.uri) ?: "shared file"}."
-                                )
+                                errors.add(getString(R.string.share_import_failed, sharedFileName(pending.uri)))
                             }
                         }
                     }
@@ -1146,7 +1143,8 @@ class MainActivity : FlutterFragmentActivity() {
         pendingShareImports.reconcileIfIdle reconciliation@{
             val state = pendingShareState() ?: return@reconciliation false
             val terminalStatus = interruptedShareImportStatus(
-                parsePendingShareImportStatusState(state.status)
+                parsePendingShareImportStatusState(state.status),
+                getString(R.string.share_import_interrupted)
             ) ?: return@reconciliation true
             attempted = true
 
@@ -1267,17 +1265,17 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun shareRejectionMessage(uri: Uri, intentMimeType: String?): String {
-        val displayName = displayNameForUri(contentResolver, uri) ?: "shared file"
+        val displayName = sharedFileName(uri)
         val mimeType = contentResolver.getType(uri) ?: intentMimeType
-        return if (sharedUriIsImage(mimeType, displayName)) {
-            "$displayName is larger than the 20 MB image limit."
-        } else {
-            "$displayName is larger than the 100 MB file limit."
-        }
+        val isImage = sharedUriIsImage(mimeType, displayName)
+        val message = if (isImage) R.string.share_import_image_too_large else R.string.share_import_file_too_large
+        return getString(message, displayName)
     }
 
-    private fun aggregateShareRejectionMessage(): String =
-        "Pending shared content is full. Finish importing older shared content and try again."
+    private fun sharedFileName(uri: Uri): String =
+        displayNameForUri(contentResolver, uri) ?: getString(R.string.share_import_unnamed_file)
+
+    private fun aggregateShareRejectionMessage(): String = getString(R.string.share_import_queue_full)
 
     private fun sharedUriSizeBytes(resolver: ContentResolver, uri: Uri): Long? {
         if (uri.scheme == ContentResolver.SCHEME_FILE) {
@@ -1588,7 +1586,7 @@ class MainActivity : FlutterFragmentActivity() {
                         expectedFileCount = expectedFileCount,
                         isInProgress = false,
                         errors = errors +
-                            "Could not durably finish the shared content import."
+                            getString(R.string.share_import_not_finished)
                     ).toString()
                 )
             )

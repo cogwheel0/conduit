@@ -5,6 +5,7 @@ import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart'
@@ -941,10 +942,7 @@ class PullSync {
     String id,
     Map<String, dynamic> resp,
   ) async {
-    final ids = {
-      ...await _db.outboxDao.unsentMessageDeletes(id),
-      ..._db.chatsDao.landedMessageDeletes(id),
-    };
+    final ids = await _db.chatsDao.messagesDeletedHere(id);
     final rows = await _rowsOf(resp);
     for (var parses = 0; ; parses++) {
       final without = chatResponseWithoutMessages(resp, rows, ids);
@@ -1230,7 +1228,8 @@ class PullSync {
     bool? hasPendingCreateHashes,
   }) async {
     final remapper = _remapper;
-    if (remapper == null) return false;
+    // Every empty chat reads the same: it names no create.
+    if (remapper == null || rows.messages.isEmpty) return false;
 
     final hasPendingCreate =
         hasPendingCreateHashes ??
@@ -1273,6 +1272,17 @@ class PullSync {
       // concurrently claim it and enter pushCreateChat with the opposite lock
       // order.
       await _locks.runExclusive(localId, () async {
+        // A delete that held the lock made the create another one: this copy
+        // still has what was deleted.
+        final claimed = await _db.outboxDao.opBySeq(op.seq);
+        if (claimed != null && claimed.contentHash != hash) {
+          await _db.outboxDao.markDeferred(
+            op.seq,
+            error: 'create changed before its heal',
+            nextAttemptAt: 0,
+          );
+          return;
+        }
         final result = await remapper.remapChat(
           localId: localId,
           serverId: serverId,
