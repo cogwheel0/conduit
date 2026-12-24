@@ -41,12 +41,22 @@
     }
 
     /// One at a time, the last one tapped. Once one has been read, its
-    /// preview is on its way, and a tap does nothing until it is up.
+    /// preview is on its way, and a tap does nothing until it is up. Behind
+    /// one that is to go (the last chat's), or that takes too long, the file
+    /// opens once that one has gone: UIKit shows none before.
     func open(_ file: ChatFileDto) {
-      if let preview, preview.isStarting || preview.isGoing { return }
+      if let preview, preview.isInTheWay {
+        if preview.isStarting, preview.isWanted() { return }
+        let turn = begin()
+        preview.whenGone { [weak self] in
+          guard let self, self.previewFiles.turn == turn else { return }
+          self.open(file)
+        }
+        return
+      }
       switch ChatFileWay(file) {
-      case .inline:
-        guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
+      case .inline(let dataUrl):
+        guard let data = InlineImage.data(dataUrl) else { return stepAside() }
         let turn = begin()
         show(file, data, name: file.name, contentType: file.contentType, turn: turn)
       case .server, .terminal:
@@ -103,9 +113,10 @@
       previewFiles.ended(file)
       files?.onChange?()
       guard refused else { return }
-      // Not in the middle of a controller's end.
+      let turn = previewFiles.turn
+      // Not in the middle of a controller's end, nor in the next chat.
       DispatchQueue.main.async { [weak self] in
-        guard let self else { return }
+        guard let self, self.previewFiles.turn == turn else { return }
         self.say(self.strings.nativeChatPageFileNotOpened)
       }
     }
@@ -178,8 +189,8 @@
     /// Asked for, and not up yet. One that takes longer than Quick Look ever
     /// does keeps no other from being shown.
     var isStarting: Bool { !isUp && onGone != nil && asked.timeIntervalSinceNow > -10 }
-    /// Told to go, and not gone yet.
-    var isGoing: Bool { toldToGo && onGone != nil }
+    /// On its way, however long that takes, or told to go and not gone yet.
+    var isInTheWay: Bool { onGone != nil && (!isUp || toldToGo) }
     private let asked = Date()
     private var toldToGo = false
     private var isUp = false
@@ -197,6 +208,15 @@
     required init?(coder: NSCoder) { fatalError("made in code") }
 
     func cameUp() { isUp = true }
+
+    /// `then` runs after it has gone, and not in the middle of its end.
+    func whenGone(_ then: @escaping @MainActor () -> Void) {
+      let before = onGone
+      onGone = { cameUp in
+        before?(cameUp)
+        DispatchQueue.main.async(execute: then)
+      }
+    }
 
     /// Takes it off the screen. One on its way is left to come up, and is told
     /// to go then: nothing calls it off before.

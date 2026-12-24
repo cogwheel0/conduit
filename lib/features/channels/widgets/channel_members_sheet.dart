@@ -19,6 +19,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
+import 'channel_read_state.dart';
 
 /// Searchable, paged list of a channel's members, with Add and Remove for
 /// accounts that may manage a group channel.
@@ -152,7 +153,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet> {
     final theme = context.conduitTheme;
     final state = ref.watch(channelMembersControllerProvider(_owner));
     final management = ref.watch(channelMemberManagementProvider(_owner));
-    final channel = ref.watch(activeChannelProvider);
+    final channel = watchKnownChannel(ref, _owner.channelId);
 
     ref.listen(channelMembersControllerProvider(_owner), (_, next) {
       if (next.phase == ChannelMembersPhase.ownerChanged) _close();
