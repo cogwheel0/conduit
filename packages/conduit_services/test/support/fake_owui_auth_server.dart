@@ -70,6 +70,9 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
 
+  /// While set, a read of `/api/config` waits for it.
+  Completer<void>? holdConfig;
+
   /// While set, a read of the user's permissions waits for it;
   /// [permissionsAsked] completes as one reaches it.
   Completer<void>? holdPermissions;
@@ -224,6 +227,8 @@ final class FakeOwuiAuthServer {
     if (settings != null && !settings.isCompleted) settings.complete();
     final models = holdModels;
     if (models != null && !models.isCompleted) models.complete();
+    final config = holdConfig;
+    if (config != null && !config.isCompleted) config.complete();
     final permissionsHold = holdPermissions;
     if (permissionsHold != null && !permissionsHold.isCompleted) {
       permissionsHold.complete();
@@ -319,6 +324,7 @@ final class FakeOwuiAuthServer {
       return json(<String, dynamic>{'version': version});
     }
     if (path == '/api/config') {
+      await holdConfig?.future;
       return json(<String, dynamic>{
         'status': true,
         'name': 'Open WebUI',
