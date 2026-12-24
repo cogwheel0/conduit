@@ -26,7 +26,6 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,10 +163,16 @@ void main() {
       );
       attachRouter();
       check(NavigationService.currentRoute).not((it) => it.equals('/chat'));
+      final loading = container.read(conversationSelectionProvider).generation;
 
       await container
           .read(_navigatorProvider)
           .openOpenWebUiChat('local:s1:harbour');
+
+      check(
+        because: 'a chat still loading would take over from it',
+        container.read(conversationSelectionProvider).generation,
+      ).not((it) => it.equals(loading));
 
       check(selected).isEmpty();
       check(NavigationService.currentRoute).equals('/chat');
