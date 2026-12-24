@@ -225,3 +225,11 @@ fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated
+
+# Settings › Chats › Tool Sign-Ins (features/settings_pages/tool_sign_ins_settings_page.dart).
+toolSignInsTitle
+toolSignInsDescription
+toolSignInsNone
+toolSignOutConfirm
+toolSignOutFailed
+signOut

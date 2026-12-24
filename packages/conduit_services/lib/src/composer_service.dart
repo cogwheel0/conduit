@@ -104,6 +104,7 @@ final class ComposerService {
     description: tool.description,
     device: isTetherToolId(tool.id),
     needsSignIn: tool.needsSignIn,
+    signedIn: tool.signedIn,
   );
 
   /// `composer.beginToolSignIn`.
@@ -130,6 +131,13 @@ final class ComposerService {
         .read(toolSignInProvider.notifier)
         .cancel(request.attemptId),
   );
+
+  /// `composer.signOutTool`.
+  Future<OkResult> signOutTool(ToolSignInStart request) =>
+      _toolSignIn((signIns) async {
+        await signIns.signOut(request.toolId);
+        return const OkResult(ok: true);
+      });
 
   Future<T> _toolSignIn<T>(Future<T> Function(ToolSignIns signIns) run) async {
     try {
@@ -179,10 +187,7 @@ final class ComposerService {
     var all = const <Tool>[];
     try {
       all = await readSettled(_container, toolsListProvider.future);
-      tools = <ToolSummary>[
-        for (final tool in all)
-          _toolSummary(tool),
-      ];
+      tools = <ToolSummary>[for (final tool in all) _toolSummary(tool)];
     } on Object catch (error) {
       // A server with no tools, or none this account may use, should
       // leave the picker empty rather than break the composer.

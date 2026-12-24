@@ -5875,5 +5875,10 @@
   "savedServersUnread": "Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.",
   "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht.",
   "toolSignInNotSetUp": "Die Anmeldung für dieses Werkzeug ist auf dem Server nicht richtig eingerichtet. Wende dich an einen Administrator.",
-  "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet."
+  "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet.",
+  "toolSignInsTitle": "Werkzeug-Anmeldungen",
+  "toolSignInsDescription": "Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast",
+  "toolSignInsNone": "Du bist bei keinem Werkzeug angemeldet.",
+  "toolSignOutConfirm": "Bei {tool} abmelden? Um es wieder zu nutzen, musst du dich erneut anmelden.",
+  "toolSignOutFailed": "Abmelden fehlgeschlagen. Versuche es noch einmal."
 }
