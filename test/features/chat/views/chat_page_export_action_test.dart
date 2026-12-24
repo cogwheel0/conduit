@@ -370,7 +370,14 @@ void main() {
 
       final more = find.byIcon(Icons.more_vert);
       if (more.evaluate().isNotEmpty) await openOverflow(tester);
-      final own = [_en.pin, _en.archive, _en.rename, _en.move, _en.delete];
+      final own = [
+        _en.pin,
+        _en.archive,
+        _en.shareChat,
+        _en.rename,
+        _en.move,
+        _en.delete,
+      ];
       expect(
         [
           for (final label in own)
@@ -379,7 +386,6 @@ void main() {
         stored ? own : isEmpty,
       );
       for (final label in [
-        _en.shareChat,
         _en.generateTitle,
         _en.libreChatDuplicateChat,
         _en.markAsUnread,
