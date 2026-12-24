@@ -278,46 +278,68 @@ void main() {
     check(_answering(container, chat)).isFalse();
   });
 
-  for (final enforced in [true, false]) {
-    test('a Direct chat kept in the account waits to hear whether it may be: '
-        '${enforced ? 'it is a temporary one' : 'it is stored'}', () async {
-      final store = AppDatabase(NativeDatabase.memory());
-      addTearDown(store.close);
-      final permissions = Completer<Map<String, dynamic>>();
-      final adapter = _WaitingAdapter();
-      final container = _directContainer(
-        adapter,
-        account: (
-          api: ApiService(
-            serverConfig: const ServerConfig(
-              id: 'harbour',
-              name: 'Harbour',
-              url: 'https://harbour.example.test',
+  for (final (enforced, left) in [
+    (true, false),
+    (false, false),
+    (true, true),
+    (false, true),
+  ]) {
+    test(
+      'a Direct chat kept in the account waits to hear whether it may be: '
+      '${enforced ? 'it is a temporary one' : 'it is stored'}'
+      '${left ? ', and leaves the new chat alone that is begun meanwhile' : ''}',
+      () async {
+        final store = AppDatabase(NativeDatabase.memory());
+        addTearDown(store.close);
+        final permissions = Completer<Map<String, dynamic>>();
+        final adapter = _WaitingAdapter();
+        final container = _directContainer(
+          adapter,
+          account: (
+            api: ApiService(
+              serverConfig: const ServerConfig(
+                id: 'harbour',
+                name: 'Harbour',
+                url: 'https://harbour.example.test',
+              ),
+              workerManager: WorkerManager(),
             ),
-            workerManager: WorkerManager(),
+            store: store,
+            permissions: permissions.future,
           ),
-          store: store,
-          permissions: permissions.future,
-        ),
-      );
-      container.listen(temporaryChatEnforcedProvider, (_, _) {});
-      final send = durableSend(container, 'Any egrets?', null);
-      await pumpEventQueue();
-      check(container.read(chatMessagesProvider)).isNotEmpty();
-      check(await store.select(store.messages).get()).isEmpty();
+        );
+        container.listen(temporaryChatEnforcedProvider, (_, _) {});
+        final send = durableSend(container, 'Any egrets?', null);
+        await pumpEventQueue();
+        check(container.read(chatMessagesProvider)).isNotEmpty();
+        check(await store.select(store.messages).get()).isEmpty();
 
-      permissions.complete({
-        'chat': {'temporary': true, 'temporary_enforced': enforced},
-      });
-      await adapter.asked.future;
-      check((await store.select(store.messages).get()).isEmpty)
-          .equals(enforced);
+        if (left) {
+          startNewChat(container);
+          container.read(pendingFolderIdProvider.notifier).set('marsh');
+        }
+        permissions.complete({
+          'chat': {'temporary': true, 'temporary_enforced': enforced},
+        });
+        if (left) {
+          await send;
+          check(container.read(activeConversationProvider)).isNull();
+          check(container.read(chatMessagesProvider)).isEmpty();
+          check(container.read(pendingFolderIdProvider)).equals('marsh');
+          check(adapter.runs).equals(0);
+          check(await store.select(store.chats).get()).isEmpty();
+          return;
+        }
+        await adapter.asked.future;
+        check((await store.select(store.messages).get()).isEmpty)
+            .equals(enforced);
 
-      adapter.events.add(const DirectStreamDone());
-      await adapter.finish();
-      await send;
-      check((await store.select(store.chats).get()).isEmpty).equals(enforced);
-    });
+        adapter.events.add(const DirectStreamDone());
+        await adapter.finish();
+        await send;
+        check((await store.select(store.chats).get()).isEmpty).equals(enforced);
+      },
+    );
   }
 
   group('an MCP approval a Direct reply waits on', () {

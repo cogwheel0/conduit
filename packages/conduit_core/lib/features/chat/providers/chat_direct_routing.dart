@@ -548,6 +548,19 @@ bool _isDirectSendConversationOwnerActive(
       _conversationMatchesDirectRunOwner(ref, active, ownerConversationId);
 }
 
+/// Whether the draft a direct send was called off in is another one by now
+/// (New Chat): two empty drafts look alike, but the next shows no
+/// [userMessageId]. Stop, the other way to call it off, leaves it on screen.
+bool _directSendDraftIsLeft(
+  dynamic ref,
+  String? ownerConversationId,
+  String userMessageId,
+) =>
+    ownerConversationId == null &&
+    !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
+      (shown) => shown.id == userMessageId,
+    );
+
 /// Keeps a direct completion's durable owner aligned with a synchronous
 /// local-to-server chat id remap. The callback shape makes the race invariant
 /// directly testable without exposing the private owner object.
@@ -776,3 +789,27 @@ Map<String, dynamic> _directNewChatBlob({
   required String modelId,
   required List<ChatMessage> messages,
 }) => directNewChatBlob(title: title, modelId: modelId, messages: messages);
+
+/// The stored title of chat [conversationId] in [database], for the
+/// notification about its reply. The title only names the chat: a lookup
+/// that fails or takes over two seconds answers null, and the reply is
+/// announced without one.
+@visibleForTesting
+Future<String?> directCompletionChatTitle(
+  AppDatabase database,
+  String conversationId,
+) async {
+  try {
+    final row = await database.chatsDao
+        .getChat(conversationId)
+        .timeout(const Duration(seconds: 2));
+    return row?.title;
+  } catch (error) {
+    DebugLogger.warning(
+      'completion-title-lookup-failed',
+      scope: 'direct-connections/chat',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    return null;
+  }
+}

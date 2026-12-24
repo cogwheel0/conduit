@@ -330,6 +330,42 @@ void main() {
           .equals(1);
     });
 
+    test('the list is right after a memory is added or deleted while it '
+        'loads', () async {
+      for (final change
+          in <Future<void> Function(UserMemories, _FakeMemoriesApi)>[
+            (list, api) async {
+              final added = list.add('new');
+              api.memories = [_memory('m1'), _memory('m2')];
+              await added;
+            },
+            (list, api) async {
+              final deleted = list.deleteItem('m0');
+              api.memories = [_memory('m1'), _memory('m2')];
+              await deleted;
+            },
+          ]) {
+        final api = _FakeMemoriesApi()..holdLoads = true;
+        final session = await _Session.start(api, role: 'user');
+        addTearDown(session.dispose);
+        final container = session.container;
+        container.listen(userMemoriesProvider, (_, _) {});
+        await pumpEventQueue();
+        check(api.loads).length.equals(1);
+
+        api.holdLoads = false;
+        await change(container.read(userMemoriesProvider.notifier), api);
+        api.loads.single.complete([_memory('m0'), _memory('m1')]);
+        await pumpEventQueue();
+        check(
+          container
+              .read(userMemoriesProvider)
+              .requireValue
+              .map((memory) => memory.id),
+        ).unorderedEquals(['m1', 'm2']);
+      }
+    });
+
     test('a missing memories permission is allowed', () async {
       final api = _FakeMemoriesApi()
         ..permissions = {

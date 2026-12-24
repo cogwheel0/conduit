@@ -680,6 +680,36 @@ void main() {
         );
       }),
     );
+
+    test(
+      'the return to the app reads what the account that took over could '
+      'not',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        adapter.failing.add('Bearer token-b');
+        switchToB(c);
+        await c
+            .read(userPermissionsProvider.future)
+            .then<void>((_) {}, onError: (_) {});
+        adapter.failing.clear();
+        await backAfter(1);
+        expect(c.read(accountPermissionsProvider), _policyDenies);
+      }),
+    );
+
+    test(
+      'so does the return after a change that could not be read',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        adapter
+          ..bodies[a] = _allGranted
+          ..failing.add(a);
+        await c.read(userPermissionsRereadsProvider).changed();
+        adapter.failing.clear();
+        await backAfter(1);
+        expect(c.read(accountPermissionsProvider), _allGranted);
+      }),
+    );
   });
 
   group('a failed read is not a successful empty answer', () {

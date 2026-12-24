@@ -79,7 +79,7 @@ Future<Map<String, dynamic>> _readUserPermissions(
         userId != ref.read(currentUserProvider2)?.id) {
       throw const StaleUserPermissionsException();
     }
-    rereads._readAt = clock.now();
+    rereads._readBy((api, epoch, userId));
     return permissions;
   } catch (e) {
     DebugLogger.error('permissions-failed', scope: 'permissions', error: e);
@@ -108,7 +108,7 @@ class UserPermissionsRereads {
   static const Duration freshFor = Duration(minutes: 2);
 
   final Ref _ref;
-  DateTime? _readAt;
+  (_PermissionsAsker, DateTime)? _lastRead;
   (_PermissionsAsker, Map<String, dynamic>)? _next;
   bool _reading = false;
 
@@ -143,9 +143,13 @@ class UserPermissionsRereads {
   }
 
   bool get _isDue {
-    final readAt = _readAt;
-    return readAt == null || clock.now().difference(readAt) >= freshFor;
+    final last = _lastRead;
+    return last == null ||
+        last.$1 != _asker ||
+        clock.now().difference(last.$2) >= freshFor;
   }
+
+  void _readBy(_PermissionsAsker asker) => _lastRead = (asker, clock.now());
 
   _PermissionsAsker get _asker => (
     _ref.read(apiServiceProvider),
@@ -169,10 +173,12 @@ class UserPermissionsRereads {
         scope: 'permissions',
         data: {'error': e.runtimeType.toString()},
       );
+      // The answer in use may be out of date: the next return asks again.
+      _lastRead = null;
       return;
     }
     if (!_ref.mounted || asker != _asker) return;
-    _readAt = clock.now();
+    _readBy(asker);
     final current = settledServerAnswer(_ref.read(userPermissionsProvider));
     if (const DeepCollectionEquality().equals(current, answer)) return;
     _next = (asker, answer);
@@ -407,14 +413,17 @@ bool imageRetryAvailableFor(
   openWebUi: () => _accountMayGenerateImages(read),
 );
 
+/// Whether turns with [model] carry none of Open WebUI's feature switches:
+/// LibreChat has a tool selection of its own, and so has a Hermes agent.
+bool _hasToolsOfItsOwn(Model? model) =>
+    model != null && (isLibreChatModel(model) || isHermesModel(model));
+
 bool _imageGenerationFor(
   FeatureAvailabilityReader read,
   Model? selectedModel, {
   required bool Function() openWebUi,
 }) {
-  // LibreChat turns carry no Open WebUI feature toggles; its own tools are
-  // offered by the LibreChat tool selection.
-  if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
+  if (_hasToolsOfItsOwn(selectedModel)) return false;
   final directBinding = selectedModel == null
       ? null
       : read(directModelRegistryProvider).resolve(selectedModel);
@@ -577,7 +586,7 @@ bool webSearchAvailableFor(
   FeatureAvailabilityReader read,
   Model? selectedModel,
 ) {
-  if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
+  if (_hasToolsOfItsOwn(selectedModel)) return false;
   final directMode = _directWebSearchMode(read, selectedModel);
   if (selectedModel != null && directMode != null) {
     // Direct models never fall through to the Open WebUI model checks below:

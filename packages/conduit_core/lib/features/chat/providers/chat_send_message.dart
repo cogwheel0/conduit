@@ -762,6 +762,7 @@ Future<void> _sendMessageInternal(
         pendingFolderId: newChatFolderId,
         startsTemporary: startsTemporary,
         attachmentNames: directAttachmentNames,
+        isCalledOff: () => registry.isCancelled(reservation),
       );
       final runOwner = owner;
       if (runOwner == null) return;

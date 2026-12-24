@@ -649,7 +649,7 @@ class UserMemories extends _$UserMemories {
       return;
     }
 
-    state = const AsyncData(<ServerMemory>[]);
+    _replaceState(const <ServerMemory>[]);
   }
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ApiService api) {
@@ -730,6 +730,11 @@ class UserMemories extends _$UserMemories {
       state.asData?.value ?? const <ServerMemory>[];
 
   void _replaceState(List<ServerMemory> memories) {
+    // A list on its way was asked for before the change: it is read anew.
+    if (state.isLoading) {
+      ref.invalidateSelf();
+      return;
+    }
     state = AsyncData<List<ServerMemory>>(_sortedMemories(memories));
   }
 

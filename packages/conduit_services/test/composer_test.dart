@@ -345,7 +345,8 @@ void main() {
 
     expect(await offered(able, plain), (false, false, false));
     expect(await offered(plain, able), (true, true, false));
-    expect(await offered(able, hermes), (true, true, true));
+    // A Hermes turn takes neither: its agent has tools of its own.
+    expect(await offered(able, hermes), (false, false, true));
     expect(await offered(hermes, able), (true, true, false));
     // A call in a window without a model starts with the app's.
     expect((await offered(hermes, null)).$3, isTrue);
