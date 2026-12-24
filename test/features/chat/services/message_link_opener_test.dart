@@ -90,9 +90,16 @@ class _Api extends ApiService {
   /// The status every read of a channel or its message is refused with.
   int? refusal;
 
-  Map<String, dynamic> _channelRead(String what) {
+  /// Whether the first read of a channel or its message waits for
+  /// [firstRead], made by that read: a completer of the test's own zone does
+  /// nothing in [WidgetTester.runAsync].
+  bool holdsFirstRead = false;
+  late final firstRead = Completer<void>();
+
+  Future<Map<String, dynamic>> _channelRead(String what) async {
     reads.add(what);
     duringRead?.call();
+    if (holdsFirstRead && reads.length == 1) await firstRead.future;
     if (refusal case final status?) {
       final request = RequestOptions(path: '/api/v1/channels');
       throw DioException.badResponse(
@@ -263,7 +270,7 @@ void main() {
     WidgetTester tester,
     _Api api, {
     String? url,
-    void Function()? afterTap,
+    Future<void> Function(Future<void> Function(String url) tap)? afterTap,
   }) async {
     late BuildContext context;
     late WidgetRef ref;
@@ -278,16 +285,13 @@ void main() {
         },
       ),
     );
-    await tester.runAsync(() {
+    await tester.runAsync(() async {
       sharing = Completer<void>();
-      final opening = openMessageLink(
-        context,
-        ref,
-        url ?? '/api/v1/files/f-42/content',
-        scope: 'test',
-      );
-      afterTap?.call();
-      return opening;
+      Future<void> tap(String url) =>
+          openMessageLink(context, ref, url, scope: 'test');
+      final opening = tap(url ?? '/api/v1/files/f-42/content');
+      await afterTap?.call(tap);
+      await opening;
     });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -443,6 +447,7 @@ void main() {
       );
       NavigationService.attachRouter(router);
       addTearDown(router.dispose);
+      addTearDown(NavigationService.detachRouter);
     });
 
     /// The channel and thread the app was sent to; null when it stayed.
@@ -509,13 +514,37 @@ void main() {
         tester,
         api,
         url: '/channels/c-1',
-        afterTap: () => container.read(_session.notifier).change(),
+        afterTap: (_) async => container.read(_session.notifier).change(),
       );
       expect(opened(), isNull);
       await openLink(tester, api, url: '/channels/c-1');
       expect(opened(), ('c-1', null));
       expect(api.reads, isEmpty);
     });
+
+    for (final refusal in [null, 404]) {
+      testWidgets('${refusal == null ? 'read' : 'refused'} after a later one '
+          'was tapped leaves that one open', (tester) async {
+        final api = _Api()..holdsFirstRead = true;
+        await openLink(
+          tester,
+          api,
+          url: '/channels/c-1?thread=m-7',
+          afterTap: (tap) async {
+            await tap('/channels/c-1?thread=m-8');
+            api
+              ..refusal = refusal
+              ..firstRead.complete();
+          },
+        );
+        expect(api.reads, ['message c-1 m-7', 'message c-1 m-8']);
+        expect(opened(), ('c-1', 'm-8'));
+        expect(
+          find.text("This channel or message isn't available to you."),
+          findsNothing,
+        );
+      });
+    }
 
     testWidgets("opens from an app card's title and its button", (
       tester,

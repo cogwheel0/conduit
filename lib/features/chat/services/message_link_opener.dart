@@ -116,6 +116,9 @@ Future<void> openMessageLink(
   }
 }
 
+/// Links to channels tapped so far: only the last one opens or says something.
+int _channelLinkTaps = 0;
+
 /// Whether [url] is a link to a channel, or to a thread in one, on the
 /// account's own server ([readChannelLink]): opened here, or said not to be
 /// there for this account, which leaves the person where they are.
@@ -129,10 +132,11 @@ Future<bool> _openChannelLink(BuildContext context, String url) async {
   final askedAs = inCharge();
   // Asked in the turn that opens or says something: the core's answer can come
   // a turn after its last look at the account.
-  bool sameAccount() => inCharge() == askedAs;
+  final tap = ++_channelLinkTaps;
+  bool stillWanted() => inCharge() == askedAs && tap == _channelLinkTaps;
   try {
     final link = await readChannelLink(container, url);
-    if (!sameAccount()) return true;
+    if (!stillWanted()) return true;
     if (link == null) return false;
     if (context.mounted) {
       NavigationService.navigateToChannel(
@@ -141,7 +145,7 @@ Future<bool> _openChannelLink(BuildContext context, String url) async {
       );
     }
   } on ChannelLinkUnavailableException {
-    if (context.mounted && sameAccount()) {
+    if (context.mounted && stillWanted()) {
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.channelLinkUnavailable,
