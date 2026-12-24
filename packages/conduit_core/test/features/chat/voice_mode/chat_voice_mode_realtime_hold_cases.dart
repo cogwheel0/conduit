@@ -190,8 +190,17 @@ void _realtimeHoldCases() {
     await call.hold(false);
     final state = call.container.read(chatVoiceModeControllerProvider);
     check(state.phase).equals(ChatVoiceModePhase.error);
-    check(state.errorMessage).equals('Could not start the microphone.');
+    check(state.errorKind).equals(ChatVoiceModeError.inputUnavailable);
     check(call.bridge.wasClosed).isTrue();
+  });
+
+  test('started without a microphone, it says why', () async {
+    final call = _HeldCall();
+    call.audio.startError = StateError('in use');
+    await call.start();
+    final state = call.container.read(chatVoiceModeControllerProvider);
+    check(state.phase).equals(ChatVoiceModePhase.error);
+    check(state.errorKind).equals(ChatVoiceModeError.inputUnavailable);
   });
 
   test('held while it connects, it is up without a microphone', () async {

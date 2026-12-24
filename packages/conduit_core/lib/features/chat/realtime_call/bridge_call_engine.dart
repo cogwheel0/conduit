@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 
 import 'bridge_call_host.dart';
@@ -166,7 +167,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     } on Object {
       const message = 'Could not start the microphone.';
       await _fail(message);
-      throw const RealtimeBridgeException(message);
+      throw const VoiceInputUnavailableException(message);
     }
   }
 

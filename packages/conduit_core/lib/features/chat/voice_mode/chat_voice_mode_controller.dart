@@ -1140,7 +1140,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           _fail(
             'Could not start the microphone.',
             token,
-            ChatVoiceModeError.message,
+            ChatVoiceModeError.inputUnavailable,
           ),
           'realtime-hold-over',
         ),
