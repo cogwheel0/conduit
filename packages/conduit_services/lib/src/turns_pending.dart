@@ -54,6 +54,28 @@ final class _PendingTurn {
   final bool compare;
 }
 
+extension _StoppedWordless on _ChatSession {
+  /// Notes what a Stop & Send is about to stop: the turn that runs, or the
+  /// send not yet one, which the core may end only once it has started.
+  void noteStopToSend() {
+    final turn = this.turn;
+    stoppedToSend = turn != null && !turn.finished ? turn : pending;
+  }
+
+  /// Whether a Stop, or the queue's Stop & Send, ended [turn] before its
+  /// [answer] had a word: the stored copy may never have one to wait for.
+  bool stoppedWordless(_Turn turn, ChatMessage? answer) {
+    if (turn.text.isNotEmpty || (answer?.content.isNotEmpty ?? false)) {
+      return false;
+    }
+    final pending = turn.pending;
+    return turn.stopped ||
+        (pending?.dropped ?? false) ||
+        identical(stoppedToSend, turn) ||
+        pending != null && identical(stoppedToSend, pending);
+  }
+}
+
 /// Another column's answer of a Compare Models turn, streamed beside the
 /// turn's own.
 final class _Companion {
