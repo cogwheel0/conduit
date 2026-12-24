@@ -260,13 +260,13 @@ final class TailscaleRouter {
     .._directDrafts.addAll(_directDrafts);
 
   /// This router for checking [uri], which its form leaves at Direct only:
-  /// while it is saved so, a list not read does not hold that back. Now, as
-  /// [withSaved].
+  /// while it is saved so, that neither waits for a list not read nor is held
+  /// back for one, as when it is named. Now, as [withSaved].
   TailscaleRouter forDirectOnly(Uri uri) {
     final saved = savedRoutings(uri);
     return saved.contains(ServerTailscaleRouting.never) &&
             !saved.contains(ServerTailscaleRouting.always)
-        ? (withSaved(_saved).._heldBack = false)
+        ? (withSaved(_saved)..setServerOverrides(_saved))
         : this;
   }
 
