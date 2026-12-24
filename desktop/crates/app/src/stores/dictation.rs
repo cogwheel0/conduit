@@ -907,6 +907,8 @@ impl DictationStore {
         let text = cx.l10n().desktop_nothing_heard();
         if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
             stores.toasts.update(cx, |t, cx| match &self.silence_about {
+                // Said since this run began: a failure, which matters more.
+                Some(about) if t.toasts.iter().any(|t| t.about.as_ref() == Some(about)) => {}
                 Some(about) => t.show_about(Info, about.clone(), text, cx),
                 None => t.show(Info, text, cx),
             });

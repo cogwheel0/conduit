@@ -82,7 +82,8 @@ pub struct ToastStore {
     pub toasts: Vec<Toast>,
     next: u64,
     /// The ids of the toasts that made room for a later one
-    /// ([`MAX_TOASTS`]), not of those that were replaced.
+    /// ([`MAX_TOASTS`]), not of those that were replaced; each until its
+    /// own time is up, long after it has faded out.
     pub pushed_out: Vec<u64>,
 }
 
@@ -201,7 +202,10 @@ impl ToastStore {
         };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(after).await;
-            let _ = this.update(cx, |s, cx| s.dismiss(id, cx));
+            let _ = this.update(cx, |s, cx| {
+                s.pushed_out.retain(|out| *out != id);
+                s.dismiss(id, cx)
+            });
         })
         .detach();
     }
@@ -288,6 +292,7 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(messages, ["two", "three", "four"]);
+        assert_eq!(store.read_with(cx, |s, _| s.pushed_out.clone()), [1]);
         cx.executor().advance_clock(Duration::from_secs(8));
         cx.run_until_parked();
         let left = store.read_with(cx, |s, _| {
@@ -297,6 +302,7 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(left, ["two"], "errors stay longest");
+        assert!(store.read_with(cx, |s, _| s.pushed_out.is_empty()));
         cx.executor().advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.toasts.is_empty()));

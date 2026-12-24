@@ -450,26 +450,32 @@ fn dictation_that_stops_says_why(cx: &mut gpui_kit::TestAppContext) {
         "rpc.daemonUnavailable",
         "busy",
     )));
-    pane.update(vcx, |p, cx| {
-        p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
-    });
-    let not_kept = (l10n.desktop_recording_save_failed(), None);
-    assert_eq!(said(&stores, vcx), [not_kept]);
+    let lose_recording = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+        });
+    };
+    lose_recording(vcx);
+    let not_kept = [(l10n.desktop_recording_save_failed(), None)];
+    assert_eq!(said(&stores, vcx), not_kept);
     let held = daemon.hold::<methods::DictationStatus>();
     press(vcx);
     assert!(said(&stores, vcx).is_empty(), "the failed save stayed");
-    drop(held);
-    said(&stores, vcx);
 
-    // So is that nothing was heard.
+    // So is that nothing was heard, which hides no failure of this run.
     vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
     let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
     dictation.update(vcx, |d, cx| d.say_nothing_heard(cx));
     let silence = (l10n.desktop_nothing_heard(), None);
     assert_eq!(said(&stores, vcx), [silence]);
-    let held = daemon.hold::<methods::DictationStatus>();
-    press(vcx);
-    assert!(said(&stores, vcx).is_empty(), "the silence stayed");
+    daemon.once::<methods::NotesAddRecording>(Err(conduit_daemon::protocol::error(
+        "rpc.daemonUnavailable",
+        "busy",
+    )));
+    lose_recording(vcx);
+    assert_eq!(said(&stores, vcx), not_kept);
+    dictation.update(vcx, |d, cx| d.say_nothing_heard(cx));
+    assert_eq!(said(&stores, vcx), not_kept);
     drop(held);
 }
 
@@ -563,9 +569,22 @@ fn the_message_is_the_shown_notes(cx: &mut gpui_kit::TestAppContext) {
     );
     assert_eq!(said(&stores, vcx), [lost.clone(), refused.clone()]);
     end(Some(Notice::TranscriptionFailed(None)), vcx);
-    assert_eq!(said(&stores, vcx), [refused, lost.clone()]);
+    assert_eq!(said(&stores, vcx), [refused.clone(), lost.clone()]);
     stores
         .navigation
         .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
     assert_eq!(said(&stores, vcx), [lost]);
+
+    // The first note opened again, in a new pane, starts afresh.
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+    vcx.run_until_parked();
+    let again = bench::pane(&area, vcx);
+    assert_ne!(again, pane);
+    again.update(vcx, |p, cx| {
+        p.record_input = Some(crate::voice::InputOverride::Denied);
+        p.record_audio(cx);
+    });
+    assert_eq!(said(&stores, vcx), [refused]);
 }

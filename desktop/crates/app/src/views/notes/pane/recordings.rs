@@ -147,15 +147,6 @@ impl NotePane {
         self.say_microphone(notice_text(notice, &l), action, cx);
     }
 
-    /// What this note's messages about dictation and recordings are about
-    /// ([`Toast::about`]). The pane's own: another note, or one left with a
-    /// dictation still ending, has its own messages.
-    ///
-    /// [`Toast::about`]: crate::stores::toasts::Toast::about
-    pub(super) fn microphone(cx: &Context<Self>) -> String {
-        format!("note-microphone:{}", cx.entity_id())
-    }
-
     /// Dictation and recordings say one thing at a time.
     fn say_microphone(
         &mut self,
@@ -164,7 +155,7 @@ impl NotePane {
         cx: &mut Context<Self>,
     ) {
         self.unsay_microphone(cx);
-        let about = Self::microphone(cx);
+        let about = self.microphone.clone();
         self.stores.toasts.update(cx, |t, cx| match action {
             Some((label, run)) => {
                 t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
@@ -175,10 +166,9 @@ impl NotePane {
 
     /// Another start, or the note left: what was said no longer holds.
     pub(super) fn unsay_microphone(&mut self, cx: &mut Context<Self>) {
-        let about = Self::microphone(cx);
         self.stores
             .toasts
-            .update(cx, |t, cx| t.dismiss_about(&about, cx));
+            .update(cx, |t, cx| t.dismiss_about(&self.microphone, cx));
     }
 
     pub(super) fn keep_recording(
