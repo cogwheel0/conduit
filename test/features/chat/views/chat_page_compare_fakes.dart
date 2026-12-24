@@ -124,3 +124,20 @@ class _Tray extends AttachedFilesNotifier {
 
   void put(FileUploadState file) => state = [...state, file];
 }
+
+class _NoDrainEngine extends SyncEngine {
+  _NoDrainEngine({this.hold = false});
+  final bool hold;
+  final gate = Completer<void>();
+
+  /// Completes once a drain was asked for.
+  final asked = Completer<void>();
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
+    if (!asked.isCompleted) asked.complete();
+    if (hold) await gate.future;
+  }
+}

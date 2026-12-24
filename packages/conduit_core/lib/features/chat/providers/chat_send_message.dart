@@ -574,7 +574,7 @@ Future<void> _sendMessageInternal(
       }
       if (hermesOwner.usesOpenWebUiBackend &&
           currentConversation != null &&
-          !isTemporaryChat(currentConversation.id)) {
+          !isUnstoredChat(currentConversation)) {
         committedTurnStart = await _persistHermesOpenWebUiTurnStart(
           ref,
           owner: hermesOwner,

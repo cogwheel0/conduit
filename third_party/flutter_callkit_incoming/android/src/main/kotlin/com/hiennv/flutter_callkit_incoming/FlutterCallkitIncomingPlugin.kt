@@ -201,6 +201,8 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
     }
 
     public fun startCall(data: Data) {
+        // Before the broadcast, so the call can be ended before it.
+        addCall(context, data, true)
         context?.sendBroadcast(
             CallkitIncomingBroadcastReceiver.getIntentStart(
                 requireNotNull(context),
@@ -294,14 +296,7 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
                 }
 
                 "startCall" -> {
-                    val data = Data(call.arguments() ?: HashMap())
-                    context?.sendBroadcast(
-                        CallkitIncomingBroadcastReceiver.getIntentStart(
-                            requireNotNull(context),
-                            data.toBundle()
-                        )
-                    )
-
+                    startCall(Data(call.arguments() ?: HashMap()))
                     reply.success(true)
                 }
 

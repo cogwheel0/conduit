@@ -56,10 +56,6 @@ func applyNativeAvatarImage(
     initialsLabel.isHidden = true
 }
 
-private func nativeLocalized(_ key: String, _ fallback: String) -> String {
-    NSLocalizedString(key, tableName: nil, bundle: .main, value: fallback, comment: "")
-}
-
 private struct NativeSheetProfile {
     let displayName: String
     let email: String
