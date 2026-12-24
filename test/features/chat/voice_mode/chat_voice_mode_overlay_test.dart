@@ -543,6 +543,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(reply), findsOneWidget);
         expect(line, findsOneWidget);
+        // Text without room to paint in is found all the same.
+        for (final shown in [find.text(reply), line]) {
+          expect(at(shown).width, greaterThan(panel.width / 2));
+        }
         expect(tester.takeException(), isNull);
         nothingMoved();
         expect(at(line).bottom, lessThanOrEqualTo(at(end).top));

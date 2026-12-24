@@ -785,6 +785,8 @@ class _CaptionRoom extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Line breaks alone are as wide as nothing, and [child] with them.
+              const SizedBox(width: double.infinity),
               Text('\n' * (_captionMaxLines - 1), style: AppTypography.bodyMediumStyle),
               const SizedBox(height: Spacing.xxs),
               Text('\n' * (_ownAnswerMaxLines - 1), style: AppTypography.small),
