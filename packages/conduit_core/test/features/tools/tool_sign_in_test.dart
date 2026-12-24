@@ -42,6 +42,9 @@ final class _Server implements HttpClientAdapter {
   bool listFails = false;
   int signOutStatus = 200;
 
+  /// Whether the user is signed out once asked for it, whatever the answer.
+  bool signOutWorks = true;
+
   /// The tool lists asked for, answered when a test says, once set.
   List<Completer<ResponseBody>>? lists;
 
@@ -99,7 +102,7 @@ final class _Server implements HttpClientAdapter {
     final path = options.uri.path;
     if (path.endsWith('/authorize')) return authorize();
     if (options.method == 'DELETE') {
-      if (signOutStatus < 500) signedIn = false;
+      if (signOutWorks) signedIn = false;
       return json(signOutStatus, signOutStatus == 200 ? true : {'detail': 'x'});
     }
     if (path.endsWith('/callback')) {
@@ -496,40 +499,49 @@ void main() {
       check(await failure(signIns().complete(answer()))).isNull();
     });
 
-    test('is ended on the server, the tool going off before the list says '
-        'so', () async {
-      final toolsWhenRead = <List<String>>[];
-      container.listen(
-        toolsListProvider,
-        (_, _) => toolsWhenRead.add(container.read(selectedToolIdsProvider)),
-      );
-      // Once taken, and once by a server that holds none any more.
-      for (final status in [200, 404]) {
+    test('is ended when the tools, read again, say so', () async {
+      for (final (why, status, works, listFails, ended) in [
+        ('taken', 200, true, false, true),
+        ('there was none any more', 404, true, false, true),
+        ('no such route, or the database failed', 404, false, false, false),
+        ('answered, and still there', 200, false, false, false),
+        ('taken, then no list', 200, true, true, true),
+        ('no word on it, then no list', 404, false, true, false),
+        ('refused', 500, false, false, false),
+      ]) {
+        final tools = container.read(toolsListProvider.notifier);
         server
           ..signedIn = true
-          ..signOutStatus = status
-          ..requests.clear();
-        await container.read(toolsListProvider.notifier).refresh();
+          ..listFails = false;
+        await tools.refresh();
         container.read(selectedToolIdsProvider.notifier).set([_ferry, 'other']);
-        toolsWhenRead.clear();
-        await signIns().signOut(_ferry);
+        server
+          ..signOutStatus = status
+          ..signOutWorks = works
+          ..listFails = listFails
+          ..requests.clear();
+
+        var done = true;
+        try {
+          await signIns().signOut(_ferry);
+        } on Exception {
+          done = false;
+        }
+        check(because: why, done).equals(ended);
         final asked = server.requests.singleWhere((r) => r.method == 'DELETE');
         check(asked.uri.toString())
             .endsWith('/api/v1/auths/oauth/sessions/mcp%3Aferry');
-        check(toolsWhenRead).deepEquals([
-          ['other'],
-        ]);
-        check(container.read(toolsListProvider).requireValue.single.signedIn)
-            .isFalse();
+        check(
+          because: why,
+          container.read(selectedToolIdsProvider),
+        ).deepEquals([if (!ended) _ferry, 'other']);
+        // Switched on again, it opens its sign-in.
+        final tool = container.read(toolsListProvider).requireValue.single;
+        check(because: why, (
+          tool.signedIn,
+          tool.needsSignIn,
+        )).equals((!ended, ended));
       }
-
-      // Refused, everything stays.
-      server
-        ..signedIn = true
-        ..signOutStatus = 500;
-      container.read(selectedToolIdsProvider.notifier).set([_ferry]);
-      await check(signIns().signOut(_ferry)).throws<DioException>();
-      check(container.read(selectedToolIdsProvider)).deepEquals([_ferry]);
     });
 
     test('is refused when the server can\'t start it, or names an address no '

@@ -126,6 +126,7 @@ final class SettingsPages {
         .opened();
     openedChatModelSettingsPage(_ref, pageId);
     openedTailscaleSettingsPage(_ref, pageId);
+    openedToolSignInsSettingsPage(_ref, pageId);
     return visit;
   }
 

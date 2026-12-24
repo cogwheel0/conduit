@@ -68,6 +68,15 @@ final class _AccountTools extends ToolsList {
 
 /// Tools the user is signed in to, until [_SignOuts] says otherwise.
 final class _SignedInTools extends ToolsList {
+  _SignedInTools([this._onRefresh]);
+  final void Function()? _onRefresh;
+
+  @override
+  Future<bool> refresh() async {
+    _onRefresh?.call();
+    return true;
+  }
+
   @override
   Future<List<Tool>> build() async => const [
     Tool(id: 'server:mcp:ferry', name: 'Ferry desk', signedIn: true),
@@ -536,9 +545,9 @@ void main() {
     await pumpEventQueue();
     check(ids(chats.last)).contains(settingsToolSignInsPageId);
 
-    const row = 'tool-sign-out:server:mcp:ferry';
     SettingsSection section() => seen.last!.sections.single;
-    check(ids(seen.last)).deepEquals([row]);
+    final row = ids(seen.last).single;
+    check(row).endsWith('/server:mcp:ferry');
     check(section().title).equals('Ferry desk');
     check(section().rows.single.confirmMessage)
         .equals(strings.toolSignOutConfirm('Ferry desk'));
@@ -547,7 +556,7 @@ void main() {
     // A tool the user is not signed in to has nothing to end.
     await pages.act(
       settingsToolSignInsPageId,
-      'tool-sign-out:server:mcp:tides',
+      row.replaceFirst('ferry', 'tides'),
     );
     check(signOuts.asked).isEmpty();
 
@@ -568,6 +577,53 @@ void main() {
     await pumpEventQueue();
     check(section().rows.single.title).equals(strings.toolSignInsNone);
     check(ids(chats.last)).not((it) => it.contains(settingsToolSignInsPageId));
+  });
+
+  test('a Sign Out tapped for one account, or on one visit, says nothing on '
+      'the next', () async {
+    final answers = [Completer<void>(), Completer<void>()];
+    final signOuts = _SignOuts([...answers]);
+    final container = containerWith(
+      tools: _SignedInTools.new,
+      toolSignIns: signOuts,
+    );
+    final seen = follow(container, _page(settingsToolSignInsPageId));
+    await container.read(toolsListProvider.future);
+    await pumpEventQueue();
+    final row = ids(seen.last).single;
+    final pages = container.read(settingsPagesProvider);
+
+    final late = pages.act(settingsToolSignInsPageId, row);
+    await pumpEventQueue();
+    pages.opened(settingsToolSignInsPageId);
+    answers[0].completeError(StateError('unreachable'));
+    await late;
+    await pumpEventQueue();
+    check(seen.last!.sections.single.footer).isNull();
+    check(seen.last!.sections.single.rows.single.pending).isFalse();
+
+    // The question was still open as another account took over.
+    container.read(_account.notifier).becomes('user-2');
+    await pumpEventQueue();
+    await pages.act(settingsToolSignInsPageId, row);
+    check(signOuts.asked).length.equals(1);
+    check(ids(seen.last).single).not((it) => it.equals(row));
+  });
+
+  test('Chats reads the tools again as it opens, and lists Tool Sign-Ins '
+      'without the models too', () async {
+    var reads = 0;
+    final container = containerWith(
+      models: [Future.error(StateError('no models'))..ignore()],
+      tools: () => _SignedInTools(() => reads++),
+    );
+    final chats = follow(container, _page(settingsChatsPageId));
+    await container.read(toolsListProvider.future);
+    await pumpEventQueue();
+    check(ids(chats.last)).contains(settingsToolSignInsPageId);
+    check(reads).equals(0);
+    container.read(settingsPagesProvider).opened(settingsChatsPageId);
+    check(reads).equals(1);
   });
 
   test('a page the core does not describe is null', () {

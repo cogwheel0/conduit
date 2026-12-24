@@ -67,6 +67,15 @@ SettingsPage buildChatsPage(
     symbol: SettingsSymbol.ellipsisCircle,
     opens: settingsMessageActionsPageId,
   );
+  final toolSignIns = tools.any((tool) => tool.signedIn)
+      ? SettingsRow(
+          id: settingsToolSignInsPageId,
+          title: strings.toolSignInsTitle,
+          subtitle: strings.toolSignInsDescription,
+          symbol: SettingsSymbol.key,
+          opens: settingsToolSignInsPageId,
+        )
+      : null;
   final behavior = <SettingsSection>[
     SettingsSection(
       rows: [
@@ -182,7 +191,7 @@ SettingsPage buildChatsPage(
         id: settingsChatsPageId,
         title: strings.sidebarChatsTab,
         sections: [
-          SettingsSection(rows: [messageActions]),
+          SettingsSection(rows: [messageActions, ?toolSignIns]),
           ...behavior,
           SettingsSection(
             rows: [
@@ -237,14 +246,7 @@ SettingsPage buildChatsPage(
               opens: settingsQuickPillsPageId,
             ),
           messageActions,
-          if (tools.any((tool) => tool.signedIn))
-            SettingsRow(
-              id: settingsToolSignInsPageId,
-              title: strings.toolSignInsTitle,
-              subtitle: strings.toolSignInsDescription,
-              symbol: SettingsSymbol.key,
-              opens: settingsToolSignInsPageId,
-            ),
+          ?toolSignIns,
         ],
       ),
       ...behavior,

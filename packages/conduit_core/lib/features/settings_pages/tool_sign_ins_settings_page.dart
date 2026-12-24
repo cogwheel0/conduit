@@ -2,20 +2,38 @@
 /// user signed in to themselves, and the way out of each.
 library;
 
+import 'dart:async';
+
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'chats_settings_pages.dart' show settingsChatsPageId;
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
 
 const settingsToolSignInsPageId = 'tool-sign-ins';
 
-const _signOutPrefix = 'tool-sign-out:';
+/// What a Sign Out row's id begins with. It names the account the page was
+/// drawn for: the question a native sheet asks can outlast that account, and
+/// the next one can have a tool of the same id.
+String _signOutPrefix(String? serverId, String? userId) =>
+    'tool-sign-out:${serverId ?? ''}/${userId ?? ''}/';
+
+/// Settings › Chats, which leads here, has come on screen: the tools are
+/// read again, as a sign-in can have begun or ended in the web app.
+void openedToolSignInsSettingsPage(Ref ref, String pageId) {
+  if (pageId != settingsChatsPageId ||
+      !ref.read(toolsListProvider.exists)) {
+    return;
+  }
+  unawaited(ref.read(toolsListProvider.notifier).refresh());
+}
 
 /// Where a Sign Out tapped on this visit stands.
 enum ToolSignOutState { pending, failed }
@@ -47,6 +65,8 @@ SettingsPage buildToolSignInsPage(
   required SettingsLoad load,
   required List<Tool> tools,
   Map<String, ToolSignOutState> signOuts = const {},
+  String? serverId,
+  String? userId,
 }) {
   final signedIn = [
     for (final tool in tools)
@@ -88,7 +108,7 @@ SettingsPage buildToolSignInsPage(
               : null,
           rows: [
             SettingsRow(
-              id: '$_signOutPrefix${tool.id}',
+              id: '${_signOutPrefix(serverId, userId)}${tool.id}',
               title: strings.signOut,
               symbol: SettingsSymbol.rectanglePortraitAndArrowRight,
               destructive: true,
@@ -116,12 +136,20 @@ SettingsPage? toolSignInsSettingsPage(
     load: settingsLoadOf(tools),
     tools: tools.value ?? const <Tool>[],
     signOuts: ref.watch(toolSignOutsProvider),
+    serverId: ref.watch(
+      apiServiceProvider.select((api) => api?.serverConfig.id),
+    ),
+    userId: ref.watch(currentUserProvider2.select((user) => user?.id)),
   );
 }
 
 Future<void> actOnToolSignInsSettingsPage(Ref ref, String rowId) async {
-  if (!rowId.startsWith(_signOutPrefix)) return;
-  final toolId = rowId.substring(_signOutPrefix.length);
+  final prefix = _signOutPrefix(
+    ref.read(apiServiceProvider)?.serverConfig.id,
+    ref.read(currentUserProvider2)?.id,
+  );
+  if (!rowId.startsWith(prefix)) return;
+  final toolId = rowId.substring(prefix.length);
   final tools = ref.read(toolsListProvider).value ?? const <Tool>[];
   if (!tools.any((tool) => tool.id == toolId && tool.signedIn)) return;
   final signOuts = ref.read(toolSignOutsProvider.notifier)
@@ -131,6 +159,10 @@ Future<void> actOnToolSignInsSettingsPage(Ref ref, String rowId) async {
     await ref.read(toolSignInProvider.notifier).signOut(toolId);
     outcome = null;
   } finally {
-    if (ref.mounted) signOuts.set(toolId, outcome);
+    // Another visit, or another account, starts over: this is not its answer.
+    if (ref.mounted &&
+        ref.read(toolSignOutsProvider)[toolId] == ToolSignOutState.pending) {
+      signOuts.set(toolId, outcome);
+    }
   }
 }
