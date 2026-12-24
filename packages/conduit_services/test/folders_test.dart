@@ -18,6 +18,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
@@ -514,6 +516,7 @@ void main() {
         overrides: [
           ...openWebUiStorageOpenOverrides(),
           apiServiceProvider.overrideWith((ref) => api),
+          isOnlineProvider.overrideWithValue(true),
           syncEngineProvider.overrideWith(_Engine.new),
           foldersProvider.overrideWith(
             () => _Folders(folders, listed: listed.future),
