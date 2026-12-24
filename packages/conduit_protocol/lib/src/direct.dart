@@ -101,6 +101,9 @@ abstract class DirectConnectionList with _$DirectConnectionList {
     /// this time (`direct.reload` tries again). The ones listed, if any,
     /// are the last that were.
     @Default(false) bool openWebUiLoadFailed,
+
+    /// The connection a save wrote (`direct.save`).
+    String? savedId,
   }) = _DirectConnectionList;
 
   factory DirectConnectionList.fromJson(Map<String, dynamic> json) =>

@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Vaše připojení byla změněna jinde. Zkuste to znovu.",
   "desktopAccountChangeFailed": "Účet se nepodařilo změnit. Zkuste to znovu.",
   "desktopAccountNothingToCancel": "Přihlášení už bylo dokončeno, takže nebylo co rušit.",
   "desktopAccountSignedOut": "Odhlášeno z účtu {name}.",

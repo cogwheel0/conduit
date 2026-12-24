@@ -8788,6 +8788,9 @@ pub struct DirectConnectionList {
     /// are the last that were.
     #[serde(default)]
     pub open_web_ui_load_failed: bool,
+    /// The connection a save wrote (`direct.save`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_id: Option<String>,
 }
 
 /// Params for `direct.save` and `direct.test`.
@@ -33271,7 +33274,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0xe0e259967dce, // dto DirectConnectionEdit
-    0xa376b6dcb3ba, // dto DirectConnectionList
+    0xe1aa0a07c10e, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
     0xbcb4483052b1, // dto DirectContextModel
