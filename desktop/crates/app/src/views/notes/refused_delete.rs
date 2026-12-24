@@ -1,7 +1,10 @@
 //! Says that a note's server refused to delete it
 //! (`NotesChanged::delete_refused`).
 
-use conduit_protocol::{Event, NoticeLevel};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use conduit_protocol::{AccountList, Event, NoticeLevel, PrimaryAccount};
 use gpui_kit::App;
 
 use crate::l10n::ActiveL10n as _;
@@ -11,18 +14,60 @@ use crate::stores::connection::ConnectionEvent;
 /// What the notice is about ([`ToastStore::add_line`]).
 const ABOUT: &str = "note-delete-refused";
 
+/// Whose refusals the notice holds: the account in charge, as the daemon told
+/// of it last (`accounts.changed`) or the list says, whichever came first.
+#[derive(Default)]
+struct Owner {
+    account: Option<Option<String>>,
+    /// The list as seen last: the account, and whether LibreChat is in charge.
+    listed: Option<(Option<String>, bool)>,
+}
+
+impl Owner {
+    /// Whether `account` is another one than before.
+    fn told(&mut self, account: Option<String>) -> bool {
+        (self.account.replace(account.clone())).is_some_and(|before| before != account)
+    }
+
+    /// The same of a list. One that says what the last did may be older than
+    /// what the daemon told since.
+    fn read(&mut self, list: &AccountList) -> bool {
+        let now = (
+            list.active_account_id.clone(),
+            list.primary == PrimaryAccount::LibreChat,
+        );
+        if self.listed.as_ref() == Some(&now) {
+            return false;
+        }
+        let before = self.listed.replace(now.clone());
+        self.told(now.0) || before.is_some_and(|before| before.1 != now.1)
+    }
+}
+
 /// Says the phone's sentence, once for each refusal, in one notice that stays
-/// until it is dismissed or another account is in charge.
+/// until it is dismissed, another account is in charge or the data is reset.
 pub fn install(stores: &Stores, cx: &mut App) {
-    let toasts = stores.toasts.clone();
+    let owner = Rc::new(RefCell::new(Owner::default()));
+    let (toasts, whose) = (stores.toasts.clone(), owner.clone());
     cx.subscribe(&stores.connection, move |_, event, cx| {
-        let ConnectionEvent::Daemon(event) = event else {
-            return;
+        let refused = match event {
+            ConnectionEvent::LocalDataReset { .. } => None,
+            ConnectionEvent::Daemon(event) => match event.as_ref() {
+                Event::AccountsChanged(changed) => {
+                    if !whose.borrow_mut().told(changed.active_account_id.clone()) {
+                        return;
+                    }
+                    None
+                }
+                Event::NotesChanged(changed) if changed.delete_refused.is_some() => {
+                    changed.delete_refused.as_deref()
+                }
+                _ => return,
+            },
+            _ => return,
         };
-        let Event::NotesChanged(changed) = event.as_ref() else {
-            return;
-        };
-        let Some(title) = &changed.delete_refused else {
+        let Some(title) = refused else {
+            toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx));
             return;
         };
         let l10n = cx.l10n();
@@ -37,15 +82,10 @@ pub fn install(stores: &Stores, cx: &mut App) {
     })
     .detach();
     let toasts = stores.toasts.clone();
-    let mut scope = None;
     cx.observe(&stores.accounts, move |accounts, cx| {
-        let Some(now) = accounts.read(cx).known_scope() else {
-            return;
-        };
-        if scope
-            .replace(now.clone())
-            .is_some_and(|before| before != now)
-        {
+        let another =
+            (accounts.read(cx).list.as_ref()).is_some_and(|list| owner.borrow_mut().read(list));
+        if another {
             toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx));
         }
     })
@@ -54,7 +94,8 @@ pub fn install(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::NotesChanged;
+    use conduit_components::announce::AnnouncementLog;
+    use conduit_protocol::{AccountsChanged, NotesChanged};
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -62,63 +103,121 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::stores::toasts::MAX_TOASTS;
 
-    /// However many there are, with titles alike, and whatever else is said
-    /// meanwhile: nobody may be looking. Another account does not see them.
-    #[gpui_kit::test]
-    fn every_refused_delete_stays_said_until_the_account_changes(cx: &mut TestAppContext) {
-        let scratch = crate::temp_dir_kept_for_test();
-        let stores = cx.update(|cx| {
-            cx.set_global(crate::l10n::L10n::new("en"));
-            let stores = Stores::for_test(FakeDaemon::new().rpc(), &scratch, cx);
-            install(&stores, cx);
-            stores
-        });
-        let in_charge = |id: &str, cx: &mut TestAppContext| {
-            stores.accounts.update(cx, |a, cx| {
+    struct Bench {
+        stores: Stores,
+    }
+
+    impl Bench {
+        fn new(cx: &mut TestAppContext) -> Self {
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = cx.update(|cx| {
+                cx.set_global(crate::l10n::L10n::new("en"));
+                AnnouncementLog::install(cx);
+                let stores = Stores::for_test(FakeDaemon::new().rpc(), &scratch, cx);
+                install(&stores, cx);
+                stores
+            });
+            let bench = Self { stores };
+            bench.list("a", cx);
+            bench
+        }
+
+        /// The account list as read, with `id` in charge.
+        fn list(&self, id: &str, cx: &mut TestAppContext) {
+            self.stores.accounts.update(cx, |a, cx| {
                 a.list = Some(list(vec![account(id, "Avery", true, true)]));
                 cx.notify();
             });
             cx.run_until_parked();
-        };
-        in_charge("a", cx);
-        let refused = [
+        }
+
+        fn emit(&self, event: ConnectionEvent, cx: &mut TestAppContext) {
+            self.stores.connection.update(cx, |_, cx| cx.emit(event));
+            cx.run_until_parked();
+        }
+
+        fn refuse(&self, title: Option<&str>, cx: &mut TestAppContext) {
+            let changed = NotesChanged {
+                note_id: None,
+                delete_refused: title.map(str::to_string),
+            };
+            let event = Event::NotesChanged(changed);
+            self.emit(ConnectionEvent::Daemon(Box::new(event)), cx);
+        }
+
+        fn said(&self, cx: &mut TestAppContext) -> Vec<String> {
+            self.stores.toasts.read_with(cx, |t, _| {
+                t.toasts.iter().map(|t| t.message.clone()).collect()
+            })
+        }
+    }
+
+    fn sentence(title: &str) -> String {
+        crate::l10n::L10n::new("en").note_delete_refused(title)
+    }
+
+    /// However many there are, with titles alike, and whatever else is said
+    /// meanwhile: nobody may be looking. The newest is on top, and VoiceOver
+    /// hears each once.
+    #[gpui_kit::test]
+    fn every_refused_delete_stays_said(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        for title in [
             None,
             Some("Tide tables"),
             Some("Tide tables"),
             None,
             Some(""),
             Some("Bread starter"),
-        ];
-        for title in refused {
-            stores.connection.update(cx, |_, cx| {
-                cx.emit(ConnectionEvent::Daemon(Box::new(Event::NotesChanged(
-                    NotesChanged {
-                        note_id: None,
-                        delete_refused: title.map(str::to_string),
-                    },
-                ))));
-            });
+        ] {
+            bench.refuse(title, cx);
         }
-        cx.run_until_parked();
-        stores.toasts.update(cx, |t, cx| {
+        let untitled = crate::l10n::L10n::new("en").untitled();
+        let mut lines = ["Tide tables", "Tide tables", &untitled, "Bread starter"].map(sentence);
+        let heard = cx.update(|cx| AnnouncementLog::texts(cx));
+        assert_eq!(
+            heard.iter().map(|t| t.to_string()).collect::<Vec<_>>(),
+            lines
+        );
+        bench.stores.toasts.update(cx, |t, cx| {
             for n in 0..MAX_TOASTS {
                 t.show(NoticeLevel::Info, format!("Other {n}"), cx);
             }
         });
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(3600));
-        in_charge("a", cx);
-        let said = |cx: &mut TestAppContext| {
-            stores.toasts.read_with(cx, |t, _| {
-                (t.toasts.iter().map(|t| t.message.clone())).collect::<Vec<_>>()
-            })
+        bench.list("a", cx);
+        lines.reverse();
+        assert_eq!(bench.said(cx), [lines.join("\n")]);
+    }
+
+    /// The daemon changes the account before the list is read again: what it
+    /// refuses then is the new account's, and only that is left.
+    #[gpui_kit::test]
+    fn a_refusal_is_said_to_its_own_account_only(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.refuse(Some("Tide tables"), cx);
+        let changed = AccountsChanged {
+            active_account_id: Some("b".into()),
         };
-        let l10n = crate::l10n::L10n::new("en");
-        let untitled = l10n.untitled();
-        let lines = ["Tide tables", "Tide tables", &untitled, "Bread starter"]
-            .map(|title| l10n.note_delete_refused(title));
-        assert_eq!(said(cx), [lines.join("\n")]);
-        in_charge("b", cx);
-        assert!(said(cx).is_empty());
+        let event = Event::AccountsChanged(changed);
+        bench.emit(ConnectionEvent::Daemon(Box::new(event)), cx);
+        assert!(bench.said(cx).is_empty());
+        bench.refuse(Some("Bread starter"), cx);
+        // The list from before, and then the new one.
+        bench.list("a", cx);
+        bench.list("b", cx);
+        assert_eq!(bench.said(cx), [sentence("Bread starter")]);
+        bench.list("a", cx);
+        assert!(bench.said(cx).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_data_reset_takes_the_titles_away(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.refuse(Some("Tide tables"), cx);
+        let moved_to = std::path::PathBuf::from("old-data");
+        bench.emit(ConnectionEvent::LocalDataReset { moved_to }, cx);
+        assert!(bench.said(cx).is_empty());
     }
 }

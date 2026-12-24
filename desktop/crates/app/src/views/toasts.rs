@@ -42,6 +42,10 @@ pub const TOAST_MIN_WIDTH: f32 = 240.;
 /// much wider, so its message wraps no sooner than one without.
 pub const TOAST_ACTION_ROOM: f32 = 100.;
 
+/// How tall the words of a toast that stays get before they scroll: about
+/// five lines. More are added while it stands ([`ToastStore::add_line`]).
+const TOAST_LINES: f32 = 91.;
+
 /// How far a toast travels into place: down from the toolbar when it
 /// floats there, up from the bottom of the page otherwise.
 const TRAVEL: f32 = 8.;
@@ -256,9 +260,13 @@ fn toast_column(
                             // hugs a short message; min_w_0: a long one wraps
                             // inside the toast instead of running past its edge.
                             div()
+                                .id(ElementId::NamedInteger("toast-words".into(), id))
                                 .flex_grow(1.)
                                 .flex_shrink_1()
                                 .min_w_0()
+                                .when(toast.stays, |d| {
+                                    d.max_h(px(TOAST_LINES)).overflow_y_scroll()
+                                })
                                 .text_size(px(13.))
                                 .line_height(relative(1.4))
                                 .text_color(r.text)
