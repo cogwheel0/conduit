@@ -372,6 +372,7 @@ pub fn unavailable_text(why: ChatShareUnavailable, l10n: &L10n) -> String {
         ChatShareUnavailable::Temporary => l10n.desktop_share_chat_temporary(),
         ChatShareUnavailable::Hermes => l10n.desktop_share_chat_hermes(),
         ChatShareUnavailable::ReadOnly => l10n.desktop_share_chat_read_only(),
+        ChatShareUnavailable::Unsent => l10n.chat_share_unavailable_unsent(),
         ChatShareUnavailable::Unknown => l10n.desktop_share_chat_unsupported(),
     }
 }

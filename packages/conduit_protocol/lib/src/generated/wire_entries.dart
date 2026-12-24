@@ -912,7 +912,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum ChatSettingKind': 0x06251c8a3824,
   'enum ChatSettingMode': 0xa9817153a761,
   'enum ChatSettingsEntry': 0xac1894118f0c,
-  'enum ChatShareUnavailable': 0xeb668c799d3d,
+  'enum ChatShareUnavailable': 0x46e13b07c559,
   'enum ChatTextDirectionDto': 0xa055b7fc8e53,
   'enum ChatView': 0xf94fc65da700,
   'enum ComputerSurfaceKind': 0xdfda9a50d2aa,
