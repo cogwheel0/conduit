@@ -107,6 +107,8 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
     show FolderMachine, chatFolderMachineProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
     show expandedFoldersProvider;
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endVoiceCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMutationOwnerToken,
