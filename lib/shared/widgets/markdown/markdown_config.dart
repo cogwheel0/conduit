@@ -2535,11 +2535,24 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
     }
 
     if (_refused) {
-      return Text(
-        AppLocalizations.of(context)!.embedLoadFailed,
-        style: AppTypography.bodySmallStyle.copyWith(
-          color: context.conduitTheme.textSecondary,
-        ),
+      final l10n = AppLocalizations.of(context)!;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            l10n.embedLoadFailed,
+            style: AppTypography.bodySmallStyle.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: Spacing.sm),
+          AdaptiveButton(
+            onPressed: () => setState(() => _refused = false),
+            label: l10n.retry,
+            style: AdaptiveButtonStyle.plain,
+          ),
+        ],
       );
     }
 
