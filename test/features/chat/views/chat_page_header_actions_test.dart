@@ -9,6 +9,7 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -263,7 +264,12 @@ void main() {
       }
       container
           .read(activeConversationProvider.notifier)
-          .set(_conversation.copyWith(id: 'local:herb-chat'));
+          .set(
+            withChatStorageProvenance(
+              _conversation.copyWith(id: 'local:herb-chat'),
+              ChatStorageKind.openWebUi,
+            ),
+          );
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 16));
         record();
@@ -280,6 +286,23 @@ void main() {
       await _tearDown(tester);
     },
   );
+
+  testWidgets('an open temporary chat offers Save Chat, though the switch is '
+      'off', (tester) async {
+    final container = await _pumpChatPage(tester);
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_conversation.copyWith(id: 'local:herb-chat'));
+    (container.read(chatMessagesProvider.notifier) as _Messages).show(
+      _firstTurn,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(container.read(temporaryChatEnabledProvider), isFalse);
+    expect(_barActions(tester), contains('save-chat'));
+    await _tearDown(tester);
+  });
 
   testWidgets('without a conversation the hold ends after a moment', (
     tester,

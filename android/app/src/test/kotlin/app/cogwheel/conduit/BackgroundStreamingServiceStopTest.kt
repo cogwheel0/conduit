@@ -29,7 +29,7 @@ import org.robolectric.util.ReflectionHelpers
  * system delivers a start only later, so these tests deliver it by hand.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], manifest = Config.NONE)
+@Config(sdk = [34])
 class BackgroundStreamingServiceStopTest {
     private object SilentMessenger : BinaryMessenger {
         override fun send(channel: String, message: ByteBuffer?) = Unit

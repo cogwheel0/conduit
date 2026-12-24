@@ -83,11 +83,15 @@ class HermesCadence {
       'weekday: $weekday, day: $day)';
 }
 
-/// Reads the common five-field cron forms Hermes uses; null for anything
-/// else, which is shown as it is written rather than guessed at.
+/// Reads the common five-field cron forms Hermes uses, and its intervals
+/// (`every 120m`); null for anything else, which is shown as it is written
+/// rather than guessed at.
 HermesCadence? parseHermesCronSchedule(String expression) {
   final normalized = expression.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (normalized.isEmpty) return const HermesCadence(HermesCadenceKind.none);
+  if (_interval.firstMatch(normalized) case final interval?) {
+    return _intervalCadence(interval);
+  }
   final fields = normalized.split(' ');
   if (fields.length != 5) return null;
 
@@ -184,9 +188,38 @@ HermesCadence? parseHermesCronSchedule(String expression) {
 }
 
 /// Whether [schedule] benefits from showing its raw cron expression alongside
-/// the cadence in words.
+/// the cadence in words. An interval's says no more than the words do.
 bool hermesScheduleNeedsRawDisplay(String schedule) =>
-    schedule.trim().isNotEmpty && parseHermesCronSchedule(schedule) != null;
+    schedule.trim().isNotEmpty &&
+    !_interval.hasMatch(schedule.trim()) &&
+    parseHermesCronSchedule(schedule) != null;
+
+/// Hermes writes an interval as `every <minutes>m`, whatever unit it was
+/// given; the units it takes are read too, for a record it did not write.
+final _interval = RegExp(
+  r'^every\s+(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)$',
+  caseSensitive: false,
+);
+
+HermesCadence? _intervalCadence(RegExpMatch interval) {
+  final count = int.tryParse(interval.group(1)!);
+  if (count == null || count == 0) return null;
+  final minutes =
+      count *
+      switch (interval.group(2)![0].toLowerCase()) {
+        'd' => Duration.minutesPerDay,
+        'h' => Duration.minutesPerHour,
+        _ => 1,
+      };
+  if (minutes == 1) return const HermesCadence(HermesCadenceKind.everyMinute);
+  if (minutes % Duration.minutesPerHour != 0) {
+    return HermesCadence(HermesCadenceKind.everyMinutes, every: minutes);
+  }
+  final hours = minutes ~/ Duration.minutesPerHour;
+  return hours == 1
+      ? const HermesCadence(HermesCadenceKind.everyHour, minute: 0)
+      : HermesCadence(HermesCadenceKind.everyHours, every: hours, minute: 0);
+}
 
 int? _stepValue(String field, {required int max}) {
   if (!field.startsWith('*/')) return null;

@@ -202,24 +202,25 @@ impl AreaPane {
         }
     }
 
-    /// Whether the page is a terminal's console: the shown server's, or the
-    /// one Terminal's page opens in this frame ([`Self::settled_item`]). Its
-    /// files are not.
-    pub fn shows_console(&self, cx: &App) -> bool {
+    /// How far above the page's bottom a terminal's console ends, when the
+    /// page is one: the shown server's, or the one Terminal's page opens in
+    /// this frame ([`Self::settled_item`]). Its files are not.
+    pub fn console_bottom(&self, cx: &App) -> Option<f32> {
         use crate::views::{sidebar_model::TerminalRow, terminal::pane::Mode};
         let id = match self.item(cx) {
             Some(AreaItem::Terminal(id)) => id,
             Some(AreaItem::TerminalServers) => {
                 match crate::views::sidebar::terminal_state(&self.stores, cx) {
                     TerminalRow::Opens(id) => id,
-                    _ => return false,
+                    _ => return None,
                 }
             }
-            _ => return false,
+            _ => return None,
         };
-        self.terminals
-            .get(&id)
-            .is_none_or(|pane| pane.read(cx).mode() == Mode::Console)
+        let Some(pane) = self.terminals.get(&id).map(|p| p.read(cx)) else {
+            return Some(0.);
+        };
+        (pane.mode() == Mode::Console).then(|| pane.ports_height())
     }
 
     /// The item shown, if the main window shows one.
