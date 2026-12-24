@@ -461,9 +461,14 @@ Future<bool> durableDeleteNote(
     );
     if (!session.isCurrent(ref)) return;
     written = true;
-    await db.notesDao.tombstoneWithOutbox(resolvedId);
+    await db.notesDao.tombstoneWithOutbox(
+      resolvedId,
+      askedBy: session.accountId,
+    );
   });
   if (!written) return false;
+  // Should the server refuse, it is not opened as it was before.
+  ref.invalidate(noteByIdProvider(resolvedId));
   unawaited(_drainNotes(ref));
   return true;
 }
