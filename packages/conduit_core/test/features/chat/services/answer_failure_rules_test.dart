@@ -1,12 +1,29 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
+import 'package:conduit_core/features/direct_connections/services/apple_failure_codes.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
+
+DioException _refusal(int status, Object? body) {
+  final options = RequestOptions(path: '/chat');
+  return DioException(
+    requestOptions: options,
+    type: DioExceptionType.badResponse,
+    response: Response<Object?>(
+      requestOptions: options,
+      statusCode: status,
+      data: body,
+    ),
+  );
+}
 
 void main() {
   group('a provider refusal', () {
@@ -91,19 +108,25 @@ void main() {
       ('504', 504, null, AnswerErrorCode.timedOut),
     ];
     for (final (name, status, body, code) in cases) {
-      test(name, () {
-        final words = body is Map ? (body['error'] as Map)['message'] : null;
-        check(
-          answerErrorCodeOf(
-            status: status,
-            providerCode: providerErrorCodeIn(body).code,
-            words: words as String?,
-            ownKey: true,
-            limitsImages: true,
-          ),
-        ).equals(code);
+      test(name, () async {
+        final failure = await normalizeDirectProviderErrorWithBody(
+          _refusal(status, body),
+        );
+        check(failure.failure!.code).equals(code);
       });
     }
+
+    test('in a stream names its own status and code', () {
+      AnswerErrorCode of(Object? payload) =>
+          directReportedError(payload).failure!.code;
+      // OpenRouter answers 200 and puts the status in the body.
+      check(of({'code': 402, 'message': 'Add credits.'}))
+          .equals(AnswerErrorCode.noCredit);
+      check(of({'code': 'server_error', 'message': 'Oops.'}))
+          .equals(AnswerErrorCode.serverProblem);
+      check(of({'message': 'No.'})).equals(AnswerErrorCode.refused);
+      check(of(<String, Object?>{})).equals(AnswerErrorCode.serverProblem);
+    });
 
     test('by its code whatever its words mention', () {
       for (final words in [
@@ -150,9 +173,9 @@ void main() {
     });
 
     test('without an answer is a connection or a timeout', () {
-      AnswerErrorCode of(DioExceptionType type) => answerErrorCodeOfException(
+      AnswerErrorCode of(DioExceptionType type) => normalizeDirectProviderError(
         DioException(requestOptions: RequestOptions(), type: type),
-      );
+      ).failure!.code;
       check(of(DioExceptionType.connectionError))
           .equals(AnswerErrorCode.unreachable);
       check(of(DioExceptionType.receiveTimeout))
@@ -163,12 +186,29 @@ void main() {
   test('a secret at the cut never leaves a fragment in the words', () {
     const key = 'tide-secret-crossing-the-boundary';
     for (final lead in [480, 505, 511]) {
-      final words = answerServerWords(
-        '${'x' * lead} $key',
-        sensitiveValues: const [key],
+      final failure = safeDirectFailure(
+        directReportedError({'message': '${'x' * lead} $key'}).failure,
+        const [key],
       )!;
-      check(words).not((it) => it.contains('tide'));
+      check(failure.words!).not((it) => it.contains('tide'));
     }
+  });
+
+  test('every sentence the Apple bridge ends a run with is read', () {
+    // The Swift side sends a sentence: one it changes must fail here.
+    final bridge = File('../../ios/Runner/PccBridge.swift').readAsStringSync();
+    final sentences = {
+      for (final match in RegExp(
+        r'return "((?:The |This conversation exceeds the )?Apple [^"]+\.)"',
+      ).allMatches(bridge))
+        match[1]!,
+    };
+    check(sentences.length).isGreaterThan(12);
+    check([
+      for (final sentence in sentences)
+        if (appleAnswerErrorCode(sentence) == null) sentence,
+    ]).deepEquals(['The Apple on-device model is not ready.']);
+    check(appleAnswerErrorCode('Apple On-Device is unavailable.')).isNull();
   });
 
   group('the words of a server', () {
@@ -393,9 +433,11 @@ void main() {
       })!;
       check(failure.known).equals(AnswerErrorCode.modelUnavailable);
       // One whose code gives no reason leaves the text to say it.
-      for (final code in ['invalid_request_error', 'server_error']) {
-        check(savedAnswerFailure({'content': 'No.', 'code': code})).isNull();
-      }
+      const vague = {'content': 'No.', 'code': 'invalid_request_error'};
+      check(savedAnswerFailure(vague)).isNull();
+      check(
+        savedAnswerFailure({'content': 'No.', 'code': 'server_error'})!.known,
+      ).equals(AnswerErrorCode.serverProblem);
     });
 
     test('that was saved shows no part of what this app sent', () {
@@ -466,6 +508,31 @@ void main() {
           .equals(error(model, 'Gone.'));
     });
 
+    test('takes a more exact code beside the name and words it has', () {
+      final here = read('No such model.');
+      check(here.failure!.known).equals(AnswerErrorCode.refused);
+      const served = {'content': 'No such model.', 'code': 'model_not_found'};
+      void exact(ChatMessageError error) => check(error.failure!)
+        ..has((it) => it.known, 'known')
+            .equals(AnswerErrorCode.modelUnavailable)
+        ..has((it) => it.name, 'name').equals('Study')
+        ..has((it) => it.words, 'words').equals('No such model.');
+      exact(keptAnswerError(savedAnswerError(served)!, here));
+      // The same where the stored copy is replaced by the server's.
+      final stored = withStoredTetherRecord({
+        'error': served,
+      }, jsonEncode({'error': here.toJson()}));
+      exact(savedAnswerError(stored['error'])!);
+    });
+
+    test('is the same without words, whether they are empty or missing', () {
+      final known = ChatMessageError(
+        content: '',
+        failure: AnswerFailure(AnswerErrorCode.timedOut),
+      );
+      check(keptAnswerError(read(null), known)).equals(known);
+    });
+
     test('without a code shows its words, and nothing without words', () {
       check(read('Model is asleep.').failure!.known)
           .equals(AnswerErrorCode.refused);
@@ -506,5 +573,10 @@ void main() {
       check(stored.relay).equals(TetherRelayFailure.interrupted);
       check(stored.failure).isNull();
     });
+  });
+
+  test('a tool server is named, not the model connection', () {
+    final exception = DirectProviderException.toolServer('x', 'Rig tools');
+    check(exception.failure!.toolServer).equals('Rig tools');
   });
 }

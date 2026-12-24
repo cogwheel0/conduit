@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_refusal_words.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
@@ -21,7 +22,23 @@ const int kMaxAnswerServerWords = 512;
 
 /// Who an answer was asked of, as its error names it.
 final class AnswerSource {
-  const AnswerSource(this.kind, {this.name});
+  const AnswerSource(this.kind, {this.name, this.secrets = const []});
+
+  AnswerSource.direct(DirectConnectionProfile profile)
+    : kind = profile.isAppleOnDevice || profile.isApplePrivateCloudCompute
+          ? profile.name
+          : profile.isOpenRouter
+          ? 'OpenRouter'
+          : profile.isOllamaCloud
+          ? 'Ollama Cloud'
+          : profile.adapterKey == kOllamaAdapterKey
+          ? 'Ollama'
+          : profile.isOpenAiPlatform
+          ? 'OpenAI'
+          : genericKind,
+      name = profile.name,
+      // A Direct run takes its own out before its words leave it.
+      secrets = const [];
 
   static const String genericKind = 'the provider';
 
@@ -32,6 +49,9 @@ final class AnswerSource {
 
   /// What the person calls it.
   final String? name;
+
+  /// What this app sent it, taken out of what it said.
+  final Iterable<String> secrets;
 
   String get shownName {
     final own = name?.trim() ?? '';
@@ -45,12 +65,11 @@ ChatMessageError answerErrorFor(
   AnswerErrorCode code,
   AnswerSource source, {
   String? words,
-  Iterable<String> sensitiveValues = const <String>[],
 }) {
   final failure = AnswerFailure(
     code,
     name: source.shownName,
-    words: answerServerWords(words, sensitiveValues: sensitiveValues),
+    words: answerServerWords(words, sensitiveValues: source.secrets),
   );
   return ChatMessageError(
     content: answerErrorEnglish(code, kind: source.kind, words: failure.words),
@@ -253,7 +272,8 @@ final RegExp _machineCode = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{1,63}$');
 
 /// [read], just read from a server's copy of an answer, or [known], the error
 /// this device has for it, when both say the same: the copy often lacks what
-/// [known] was read with. A reason never gives way to a vaguer one, and an
+/// [known] was read with. A reason never gives way to a vaguer one, a more
+/// exact one keeps the name and words this device has for the error, and an
 /// error with another text is another error.
 ChatMessageError keptAnswerError(
   ChatMessageError read,
@@ -268,14 +288,22 @@ ChatMessageError keptAnswerError(
   };
   if (known == null ||
       known == read ||
-      known.content != read.content ||
+      (known.content ?? '') != (read.content ?? '') ||
       read.relay != null) {
     return read;
   }
-  return known.relay != null ||
-          exactness(known.failure) >= exactness(read.failure)
-      ? known
-      : read;
+  if (known.relay != null ||
+      exactness(known.failure) >= exactness(read.failure)) {
+    return known;
+  }
+  final code = read.failure!.known!;
+  return read.copyWith(
+    failure: AnswerFailure(
+      code,
+      name: known.failure?.name ?? read.failure!.name,
+      words: read.failure!.words ?? known.failure?.words,
+    ),
+  );
 }
 
 /// What an exception no backend gave a reason for means: a request that got

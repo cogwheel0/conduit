@@ -1,11 +1,19 @@
 part of 'chat_providers.dart';
 
-/// The error an answer that failed with [e] keeps: of an Open WebUI server
-/// ([source]), or refused by one, why ([AnswerFailure]) and the same in
-/// English, or the failed relay to one of the user's devices the refusal
-/// reported. Any other keeps its words alone.
+/// The error an answer of [source] that failed with [e] keeps: why
+/// ([AnswerFailure]) and the same in English, or the failed relay to one of
+/// the user's devices the refusal reported. Without a source, as for Hermes,
+/// it keeps its words alone.
 ChatMessageError chatMessageErrorFor(Object e, [AnswerSource? source]) {
   if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
+  if (e is DirectProviderException) {
+    return source == null
+        ? ChatMessageError(content: e.message)
+        : _directAnswerErrorOf(e.message, e.failure, source);
+  }
+  if (e is LibreChatApiException && source != null) {
+    return libreChatAnswerError(e, source);
+  }
   if (e is ChatCompletionHttpException) {
     if (e.relay case final relay?) {
       return ChatMessageError(
@@ -85,7 +93,6 @@ String? _ownErrorText(Object e) {
   if (e is HermesGatewaySignInRequired) return e.message;
   if (e is DirectChatInputException) return e.message;
   if (e is ChatContextNotTakenException) return e.message;
-  if (e is DirectProviderException) return e.message;
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';
   }
@@ -119,6 +126,71 @@ String _errorTextWithoutReason(Object e) {
   }
 }
 
+/// The error a Direct answer that ended with [event] keeps.
+ChatMessageError _directAnswerError(
+  DirectStreamError event,
+  DirectConnectionProfile profile,
+) => _directAnswerErrorOf(
+  event.message,
+  event.failure,
+  AnswerSource.direct(profile),
+);
+
+ChatMessageError _directAnswerErrorOf(
+  String message,
+  DirectFailure? failure,
+  AnswerSource source,
+) {
+  // A sentence the app knows by its text, and what Apple's models say of
+  // themselves (Apple Intelligence is off, say), stay as they are.
+  if (isDirectToolLoopNoAnswerError(message) ||
+      (failure == null && source.kind.startsWith('Apple '))) {
+    return ChatMessageError(content: message);
+  }
+  final toolServer = failure?.toolServer;
+  return answerErrorFor(
+    failure?.code ?? AnswerErrorCode.unknown,
+    toolServer == null ? source : AnswerSource('MCP', name: toolServer),
+    words: failure?.words,
+  );
+}
+
+/// [messages] as they are shown: a reason that was read from a server's copy
+/// without its account ([savedAnswerFailure]) gets the server's name and its
+/// words now.
+List<ChatMessage> _withOwnReasons(dynamic ref, List<ChatMessage> messages) {
+  bool unnamed(ChatMessageError? error) =>
+      error?.failure != null && error!.failure!.name == null;
+  bool any(ChatMessage message) =>
+      unnamed(message.error) ||
+      message.versions.any((version) => unnamed(version.error));
+  if (!messages.any(any)) return messages;
+  final api = _readApiServiceOrNull(ref);
+  if (api is! ApiService) return messages;
+  ChatMessageError? own(ChatMessageError? error) => !unnamed(error)
+      ? error
+      : error!.copyWith(
+          failure: ownAnswerFailure(
+            error.failure!,
+            content: error.content,
+            serverName: api.serverConfig.name,
+            sensitiveValues: api.sentSecrets,
+          ),
+        );
+  return [
+    for (final message in messages)
+      any(message)
+          ? message.copyWith(
+              error: own(message.error),
+              versions: [
+                for (final version in message.versions)
+                  version.copyWith(error: own(version.error)),
+              ],
+            )
+          : message,
+  ];
+}
+
 /// The Open WebUI server in use, as an answer's error names it.
 AnswerSource _openWebUiSource(dynamic ref) {
   String? name;
@@ -132,9 +204,19 @@ AnswerSource _openWebUiSource(dynamic ref) {
   return AnswerSource('Open WebUI', name: name);
 }
 
-/// What a LibreChat turn that failed with [error] says.
-String _libreChatTurnError(Object error) =>
-    tailscaleAlwaysRefusalMessage(error) ??
-    (error is LibreChatApiException
-        ? error.message
-        : 'The LibreChat server could not answer.');
+/// The LibreChat server in use, as an answer's error names it.
+AnswerSource _libreChatSource(dynamic ref) {
+  final account =
+      ref.read(activeLibreChatAccountProvider) as LibreChatAccount?;
+  return libreChatSource(account?.server, name: account?.serverTitle);
+}
+
+/// What a LibreChat reply that ended with [frame] failed with: a provider's
+/// refusal comes in an ordinary final frame, as the reply's one part.
+ChatMessageError? _libreChatFrameError(
+  LibreChatStreamFinal? frame,
+  AnswerSource source,
+) {
+  final reply = LibreChatMessage.fromJson(frame?.responseMessage);
+  return reply == null ? null : LibreChatMessageMapper.errorOf(reply, source);
+}

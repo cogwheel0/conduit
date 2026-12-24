@@ -590,17 +590,22 @@ final class OllamaAdapter
           }
         }
 
-        void emitSafeError(String message, {int? statusCode}) {
+        void emitSafeError(String message, DirectFailure? failure) {
           if (!terminalSent && !controller.isClosed) {
             terminalSent = true;
-            emit(DirectStreamError(message, statusCode: statusCode));
+            emit(
+              DirectStreamError(
+                message,
+                failure: safeDirectFailure(failure, sensitiveValues),
+              ),
+            );
           }
         }
 
-        void emitProtocolError(Object? payload, {int? statusCode}) {
+        void emitProtocolError(Object? payload) {
           emitSafeError(
             directErrorMessage(payload, sensitiveValues: sensitiveValues),
-            statusCode: statusCode,
+            directFailureOf(payload),
           );
         }
 
@@ -759,7 +764,7 @@ final class OllamaAdapter
                   // Rounds are unbounded, so one response must not run an
                   // unbounded batch. The OpenAI adapters apply the same cap.
                   if (roundToolCalls.length > kDirectMaxToolCalls) {
-                    throw const DirectProviderException(
+                    throw const DirectProviderException.unreadable(
                       'The provider requested too many tool calls in one '
                       'response.',
                     );
@@ -770,7 +775,7 @@ final class OllamaAdapter
             }
             if (terminalSent || controller.isClosed) break;
             if (terminalEvent == null) {
-              throw const DirectProviderException(
+              throw const DirectProviderException.cutOff(
                 'The Ollama stream ended before its done marker.',
               );
             }
@@ -783,7 +788,7 @@ final class OllamaAdapter
             }
             if (roundToolCalls.isEmpty || finalAnswer) {
               if (!hasCompletion) {
-                throw const DirectProviderException(
+                throw const DirectProviderException.unreadable(
                   'The Ollama stream has no usable completion content.',
                 );
               }
@@ -813,7 +818,7 @@ final class OllamaAdapter
                   ? null
                   : localTools?.definition(call.name);
               if (localDefinition == null && !isWebTool) {
-                throw const DirectProviderException(
+                throw const DirectProviderException.unreadable(
                   'The model requested an unavailable local tool.',
                 );
               }
@@ -940,7 +945,7 @@ final class OllamaAdapter
             }
           }
           if (!terminalSent && !cancelToken.isCancelled) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.cutOff(
               'The Ollama stream ended before its done marker.',
             );
           }
@@ -962,7 +967,7 @@ final class OllamaAdapter
             );
             // The run may have been cancelled while the error body was read.
             if (!cancelToken.isCancelled && !controller.isClosed) {
-              emitSafeError(safeMessage, statusCode: normalized.statusCode);
+              emitSafeError(safeMessage, normalized.failure);
               DebugLogger.error(
                 'completion-failed',
                 scope: 'direct-connections/ollama',
@@ -1187,7 +1192,7 @@ List<_OllamaToolCall> _decodeOllamaToolCalls(
         ? rawArguments
         : jsonEncode(rawArguments);
     if (utf8.encode(encodedArguments).length > kDirectMaxToolArgumentBytes) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'Provider tool arguments are too large.',
       );
     }

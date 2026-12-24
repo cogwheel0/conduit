@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 
@@ -10,7 +11,15 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.statusCode,
     this.code,
     this.cause,
+    this.said = false,
+    this.unanswered,
   });
+
+  /// Why there was no answer at all; null when the server gave one.
+  final AnswerErrorCode? unanswered;
+
+  /// Whether [message] is the server's own, rather than Conduit's.
+  final bool said;
 
   /// What failed before the server answered (a Tailscale refusal, say).
   @override
@@ -45,6 +54,7 @@ class LibreChatApiException implements Exception, KeepsCause {
     } else if (body is String && body.trim().isNotEmpty && body.length < 300) {
       message = body.trim();
     }
+    final said = message != null;
     message ??= fallback;
     if (status == 403 && message == bannedMessage) {
       return LibreChatBannedException(message: message);
@@ -53,6 +63,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       message: message,
       statusCode: status,
       code: code,
+      said: said,
     );
   }
 

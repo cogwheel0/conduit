@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -908,7 +909,11 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       if (_engine._deletedOnServer.contains(id)) return false;
       final existing = await _db.chatsDao.getChat(id);
       if (existing != null && existing.deleted) return true;
-      final rows = LibreChatMessageMapper.chatRows(conversation, messages);
+      final rows = LibreChatMessageMapper.chatRows(
+        conversation,
+        messages,
+        source: libreChatSource(_engine.api.server),
+      );
       final meta = existing == null
           ? <String, dynamic>{}
           : LibreChatSyncEngine._decode(existing.meta);

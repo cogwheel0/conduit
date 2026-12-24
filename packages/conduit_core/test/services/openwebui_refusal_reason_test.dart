@@ -168,6 +168,65 @@ void main() {
     });
   });
 
+  test('a reason read from a synced copy gets its words when shown', () {
+    final failed = parseFullConversationModelWorker(
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'id': 'c1',
+            'title': 'Tides',
+            'chat': {
+              'history': {
+                'currentId': 'a1',
+                'messages': {
+                  'a1': {
+                    'id': 'a1',
+                    'role': 'assistant',
+                    'content': '',
+                    'timestamp': 1767225600,
+                    'error': {
+                      'content': 'No model for $_headerKey.',
+                      'code': 'model_not_found',
+                    },
+                  },
+                },
+              },
+            },
+            'created_at': 1767225600,
+            'updated_at': 1767225600,
+          }),
+        ),
+      ),
+    ).messages.single;
+    check(failed.error!.failure!.words).isNull();
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(_api(_Server(200, const {}))),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      failed.copyWith(
+        versions: [
+          ChatMessageVersion(
+            id: 'v1',
+            content: '',
+            timestamp: DateTime(2026),
+            error: failed.error,
+          ),
+        ],
+      ),
+    ]);
+    final shown = container.read(chatMessagesProvider).single;
+    for (final error in [shown.error!, shown.versions.single.error!]) {
+      check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
+      check(error.failure!.name).equals('Study');
+      check(error.failure!.words).equals('No model for [REDACTED].');
+    }
+  });
+
   test('a failed send names the Open WebUI server only when it went there', () {
     final failure = DioException.connectionError(
       requestOptions: RequestOptions(),

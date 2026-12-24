@@ -1505,7 +1505,7 @@ void main() {
     await _until(() => !visible().last.isStreaming);
     check(chat.starts).length.equals(1);
     check(sleeps).isEmpty();
-    check(visible().last.error?.content)
+    check(visible().last.error?.failure?.words)
         .equals('You have hit your message limit.');
   });
 
@@ -1768,20 +1768,19 @@ void main() {
     check(chat.starts).isEmpty();
   });
 
-  test('a reply that fails shows the server\'s words', () async {
+  test('a reply its provider refused says why at once', () async {
     final send = sendMessageWithContainer(container, 'Hi there', null);
     await _until(() => chat.streams.isNotEmpty);
-    chat.streams.last.add(
-      Uint8List.fromList(
-        utf8.encode(
-          'event: error\ndata: ${jsonEncode({'error': 'Model unavailable'})}\n\n',
-        ),
-      ),
-    );
+    // A real server ends such a reply with an ordinary final frame.
+    final refusal = {'type': 'error', 'error': '{"type":"model_rate_limit"}'};
+    final reply = {'messageId': 'a1', 'content': [refusal]};
+    chat.emit({'final': true, 'responseMessage': reply});
     chat.end();
     await send;
     await _until(() => !visible().last.isStreaming);
-    check(visible().last.error?.content).equals('Model unavailable');
+    check(visible().last.error?.failure?.known)
+        .equals(AnswerErrorCode.tooManyRequests);
+    check(visible().last.error!.content!).not((it) => it.contains('{'));
   });
 
   test('a LibreChat chat branches on its own server, not Open WebUI', () async {

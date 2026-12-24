@@ -116,6 +116,7 @@ DirectProviderException _normalizeDirectDispatcherFailure(
       sensitiveValues: sensitiveValues,
     ),
     statusCode: normalized.statusCode,
+    failure: safeDirectFailure(normalized.failure, sensitiveValues),
   );
 }
 

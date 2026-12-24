@@ -776,7 +776,7 @@ final class _BoundedRawLineScanner {
         continue;
       }
       if (_buffer.length >= maxLineCharacters) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The provider response exceeded Conduit\'s size limit.',
         );
       }
