@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/bold_text.dart';
 import '../../../theme/theme_extensions.dart';
 import 'code_syntax_theme.dart';
 
@@ -24,6 +25,7 @@ class ConduitMarkdownStyle {
   /// properties. Prefer using [fromTheme] instead.
   const ConduitMarkdownStyle({
     required this.isDark,
+    required this.boldText,
     // Text styles
     required this.body,
     required this.h1,
@@ -73,13 +75,16 @@ class ConduitMarkdownStyle {
     final theme = context.conduitTheme;
     final textTheme = Theme.of(context).textTheme;
     final dark = theme.isDark;
+    final boldText = MediaQuery.boldTextOf(context);
     TextStyle resolveHeadingStyle(
       TextStyle? themedStyle,
       TextStyle fallback, {
       required Color color,
     }) {
-      return themedStyle?.copyWith(color: color, fontWeight: FontWeight.w600) ??
+      final style =
+          themedStyle?.copyWith(color: color, fontWeight: FontWeight.w600) ??
           fallback.copyWith(color: color);
+      return style.withBoldText(boldText);
     }
 
     // Base body style used as the foundation for all text styles. Replies
@@ -87,10 +92,12 @@ class ConduitMarkdownStyle {
     // UI body leading; the extra air keeps multi-line paragraphs scannable.
     final chatBody = AppTypography.chatMessageStyle;
     final bodyFontSize = chatBody.fontSize ?? 17;
-    final bodyStyle = chatBody.copyWith(
-      color: theme.textPrimary,
-      height: readingLineHeight / bodyFontSize,
-    );
+    final bodyStyle = chatBody
+        .copyWith(
+          color: theme.textPrimary,
+          height: readingLineHeight / bodyFontSize,
+        )
+        .withBoldText(boldText);
 
     // Monospace base for code elements, in the platform's code typeface.
     final monoBase = CodeSyntaxTheme.monospace(
@@ -114,6 +121,7 @@ class ConduitMarkdownStyle {
 
     return ConduitMarkdownStyle(
       isDark: dark,
+      boldText: boldText,
 
       // -- Text styles --
       body: bodyStyle,
@@ -147,24 +155,27 @@ class ConduitMarkdownStyle {
         AppTypography.titleMediumStyle,
         color: theme.textSecondary,
       ),
-      codeSpan: monoBase.copyWith(
-        color: codeSpanText,
-        fontSize: bodyFontSize * inlineCodeScale,
-        height: 1.2,
-      ),
+      codeSpan: monoBase
+          .copyWith(
+            color: codeSpanText,
+            fontSize: bodyFontSize * inlineCodeScale,
+            height: 1.2,
+          )
+          .withBoldText(boldText),
       // Code reads at 13/19 in regular weight: quieter than the 17pt prose
       // around it, with room between lines for long listings.
-      codeBlock: monoBase.copyWith(
-        color: theme.codeText,
-        fontSize: CodeSyntaxTheme.fontSize,
-        fontWeight: FontWeight.w400,
-        height: CodeSyntaxTheme.lineHeight / CodeSyntaxTheme.fontSize,
-      ),
+      codeBlock: monoBase
+          .copyWith(
+            color: theme.codeText,
+            fontSize: CodeSyntaxTheme.fontSize,
+            fontWeight: FontWeight.w400,
+            height: CodeSyntaxTheme.lineHeight / CodeSyntaxTheme.fontSize,
+          )
+          .withBoldText(boldText),
       blockquoteText: bodyStyle.copyWith(color: theme.textSecondary),
-      tableHeader: tableBase.copyWith(
-        color: theme.textPrimary,
-        fontWeight: FontWeight.w600,
-      ),
+      tableHeader: tableBase
+          .copyWith(color: theme.textPrimary, fontWeight: FontWeight.w600)
+          .withBoldText(boldText),
       tableCell: tableBase.copyWith(color: theme.textPrimary),
 
       // One rhythm: every block owns only the space below it, so the gap
@@ -227,6 +238,10 @@ class ConduitMarkdownStyle {
 
   /// Whether the current theme is dark.
   final bool isDark;
+
+  /// Whether the system's Bold Text setting is on. The text styles below
+  /// already follow it.
+  final bool boldText;
 
   // -- Text styles --
 
@@ -340,6 +355,10 @@ class ConduitMarkdownStyle {
   final double tableRadius;
 
   // ----- Helpers -----
+
+  /// [weight] for a run set inside one of these styles, following Bold Text.
+  FontWeight weight(FontWeight weight) =>
+      boldTextWeight(weight, boldText: boldText);
 
   /// The thin scroll indicator of a code block or table that scrolls
   /// sideways: the label colour at about the strength of the system's.
