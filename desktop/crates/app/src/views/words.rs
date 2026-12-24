@@ -534,6 +534,7 @@ mod tests {
             P::TailscaleAlwaysNotConnected,
             P::TailscaleAlwaysNotInBuild,
             P::TailscaleAlwaysNoRoute,
+            P::SavedServersUnread,
             P::NotOpenWebUi,
             P::ServerUnavailable,
             P::ServerError,

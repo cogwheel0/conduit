@@ -589,6 +589,7 @@
   "desktopEmbedClose": "Vorschau schließen",
   "desktopEmbedLoadFailed": "Dieser Inhalt konnte nicht angezeigt werden.",
   "desktopEmbedNeedsTailscale": "Diese Seite braucht Tailscale, und Tailscale ist nicht verbunden.",
+  "desktopEmbedServersUnread": "Diese Seite kann nicht angezeigt werden, weil Conduit die Liste deiner gespeicherten Server nicht lesen konnte. Starte Conduit neu.",
   "desktopImageViewerZoomIn": "Vergrößern",
   "desktopImageViewerZoomOut": "Verkleinern",
   "desktopImageViewerActualSize": "Originalgröße",

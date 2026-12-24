@@ -589,6 +589,7 @@
   "desktopEmbedClose": "Voorvertoning sluiten",
   "desktopEmbedLoadFailed": "Deze inhoud kan niet worden getoond.",
   "desktopEmbedNeedsTailscale": "Deze pagina heeft Tailscale nodig, en Tailscale is niet verbonden.",
+  "desktopEmbedServersUnread": "Deze pagina kan niet worden getoond omdat Conduit de lijst met opgeslagen servers niet kon lezen. Start Conduit opnieuw.",
   "desktopImageViewerZoomIn": "Zoom in",
   "desktopImageViewerZoomOut": "Zoom uit",
   "desktopImageViewerActualSize": "Werkelijke grootte",

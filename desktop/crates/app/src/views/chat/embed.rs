@@ -412,7 +412,7 @@ impl EmbedView {
         {
             // Only a rule for saved servers not read names no host.
             let why = if rule.match_domains.is_empty() {
-                cx.l10n().saved_servers_unread()
+                cx.l10n().desktop_embed_servers_unread()
             } else {
                 cx.l10n().desktop_embed_needs_tailscale()
             };
@@ -927,7 +927,7 @@ mod tests {
                 url_embed.clone(),
                 Ok(list_unread),
                 page,
-                l10n.saved_servers_unread(),
+                l10n.desktop_embed_servers_unread(),
                 0,
             ),
             (
