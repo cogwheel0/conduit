@@ -301,6 +301,11 @@ void main() {
     });
   }
 
+  void fails(String itemId) => transport.receive({
+    'type': 'conversation.item.input_audio_transcription.failed',
+    'item_id': itemId,
+  });
+
   void say(String itemId, String text) {
     begins(itemId);
     ends(itemId, text);
@@ -429,10 +434,7 @@ void main() {
   });
 
   test('words that could not be made out are noticed, not answered', () async {
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.failed',
-      'item_id': 'item-1',
-    });
+    fails('item-1');
     await _settle();
 
     check(host.notices).deepEquals([ChatVoiceModeNotice.transcriptionFailed]);
@@ -695,10 +697,7 @@ void main() {
       if (!stays) begins('unheard');
       await _settle();
       if (ending == 'speech that could not be made out') {
-        transport.receive({
-          'type': 'conversation.item.input_audio_transcription.failed',
-          'item_id': 'unheard',
-        });
+        fails('unheard');
       } else {
         engine.setMuted(true);
       }
@@ -712,10 +711,24 @@ void main() {
     say('item-1', 'Create a note');
     replyStarts('resp-1', {'input_item_id': 'item-1'});
     speaks('resp-1', 'speech-1', 'Done.');
+    transport.receive({
+      'type': 'response.output_audio_transcript.delta',
+      'response_id': 'resp-1',
+      'item_id': 'speech-2',
+      'delta': 'And',
+    });
     speaks('resp-1', 'speech-2', ' ');
     await replyEnds('resp-1');
     check(engine.state.answeredByVoice).isTrue();
     check(engine.state.assistantCaption).equals('Done.');
+  });
+
+  test('an answer of its own outlasts older speech that fails late', () async {
+    begins('older');
+    await plays([CallStep.asks, CallStep.answers]);
+    fails('older');
+    await _settle();
+    check(engine.state.answeredByVoice).isTrue();
   });
 
   test('words answered together count as said while the chat owed an answer '
