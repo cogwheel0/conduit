@@ -288,10 +288,10 @@ fn every_entry_opens_each_kind_of_link_alike(cx: &mut TestAppContext) {
             );
             page.update(|_, cx| cx.open_url("about:none"));
             // Up the entry until the link is met: each draws other lines above
-            // it, some of which close it.
+            // it, some of which close it. Past an avatar beside the words.
             let mut opened = None;
             for y in (4..400).step_by(8).rev() {
-                page.simulate_click(point(px(40.), px(y as f32)), Modifiers::none());
+                page.simulate_click(point(px(90.), px(y as f32)), Modifiers::none());
                 page.run_until_parked();
                 opened = if daemon.calls::<methods::ChannelsResolveLink>().len() > before.0 {
                     Some(Opened::Channel)
