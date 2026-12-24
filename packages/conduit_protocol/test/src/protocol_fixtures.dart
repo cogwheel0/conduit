@@ -2761,7 +2761,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       <String, dynamic>{'insert': 'Shopping'},
     ],
   ),
-  'notesChanged': const NotesChanged(noteId: 'n1'),
+  'notesChanged': const NotesChanged(
+    noteId: 'n1',
+    deleteRefused: 'Tide tables',
+  ),
   'mcpPromptArgument': const McpPromptArgument(
     name: 'topic',
     label: 'Topic',
