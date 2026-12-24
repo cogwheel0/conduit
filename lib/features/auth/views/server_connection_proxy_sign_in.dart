@@ -69,6 +69,16 @@ extension _ProxySignIn on _ServerConnectionPageState {
     );
   }
 
+  /// The account a proxy sign-in is for: an edited address's is the account
+  /// in use, when it is on that server; a connection's is its own, new one.
+  String _proxySessionOf(ServerConfig config) {
+    final accounts = ref.read(openWebUiAccountsProvider).asData?.value ?? [];
+    final inUse = accounts.where(
+      (it) => it.isActive && it.server.id == widget.routesOfServerId,
+    );
+    return inUse.firstOrNull?.id ?? config.id;
+  }
+
   /// Handles proxy authentication flow.
   ///
   /// Opens the proxy auth page in a WebView where the user authenticates
@@ -103,10 +113,7 @@ extension _ProxySignIn on _ServerConnectionPageState {
       context.pushNamed<ProxyAuthResult>(
         RouteNames.proxyAuth,
         extra: ProxyAuthConfig(
-          serverConfig: tempConfig,
-          // Whoever signed in at this proxy last is not known to be who
-          // connects now. An address edited is an account's own.
-          freshSession: !_editingRoutes,
+          serverConfig: tempConfig.copyWith(id: _proxySessionOf(tempConfig)),
           onFinished: (result) {
             routeEditing?.end();
             unawaited(

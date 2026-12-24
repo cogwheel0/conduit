@@ -30,7 +30,10 @@ class ProxyAuthResult {
 
 /// Configuration for the proxy authentication flow.
 class ProxyAuthConfig {
-  /// The server configuration to authenticate against.
+  /// The server configuration to authenticate against. Its id is the account's
+  /// the sign-in is for: the page keeps the proxy session already in the web
+  /// views only if that account was the last to sign in there. A new
+  /// connection's id is nobody's yet, so it starts from an empty one.
   final ServerConfig serverConfig;
 
   /// Told once how the page was left: with its result, or with null when
@@ -39,11 +42,6 @@ class ProxyAuthConfig {
   /// unanswered, so a host that needs the result takes it here.
   final void Function(ProxyAuthResult? result)? onFinished;
 
-  /// Start from an empty browser session instead of reusing the proxy
-  /// session already in it. Connecting an account needs this: the stored
-  /// session would sign straight in as whoever signed in there last.
-  final bool freshSession;
-
   /// The page that opened this one owns the web views' store: it emptied and
   /// marked it before, and wipes it after, whatever this page left there.
   final bool storeIsOpeners;
@@ -51,7 +49,6 @@ class ProxyAuthConfig {
   const ProxyAuthConfig({
     required this.serverConfig,
     this.onFinished,
-    this.freshSession = false,
     this.storeIsOpeners = false,
   });
 }

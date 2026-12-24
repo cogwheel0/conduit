@@ -325,6 +325,49 @@ void main() {
       await clearing;
     });
 
+    test('the store is named as an account\'s once its sign-in worked, and '
+        'only until it is used again', () async {
+      final page = WebViewCookieHelper.claimSignInStore();
+      await WebViewCookieHelper.keepSessionOf('account-a', page);
+      expect(onDisk(), 'account:account-a');
+      await after(_Event.restarted);
+      // Nothing is owed for it.
+      expect(await nextWebView(), (0, true));
+      expect(await WebViewCookieHelper.takeSessionOf('account-b'), isFalse);
+      expect(onDisk(), isNull);
+      expect(await WebViewCookieHelper.takeSessionOf('account-a'), isFalse);
+    });
+
+    for (final (what, events) in [
+      ('a sign-out', [_Event.signedOut]),
+      ('a sign-in window', [_Event.opened]),
+      ('a clean-up that failed', [_Event.dataStayed]),
+      ('a clean-up that failed on a full disk', [
+        _Event.writesFail,
+        _Event.dataStayed,
+      ]),
+    ]) {
+      test('$what takes the name of the store away, and none is given while '
+          'it is owed', () async {
+        final page = WebViewCookieHelper.claimSignInStore();
+        await WebViewCookieHelper.keepSessionOf('account-a', page);
+        for (final event in events) {
+          await after(event);
+        }
+        expect(await WebViewCookieHelper.takeSessionOf('account-a'), isFalse);
+        await WebViewCookieHelper.keepSessionOf('account-a', page);
+        expect((await nextWebView()).$1, 1);
+      });
+    }
+
+    test('a sign-in that worked names nothing once another page has the '
+        'store', () async {
+      final page = WebViewCookieHelper.claimSignInStore();
+      WebViewCookieHelper.claimSignInStore();
+      await WebViewCookieHelper.keepSessionOf('account-a', page);
+      expect(onDisk(), isNull);
+    });
+
     const failedUnwritten = [
       _Event.opened,
       _Event.closed,

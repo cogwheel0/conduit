@@ -642,12 +642,16 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       scope: 'auth/proxy',
     );
 
-    // Keeps a proxy session, unless this is for another account.
     bool wanted() => mounted;
     var cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared(
       wanted: wanted,
     );
-    if (cleared && widget.config.freshSession) {
+    // What the opener emptied is its own.
+    if (cleared &&
+        !widget.config.storeIsOpeners &&
+        !await WebViewCookieHelper.takeSessionOf(
+          widget.config.serverConfig.id,
+        )) {
       cleared =
           await WebViewCookieHelper.clearCookies(wanted: wanted) &&
           await WebViewCookieHelper.clearWebsiteData(wanted: wanted);

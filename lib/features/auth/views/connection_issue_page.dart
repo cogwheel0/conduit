@@ -203,12 +203,15 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
       _statusMessage = null;
     });
     try {
-      await renewProxySessionInPlace(
+      final store = WebViewCookieHelper.signInStoreOwner;
+      if (await renewProxySessionInPlace(
         ProviderScope.containerOf(context, listen: false),
         activeServer: activeServer,
         capture: ProxyAuthCapture(cookies: cookies, token: result.jwtToken),
         stillWanted: () => mounted,
-      );
+      )) {
+        await WebViewCookieHelper.keepSessionOf(activeServer.id, store);
+      }
     } catch (error) {
       DebugLogger.error(
         'proxy-reauth-failed',

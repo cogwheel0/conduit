@@ -108,6 +108,26 @@ class WebViewCookieHelper {
   static bool ownsSignInStore(Object? owner) =>
       owner != null && identical(_signInStoreOwner, owner);
 
+  /// The page that owns the store now, for [keepSessionOf].
+  static Object? get signInStoreOwner => _signInStoreOwner;
+
+  /// Whether the store holds [accountId]'s own proxy session, as a proxy page
+  /// for it opens. It holds nobody's from then on, whoever signs in there,
+  /// until that sign-in has worked ([keepSessionOf]).
+  static Future<bool> takeSessionOf(String accountId) =>
+      _serializeDataOperation(
+        () async => await SignInStoreMark.takeAccount() == accountId,
+      );
+
+  /// The sign-in of the proxy page that was [owner] worked, for [accountId].
+  /// Nothing is kept once another page owns the store, or while a clear of it
+  /// is owed.
+  static Future<void> keepSessionOf(String accountId, Object? owner) =>
+      _serializeDataOperation(() async {
+        if (!ownsSignInStore(owner) || requiresSuccessfulFullClear) return;
+        await SignInStoreMark.nameAccount(accountId);
+      });
+
   /// Sign-in windows open now ([openSignInWindow]); none, a clean-up that
   /// worked clears the mark.
   static int _openSignInWindows = 0;
@@ -377,7 +397,8 @@ class WebViewCookieHelper {
     });
   }
 
-  static Future<bool> _clearCookiesUnlocked() {
+  static Future<bool> _clearCookiesUnlocked() async {
+    await SignInStoreMark.takeAccount();
     final manager = CookieManager.instance();
     return deleteAllWebViewCookiesWithVerification(
       deleteAllCookies: manager.deleteAllCookies,

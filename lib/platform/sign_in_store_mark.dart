@@ -31,10 +31,14 @@ enum SignInStoreDebt {
 /// an unknown file only raises, and what is confirmed on disk, which alone
 /// lets a sign-in window load.
 ///
+/// With nothing owed, the file may name the one account whose sign-in at a
+/// proxy the store holds ([nameAccount]). No name is no known account.
+///
 /// Read once per run, synchronously, as every write is: a sign-in page's
 /// start, and widget tests' fake time, wait on no I/O of their own.
 abstract final class SignInStoreMark {
   static const _name = 'sign_in_store_in_use';
+  static const _accountPrefix = 'account:';
 
   /// Where the file lives, in tests.
   @visibleForTesting
@@ -46,6 +50,10 @@ abstract final class SignInStoreMark {
   /// What the file is known to hold, from a read, a write or a removal that
   /// worked in this run; null while unknown.
   static SignInStoreDebt? _onDisk;
+
+  /// The account the file names; [_onDisk] stays null beside it, so that the
+  /// next write or [settle] takes the name off the disk.
+  static String? _account;
 
   /// The debt in this run; null before the first [read].
   static SignInStoreDebt? get owed => _owed;
@@ -65,17 +73,23 @@ abstract final class SignInStoreMark {
     SignInStoreDebt? onDisk;
     try {
       final file = await _file();
-      onDisk = !file.existsSync()
-          ? SignInStoreDebt.none
-          : file.readAsStringSync().trim() == SignInStoreDebt.window.name
-          ? SignInStoreDebt.window
-          : SignInStoreDebt.full;
+      final held = file.existsSync() ? file.readAsStringSync().trim() : null;
+      if (held?.startsWith(_accountPrefix) ?? false) {
+        _account = held!.substring(_accountPrefix.length);
+      } else {
+        onDisk = held == null
+            ? SignInStoreDebt.none
+            : held == SignInStoreDebt.window.name
+            ? SignInStoreDebt.window
+            : SignInStoreDebt.full;
+      }
     } catch (error) {
       _log('read', error);
     }
     _onDisk = onDisk;
     final earlierRecord =
         PreferencesStore.getBool(PreferenceKeys.webViewFullClearOwed) == true;
+    if (_account != null && !earlierRecord) return _owed = SignInStoreDebt.none;
     return _owed = earlierRecord
         ? SignInStoreDebt.full
         : onDisk ?? SignInStoreDebt.full;
@@ -89,26 +103,50 @@ abstract final class SignInStoreMark {
     if (debt == SignInStoreDebt.full) _owed = owed;
     final onDisk = _onDisk;
     if (onDisk == null || onDisk.index < debt.index) {
-      _onDisk = null;
-      try {
-        final file = await _file();
-        file.parent.createSync(recursive: true);
-        // Cut short, it holds no whole name, which reads as a full debt.
-        final open = file.openSync(mode: FileMode.write);
-        try {
-          open.writeStringSync(owed.name);
-          open.flushSync();
-        } finally {
-          open.closeSync();
-        }
-        _onDisk = owed;
-      } catch (error) {
-        _log('write', error);
-        return false;
-      }
+      if (!await _put(owed.name)) return false;
+      _account = null;
+      _onDisk = owed;
     }
     _owed = owed;
     return true;
+  }
+
+  static Future<bool> _put(String text) async {
+    _onDisk = null;
+    try {
+      final file = await _file();
+      file.parent.createSync(recursive: true);
+      // Cut short, it holds no whole name, which reads as a full debt.
+      final open = file.openSync(mode: FileMode.write);
+      try {
+        open.writeStringSync(text);
+        open.flushSync();
+      } finally {
+        open.closeSync();
+      }
+      return true;
+    } catch (error) {
+      _log('write', error);
+      return false;
+    }
+  }
+
+  /// Names [id] as the account the store holds, unless something is owed.
+  static Future<void> nameAccount(String id) async {
+    if (await read() == SignInStoreDebt.none &&
+        await _put('$_accountPrefix$id')) {
+      _account = id;
+    }
+  }
+
+  /// Takes the name away, and returns it: none while something is owed.
+  static Future<String?> takeAccount() async {
+    await read();
+    final account = _account;
+    _account = null;
+    if (account == null || _owed != SignInStoreDebt.none) return null;
+    await settle(full: true);
+    return account;
   }
 
   /// A clean-up worked: a full clear ([full]) settles any debt, a wipe only
@@ -144,6 +182,7 @@ abstract final class SignInStoreMark {
   static void debugForget() {
     _owed = null;
     _onDisk = null;
+    _account = null;
     _directory = null;
   }
 

@@ -823,6 +823,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
+    final store = WebViewCookieHelper.signInStoreOwner;
+    if (!_editingRoutes) {
+      unawaited(WebViewCookieHelper.keepSessionOf(tempConfig.id, store));
+    }
+
     final updatedHeaders = withCapturedProxyCookies(
       tempConfig.customHeaders,
       result.cookies ?? const {},
@@ -901,6 +906,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
 
       if (!mounted) return;
       if (_editingRoutes) {
+        final owner = _proxySessionOf(tempConfig);
         final bool saved;
         try {
           saved = await _saveRoute(configWithCookies, sessionRevision);
@@ -923,6 +929,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           }
           return;
         }
+        if (saved) unawaited(WebViewCookieHelper.keepSessionOf(owner, store));
         if (!saved && mounted) setState(() => _isConnecting = false);
         return;
       }

@@ -47,15 +47,8 @@ void main() {
     ),
     (
       name: 'the proxy window',
-      clears: false,
-      page: const ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
-    ),
-    (
-      name: 'the proxy window for another account',
       clears: true,
-      page: const ProxyAuthPage(
-        config: ProxyAuthConfig(serverConfig: server, freshSession: true),
-      ),
+      page: const ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
     ),
     (
       name: "the server's sign-in window",
