@@ -9,7 +9,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
-import 'package:conduit_core/models/model_list_unreadable.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/settled.dart';
 import 'package:riverpod/riverpod.dart';
@@ -27,7 +27,7 @@ void main() {
     check(daemonProviderRetry(0, refused)).isNull();
     check(daemonProviderRetry(0, StateError('kept'))).isNull();
     check(
-      daemonProviderRetry(0, const ModelListUnreadable('a page')),
+      daemonProviderRetry(0, const AnswerUnreadable('a page')),
     ).isNull();
     check(daemonProviderRetry(0, const FormatException('a page')))
         .isNotNull();

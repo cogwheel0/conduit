@@ -11,7 +11,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
-import 'package:conduit_core/models/model_list_unreadable.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -84,7 +84,7 @@ void main() {
     check(retryUnlessTailscaleRefused(0, refused)).isNull();
     check(retryUnlessTailscaleRefused(0, StateError('kept'))).isNull();
     check(
-      retryUnlessTailscaleRefused(0, const ModelListUnreadable('a page')),
+      retryUnlessTailscaleRefused(0, const AnswerUnreadable('a page')),
     ).isNull();
     check(retryUnlessTailscaleRefused(0, const FormatException('a page')))
         .isNotNull();

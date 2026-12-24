@@ -8,6 +8,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
@@ -119,6 +121,7 @@ void main() {
   late _Auth auth;
   late _Accounts accounts;
   var replying = false;
+  var callsEnded = 0;
 
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   final libreChatAccount = LibreChatAccount.forUser(
@@ -128,6 +131,7 @@ void main() {
 
   setUp(() async {
     replying = false;
+    callsEnded = 0;
     tempDir = await Directory.systemTemp.createTemp('primary-switch-test');
     Hive.init(tempDir.path);
     final boxes = HiveBoxes(
@@ -168,6 +172,7 @@ void main() {
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
         hermesConfigProvider.overrideWith(_Hermes.new),
       ],
     );
@@ -291,9 +296,14 @@ void main() {
       await switcher().useLibreChat(libreChatAccount.id),
     ).equals(PrimarySwitchResult.blockedByActiveReply);
     check(storage.isOpenWebUiParked).isFalse();
+    check(callsEnded).equals(0);
     check(
       await switcher().useLibreChat(libreChatAccount.id, force: true),
     ).equals(PrimarySwitchResult.done);
+    check(callsEnded).equals(1);
+    check(await switcher().useOpenWebUi('owui', force: true))
+        .equals(PrimarySwitchResult.done);
+    check(callsEnded).equals(2);
   });
 
   test('signing in to another LibreChat account while one is in charge '
