@@ -89,6 +89,40 @@ final class ChatFilesTests: XCTestCase {
     }
   }
 
+  /// The shared cases (`packages/conduit_core/test/fixtures/preview_source.json`).
+  func testAHeldPageIsShownAsItsSource() throws {
+    struct Cases: Decodable {
+      struct Case: Decodable { var name: String, contentType: String?, shown: String }
+      var cases: [Case]
+    }
+    let file = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("packages/conduit_core/test/fixtures/preview_source.json")
+    let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: file)).cases
+    XCTAssertGreaterThan(cases.count, 20)
+    for one in cases {
+      let shown: PreviewName.Shown = one.shown == "source" ? .words : one.shown == "none" ? .not : .file(one.name)
+      XCTAssertEqual(
+        PreviewName.held(one.name, contentType: one.contentType), shown, "\(one.name), \(one.contentType ?? "no type")")
+    }
+  }
+
+  /// A server's page is given as its source, its other files as they are.
+  func testAServersPageIsReadAsItsSource() async {
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    let page = Data("<h1>Tides</h1>".utf8)
+    for (name, type, opened) in [
+      ("tides.html", "application/octet-stream", .words(page)),
+      ("tides.docx", "application/octet-stream", .file(page, contentType: "application/octet-stream")),
+      ("tides.webarchive", "application/x-webarchive", .failed),
+    ] as [(String, String, ChatFiles.Opened)] {
+      host.fetchAnswers[path] = [.success(FetchedBytes(body: page, contentType: type))]
+      let read = await files().open(ChatFileDto(id: "file-tides", name: name))
+      XCTAssertEqual(read, opened, name)
+    }
+  }
+
   /// A name on disk has room for 255 bytes: a longer one is cut between
   /// characters, and keeps its ending.
   func testALongNameIsCutToWhatADiskTakes() {

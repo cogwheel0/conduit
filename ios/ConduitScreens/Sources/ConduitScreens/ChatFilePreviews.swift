@@ -58,7 +58,11 @@
       case .inline(let dataUrl):
         guard let data = InlineImage.data(dataUrl) else { return stepAside() }
         let turn = begin()
-        show(file, data, name: file.name, contentType: file.contentType, turn: turn)
+        // A drawing the chat holds (SVG) is shown as its source.
+        let words = PreviewName.held(file.name, contentType: file.contentType) == .words
+        show(
+          file, data, name: words ? PreviewName.text(file.name) : file.name,
+          contentType: words ? "text/plain" : file.contentType, turn: turn)
       case .server, .terminal:
         guard let files else { return stepAside() }
         guard !isOpening(file) else { return }

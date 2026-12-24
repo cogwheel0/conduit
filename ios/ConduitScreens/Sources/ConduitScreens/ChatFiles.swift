@@ -89,8 +89,7 @@ final class ChatFiles {
     /// The bytes, held in memory only, with the type the host gave. `name`
     /// is what a terminal's file is shown under; nil is the file's own.
     case file(Data, contentType: String, name: String? = nil)
-    /// A terminal's file that is text, to show as written and never as the
-    /// page or drawing it may be.
+    /// Text, or a page or a drawing: to show as written, never drawn.
     case words(Data)
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
@@ -170,7 +169,11 @@ final class ChatFiles {
       guard let accountId else { return .failed }
       let bytes = try await client.fetch(Routes.file(serverId: accountId, fileId: id))
       guard still() else { return .ignored }
-      return .file(bytes.body, contentType: bytes.contentType)
+      switch PreviewName.held(file.name, contentType: bytes.contentType) {
+      case .words: return .words(bytes.body)
+      case .file: return .file(bytes.body, contentType: bytes.contentType)
+      case .not: return .failed
+      }
     } catch {
       guard still() else { return .ignored }
       // Refused, perhaps for an account no longer in use: the host does not
