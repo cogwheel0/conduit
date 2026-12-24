@@ -411,12 +411,19 @@ Future<void> showTerminalFilePreview(
   if (preview == null || !context.mounted || isCurrent?.call() == false) {
     return;
   }
+  // The file previewed: a tool may have named it by its name alone, and the
+  // session's folder may be another by then.
+  final read = TerminalFileEntry(
+    name: entry.name,
+    path: preview.path ?? entry.path,
+    isDirectory: false,
+  );
   await showTerminalFileDialog(
     context,
     title: entry.displayName,
     preview: preview,
     page: page,
-    onDownload: () => coordinator.downloadEntry(operationContext, entry),
+    onDownload: () => coordinator.downloadEntry(operationContext, read),
     onShown: onShown,
   );
 }
