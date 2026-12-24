@@ -301,6 +301,11 @@ void main() {
     });
   }
 
+  void fails(String itemId) => transport.receive({
+    'type': 'conversation.item.input_audio_transcription.failed',
+    'item_id': itemId,
+  });
+
   void say(String itemId, String text) {
     begins(itemId);
     ends(itemId, text);
@@ -312,18 +317,19 @@ void main() {
         'response': {'id': responseId, 'metadata': metadata},
       });
 
-  void speaks(String responseId, String itemId, String text) {
+  void speaks(String responseId, String itemId, String text, [int part = 0]) {
     transport.receive({
       'type': 'response.output_audio.delta',
       'response_id': responseId,
       'item_id': itemId,
-      'content_index': 0,
+      'content_index': part,
       'delta': base64.encode(List.filled(4800, 0)),
     });
     transport.receive({
       'type': 'response.output_audio_transcript.done',
       'response_id': responseId,
       'item_id': itemId,
+      'content_index': part,
       'transcript': text,
     });
   }
@@ -429,10 +435,7 @@ void main() {
   });
 
   test('words that could not be made out are noticed, not answered', () async {
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.failed',
-      'item_id': 'item-1',
-    });
+    fails('item-1');
     await _settle();
 
     check(host.notices).deepEquals([ChatVoiceModeNotice.transcriptionFailed]);
@@ -686,36 +689,51 @@ void main() {
 
   for (final (ending, stays) in [
     ('speech that could not be made out', false),
+    ('speech that could not, before the reply was over', false),
+    ('speech muted throughout that could not, before the reply was over', true),
     ('speech cut off by muting', false),
     ('muting with nobody speaking', true),
   ]) {
     test('an answer of its own ${stays ? 'outlasts' : 'goes with'} $ending',
         () async {
-      await plays([CallStep.asks, CallStep.answers]);
-      if (!stays) begins('unheard');
+      final early = ending.endsWith('was over');
+      await plays([.asks, early ? .beginsAnswer : .answers]);
+      if (ending.contains('throughout')) engine.setMuted(true);
+      if (ending.startsWith('speech')) begins('unheard');
       await _settle();
-      if (ending == 'speech that could not be made out') {
-        transport.receive({
-          'type': 'conversation.item.input_audio_transcription.failed',
-          'item_id': 'unheard',
-        });
-      } else {
-        engine.setMuted(true);
-      }
-      await _settle();
+      ending.contains('could not') ? fails('unheard') : engine.setMuted(true);
+      await (early ? replyEnds('resp-0') : _settle());
       check(engine.state.answeredByVoice).equals(stays);
-      check(engine.state.assistantCaption).equals(stays ? 'Done.' : '');
+      check(engine.state.assistantCaption.isNotEmpty).equals(stays);
     });
   }
 
-  test('a second part without words leaves those of the reply', () async {
-    say('item-1', 'Create a note');
-    replyStarts('resp-1', {'input_item_id': 'item-1'});
-    speaks('resp-1', 'speech-1', 'Done.');
-    speaks('resp-1', 'speech-2', ' ');
-    await replyEnds('resp-1');
+  for (final (item, part) in [('speech-2', 0), ('speech-1', 1)]) {
+    test('part $part of $item without words leaves those before it', () async {
+      say('item-1', 'Create a note');
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      speaks('resp-1', 'speech-1', 'Done.');
+      transport.receive({
+        'type': 'response.output_audio_transcript.delta',
+        'response_id': 'resp-1',
+        'item_id': item,
+        'content_index': part,
+        'delta': 'And',
+      });
+      speaks('resp-1', item, ' ', part);
+      await replyEnds('resp-1');
+      check(engine.state.answeredByVoice).isTrue();
+      check(engine.state.assistantCaption).equals('Done.');
+      check(host.exchanges.single.replyText).equals('Done.');
+    });
+  }
+
+  test('an answer of its own outlasts older speech that fails late', () async {
+    begins('older');
+    await plays([.asks, .answers]);
+    fails('older');
+    await _settle();
     check(engine.state.answeredByVoice).isTrue();
-    check(engine.state.assistantCaption).equals('Done.');
   });
 
   test('words answered together count as said while the chat owed an answer '
@@ -730,7 +748,6 @@ void main() {
     speaks('tells', 'speech-tells', 'Done.');
     begins('after');
     ends('before', 'And the shelf');
-    // Still under way, whatever became of the one before.
     begins('after');
     ends('after', 'on the balcony');
     replyIs('cancelled', 'tells');
@@ -753,16 +770,11 @@ void main() {
     check(engine.state.userSpeaking).isFalse();
     check(engine.state.assistantCaption).isEmpty();
     check(engine.state.answeredByVoice).isFalse();
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.completed',
-      'item_id': 'cough',
-      'transcript': '',
-    });
+    ends('cough', '');
     await _settle();
     check(engine.state.assistantCaption).equals('Done.');
     check(engine.state.answeredByVoice).isTrue();
 
-    // Heard before its words are known.
     replyStarts('resp-next', {});
     speaks('resp-next', 'speech-next', '');
     await _settle();
