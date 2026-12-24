@@ -998,6 +998,9 @@ impl AssistantRow {
             return;
         }
         self.reconcile_hover(&item, cx);
+        if super::embed::switched_version(&self.item, &item) {
+            self.embeds.clear();
+        }
         if self.item.streaming && !item.streaming {
             // Just finished: draw again when the wait for its suggestions
             // is over, if they have not come by then.
