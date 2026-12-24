@@ -134,7 +134,11 @@ final hermesSessionSearchProvider = Provider.autoDispose
       );
       final listed = [
         ...hermesSessionRowsOf(service, ref.watch(hermesSessionsProvider)),
-        ...hermesSessionRowsOf(service, ref.watch(hermesArchivedSessionsProvider)),
+        ...hermesSessionRowsOf(
+          service,
+          ref.watch(hermesArchivedSessionsProvider),
+          archived: true,
+        ),
       ];
       final answer = ref.watch(
         _hermesGatewaySessionSearchProvider(query.trim()),

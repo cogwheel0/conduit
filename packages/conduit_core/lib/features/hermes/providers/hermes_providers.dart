@@ -3126,8 +3126,10 @@ class HermesSessionsController
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
-    final failed = state.hasError;
-    final current = _shownFor(service);
+    _confirm(session.id, session.copyWith(unread: unread));
+    // A list that failed is still to be read.
+    if (state.hasError) ref.invalidateSelf();
+    final current = state.asData?.value;
     if (current == null) return;
     state = AsyncData(
       _hermesListedBy(service, [
@@ -3137,16 +3139,19 @@ class HermesSessionsController
               : candidate,
       ]),
     );
-    // Still to be read: the change alone does not make the list whole.
-    if (failed) ref.invalidateSelf();
   }
 
-  /// The rows a change to one of them goes into: also those kept by a read
-  /// that failed.
-  List<HermesSessionSummary>? _shownFor(HermesBackendService service) {
-    if (!state.hasError) return state.asData?.value;
-    final kept = hermesSessionRowsOf(service, state);
-    return kept.isEmpty ? null : kept;
+  /// Notes what the gateway confirmed of session [id] ([now], or null once
+  /// deleted) on both lists held, for as long as no newer read replaces them.
+  void _confirm(String id, HermesSessionSummary? now) {
+    for (final list in [
+      state.value,
+      if (ref.read(hermesArchivedSessionsProvider.exists))
+        ref.read(hermesArchivedSessionsProvider).value,
+    ]) {
+      if (list == null) continue;
+      (_hermesConfirmedChanges[list] ??= {})[id] = now;
+    }
   }
 
   Future<void> _setFlags(
@@ -3240,13 +3245,14 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
-    final current = _shownFor(service);
+    final updated = session.copyWith(
+      pinned: flags.pinned,
+      archived: flags.archived,
+      hidden: flags.hidden,
+    );
+    _confirm(session.id, updated);
+    final current = state.asData?.value;
     if (current != null) {
-      final updated = session.copyWith(
-        pinned: flags.pinned,
-        archived: flags.archived,
-        hidden: flags.hidden,
-      );
       state = AsyncData(
         _hermesListedBy(
           service,
@@ -3868,6 +3874,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       // The chat may have been set aside: neither list may keep it.
+      _confirm(id, null);
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();

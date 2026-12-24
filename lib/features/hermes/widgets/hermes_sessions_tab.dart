@@ -222,8 +222,14 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
     final archivedAsync = ref.watch(hermesArchivedSessionsProvider);
-    // A failed refresh keeps the chats it last listed, and says it failed.
-    final archivedListed = archivedAsync.value ?? const [];
+    // A failed refresh keeps the chats it last listed for the connection in
+    // use, and says it failed.
+    final service = ref.watch(hermesApiServiceProvider);
+    final archivedListed = hermesSessionRowsOf(
+      service,
+      archivedAsync,
+      archived: true,
+    );
     final archived = hermesListedSessions(
       archivedListed,
       showScheduled: showScheduled,
@@ -231,7 +237,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // The archived list has its own loading and failure: neither reads as
     // having no archived chats.
     final archivedFailed = archivedAsync.hasError;
-    final archivedLoading = archivedAsync.isLoading && !archivedAsync.hasValue;
+    final archivedLoading =
+        archivedAsync.isLoading &&
+        switch (archivedAsync.value) {
+          final rows? => !identical(hermesSessionListOwner(rows), service),
+          null => true,
+        };
     List<Widget> rows(List<HermesSessionSummary> listed) {
       final sessions = hermesListedSessions(
         listed,
@@ -330,11 +341,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
 
     // A list that fails to reload keeps the chats of the connection in use,
     // and the archived ones, which are read on their own.
-    final service = ref.watch(hermesApiServiceProvider);
     final kept = hermesSessionRowsOf(service, sessionsAsync);
     if (sessionsAsync.hasError &&
-        (kept.isNotEmpty ||
-            hermesSessionRowsOf(service, archivedAsync).isNotEmpty)) {
+        (kept.isNotEmpty || archivedListed.isNotEmpty)) {
       return [
         SliverToBoxAdapter(
           child: _ListLoadError(
