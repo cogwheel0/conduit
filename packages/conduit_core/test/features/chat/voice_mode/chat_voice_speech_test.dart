@@ -39,6 +39,12 @@ final class _Engine implements VoiceModeSpeech {
   }
 
   @override
+  Future<void> stop() async {
+    told.add('stop');
+    sounding = false;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
 }
@@ -153,14 +159,18 @@ void main() {
     check(engine.told).isEmpty();
   });
 
-  test('nothing is said once somebody hung up', () async {
-    await speaking();
-    facts.hangUp();
-    await pumpEventQueue();
-    check(engine.told).deepEquals(['pause']);
-    await speech.say('The kettle is ready.', whole: true);
-    facts.comeBack();
-    await pumpEventQueue();
-    check(engine.told).deepEquals(['pause']);
-  });
+  for (final begun in [false, true]) {
+    test('nothing is said once somebody hung up, though it had '
+        '${begun ? '' : 'not '}begun', () async {
+      begun ? await speaking() : await speech.say('The kettle');
+      engine.told.clear();
+      facts.hangUp();
+      await speech.end();
+      check(engine.told).deepEquals(['stop']);
+      await speech.say('The kettle is ready.', whole: true);
+      facts.comeBack();
+      await pumpEventQueue();
+      check(engine.told).deepEquals(['stop']);
+    });
+  }
 }

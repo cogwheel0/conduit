@@ -681,6 +681,15 @@ void main() {
     void opens(ProviderContainer container) =>
         container.read(_storeProvider.notifier).open(store);
 
+    /// The store is the server's, as a sign-in has it: without that nothing
+    /// is sent.
+    Future<void> certify(ProviderContainer container) async {
+      await container.read(activeServerProvider.future);
+      container
+          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+          .set('server');
+    }
+
     test('goes into it once it is open', () async {
       final container = await signingIn();
       final owner = captureChatSendOwner(container);
@@ -775,6 +784,7 @@ void main() {
       test('is ${temporary ? 'not kept' : 'kept'} as it was asked for, however '
           'Temporary is switched meanwhile', () async {
         final container = await signingIn();
+        await certify(container);
         final toggle = container.read(temporaryChatEnabledProvider.notifier);
         toggle.set(temporary);
         final sent = durableSend(container, 'Any herons?', null);
@@ -790,6 +800,7 @@ void main() {
 
     test('is not kept once the server is found to keep no chat', () async {
       final container = await signingIn();
+      await certify(container);
       final sent = durableSend(
         container,
         'Any herons?',
@@ -807,10 +818,7 @@ void main() {
     test('asked for as a temporary one needs no store, though Temporary is off '
         'by then', () async {
       final container = await signingIn();
-      await container.read(activeServerProvider.future);
-      container
-          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
-          .set('server');
+      await certify(container);
       final toggle = container.read(temporaryChatEnabledProvider.notifier);
       toggle.set(true);
       final asked = captureChatSendOwner(container);
