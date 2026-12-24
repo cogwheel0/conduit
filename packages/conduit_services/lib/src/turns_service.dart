@@ -2902,6 +2902,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'only a temporary chat can be saved',
       );
     }
+    if (_container.read(temporaryChatEnforcedProvider)) throw _keptTemporary;
     final session = await _sessionFor(chatId, account: account);
     // One save at a time: a second would make a second server chat.
     if (session.saving) {
@@ -2946,7 +2947,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Saved into the account that asked, or not at all.
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
-      if (_container.read(temporaryChatEnforcedProvider)) throw _keptTemporary;
       final scope = _actOn(session);
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);

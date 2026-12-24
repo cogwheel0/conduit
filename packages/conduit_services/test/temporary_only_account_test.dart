@@ -89,8 +89,15 @@ void main() {
     await app.read(userPermissionsProvider.future);
   }
 
-  /// Sends as the Mac's window does, and waits until the answer is over.
-  Future<String> say(String text, {String? chatId}) async {
+  /// Sends as the Mac's window does, and waits until the answer is over, once
+  /// [meanwhile] is done, which runs while it answers.
+  Future<String> say(
+    String text, {
+    String? chatId,
+    Future<void> Function(String chatId)? meanwhile,
+  }) async {
+    final hold = meanwhile == null ? null : Completer<void>();
+    owui.chats.holdStream = hold;
     final over = Completer<void>();
     final untap = events.tap((event, _, _) {
       if (event == ConduitEvents.turnFinished && !over.isCompleted) {
@@ -100,6 +107,8 @@ void main() {
     final sent = await turns.send(
       SendTurn(text: text, model: 'gpt-5', chatId: chatId),
     );
+    await meanwhile?.call(sent.chatId);
+    hold?.complete();
     await over.future.timeout(const Duration(seconds: 8));
     untap();
     return sent.chatId;
@@ -112,14 +121,7 @@ void main() {
   test('its new chat is temporary though the window asked for a stored one, '
       'goes on so, and is not saved', () async {
     await start();
-    final chatId = await say('Herons?');
-    expect(await say('And egrets?', chatId: chatId), chatId);
-
-    final shown = (await chats.get(chatId))!;
-    expect(shown.temporary, isTrue);
-    expect(shown.messages, hasLength(4));
-    expect(shown.abilities.saveTemporary, isFalse);
-    await expectLater(
+    Future<void> refused(String chatId) => expectLater(
       turns.saveTemporary(chatId),
       throwsA(
         isA<RpcError>()
@@ -127,6 +129,18 @@ void main() {
             .having((e) => e.args['reason'], 'reason', 'temporaryChatsOnly'),
       ),
     );
+    final chatId = await say('Herons?');
+    // Refused first of all: not for the answer still coming.
+    expect(
+      await say('And egrets?', chatId: chatId, meanwhile: refused),
+      chatId,
+    );
+
+    final shown = (await chats.get(chatId))!;
+    expect(shown.temporary, isTrue);
+    expect(shown.messages, hasLength(4));
+    expect(shown.abilities.saveTemporary, isFalse);
+    await refused(chatId);
     // Refused, it still answers.
     expect((await chats.get(chatId))!.messages, hasLength(4));
     expect(owui.chats.stored, isEmpty);
