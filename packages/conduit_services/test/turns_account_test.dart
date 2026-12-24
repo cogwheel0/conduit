@@ -84,7 +84,17 @@ void main() {
       final turns = TurnsService(container, EventBus());
       addTearDown(turns.dispose);
       const id = 'local:sketch-ideas';
-      turns.temporary.replace(id, const [], folderId: 'folder-1');
+      turns.temporary.replace(
+        id,
+        const [],
+        chat: Conversation(
+          id: id,
+          title: '',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          folderId: 'folder-1',
+        ),
+      );
 
       final opening = expectLater(
         turns.readChat(id),
@@ -352,7 +362,7 @@ void main() {
       turns.temporary.replace(
         'local:sketch-ideas',
         chat.messages,
-        folderId: null,
+        chat: null,
       );
       final saving = turns.saveTemporary('local:sketch-ideas');
       await pumpEventQueue();

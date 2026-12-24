@@ -479,8 +479,8 @@ void main() {
       ],
     );
     turns.temporary
-      ..replace('local:device', [answer(kDirectTransport)], folderId: null)
-      ..replace('local:account', [answer('taskSocket')], folderId: null);
+      ..replace('local:device', [answer(kDirectTransport)], chat: null)
+      ..replace('local:account', [answer('taskSocket')], chat: null);
 
     await signInAgain('ada@example.com', 'pw-ada');
     await pumpEventQueue();
