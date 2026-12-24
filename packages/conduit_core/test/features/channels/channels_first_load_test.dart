@@ -151,6 +151,32 @@ void main() {
       ]);
     });
   }
+
+  test('a channel refused once another account is in charge is not told as '
+      'refused', () async {
+    final api = _QueuedChannelsApi()..answer = Completer<void>();
+    var session = Object();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
+
+    final refused = expectLater(
+      createGroupChannel(container, session: session, name: 'Two'),
+      throwsA(isA<OpenWebUiAccountChangedException>()),
+    );
+    await pumpEventQueue();
+    expect(api.created, ['Two']);
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    api.answer!.completeError(StateError('refused'));
+    await refused;
+  });
 }
 
 /// Answers each read of the channel list when it is told to.
@@ -168,6 +194,9 @@ class _QueuedChannelsApi implements ApiService {
 
   final created = <String>[];
 
+  /// Holds the answer to a new channel, when set.
+  Completer<void>? answer;
+
   @override
   Future<Map<String, dynamic>> createChannel({
     required String name,
@@ -181,6 +210,7 @@ class _QueuedChannelsApi implements ApiService {
     List<String>? userIds,
   }) async {
     created.add(name);
+    await answer?.future;
     return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
   }
 

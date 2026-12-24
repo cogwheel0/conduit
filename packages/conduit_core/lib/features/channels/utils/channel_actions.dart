@@ -13,7 +13,8 @@ import 'package:riverpod/riverpod.dart';
 /// [openWebUiAuthSessionEpochProvider] of when it was asked for, and waits
 /// for that one's client while the connection is made again
 /// ([sendInOpenWebUiSession]). Throws [OpenWebUiAccountChangedException] when
-/// the account changed meanwhile: the next one does not list the channel.
+/// the account changed meanwhile, also when the server refused the channel:
+/// the next one does not list it, and hears of no failure.
 Future<Channel> createGroupChannel(
   ProviderContainer container, {
   required Object session,
@@ -21,19 +22,32 @@ Future<Channel> createGroupChannel(
   String? description,
   bool isPrivate = false,
 }) async {
-  final json = await sendInOpenWebUiSession(
-    container,
-    session,
-    (api) => api.createChannel(
-      name: name,
-      type: 'group',
-      description: description,
-      isPrivate: isPrivate,
-    ),
-  );
-  if (!identical(session, container.read(openWebUiAuthSessionEpochProvider))) {
-    throw const OpenWebUiAccountChangedException();
+  void requireSession() {
+    if (!identical(
+      session,
+      container.read(openWebUiAuthSessionEpochProvider),
+    )) {
+      throw const OpenWebUiAccountChangedException();
+    }
   }
+
+  final Map<String, dynamic> json;
+  try {
+    json = await sendInOpenWebUiSession(
+      container,
+      session,
+      (api) => api.createChannel(
+        name: name,
+        type: 'group',
+        description: description,
+        isPrivate: isPrivate,
+      ),
+    );
+  } catch (_) {
+    requireSession();
+    rethrow;
+  }
+  requireSession();
   final channel = Channel.fromJson(json);
   container.read(channelsListProvider.notifier).addChannel(channel);
   return channel;

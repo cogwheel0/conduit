@@ -8,6 +8,8 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveSwitch;
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -46,12 +48,13 @@ class _Api implements ApiService {
 }
 
 void main() {
-  testWidgets('New Channel opens without a connection, keeps what was typed '
-      'when none comes back, and makes it once one has', (tester) async {
+  testWidgets('New Channel whose connection goes while the form is open stays '
+      'as it was sent until Create ends, keeps what was typed when no '
+      'connection comes back, and makes it once one has', (tester) async {
     final l10n = AppLocalizationsEn();
     final api = _Api();
-    _Api? client;
-    var configRead = Completer<ServerConfig?>();
+    _Api? client = api;
+    var configRead = Completer<ServerConfig?>()..complete(null);
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -94,9 +97,21 @@ void main() {
       l10n.channelCreateTitle,
     );
 
-    // The connection does not come back.
+    // The connection goes, and does not come back.
+    client = null;
+    configRead = Completer<ServerConfig?>();
+    container
+      ..invalidate(apiServiceProvider)
+      ..invalidate(activeServerProvider);
     await tester.tap(create);
     await tester.pump();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.binding.handlePopRoute();
+    await tester.tap(find.text(l10n.channelPrivate));
+    await tester.pumpAndSettle();
+    check(fields.evaluate()).length.equals(2);
+    check(tester.widget<AdaptiveSwitch>(find.byType(AdaptiveSwitch)).value)
+        .isFalse();
     check(tester.widget<ConduitTextButton>(create).onPressed).isNull();
     configRead.completeError(StateError('not read'));
     await tester.pumpAndSettle();
