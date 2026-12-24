@@ -15,6 +15,9 @@ export '../services/server_address_service.dart';
 
 import '../../../platform/webview_cookie_helper.dart';
 
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show OpenWebUiWebSignInException;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
@@ -42,7 +45,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
-import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -55,9 +57,11 @@ import 'proxy_auth_page.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/utility_components.dart';
+import '../utils/sign_in_attempts.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
 import '../services/server_address_wording.dart';
+import '../services/sign_in_field_wording.dart';
 import '../../profile/widgets/account_actions.dart'
     show
         abandonAddedAccount,
@@ -160,6 +164,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   String? _mtlsPrivateKeyPem;
   String? _mtlsPrivateKeyLabel;
   bool _isConnecting = false;
+  final _attempts = SignInAttempts();
   bool _showAdvancedSettings = false;
   bool _allowSelfSignedCertificates = false;
   ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
@@ -486,8 +491,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   Future<void> _prefillFromState() async {
+    final untouched = _formContents();
     final activeServer = await ref.read(activeServerProvider.future);
     if (!mounted || activeServer == null) return;
+    // Filled in by hand, and maybe connecting: what is remembered came too
+    // late, its proxy cookie included.
+    if (_formContents() != untouched) return;
     _applyConfig(activeServer);
   }
 
@@ -498,6 +507,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
 
   @override
   void dispose() {
+    _attempts.leave();
     final endAccountAddition = _endAccountAddition;
     if (endAccountAddition != null) {
       // Not while the tree is unmounting: Riverpod forbids changing provider
@@ -554,9 +564,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Check what validation would return
-    final validationResult = InputValidationService.validateUrl(urlValue);
+    final addressProblem = validateServerAddressInput(urlValue);
     DebugLogger.log(
-      'URL validation result: ${validationResult ?? "valid"}',
+      'URL validation result: ${addressProblem?.name ?? "valid"}',
       scope: 'auth/connection',
     );
 
@@ -581,10 +591,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
+      if (!await _finishEarlierSignOut() || !mounted) return;
       final container = ProviderScope.containerOf(context, listen: false);
       final url = await resolveServerAddressInput(
         _urlController.text.trim(),
         routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+        saved: _editedFrom?.url ?? _filledFrom?.url,
       );
       if (!mounted) return;
 
@@ -720,6 +732,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           context.pushNamed(RouteNames.authentication, extra: authFlowConfig);
         }
       }
+    } on OpenWebUiWebSignInException {
+      if (!mounted) return;
+      setState(() => _connectionError = l10n.earlierSignInNotCleared);
     } catch (e) {
       DebugLogger.error(
         'server-connection-error',
@@ -793,24 +808,25 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       return;
     }
 
+    if (!_editingRoutes &&
+        (result.cookies?.isNotEmpty ?? false) &&
+        ref.read(authStateManagerProvider.notifier).signOutUnfinished) {
+      setState(() {
+        _connectionError = AppLocalizations.of(context)!.earlierSignInNotCleared;
+      });
+      return;
+    }
+
     DebugLogger.log(
       'Proxy auth completed, captured ${result.cookies?.length ?? 0} cookies, '
       'JWT: ${result.isFullyAuthenticated}',
       scope: 'auth/connection',
     );
 
-    // Build updated headers with proxy cookies
-    var updatedHeaders = Map<String, String>.from(tempConfig.customHeaders);
-    if (result.cookies != null && result.cookies!.isNotEmpty) {
-      updatedHeaders = mergeCapturedProxyCookiesIntoHeaders(
-        headers: updatedHeaders,
-        capturedCookies: result.cookies!,
-      );
-      DebugLogger.log(
-        'Merged ${result.cookies!.length} freshly captured proxy cookies',
-        scope: 'auth/connection',
-      );
-    }
+    final updatedHeaders = withCapturedProxyCookies(
+      tempConfig.customHeaders,
+      result.cookies ?? const {},
+    );
 
     // Create an updated cookie-scoped config. A discovered JWT is supplied
     // only to the operation-scoped API client below; it is never embedded in a
@@ -1234,7 +1250,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     return PopScope(
       canPop: !widget.addingAccount,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _goBack();
+        if (didPop) return _attempts.leave();
+        _goBack();
       },
       child: UtilityPageScaffold.auth(
         title: !_editingRoutes
@@ -1293,6 +1310,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   Future<void> _goBack() async {
     if (_goingBack) return;
     _goingBack = true;
+    _attempts.callOff();
     try {
       await _leave();
     } finally {
@@ -1330,6 +1348,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       }
     }
     if (!mounted) return;
+    _attempts.leave();
     if ((widget.addingAccount || _editingRoutes) && context.canPop()) {
       context.pop();
       return;
@@ -1437,14 +1456,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             hint: l10n.serverUrlHint,
             controller: _urlController,
             focusNode: _urlFocusNode,
-            validator: (value) {
-              final v = value ?? _urlController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) =>
-                    InputValidationService.validateUrl(val, required: true),
-              ])(v);
-            },
+            validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             autocorrect: false,
@@ -1520,14 +1533,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               // saved servers, and a hidden tab's field would take it.
               autofocus: !_editingRoutes && !_embedded,
               autofillHints: const [AutofillHints.url],
-              validator: (value) {
-                final v = value ?? _urlController.text;
-                return InputValidationService.combine([
-                  InputValidationService.validateRequired,
-                  (val) =>
-                      InputValidationService.validateUrl(val, required: true),
-                ])(v);
-              },
+              validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
               onSubmitted: (_) => _connectToServer(),
             ),
             AuthGroupedRow(

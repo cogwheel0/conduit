@@ -116,16 +116,20 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    l10n.terminal,
-                    style: AppTypography.labelStyle.copyWith(
-                      color: theme.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
+                Text(
+                  l10n.terminal,
+                  style: AppTypography.labelStyle.copyWith(
+                    color: theme.textSecondary,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                TerminalConnectionBadge(state: connectionState),
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TerminalConnectionBadge(state: connectionState),
+                  ),
+                ),
                 if (selectedServer != null) ...[
                   const SizedBox(width: Spacing.xs),
                   if (connectionState.isConnected ||

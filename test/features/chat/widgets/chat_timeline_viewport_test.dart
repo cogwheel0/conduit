@@ -1177,9 +1177,12 @@ void main() {
     check(reported[28]).equals(52);
   });
 
-  _viewportTest('content extent stays exact once rows have been laid out', (
+  final input = ValueVariant<String>({'text size', 'Bold Text'});
+  testWidgets('content extent stays exact once rows have been laid out', (
     tester,
   ) async {
+    _useFixedViewport(tester);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
     final controller = _controller(tester);
     final ids = List<String>.generate(40, (index) => 'message-$index');
     double heightOf(String id) => id == 'message-20' ? 3000 : 40;
@@ -1187,26 +1190,21 @@ void main() {
         _topContentInset +
         ids.fold<double>(0, (sum, id) => sum + heightOf(id)) +
         80;
-    // Same tree shape for both scales so the viewport state survives and the
-    // remembered extents are cleared by the layout-input change, not by a
-    // fresh state.
-    Widget host(double scale) => _viewportHost(
-      Builder(
-        builder: (context) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
-          child: _viewport(
-            controller: controller,
-            ids: ids,
-            followLatest: false,
-            rowHeight: (id) => heightOf(id) * scale,
-            rowRebuildKeys: List<Object?>.filled(ids.length, scale),
+    await tester.pumpWidget(
+      _viewportHost(
+        _viewport(
+          controller: controller,
+          ids: ids,
+          followLatest: false,
+          rowBuilder: (context, i) => SizedBox(
+            height: heightOf(ids[i]) *
+                MediaQuery.textScalerOf(context).scale(1) *
+                (MediaQuery.boldTextOf(context) ? 2 : 1),
+            child: Text(ids[i], key: ValueKey('label-${ids[i]}')),
           ),
         ),
       ),
     );
-
-    await tester.pumpWidget(host(1));
     await tester.pumpAndSettle();
 
     final position = tester
@@ -1242,14 +1240,16 @@ void main() {
     expect(find.byKey(const ValueKey<String>('label-message-0')), findsNothing);
     check(totalExtent()).isCloseTo(exactExtent, 1);
 
-    // A text scale change rewraps rows, so remembered extents are dropped and
-    // unbuilt rows are estimated from rows measured under the new scale.
-    await tester.pumpWidget(host(2));
+    // Either input rewraps rows, so remembered extents are dropped. The widget
+    // stays the same: a new row builder would drop them by itself.
+    final bold = input.currentValue == 'Bold Text';
+    tester.platformDispatcher
+      ..textScaleFactorTestValue = bold ? 1 : 2
+      ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures(boldText: bold);
     await tester.pump();
-    // Walk down from the top through the tall row so rows 0-20 are measured
-    // at the new scale, then park inside the tall row. The trailing rows
-    // were never rebuilt, so only the median of remeasured rows gives the
-    // exact extent; stale scale-1 heights would fall short.
+    // Walk down from the top so rows 0-20 are measured after the change, then
+    // park inside the tall row. The trailing rows were never rebuilt, so only
+    // the remeasured rows' median is exact; stale heights would fall short.
     position.jumpTo(position.minScrollExtent);
     await tester.pump();
     final parkInsideTallRow =
@@ -1288,7 +1288,7 @@ void main() {
         19 * 80 +
         80;
     check(totalExtent()).isCloseTo(expected, 1);
-  });
+  }, variant: input);
 
   test(
     'viewport rejects simultaneous anchor maintenance and latest follow',

@@ -355,7 +355,7 @@ final class CallsService {
         startedAtMs:
             snapshot.startedAt?.millisecondsSinceEpoch ?? _state.startedAtMs,
         errorKind: _errorKindOf(snapshot.errorKind),
-        error: snapshot.errorMessage,
+        error: snapshot.refusal == null ? snapshot.errorMessage : null,
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {

@@ -1174,7 +1174,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.mcpAppsClose, (r) async => _need(_mcpApps).close(r));
     _on(
       ConduitMethodSpecs.embedsDocument,
-      (r) async => _need(_mcpApps).embedDocument(r),
+      (r) => _need(_mcpApps).embedDocument(r),
     );
     // diagrams.*: pure, one layout service for every session in the process.
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
@@ -1224,6 +1224,18 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.composerSetTemporary,
       (r) => _requireTurns().setTemporary(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerBeginToolSignIn,
+      (r) => _requireComposer().beginToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCompleteToolSignIn,
+      (r) => _requireComposer().completeToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCancelToolSignIn,
+      (r) async => _requireComposer().cancelToolSignIn(r),
     );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.

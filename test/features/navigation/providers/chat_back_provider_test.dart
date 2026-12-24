@@ -32,7 +32,7 @@ void main() {
     container.read(activeConversationProvider.notifier).set(chat);
   }
 
-  test('the chat the app opens into keeps the close prompt', () {
+  test('the chat the app opens into does not lead to the list', () {
     expect(opensList(), isFalse);
 
     // A new chat gaining its first message is not a switch.

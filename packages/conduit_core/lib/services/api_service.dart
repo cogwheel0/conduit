@@ -64,6 +64,7 @@ import 'package:conduit_core/network/upload_timeout.dart';
 export 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show isCredentialSafeRedirectTarget, nextSameOriginRedirectRequest;
 
+import 'package:conduit_core/features/tools/tool_sign_in.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';

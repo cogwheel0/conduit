@@ -79,13 +79,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "Ukončit relaci",
   "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace a připojení Direct a Hermes. Uložené konverzace a data na serveru zůstanou beze změny.",
   "keepServerDetails": "Zachovat údaje serveru",
   "keepServerDetailsDescription": "Adresa serveru a necitlivá nastavení připojení; tokeny a hlavičky Cookie budou odstraněny",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "defaultModel": "Výchozí model",
   "@defaultModel": {
     "description": "Label for choosing a default AI model."
@@ -2595,6 +2591,7 @@
   },
   "openWebUiAppSessionsDisabled": "Tento server nepovoluje přihlášení z aplikací. Správce to může zapnout pomocí ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "Přihlášení nebylo dokončeno. Zkuste to znovu.",
+  "earlierSignInNotCleared": "Conduit nemohl z tohoto zařízení odstranit dřívější přihlášení. Zkuste to znovu, nebo Conduit restartujte.",
   "openWebUiPastedTokenRetired": "Tento server už nepřijímá vložené tokeny. Zvolte jiný způsob přihlášení.",
   "@openWebUiAppSessionsDisabled": {
     "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
@@ -5788,6 +5785,36 @@
   "hermesJobsManageDescription": "Vytvářejte, upravujte, spouštějte nebo mažte plány.",
   "hermesJobsEmptyManageHint": "Pomocí možnosti Spravovat vytvořte naplánovaný pokyn.",
   "hermesLastStatus": "Poslední stav: {status}",
+  "hermesCadenceNone": "Bez plánu",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Každou minutu",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, one{Každou minutu} few{Každé {count} minuty} other{Každých {count} minut}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Každou hodinu",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Každou hodinu v :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, one{Každou hodinu} few{Každé {count} hodiny} other{Každých {count} hodin}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, one{Každou hodinu v :{minute}} few{Každé {count} hodiny v :{minute}} other{Každých {count} hodin v :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Každý den v {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "Ve všední dny v {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "O víkendech v {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{Každou neděli v {time}} 1{Každé pondělí v {time}} 2{Každé úterý v {time}} 3{Každou středu v {time}} 4{Každý čtvrtek v {time}} 5{Každý pátek v {time}} 6{Každou sobotu v {time}} other{Každé pondělí v {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "Každý měsíc {day}. dne v {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Další spuštění: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Poslední spuštění: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Další spuštění neuvedeno",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "Konverzace bez názvu",
   "hermesSessionFork": "Rozvětvit",
   "hermesSessionRenameTitle": "Přejmenovat konverzaci",
@@ -6758,6 +6785,14 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Název",
   "authFieldRequired": "Povinné",
+  "formFieldRequired": "Toto pole je povinné",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Uživatelské jméno musí mít alespoň 3 znaky",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Uživatelské jméno může mít nejvýše 20 znaků",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Uživatelské jméno může obsahovat jen písmena, číslice a podtržítka",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Volitelné",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Token",
@@ -7238,6 +7273,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nové oznámení",
+  "appIntentStartVoiceCallTitle": "Zahájit hlasový hovor",
+  "appIntentSendTextTitle": "Odeslat do Conduitu",
+  "appIntentSendLinkTitle": "Odeslat odkaz do Conduitu",
+  "appIntentSendImageTitle": "Odeslat obrázek do Conduitu",
+  "appIntentAskDescription": "Zahájí chat v Conduitu s volitelným promptem.",
+  "appIntentStartVoiceCallDescription": "Zahájí živý hlasový hovor s Conduitem.",
+  "appIntentSendTextDescription": "Zahájí chat v Conduitu se zadaným textem.",
+  "appIntentSendLinkDescription": "Odešle URL do Conduitu ke shrnutí nebo analýze.",
+  "appIntentSendImageDescription": "Odešle obrázek do Conduitu k analýze.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Text",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Obrázek",
+  "appIntentAskPrompt": "Na co má Conduit odpovědět?",
+  "appIntentSendTextPrompt": "Co má Conduit zpracovat?",
+  "appIntentSendLinkPrompt": "Který odkaz má Conduit analyzovat?",
+  "appIntentSendImagePrompt": "Vyberte obrázek pro Conduit.",
+  "appIntentAppNotReady": "Aplikace není připravena",
+  "appIntentOnlyImagesSupported": "Podporovány jsou pouze obrázky.",
+  "appIntentImageTooLarge": "Obrázek je příliš velký (maximum je 20 MB).",
+  "appIntentOpeningChat": "Otevírání chatu",
+  "appIntentStartingVoiceCall": "Zahajování hlasového hovoru",
+  "appIntentSentText": "Odesláno do Conduitu",
+  "appIntentSentLink": "Odkaz odeslán do Conduitu",
+  "appIntentSentImage": "Obrázek odeslán do Conduitu",
+  "appIntentUnableOpenChat": "Chat v Conduitu nelze otevřít",
+  "appIntentUnableStartVoiceCall": "Hlasový hovor nelze zahájit",
+  "appIntentUnableSendText": "Text nelze odeslat",
+  "appIntentUnableSendLink": "Odkaz nelze odeslat",
+  "appIntentUnableSendImage": "Obrázek nelze odeslat",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Vybrat model",
+  "iosClear": "Vymazat",
+  "iosProfileCustomGender": "Vlastní pohlaví",
+  "iosProfileDateOfBirth": "Datum narození",
+  "iosDone": "Hotovo",
+  "iosProfileEdit": "Upravit profil",
+  "iosProfileGenderPreferNotToSay": "Nechci uvádět",
+  "iosKeepServerDetails": "Ponechat údaje o serveru",
+  "iosMessage": "Zpráva",
+  "iosDropdownNoOptions": "Chybí možnosti rozbalovací nabídky",
+  "iosProfileNoEmail": "Žádný e-mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Uložit profil",
+  "iosSelect": "Vybrat",
+  "iosSelectDateTitle": "Vybrat datum",
+  "iosStatusSearches": "Hledání",
+  "iosStatusSources": "Zdroje",
+  "iosDropdownUnavailable": "Nativní rozbalovací nabídku nelze zobrazit",
+  "iosProfileUpload": "Nahrát",
+  "iosPushFallbackBody": "Nové oznámení",
+  "iosWidgetDescription": "Rychlý přístup k chatu, fotoaparátu, fotkám a hlasu.",
+  "voiceShortcut": "Hlas",
+  "homeWidgetClipboard": "Schránka",
+  "iosRecordingAudio": "Nahrává se zvuk",
+  "iosRecordingInterrupted": "Nahrávání přerušeno",
+  "iosRecordingSecondsSaved": "Uloženo: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Zastavit nahrávání",
+  "iosRecordingInterruptedDetail": "Nahrávání bylo přerušeno. Otevřete Conduit a obnovte uložený zvuk.",
+  "carPlayUpdateIos": "Pro Conduit v CarPlay aktualizujte iOS",
+  "carPlayRequiresIos": "CarPlay vyžaduje iOS 26.4",
+  "carPlayStarting": "Conduit se spouští",
+  "carPlayStartingShort": "Spouštění",
+  "carPlayListening": "Conduit poslouchá",
+  "carPlayListeningShort": "Poslouchám",
+  "carPlayPaused": "Konverzace je pozastavena",
+  "carPlayOpenOnPhone": "Otevřete Conduit na iPhonu",
+  "carPlayUnavailable": "Conduit není k dispozici",
+  "carPlayStart": "Spustit",
+  "carPlayEnd": "Ukončit",
+  "shareExtensionTimedOut": "Import vypršel dřív, než se načetly všechny přílohy.",
+  "shareImportOnlyFirst": "Počet importovaných sdílených příloh: {count}. Další se do limitu nevešly.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Počet zpracovaných sdílených položek: {count}. Další se do limitu nevešly.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Pro sdílený obsah se nepodařilo vyhradit úložiště.",
+  "shareExtensionImageOverLimit": "Sdílený obrázek překračuje limit velikosti.",
+  "shareExtensionImageTooLarge": "Sdílený obrázek je na import příliš velký.",
+  "shareExtensionAttachmentFailedReason": "Sdílenou přílohu se nepodařilo importovat: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Sdílený soubor se nepodařilo importovat.",
+  "shareExtensionTextTooLarge": "Sdílený text je na import příliš dlouhý.",
+  "shareExtensionTextUnreadable": "Sdílený text se nepodařilo přečíst.",
+  "shareExtensionUrlTooLarge": "Sdílená adresa URL je na import příliš dlouhá.",
+  "shareExtensionTotalOverLimit": "Sdílené přílohy překračují celkový limit velikosti.",
+  "shareExtensionFileOverLimit": "Soubor překračuje limit velikosti: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Import se nezdařil: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nová odpověď",
   "pushReplyFailedTitle": "Odpověď selhala",
   "pushReplyFailedBody": "Odpověď se nepodařilo dokončit.",
@@ -7398,6 +7559,16 @@
   },
   "hermesShowScheduledRunsAction": "Zobrazit",
   "voiceCallLibreChatUnavailable": "Hlasové hovory nejsou v chatech LibreChat k dispozici.",
+  "voiceCallModelRequired": "Před zahájením hlasového hovoru vyberte model.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes se stále načítá. Zkuste to za chvíli znovu.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes není k dispozici. Zkontrolujte adresu URL serveru a klíč API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "Vybrané přímé připojení není k dispozici.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Pro zahájení hlasového hovoru se přihlaste.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Zeptat se modelu {modelName}",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -7794,5 +7965,7 @@
   "tailscaleAlwaysNotConnected": "Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
   "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
-  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec."
+  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec.",
+  "toolSignInNotSetUp": "Přihlášení k tomuto nástroji není na serveru správně nastavené. Obraťte se na správce.",
+  "toolSignInMessageSentWithout": "{tool} vyžaduje přihlášení, proto byla vaše zpráva odeslána bez tohoto nástroje."
 }

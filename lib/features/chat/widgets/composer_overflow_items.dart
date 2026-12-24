@@ -1,5 +1,6 @@
 import '../../librechat/widgets/librechat_composer_support.dart'
     show openLibreChatConnectionIfNeeded;
+import '../../tools/tool_sign_in_page.dart' show openToolSignInIfNeeded;
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -18,6 +19,8 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tools/tool_without_sign_in.dart'
+    show toolIsOn;
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -208,6 +211,7 @@ List<ComposerOverflowItem> buildComposerOverflowItems({
       available: draftNoteAvailable,
     ),
     ...buildComposerOverflowToolItems(
+      l10n: l10n,
       availableTools: availableTools,
       selectedToolIds: selectedToolIds,
     ),
@@ -373,6 +377,7 @@ List<ComposerOverflowItem> buildComposerOverflowFeatureItems({
 }
 
 List<ComposerOverflowItem> buildComposerOverflowToolItems({
+  required AppLocalizations l10n,
   required List<Tool> availableTools,
   required List<String> selectedToolIds,
 }) {
@@ -387,12 +392,15 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
             ? ComposerOverflowSection.devices
             : ComposerOverflowSection.tools,
         label: tool.name,
-        subtitle: composerOverflowToolDescription(tool),
+        subtitle: tool.needsSignIn
+            ? l10n.signIn
+            : composerOverflowToolDescription(tool),
         cupertinoIcon: composerOverflowToolCupertinoIcon(tool),
         materialIcon: composerOverflowToolMaterialIcon(tool),
         sfSymbol: composerOverflowToolSFSymbol(tool),
-        selected: selectedToolIdSet.contains(tool.id),
-        dismissesKeyboard: false,
+        selected: toolIsOn(tool.id, selectedToolIdSet, [tool]),
+        // Its sign-in page opens over the chat.
+        dismissesKeyboard: tool.needsSignIn,
       ),
   ];
 }
@@ -763,7 +771,9 @@ void setComposerOverflowSelection(
     return;
   }
 
-  if (selected && openLibreChatConnectionIfNeeded(ref, toolId)) {
+  if (selected &&
+      (openLibreChatConnectionIfNeeded(ref, toolId) ||
+          openToolSignInIfNeeded(ref.context, toolId))) {
     return;
   }
 
@@ -835,7 +845,11 @@ bool? composerOverflowSelectionState(WidgetRef ref, String actionId) {
     return null;
   }
 
-  return ref.read(selectedToolIdsProvider).contains(toolId);
+  return toolIsOn(
+    toolId,
+    ref.read(selectedToolIdsProvider),
+    ref.read(toolsListProvider).value ?? const <Tool>[],
+  );
 }
 
 String? composerOverflowToolDescription(Tool tool) {

@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "Noter Conduit",
   "releaseNotesDoneButton": "Terminé",
   "signOut": "Se déconnecter",
-  "endYourSession": "Terminer votre session",
   "signOutOptionsDescription": "La déconnexion efface de cet appareil les préférences de l’application ainsi que les connexions Direct et Hermes. Les conversations enregistrées et les données du serveur ne sont pas affectées.",
   "keepServerDetails": "Conserver les détails du serveur",
   "keepServerDetailsDescription": "Adresse du serveur et paramètres de connexion non sensibles ; les jetons et en-têtes Cookie sont supprimés",
@@ -1082,6 +1081,7 @@
   "ldapNotEnabled": "L'authentification LDAP n'est pas activée sur ce serveur",
   "openWebUiAppSessionsDisabled": "Ce serveur n’autorise pas la connexion depuis des apps. Un administrateur peut l’activer avec ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
+  "earlierSignInNotCleared": "Conduit n'a pas pu effacer une connexion précédente de cet appareil. Réessayez ou redémarrez Conduit.",
   "openWebUiPastedTokenRetired": "Ce serveur n'accepte plus les jetons collés. Choisissez une autre méthode de connexion.",
   "ssoPlatformNotSupported": "L'authentification SSO n'est pas prise en charge sur cette plateforme. Veuillez utiliser les identifiants ou l'authentification LDAP à la place.",
   "continueWithProvider": "Continuer avec {provider}",
@@ -3647,6 +3647,36 @@
   "hermesJobsSheetReview": "Consultez les heures d’exécution et suspendez des planifications.",
   "hermesJobsSheetSubtitle": "Suspendez des planifications ou consultez la prochaine exécution.",
   "hermesLastStatus": "Dernier état : {status}",
+  "hermesCadenceNone": "Aucune planification",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Toutes les minutes",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, =1{Toutes les minutes} other{Toutes les {count} minutes}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Toutes les heures",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Toutes les heures à :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, =1{Toutes les heures} other{Toutes les {count} heures}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, =1{Toutes les heures à :{minute}} other{Toutes les {count} heures à :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Tous les jours à {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "En semaine à {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "Le week-end à {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{Tous les dimanches à {time}} 1{Tous les lundis à {time}} 2{Tous les mardis à {time}} 3{Tous les mercredis à {time}} 4{Tous les jeudis à {time}} 5{Tous les vendredis à {time}} 6{Tous les samedis à {time}} other{Tous les lundis à {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "{day, select, 1{Tous les mois le 1er à {time}} other{Tous les mois le {day} à {time}}}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Prochaine exécution : {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Dernière exécution : {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Prochaine exécution non communiquée",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesMemoryKeyFieldLabel": "Clé de mémoire",
   "hermesSessionDeleteFailed": "Impossible de supprimer la conversation.",
   "hermesSessionDeleteMessage": "Supprimer cette conversation Hermes ? Cette action est irréversible.",
@@ -4621,6 +4651,14 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Nom",
   "authFieldRequired": "Obligatoire",
+  "formFieldRequired": "Ce champ est obligatoire",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Le nom d'utilisateur doit comporter au moins 3 caractères",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Le nom d'utilisateur doit comporter au maximum 20 caractères",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Le nom d'utilisateur ne peut contenir que des lettres, des chiffres et des traits de soulignement",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Facultatif",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Jeton",
@@ -5101,6 +5139,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nouvelle notification",
+  "appIntentStartVoiceCallTitle": "Démarrer un appel vocal",
+  "appIntentSendTextTitle": "Envoyer à Conduit",
+  "appIntentSendLinkTitle": "Envoyer le lien à Conduit",
+  "appIntentSendImageTitle": "Envoyer l’image à Conduit",
+  "appIntentAskDescription": "Démarre un chat Conduit avec un prompt facultatif.",
+  "appIntentStartVoiceCallDescription": "Démarre un appel vocal en direct avec Conduit.",
+  "appIntentSendTextDescription": "Démarre un chat Conduit avec le texte fourni.",
+  "appIntentSendLinkDescription": "Envoie une URL à Conduit pour résumé ou analyse.",
+  "appIntentSendImageDescription": "Envoie une image à Conduit pour analyse.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Texte",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Image",
+  "appIntentAskPrompt": "À quoi Conduit doit-il répondre ?",
+  "appIntentSendTextPrompt": "Que doit traiter Conduit ?",
+  "appIntentSendLinkPrompt": "Quel lien Conduit doit-il analyser ?",
+  "appIntentSendImagePrompt": "Choisissez une image pour Conduit.",
+  "appIntentAppNotReady": "App non prête",
+  "appIntentOnlyImagesSupported": "Seuls les fichiers image sont pris en charge.",
+  "appIntentImageTooLarge": "L’image est trop volumineuse (20 Mo maximum).",
+  "appIntentOpeningChat": "Ouverture du chat",
+  "appIntentStartingVoiceCall": "Démarrage de l’appel vocal",
+  "appIntentSentText": "Envoyé à Conduit",
+  "appIntentSentLink": "Lien envoyé à Conduit",
+  "appIntentSentImage": "Image envoyée à Conduit",
+  "appIntentUnableOpenChat": "Impossible d’ouvrir le chat Conduit",
+  "appIntentUnableStartVoiceCall": "Impossible de démarrer l’appel vocal",
+  "appIntentUnableSendText": "Impossible d’envoyer le texte",
+  "appIntentUnableSendLink": "Impossible d’envoyer le lien",
+  "appIntentUnableSendImage": "Impossible d’envoyer l’image",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Choisir un modèle",
+  "iosClear": "Effacer",
+  "iosProfileCustomGender": "Genre personnalisé",
+  "iosProfileDateOfBirth": "Date de naissance",
+  "iosDone": "Terminé",
+  "iosProfileEdit": "Modifier le profil",
+  "iosProfileGenderPreferNotToSay": "Préfère ne pas répondre",
+  "iosKeepServerDetails": "Conserver les informations du serveur",
+  "iosMessage": "Message",
+  "iosDropdownNoOptions": "Options du menu manquantes",
+  "iosProfileNoEmail": "Aucun e-mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Enregistrer le profil",
+  "iosSelect": "Sélectionner",
+  "iosSelectDateTitle": "Sélectionner une date",
+  "iosStatusSearches": "Recherches",
+  "iosStatusSources": "Sources",
+  "iosDropdownUnavailable": "Impossible d’afficher le menu natif",
+  "iosProfileUpload": "Téléverser",
+  "iosPushFallbackBody": "Nouvelle notification",
+  "iosWidgetDescription": "Accès rapide au chat, à l’appareil photo, aux photos et à la voix.",
+  "voiceShortcut": "Vocal",
+  "homeWidgetClipboard": "Presse-papiers",
+  "iosRecordingAudio": "Enregistrement audio en cours",
+  "iosRecordingInterrupted": "Enregistrement interrompu",
+  "iosRecordingSecondsSaved": "Enregistré : {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Arrêter l’enregistrement",
+  "iosRecordingInterruptedDetail": "Enregistrement interrompu. Ouvrez Conduit pour récupérer l’audio enregistré.",
+  "carPlayUpdateIos": "Mettez iOS à jour pour utiliser Conduit dans CarPlay",
+  "carPlayRequiresIos": "CarPlay nécessite iOS 26.4",
+  "carPlayStarting": "Conduit démarre",
+  "carPlayStartingShort": "Démarrage",
+  "carPlayListening": "Conduit écoute",
+  "carPlayListeningShort": "Écoute",
+  "carPlayPaused": "Conversation en pause",
+  "carPlayOpenOnPhone": "Ouvrez Conduit sur l’iPhone",
+  "carPlayUnavailable": "Conduit indisponible",
+  "carPlayStart": "Démarrer",
+  "carPlayEnd": "Terminer",
+  "shareExtensionTimedOut": "L’importation a expiré avant le chargement de toutes les pièces jointes.",
+  "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Seuls les {count} premiers éléments partagés ont été traités.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Impossible de réserver de l’espace pour le contenu partagé.",
+  "shareExtensionImageOverLimit": "L’image partagée dépasse la taille maximale.",
+  "shareExtensionImageTooLarge": "L’image partagée est trop volumineuse pour être importée.",
+  "shareExtensionAttachmentFailedReason": "Impossible d’importer la pièce jointe partagée : {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Impossible d’importer le fichier partagé.",
+  "shareExtensionTextTooLarge": "Le texte partagé est trop long pour être importé.",
+  "shareExtensionTextUnreadable": "Impossible de lire le texte partagé.",
+  "shareExtensionUrlTooLarge": "L’URL partagée est trop longue pour être importée.",
+  "shareExtensionTotalOverLimit": "Les pièces jointes partagées dépassent la taille totale maximale.",
+  "shareExtensionFileOverLimit": "Le fichier dépasse la taille maximale : {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Échec de l’importation : {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nouvelle réponse",
   "pushReplyFailedTitle": "Échec de la réponse",
   "pushReplyFailedBody": "La réponse n'a pas pu être terminée.",
@@ -5261,6 +5425,16 @@
   },
   "hermesShowScheduledRunsAction": "Afficher",
   "voiceCallLibreChatUnavailable": "Les appels vocaux ne sont pas disponibles dans les discussions LibreChat.",
+  "voiceCallModelRequired": "Choisissez un modèle avant de lancer un appel vocal.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes est encore en cours de chargement. Réessayez dans un instant.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes n'est pas disponible. Vérifiez l'URL du serveur et la clé API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "La connexion directe sélectionnée n'est pas disponible.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Connectez-vous pour lancer un appel vocal.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Demander à {modelName}",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -5657,5 +5831,7 @@
   "tailscaleAlwaysNotConnected": "Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté.",
   "tailscaleAlwaysNotInBuild": "Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version.",
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",
-  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout."
+  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout.",
+  "toolSignInNotSetUp": "La connexion à cet outil n'est pas correctement configurée sur le serveur. Adressez-vous à un administrateur.",
+  "toolSignInMessageSentWithout": "{tool} nécessite une connexion de votre part ; votre message a donc été envoyé sans cet outil."
 }

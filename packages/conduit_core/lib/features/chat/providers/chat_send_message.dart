@@ -18,7 +18,15 @@ Future<void> _sendMessageInternal(
   String? filesModelId,
   List<ChatContextAttachment>? ownContext,
   PreparedHermesTurn? preparedTurn,
+  ChatSendOwner? askedBy,
+
+  /// This message as the caller has shown it: it goes on under the same ids.
+  ChatSendPlaceholderHandle? shown,
 ]) async {
+  final asked = askedBy ?? captureChatSendOwner(ref);
+  // Everything below is captured from the chat on show: it must still be the
+  // one this was asked for in.
+  _requireChatStillOpen(ref, asked.chat);
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
@@ -32,7 +40,7 @@ Future<void> _sendMessageInternal(
       ref,
       ref.read(activeConversationProvider),
     );
-    final preparing = prepareChatTurnBackend(ref);
+    final preparing = prepareChatTurnBackend(ref, temporary: asked.temporary);
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
@@ -62,6 +70,7 @@ Future<void> _sendMessageInternal(
       toolIds: toolIds,
       voice: voice,
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+      temporary: asked.temporary,
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
@@ -91,6 +100,8 @@ Future<void> _sendMessageInternal(
               as Map<String, dynamic>,
         )
       : const <String, dynamic>{};
+  final startsTemporary = conversationAtSendStart == null && asked.temporary;
+  final newChatFolderId = pendingFolderIdOverride ?? asked.folderId;
   final reviewerMode = ref.read(reviewerModeProvider);
   final api = ref.read(apiServiceProvider);
   final Object? directSourceApi = sendMutationOwner.usesOpenWebUiContext
@@ -336,8 +347,9 @@ Future<void> _sendMessageInternal(
 
   // Create OpenWebUI-shaped user/assistant messages. Files will be updated
   // after fetching server info.
-  final userMessageId = const Uuid().v4();
-  final String assistantMessageId = const Uuid().v4();
+  final userMessageId = shown?.userMessageId ?? const Uuid().v4();
+  final String assistantMessageId =
+      shown?.assistantMessageId ?? const Uuid().v4();
   var userMessage = _withUserVoice(
     ChatMessage(
       id: userMessageId,
@@ -401,11 +413,13 @@ Future<void> _sendMessageInternal(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     growable: false,
   );
-  final sendHandle = ChatSendPlaceholderHandle._(
-    userMessageId: userMessageId,
-    assistantMessageId: assistantMessageId,
-    mutationOwner: sendMutationOwner,
-  );
+  final sendHandle =
+      shown ??
+      ChatSendPlaceholderHandle._(
+        userMessageId: userMessageId,
+        assistantMessageId: assistantMessageId,
+        mutationOwner: sendMutationOwner,
+      );
   onAssistantPlaceholderCreated?.call(sendHandle);
   if (voiceReply != null) {
     // The voice already answered: the turn is stored as it was said, and no
@@ -434,8 +448,8 @@ Future<void> _sendMessageInternal(
           openWebUiAuthSessionEpoch:
               sendMutationOwner.openWebUiAuthSessionEpoch,
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
-          pendingFolderId:
-              pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+          pendingFolderId: newChatFolderId,
+          startsTemporary: startsTemporary,
           attachmentNames: directAttachmentNames,
         );
       } finally {
@@ -560,7 +574,7 @@ Future<void> _sendMessageInternal(
       }
       if (hermesOwner.usesOpenWebUiBackend &&
           currentConversation != null &&
-          !isTemporaryChat(currentConversation.id)) {
+          !isUnstoredChat(currentConversation)) {
         committedTurnStart = await _persistHermesOpenWebUiTurnStart(
           ref,
           owner: hermesOwner,
@@ -739,8 +753,8 @@ Future<void> _sendMessageInternal(
         remapEvents: directRemapEvents,
         openWebUiAuthSessionEpoch: sendMutationOwner.openWebUiAuthSessionEpoch,
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
-        pendingFolderId:
-            pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+        pendingFolderId: newChatFolderId,
+        startsTemporary: startsTemporary,
         attachmentNames: directAttachmentNames,
       );
       final runOwner = owner;
@@ -1085,17 +1099,18 @@ Future<void> _sendMessageInternal(
     }
   }
 
+  // Left meanwhile, its chat is not the one read here: a temporary message
+  // would start a stored chat, or go into the one opened since.
+  _requireChatStillOpen(ref, sendMutationOwner);
+
   // Check if we need to create a new conversation first
   var activeConversation = ref.read(activeConversationProvider);
   // A temporary chat named in this send: the server has never seen it.
   var mintedTemporaryChat = false;
 
   if (activeConversation == null) {
-    final pendingFolderId =
-        pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider);
-    final isTemporary = ref.read(temporaryChatEnabledProvider);
-
-    if (isTemporary) {
+    final pendingFolderId = newChatFolderId;
+    if (startsTemporary || _chatsAreKeptTemporary(ref)) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open
       // WebUI 0.13, which refuses a new temporary chat from any other, the
@@ -1119,6 +1134,9 @@ Future<void> _sendMessageInternal(
         updatedAt: DateTime.now(),
         model: selectedModel.id,
         messages: [userMessage, assistantPlaceholder],
+        // Not listed there: this chat is in no list. Its requests name the
+        // folder, and Save Chat files it there, as in Open WebUI.
+        folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,
       );
 
@@ -1262,9 +1280,7 @@ Future<void> _sendMessageInternal(
     return;
   }
 
-  final isTemporary =
-      (activeConversation != null && isTemporaryChat(activeConversation.id)) ||
-      ref.read(temporaryChatEnabledProvider);
+  final isTemporary = isTemporaryChat(activeConversation?.id);
 
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
@@ -1444,6 +1460,7 @@ Future<void> _sendMessageInternal(
       inOpenChat: true,
       admitted: admittedToolServers,
     );
+    final folderId = await _temporaryChatFolderId(ref, activeConversation);
     requireOpenWebUiPreflightOwner();
     final codeInterpreterEnabled =
         codeInterpreterAtSendStart && terminalIdForApi == null;
@@ -1563,6 +1580,7 @@ Future<void> _sendMessageInternal(
           messages: requestMessages,
           model: serverModelId,
           conversationId: submittedOwner?.chatId,
+          folderId: folderId,
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: filterIdsForApi,

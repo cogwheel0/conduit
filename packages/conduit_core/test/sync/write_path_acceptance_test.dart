@@ -287,6 +287,70 @@ void main() {
     wire();
   });
 
+  test('a message added after the server made the chat, whose answer was lost, '
+      'goes into that chat, not into a second one', () async {
+    const localId = 'local:lost-answer';
+    final rows = _composeRows(localId, 'Any herons?');
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    // The server made it; the device only knows that its request failed.
+    await client.createChat(
+      ChatBlobMapper.rowsToBlob(rows)..['id'] = '',
+      folderId: null,
+    );
+    final create = (await db.outboxDao.pendingForChat(localId)).single;
+    await db.outboxDao.markFailedRetryable(
+      create.seq,
+      error: 'timeout',
+      nextAttemptAt: 0,
+    );
+
+    await db.chatsDao.appendMessagesWithUpdateOp(
+      chatId: localId,
+      messages: const [
+        MessageRowData(
+          id: 'u-2',
+          chatId: localId,
+          parentId: 'a-off',
+          role: 'user',
+          content: 'And egrets?',
+          createdAt: 7001,
+          orderIndex: 0,
+          payload: {
+            'id': 'u-2',
+            'parentId': 'a-off',
+            'childrenIds': <String>[],
+            'role': 'user',
+            'content': 'And egrets?',
+          },
+        ),
+      ],
+      currentMessageId: 'u-2',
+      updatedAt: 7001,
+      enqueueCompletion: false,
+    );
+    await PullSync(
+      client: client,
+      db: db,
+      locks: chatLocks,
+      remapper: remapper,
+    ).run();
+    await drainer().drain();
+
+    final chats = await db.select(db.chats).get();
+    check(chats).length.equals(1);
+    check(chats.single.id.startsWith('local:')).isFalse();
+    final listed = await client.getChatListPage(1);
+    check(listed).length.equals(1);
+    final history =
+        (server.getChatById(chats.single.id)!['chat'] as Map)['history'] as Map;
+    check((history['messages'] as Map).keys).contains('u-2');
+  });
+
   test('crash between createChat and remap-commit heals without duplicating the '
       'chat or the assistant row', () async {
     const localId = 'local:crash-heal';

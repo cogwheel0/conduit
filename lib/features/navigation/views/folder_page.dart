@@ -12,6 +12,8 @@ import 'package:go_router/go_router.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
+    show shouldShowTemporaryChatAction;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/folder_settings_access.dart';
@@ -77,8 +79,6 @@ import '../../chat/widgets/server_file_picker_sheet.dart';
 import '../../chat/voice_call/presentation/voice_call_launcher.dart';
 import '../../chat/voice_mode/voice_mode_error_text.dart';
 
-import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -202,8 +202,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       maxModelWidth: maxModelWidth,
     );
     final isTemporary = ref.watch(temporaryChatEnabledProvider);
-    // The server keeps new chats temporary, so there is nothing to toggle.
-    final temporaryChatEnforced = ref.watch(temporaryChatEnforcedProvider);
+    final model = ref.watch(selectedModelProvider);
+    final showTemporaryToggle = shouldShowTemporaryChatAction(
+      isHermes: model != null && isHermesModel(model),
+      activeConversation: null,
+      temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      isLibreChat: model != null && isLibreChatModel(model),
+      isTemporary: isTemporary,
+    );
     void onMenuSelected(String action) {
       if (folder != null) {
         _handleFolderToolbarSelection(folder, action);
@@ -214,7 +220,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       context,
       folder: folder,
       isTemporary: isTemporary,
-      showTemporaryToggle: !temporaryChatEnforced,
+      showTemporaryToggle: showTemporaryToggle,
       menuItems: menuItems,
       onMenuSelected: onMenuSelected,
     );
@@ -232,7 +238,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             onSelected: onMenuSelected,
           );
     final nativeActions = <ConduitNativeToolbarAction>[
-      if (!temporaryChatEnforced)
+      if (showTemporaryToggle)
         ConduitNativeToolbarAction(
           iosSymbol: isTemporary ? 'eye.slash' : 'eye',
           accessibilityLabel: l10n.temporaryChat,
@@ -669,6 +675,15 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         pathParameters: {'id': widget.folderId},
       );
 
+  /// Waits out a page over this one: whether the user is on this one then.
+  Future<bool> _isBack() => untilUncovered().then((_) => _isShowing);
+
+  Future<void> _goToChat() async {
+    if (!await _isBack()) return;
+    ConduitHaptics.selectionClick();
+    NavigationService.router.go(Routes.chat);
+  }
+
   void _retireSentFiles(
     MediaUploadController media,
     MediaAttachmentOwnershipSnapshot files,
@@ -710,16 +725,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
-    var leftForChat = false;
-    // Never over a page the user went to while the files were read.
-    Future<bool> maySay() async {
-      if (!leftForChat) await untilUncovered();
-      return leftForChat || _isShowing;
-    }
 
     try {
-      final hasModel = await _ensureSelectedModel(container);
-      if (!hasModel || !chat.chatSendOwnerIsCurrent(container, owner)) {
+      if (!await _ensureSelectedModel(container) ||
+          !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
       // Asked here, before the folder's draft gives way to a new chat: a
@@ -727,11 +736,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       await requireChatBackendReady(
         container,
         container.read(selectedModelProvider),
+        temporary: owner.temporary,
       );
       if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
-
       var retiredSentFiles = false;
       void retireSentFilesOnce() {
         if (retiredSentFiles) return;
@@ -753,7 +762,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           draft != _composerResetNonce ||
           selection !=
               container.read(conversationSelectionProvider).generation ||
-          !chat.chatSendOwnerIsCurrent(container, owner)) {
+          !chat.chatSendOwnerIsCurrent(container, owner) ||
+          !chat.chatSendTrayIsCurrent(container, owner)) {
         return null;
       }
       final toolIds = container.read(selectedToolIdsProvider);
@@ -765,50 +775,33 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         states: files.attachments,
       );
       chat.refuseContextNotTaken(container, chat: null);
-      ConduitHaptics.selectionClick();
-      container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
-
-      leftForChat = true;
-      NavigationService.router.go(Routes.chat);
-
-      final selectedModel = container.read(selectedModelProvider);
-      final directBinding = selectedModel == null
-          ? null
-          : container.read(directModelRegistryProvider).resolve(selectedModel);
-      // A new chat: never temporary, and not a LibreChat chat.
-      final ChatSendRouteFacts routeFacts = (
-        temporaryChat: false,
-        temporaryChatEnabled: container.read(temporaryChatEnabledProvider),
-        hasDatabase: container.read(appDatabaseProvider) != null,
-        reviewerMode: container.read(reviewerModeProvider),
-        modelSelected: selectedModel != null,
-        hermesModel: selectedModel != null && isHermesModel(selectedModel),
-        libreChatModel:
-            selectedModel != null && isLibreChatModel(selectedModel),
-        libreChatChat: false,
-        directBinding: directBinding?.source,
+      final routeFacts = chat.chatSendRouteFactsFor(
+        container,
+        chat: null,
+        temporary: owner.temporary,
       );
       final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
       final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;
 
-      // Durable send: a NEW local chat with folderId set on the chat row
-      // (PushSync.pushCreateChat passes folder_id to createChat), plus a
-      // requestCompletion op; streaming is driven via the drainer.
+      // The page and its draft give way once the chat shows the message: a
+      // send refused before that leaves the words in the field they are in.
       await chat.durableSend(
         container,
         text,
         uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
+        askedBy: owner,
         preparedHermesTurn: hermesTurn,
         pendingFolderIdOverride: widget.folderId,
         onAssistantPlaceholderCreated: (handle) {
           pendingSend = handle;
           onPrepared?.call(handle);
+          unawaited(_goToChat());
         },
         onAdmissionCommitted: usesOutbox && onDraftCommitted != null
             ? (_) {
@@ -833,24 +826,33 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
-      if (await maySay() && mounted) {
+      if (await _isBack() && mounted) {
         showChatBackendNotReady(context, error.reason);
       }
       return null;
     } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (await maySay() && mounted) {
+      if (await _isBack() && mounted) {
         showHermesFilesRefused(context, error.reason);
       }
       return null;
     } on ChatContextNotTakenException {
-      if (await maySay() && mounted) showChatContextNotTaken(context);
+      if (await _isBack() && mounted) showChatContextNotTaken(context);
+      return null;
+    } on chat.LibreChatTemporaryChatException {
+      if (await _isBack() && mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
       return null;
     } catch (e, stackTrace) {
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;
       if (refusal != null) {
-        if (await maySay() && mounted) showSendFileRefused(context, refusal);
+        if (await _isBack() && mounted) showSendFileRefused(context, refusal);
         return null;
       }
       // Finishes the optimistic placeholder so it does not stay streaming.
@@ -910,12 +912,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         onAssistantPlaceholderCreated: onPrepared,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
-        onCommitted: () async {
-          await untilUncovered();
-          if (!_isShowing) return;
-          ConduitHaptics.selectionClick();
-          NavigationService.router.go(Routes.chat);
-        },
+        onCommitted: _goToChat,
       );
 
       _retireSentFiles(media, files);
@@ -1180,7 +1177,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       final message = error is VoiceCallStartException
-          ? voiceModeErrorText(l10n, kind: error.kind, message: error.message)!
+          ? voiceCallStartErrorText(l10n, error)
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;

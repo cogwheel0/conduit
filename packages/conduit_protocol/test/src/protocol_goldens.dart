@@ -614,6 +614,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
+  },
+  "filledWith": {
+    "url": "http://chat.example.com",
+    "label": "",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "headers": [],
+    "clearMutualTls": false
   }
 }''',
 
@@ -621,7 +629,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "outcome": "answered",
   "checkId": "5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070",
-  "url": "http://chat.home.example.net:8080"
+  "url": "http://chat.home.example.net:8080",
+  "tailscaleRouting": "never"
 }''',
 
   'serverAddressCheckUnusable': r'''
@@ -1384,17 +1393,36 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'toolSummary': r'''
 {
-  "id": "weather",
-  "name": "Weather",
-  "description": "Current conditions for a city",
-  "device": false
+  "id": "server:mcp:ferry",
+  "name": "Ferry desk",
+  "description": "Timetables and tickets",
+  "device": false,
+  "needsSignIn": true
+}''',
+
+  'toolSignInStart': r'''
+{
+  "toolId": "server:mcp:ferry"
+}''',
+
+  'toolSignInStarted': r'''
+{
+  "attemptId": "a1",
+  "approvalUrl": "https://login.example/authorize?state=s",
+  "callbackPrefix": "https://chat.example/oauth/clients/mcp:ferry/callback"
+}''',
+
+  'toolSignInCancel': r'''
+{
+  "attemptId": "a1"
 }''',
 
   'toolSummaryDevice': r'''
 {
   "id": "server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools",
   "name": "Studio Mac · Garage tools",
-  "device": true
+  "device": true,
+  "needsSignIn": false
 }''',
 
   'chatFile': r'''
@@ -1410,6 +1438,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Tide chart sketch",
   "image": false,
   "libraryKind": "canvas"
+}''',
+
+  'chatFileTerminal': r'''
+{
+  "name": "tides.pdf",
+  "image": false,
+  "contentType": "application/pdf",
+  "terminal": {
+    "serverId": "box",
+    "path": "/home/demo/tides.pdf",
+    "page": 2
+  }
+}''',
+
+  'chatFileTerminalRef': r'''
+{
+  "serverId": "box",
+  "path": "/home/demo/tides.html"
 }''',
 
   'chatUsage': r'''
@@ -3654,7 +3700,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'terminalAttach': r'''
 {
   "serverId": "t1",
-  "scopeId": "c1"
+  "scopeId": "c1",
+  "modelId": "m1"
 }''',
 
   'terminalAttached': r'''
@@ -4537,7 +4584,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Morning brief",
   "prompt": "Summarise the news",
   "schedule": "0 8 * * *",
-  "scheduleText": "Every day at 8:00 AM",
   "cadence": {
     "kind": "daily",
     "hour": 8,
@@ -6484,14 +6530,16 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "weather",
       "name": "Weather",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "mcpTools": [
     {
       "id": "local_mcp:mcp-1",
       "name": "Docs",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filters": [
@@ -6499,7 +6547,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "tidy",
       "name": "Tidy Up",
       "description": "Fix spacing",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filterDefaults": [
@@ -12134,7 +12183,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
-  "error": "Sign in to start a voice call.",
   "noticeCount": 0,
   "refusal": "signInRequired"
 }''',
