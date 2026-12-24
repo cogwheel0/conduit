@@ -16,8 +16,17 @@ import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
 
-/// A file being read to open, by the answer that shows it and its place.
-typedef _Opening = ({String answer, int version, String server, String path});
+/// Where a chip is: the answer and its version, and the file it names.
+typedef _Chip = ({String answer, int version, String server, String path});
+
+/// One tap on a chip. Another tap is another opening, also on the same chip,
+/// and one from a reply that has gone is nobody's.
+final class _Opening {
+  const _Opening(this.reply, this.chip);
+
+  final State reply;
+  final _Chip chip;
+}
 
 /// The one file being opened from the chat's replies. A later tap, in any
 /// reply, takes its place, and the read it replaces shows nothing.
@@ -29,7 +38,7 @@ class _OpeningFile extends Notifier<_Opening?> {
   @override
   _Opening? build() => null;
 
-  bool holds(_Opening opening) => ref.mounted && state == opening;
+  bool holds(_Opening opening) => ref.mounted && identical(state, opening);
 
   void begin(_Opening opening) => state = opening;
 
@@ -66,7 +75,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   /// The chips as last built. A streaming reply rebuilds far more often than
   /// its files change, and the same widget again costs nothing.
   Widget? _chips;
-  _Opening? _chipsOpening;
+  _Chip? _chipsOpening;
 
   ({List<dynamic>? output, String? model}) get _shown {
     final index = widget.versionIndex;
@@ -96,17 +105,26 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     _chips = null;
   }
 
-  _Opening _openingOf(ShownTerminalFile file) => (
+  _Chip _chipOf(ShownTerminalFile file) => (
     answer: widget.message.id,
     version: widget.versionIndex,
     server: file.serverId,
     path: file.path,
   );
 
+  /// The chip [opening] is for, when it is one shown here.
+  _Chip? _openingHere(_Opening? opening) =>
+      identical(opening?.reply, this) &&
+          opening?.chip.answer == widget.message.id &&
+          opening?.chip.version == widget.versionIndex
+      ? opening?.chip
+      : null;
+
   Future<void> _open(ShownTerminalFile file) async {
-    final opening = _openingOf(file);
+    final chip = _chipOf(file);
+    if (_openingHere(ref.read(_openingProvider)) == chip) return;
+    final opening = _Opening(this, chip);
     final openings = ref.read(_openingProvider.notifier);
-    if (openings.holds(opening)) return;
     final service = ref.read(terminalServiceProvider);
     final scope = ref.read(terminalSessionScopeIdProvider);
     openings.begin(opening);
@@ -115,7 +133,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     bool current() =>
         mounted &&
         openings.holds(opening) &&
-        _files.map(_openingOf).contains(opening) &&
+        _files.map(_chipOf).contains(chip) &&
         identical(ref.read(terminalServiceProvider), service) &&
         ref.read(terminalSessionScopeIdProvider) == scope;
 
@@ -188,15 +206,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   @override
   Widget build(BuildContext context) {
     if (_files.isEmpty) return const SizedBox.shrink();
-    final opening = ref.watch(
-      _openingProvider.select(
-        (opening) =>
-            opening?.answer == widget.message.id &&
-                opening?.version == widget.versionIndex
-            ? opening
-            : null,
-      ),
-    );
+    final opening = ref.watch(_openingProvider.select(_openingHere));
     if (opening != _chipsOpening) {
       _chipsOpening = opening;
       _chips = null;
@@ -211,7 +221,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
             _FileChip(
               key: ValueKey((file.serverId, file.path)),
               name: sanitizeUtf16(file.name),
-              opening: _openingOf(file) == opening,
+              opening: _chipOf(file) == opening,
               onTap: () => _open(file),
             ),
         ],

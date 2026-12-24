@@ -235,6 +235,63 @@ void main() {
     }
   });
 
+  testWidgets('of two taps on one file with another between, the last one '
+      'opens it', (tester) async {
+    const later = '/srv/later.html';
+    for (final failure in [null, StateError('unreachable')]) {
+      terminals.failure = null;
+      final first = terminals.held[_page] = Completer<void>();
+      terminals.held[later] = Completer<void>();
+      await pump(tester, {_page: 'box', later: 'box'});
+      await tester.tap(find.text('tides.html'));
+      await tester.pump();
+      await tester.tap(find.text('later.html'));
+      await tester.pump();
+      final last = terminals.held[_page] = Completer<void>();
+      await tester.tap(find.text('tides.html'));
+      await tester.pump();
+
+      terminals.failure = failure;
+      first.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text("The file couldn't be opened."), findsNothing);
+      expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+
+      terminals.failure = null;
+      last.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('a reply that went and came back opens its files anew', (
+    tester,
+  ) async {
+    const later = '/srv/later.html';
+    final other = reply({later: 'box'}, id: 'a2');
+    final gone = terminals.held[_page] = Completer<void>();
+    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    await pumpReplies(tester, [other]);
+    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+
+    terminals.held.remove(_page);
+    await tester.tap(find.text('tides.html'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    gone.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('a file does not open over another version of the reply, whose '
       'own open meanwhile', (tester) async {
     const other = '/srv/other.html';
@@ -265,8 +322,16 @@ void main() {
     );
     await pump(tester, {drawing: 'box'});
     await tester.tap(find.text('pier.svg'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    // Until it is decoded, or refused.
+    final picture = find.byType(Image);
+    await tester.runAsync(
+      () => precacheImage(
+        tester.widget<Image>(picture).image,
+        tester.element(picture),
+        onError: (_, _) {},
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(
