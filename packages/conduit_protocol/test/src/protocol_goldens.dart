@@ -1431,6 +1431,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "libraryKind": "canvas"
 }''',
 
+  'chatFileTerminal': r'''
+{
+  "name": "tides.pdf",
+  "image": false,
+  "contentType": "application/pdf",
+  "terminal": {
+    "serverId": "box",
+    "path": "/home/demo/tides.pdf",
+    "page": 2
+  }
+}''',
+
+  'chatFileTerminalRef': r'''
+{
+  "serverId": "box",
+  "path": "/home/demo/tides.html"
+}''',
+
   'chatUsage': r'''
 {
   "generationPerSecond": 42.5,
@@ -3673,7 +3691,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'terminalAttach': r'''
 {
   "serverId": "t1",
-  "scopeId": "c1"
+  "scopeId": "c1",
+  "modelId": "m1"
 }''',
 
   'terminalAttached': r'''
