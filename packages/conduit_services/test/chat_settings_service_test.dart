@@ -557,6 +557,77 @@ void main() {
       });
     }
 
+    test('an effort picked in a temporary chat is saved on it, and what is '
+        'shown is what goes out', () async {
+      final models = ModelsService(
+        runtime.container,
+        temporary: (read: turns.readTemporary, change: turns.inTemporary),
+        scopeOf: turns.scopeOf,
+      );
+      Future<ModelOptionsDto> pick(String chatId, String effort) =>
+          models.setReasoningEffort(
+            SetReasoningEffort(
+              modelId: 'harbor-model',
+              chatId: chatId,
+              effort: effort,
+            ),
+          );
+      final chatId = await temporaryChat();
+      await pick(chatId, 'high');
+      check((await turns.readTemporary(chatId))!.chatParams)
+          .deepEquals({'top_p': 0.5, 'reasoning_effort': 'high'});
+
+      // This model doesn't say it takes an effort, so its last pick goes out,
+      // the other chat's.
+      await pick(await temporaryChat(), 'low');
+      final shown = await models.options(
+        ModelOptionsQuery(modelId: 'harbor-model', chatId: chatId),
+      );
+      check(shown.reasoning.current).equals('low');
+      check((await sentWith(chatId)).$2['reasoning_effort']).equals('low');
+
+      // Deleted as the chat takes the pick, it changes no other chat's.
+      final scope = await turns.holdScope(chatId);
+      final written = scope.listen(activeConversationProvider, (_, next) {
+        if (next!.chatParams['reasoning_effort'] == 'medium') {
+          turns.temporary.delete(chatId);
+        }
+      });
+      addTearDown(written.close);
+      await refused(pick(chatId, 'medium'), ConduitErrorCodes.notFound);
+      check(runtime.container.read(localReasoningEffortsProvider).values)
+          .deepEquals(['low']);
+    });
+
+    test('an effort picked for a new chat by an account that may not change '
+        'parameters does not hold up its first message', () async {
+      owui.permissions = <String, dynamic>{
+        'chat': <String, dynamic>{'controls': true, 'params': false},
+      };
+      runtime.container.invalidate(userPermissionsProvider);
+      final picked = await ModelsService(runtime.container).setReasoningEffort(
+        const SetReasoningEffort(
+          modelId: 'harbor-model',
+          effort: 'high',
+          // Picked while the account still had the right.
+          draft: <String, dynamic>{'reasoning_effort': 'low'},
+        ),
+      );
+      check(picked.reasoning.current).equals('high');
+      check(picked.draft).isNotNull().isEmpty();
+
+      final started = await turns.send(
+        SendTurn(
+          model: 'harbor-model',
+          text: 'Hello',
+          chatParams: picked.draft,
+        ),
+      );
+      await turns.settled(started.chatId);
+      final sent = owui.chats.completions.last['params'] as Map;
+      check(sent['reasoning_effort']).equals('high');
+    });
+
     test('a change to a temporary chat deleted meanwhile is not answered as '
         'saved', () async {
       final chatId = await temporaryChat();
