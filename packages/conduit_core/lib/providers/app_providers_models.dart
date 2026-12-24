@@ -78,9 +78,9 @@ Future<Model?> modelForUnpickedSend(
     }
   }
   final answer = read(defaultModelProvider.future);
-  if (!read(modelsProvider).hasValue) {
+  if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
     try {
-      // Reading the first list has limits of its own.
+      // Reading an account's first list has limits of its own.
       await Future.any<Object?>([answer, read(modelsProvider.future)]);
     } catch (_) {
       // Without a list the default may still have an answer.
@@ -176,13 +176,18 @@ class Models extends _$Models {
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
-  OpenWebUiCacheOwnershipSnapshot? _saidNone;
+  ({OpenWebUiCacheOwnershipSnapshot owner, bool saidNone})? _answered;
 
   /// Whether the Open WebUI server's last answer in the session in use was a
   /// list with nothing in it. Not one whose models are all hidden, and not a
   /// list kept on the device, still on its way or refused.
-  bool get openWebUiHasNone {
-    final owner = _saidNone;
+  bool get openWebUiHasNone =>
+      openWebUiHasAnswered && (_answered?.saidNone ?? false);
+
+  /// Whether the Open WebUI server gave its list in the session in use, also
+  /// while it is being read again.
+  bool get openWebUiHasAnswered {
+    final owner = _answered?.owner;
     return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
   }
 
@@ -1010,14 +1015,16 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
-      _saidNone = models.isEmpty ? ownership : null;
+      _answered = (owner: ownership, saidNone: models.isEmpty);
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
-      _saidNone = null;
+      if (_answered case final last?) {
+        _answered = (owner: last.owner, saidNone: false);
+      }
       final status = e is DioException ? e.response?.statusCode : null;
       if ((status == null || status >= 500) &&
           ErrorRecoveryPolicy().isRetryable(e)) {

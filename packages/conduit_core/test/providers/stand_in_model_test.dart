@@ -21,6 +21,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -383,18 +384,25 @@ void main() {
     check((await sent)?.id).equals(reef.id);
   });
 
-  for (final reading in ['for the first time', 'again']) {
+  for (final reading in ['for the first time', 'again', 'for a new account']) {
     test('a send does not wait without end for the default of a server whose '
         'models are read $reading, and the header shows it once it comes', () {
       onFakeTime(() async {
         final c = await app(_List.one);
         c.listen(defaultModelProvider, (_, _) {});
-        if (reading == 'again') {
+        if (reading != 'for the first time') {
           await c.read(modelsProvider.future);
-          c.invalidate(modelsProvider);
+          await c.read(defaultModelProvider.future);
         }
         final held = server.heldDefault = Completer<void>();
         final list = server.held = Completer<void>();
+        if (reading == 'for a new account') signInAs('other-token');
+        if (reading != 'for the first time') {
+          resetOpenWebUiAccountState(c);
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+          check(c.read(selectedModelProvider)).isNull();
+          check(c.read(modelsProvider).hasValue).isTrue();
+        }
         ModelForSend? found;
         unawaited(
           takeModelForSend(
@@ -403,7 +411,7 @@ void main() {
             stillSends: () => true,
           ).then((model) => found = model),
         );
-        if (reading == 'for the first time') {
+        if (reading != 'again') {
           // That has limits of its own: waiting for it is not counted.
           await Future<void>.delayed(const Duration(seconds: 20));
           list.complete();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -89,6 +90,19 @@ class _Storage extends Fake implements OptimizedStorageService {
   Future<void> saveLocalDefaultModel(Model? model) async {}
 }
 
+/// No request of a test leaves the machine: one the fake does not answer fails.
+class _NoNetwork implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => throw StateError('not answered here: ${options.path}');
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// The server's folder-by-id answers. A folder it has no answer for is a
 /// failed request (offline), and [hold] keeps every answer back until
 /// [release].
@@ -101,7 +115,15 @@ class _ServerApi extends ApiService {
           url: 'https://server-a.example.test',
         ),
         workerManager: WorkerManager(),
-      );
+      ) {
+    dio.httpClientAdapter = _NoNetwork();
+  }
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _offered;
 
   final defaultAsked = Completer<void>();
   final defaultAnswer = Completer<String?>();
@@ -734,32 +756,41 @@ void main() {
       await settle();
       final again = send(c, 'f-1');
       await settle();
-      api.defaultAnswer.complete(_modelA.id);
+      api.defaultAnswer.complete(_modelB.id);
 
       check(await again).equals(ModelForSend.taken);
-      check(c.read(selectedModelProvider)?.id).equals(_modelA.id);
+      check(c.read(selectedModelProvider)?.id).equals(_modelB.id);
       check(api.defaultAsks).equals(1);
     });
 
-    for (final ended in [false, true]) {
-      test('it asks anew where the last folder\'s lookup '
-          '${ended ? 'came to nothing' : 'is still out'}', () async {
+    for (final (what, folderBefore, ended) in [
+      ("the last folder's lookup is still out", 'f-1', false),
+      ("the last folder's lookup came to nothing", 'f-1', true),
+      ("a deleted chat's lookup is still out", null, false),
+    ]) {
+      test('it asks anew where $what', () async {
         final c = await draft();
-        final before = restoreFolderDraftModel(c, 'f-1');
+        // Deleting the open chat asks for the default of any new one.
+        final before = folderBefore == null
+            ? restoreDefaultModel(
+                c,
+                isCurrent: () => c.read(activeConversationProvider) == null,
+              )
+            : restoreFolderDraftModel(c, folderBefore);
         await api.defaultAsked.future;
         c.read(pendingFolderIdProvider.notifier).set('f-3');
         if (ended) {
-          api.defaultAnswer.complete(_modelA.id);
+          api.defaultAnswer.complete(_modelB.id);
           await before;
           check(c.read(selectedModelProvider)).isNull();
         }
         final sent = send(c, 'f-3');
         await settle();
         check(api.defaultAsks).equals(2);
-        if (!ended) api.defaultAnswer.complete(_modelA.id);
+        if (!ended) api.defaultAnswer.complete(_modelB.id);
 
         check(await sent).equals(ModelForSend.taken);
-        check(c.read(selectedModelProvider)?.id).equals(_modelA.id);
+        check(c.read(selectedModelProvider)?.id).equals(_modelB.id);
       });
     }
 
@@ -774,7 +805,7 @@ void main() {
         await api.defaultAsked.future;
         final sent = sends ? send(c, 'f-1', stands: false) : null;
         await settle();
-        api.defaultAnswer.complete(_modelA.id);
+        api.defaultAnswer.complete(_modelB.id);
         await opening;
         if (sent != null) {
           check(await sent).equals(ModelForSend.overtaken);
@@ -782,7 +813,7 @@ void main() {
         shown.add(c.read(selectedModelProvider)?.id);
         check(c.read(isManualModelSelectionProvider)).isFalse();
       }
-      check(shown).deepEquals([_modelA.id, _modelA.id]);
+      check(shown).deepEquals([_modelB.id, _modelB.id]);
     });
   });
 
