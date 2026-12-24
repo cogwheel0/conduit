@@ -243,7 +243,7 @@ class SettingsController {
             hydration.hydrateFlutterProfileDetail(currentAppLocalizations()),
           );
         } else {
-          unawaited(hydration.hydrateDetail(detailId));
+          unawaited(hydration.openDetail(detailId));
         }
       case NativeEditProfileCommitted():
         unawaited(_handleNativeEditProfileCommitted(event));

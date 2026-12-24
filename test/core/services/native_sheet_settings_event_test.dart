@@ -119,9 +119,11 @@ final _shownAutoSend = NotifierProvider<_ShownAutoSend, AutoSendSwitch>(
 class _AutoSend extends DictationAutoSend {
   bool refuses = false;
   final set_ = <(bool, bool)>[];
+  Completer<void>? saving;
 
   @override
   Future<void> set(bool on, {required bool account}) async {
+    await saving?.future;
     if (refuses) throw StateError('refused');
     set_.add((on, account));
     ref.read(_shownAutoSend.notifier).become((on: on, account: account));
@@ -228,7 +230,9 @@ void main() {
     ProviderContainer container,
     String id,
   ) async {
-    await container.read(nativeSheetHydrationServiceProvider).hydrateDetail(id);
+    NativeSheetBridge.instance.onDetailAppeared(
+      PlatformNativeSheetDetailAppearedEvent(detailId: id),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -421,16 +425,88 @@ void main() {
         textToSpeechServiceProvider.overrideWithValue(voices),
       ],
     );
-    final hydration = container.read(nativeSheetHydrationServiceProvider);
-    final opening = hydration.hydrateDetail('voice');
+    await openPage(tester, container, 'voice');
     await openPage(tester, container, 'message-actions');
     voices.loading!.complete();
-    await opening;
+    await tester.pumpAndSettle();
     patches.clear();
 
     container.read(_shownAutoSend.notifier).become((on: true, account: true));
     await tester.pumpAndSettle();
     check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
+  });
+
+  testWidgets('Voice stops following Auto-Send as it closes in the app\'s own '
+      'settings, though a change is still being saved, and follows it again '
+      'once opened', (tester) async {
+    final patches = _recordPatches();
+    final autoSend = _AutoSend();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendProvider.overrideWith(() => autoSend),
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    Future<int> drawnFor(AutoSendSwitch next) async {
+      patches.clear();
+      container.read(_shownAutoSend.notifier).become(next);
+      await tester.pumpAndSettle();
+      return patches.where((patch) => patch.detailId == 'voice').length;
+    }
+
+    void close() =>
+        container.read(nativeSheetHydrationServiceProvider).stopFollowing(
+          'voice',
+        );
+
+    await openPage(tester, container, 'voice');
+    check(await drawnFor((on: true, account: true))).isGreaterThan(0);
+    close();
+    check(await drawnFor((on: false, account: true))).equals(0);
+
+    await openPage(tester, container, 'voice');
+    check(await drawnFor((on: true, account: true))).isGreaterThan(0);
+    final saving = autoSend.saving = Completer<void>();
+    NativeSheetBridge.instance.onControlChanged(
+      PlatformNativeSheetControlChangedEvent(
+        id: nativeAccountAutoSendId,
+        value: false,
+      ),
+    );
+    await tester.pump();
+    close();
+    saving.complete();
+    await tester.pumpAndSettle();
+    check(autoSend.set_).isNotEmpty();
+    check(await drawnFor((on: true, account: false))).equals(0);
+  });
+
+  testWidgets('Voice draws a setting changed while its voices loaded as it is '
+      'then', (tester) async {
+    final patches = _recordPatches();
+    final voices = _NoVoices()..loading = Completer<void>();
+    final container = await pumpApp(
+      tester,
+      overrides: [textToSpeechServiceProvider.overrideWithValue(voices)],
+    );
+    final before = container.read(appSettingsProvider).voiceBargeInEnabled;
+    await openPage(tester, container, 'voice');
+    await container
+        .read(appSettingsProvider.notifier)
+        .setVoiceBargeInEnabled(!before);
+    voices.loading!.complete();
+    await tester.pumpAndSettle();
+
+    final row = patches
+        .lastWhere((patch) => patch.detailId == 'voice')
+        .sections
+        .expand((section) => section.items)
+        .singleWhere((item) => item.id == 'voice-barge-in');
+    check(row.value).equals(!before);
   });
 
   testWidgets('the native Advanced toggle saves its boolean, and Chats, '

@@ -365,6 +365,8 @@ class NativeSheetHydrationService {
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
         _stopFollowingAutoSend();
+      } else if (event is NativeSheetDetailLeft) {
+        stopFollowing(event.detailId);
       }
     });
     _ref.onDispose(sheetEvents.cancel);
@@ -883,6 +885,18 @@ class NativeSheetHydrationService {
     }
   }
 
+  /// Fills in page [detailId] as it comes on screen. Only this starts to
+  /// follow what a page shows: [hydrateDetail] alone can finish a change after
+  /// the page has closed.
+  Future<void> openDetail(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) {
+      _voiceOnScreen = true;
+    } else {
+      _stopFollowingAutoSend();
+    }
+    return hydrateDetail(detailId);
+  }
+
   Future<void> hydrateDetail(String detailId) async {
     final ctx = NavigationService.context;
     if (ctx == null || !ctx.mounted) return;
@@ -893,8 +907,6 @@ class NativeSheetHydrationService {
     if (detailId != nativeSocketHealthDetailId) {
       stopFollowing(nativeSocketHealthDetailId);
     }
-    if (detailId != NativeSheetRoutes.voice) _stopFollowingAutoSend();
-    _voiceOnScreen = detailId == NativeSheetRoutes.voice;
 
     for (final module in _ref.read(settingsPageModulesProvider)) {
       if (module.ownsPage(detailId)) {
@@ -2138,6 +2150,7 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;

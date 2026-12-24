@@ -28,11 +28,12 @@ extension _NativeVoicePages on NativeSheetHydrationService {
     AppLocalizations l10n, {
     required String detailId,
   }) async {
-    final appSettings = _ref.read(appSettingsProvider);
     final providerOnly = detailId == NativeSheetRoutes.voiceProvider;
     final ttsVoices = providerOnly
         ? const <Map<String, dynamic>>[]
-        : await _loadNativeTtsVoices(appSettings);
+        : await _loadNativeTtsVoices(_ref.read(appSettingsProvider));
+    // Read after the wait: a row can have been changed during it.
+    final appSettings = _ref.read(appSettingsProvider);
     final nativeAudio = buildNativeAudioSheetParts(
       l10n,
       appSettings,
