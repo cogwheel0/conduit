@@ -28,6 +28,7 @@ import 'package:conduit_core/sync/chat_merger.dart'
     show answerAt, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
@@ -1106,9 +1107,15 @@ class PushSync {
   /// read before them is a stale read, as one read before a push is.
   Future<void> pushDeleteMessages(
     String chatId,
-    List<String> messageIds,
-  ) async {
-    await _ownedClient(chatId).deleteChatMessages(chatId, messageIds);
+    List<String> messageIds, {
+    bool onlyEmpty = false,
+  }) async {
+    final client = _ownedClient(chatId);
+    if (onlyEmpty) {
+      messageIds = await emptyAnswersAmong(client, _db, chatId, messageIds);
+      if (messageIds.isEmpty) return;
+    }
+    await client.deleteChatMessages(chatId, messageIds);
     _db.chatsDao.noteMessageDeletesLanded(chatId, messageIds);
   }
 
@@ -1135,7 +1142,11 @@ class PushSync {
           try {
             await _chatLocks.runExclusive(
               chatId,
-              () => pushDeleteMessages(chatId, deletedMessageIds(op)),
+              () => pushDeleteMessages(
+                chatId,
+                deletedMessageIds(op),
+                onlyEmpty: deletesOnlyEmpty(op),
+              ),
             );
             await _db.outboxDao.markDone(op.seq);
           } on Exception {

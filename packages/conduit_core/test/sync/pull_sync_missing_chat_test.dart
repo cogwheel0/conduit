@@ -156,8 +156,9 @@ void main() {
         updatedAt: 300,
       );
 
+    client.chatFetchStarts.clear();
     await pull.run();
-    check(client.chatFetchStarts.last).isNotNull();
+    check(client.chatFetchStarts).contains('herons');
     check(await date()).equals(300);
   });
 }

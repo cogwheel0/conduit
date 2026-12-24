@@ -1,6 +1,7 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
+import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -103,7 +104,11 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
       case OutboxKind.deleteMessages:
         final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
         try {
-          await _push.pushDeleteMessages(chatId, deletedMessageIds(op));
+          await _push.pushDeleteMessages(
+            chatId,
+            deletedMessageIds(op),
+            onlyEmpty: deletesOnlyEmpty(op),
+          );
         } on DioException catch (error) {
           // Not final, as far as anyone can tell, so it is asked again, but not
           // for ever: parked, it no longer holds up what the chat has to send.
