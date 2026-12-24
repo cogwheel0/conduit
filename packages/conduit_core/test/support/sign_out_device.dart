@@ -136,12 +136,18 @@ final class SignOutDevice {
   /// When set, the next full clear throws once it has cleared.
   var clearAllThrows = false;
 
+  /// Run once as the next conditional clear waits for storage's lock.
+  Future<void> Function()? beforeNextClear;
+
   /// While set, there is no live client: the server reloading.
   var clientless = false;
 
   /// When set, the next commit of a session fails once it was shown,
   /// and storage rolls it back.
   var commitFailsAfterShown = false;
+
+  /// When set, the next commit of a session signed in through a proxy throws.
+  var proxyCommitThrows = false;
 
   /// Run once, right after the next capture of a server's ownership
   /// returns, before its caller goes on: a change landing between two reads.
@@ -428,6 +434,13 @@ final class CountingTailscale implements TailscaleRuntimePort {
   Future<TailscaleStatus?> refreshStatus() async => null;
 
   @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.tailnet;
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
+
+  @override
   Future<void> logout() async {}
 
   @override
@@ -575,6 +588,7 @@ final class _Storage extends OptimizedStorageService {
     Map<String, String>? rememberedCredentials,
     Map<String, String>? expectedSavedCredentials,
     BrowserSessionCommit? browserSession,
+    Map<String, String>? sessionHeaders,
     void Function()? onRollbackUncertain,
   }) {
     final fails = _device.commitFailsAfterShown;
@@ -590,6 +604,38 @@ final class _Storage extends OptimizedStorageService {
       rememberedCredentials: rememberedCredentials,
       expectedSavedCredentials: expectedSavedCredentials,
       browserSession: browserSession,
+      sessionHeaders: sessionHeaders,
+      onRollbackUncertain: onRollbackUncertain,
+    );
+  }
+
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+    final before = _device.beforeNextClear;
+    _device.beforeNextClear = null;
+    await before?.call();
+    return super.clearAuthDataIf(canClear: canClear);
+  }
+
+  @override
+  Future<bool> commitServerConfigCandidateSession({
+    required ServerConfig candidate,
+    required int transactionId,
+    required String token,
+    required bool Function() canCommit,
+    required FutureOr<void> Function() publish,
+    void Function()? onRollbackUncertain,
+  }) {
+    if (_device.proxyCommitThrows) {
+      _device.proxyCommitThrows = false;
+      throw StateError('keychain locked');
+    }
+    return super.commitServerConfigCandidateSession(
+      candidate: candidate,
+      transactionId: transactionId,
+      token: token,
+      canCommit: canCommit,
+      publish: publish,
       onRollbackUncertain: onRollbackUncertain,
     );
   }
@@ -736,6 +782,12 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
+
+  /// Its delete never answers, while set.
+  String? stalledDeleteKey;
+
+  /// Written as failing while set.
+  String? unwritableKey;
   String? _gatedKey;
   HeldGate? _gate;
 
@@ -757,7 +809,14 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
   }
 
   @override
+  Future<void> write({required String key, required String? value}) {
+    if (key == unwritableKey) throw StateError('keychain locked');
+    return super.write(key: key, value: value);
+  }
+
+  @override
   Future<void> delete({required String key}) {
+    if (key == stalledDeleteKey) return Completer<void>().future;
     if (key == alwaysRefusedDeleteKey) {
       throw StateError('keychain refused $key');
     }
@@ -781,6 +840,14 @@ final class FakeWebView implements CookieJarPort {
   /// While set, a full purge does not answer until it completes.
   Completer<void>? holdPurges;
 
+  /// While set, finishing an earlier purge does not answer until it
+  /// completes; then with [pendingAnswer], when set.
+  Completer<void>? holdPending;
+  bool? pendingAnswer;
+
+  /// Completes when finishing an earlier purge is asked for.
+  final pendingAsked = Completer<void>();
+
   /// Completes when a full purge is asked for.
   final purgeAsked = Completer<void>();
 
@@ -799,7 +866,11 @@ final class FakeWebView implements CookieJarPort {
   @override
   Future<bool> completePendingClear() async {
     pendingPurgesFinished++;
-    return purgeSucceeds;
+    if (holdPending case final hold?) {
+      if (!pendingAsked.isCompleted) pendingAsked.complete();
+      await hold.future;
+    }
+    return pendingAnswer ?? purgeSucceeds;
   }
 
   @override

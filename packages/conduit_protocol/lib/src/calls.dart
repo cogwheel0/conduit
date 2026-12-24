@@ -54,9 +54,8 @@ enum CallStandardReason {
   noAudio,
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; [CallState.error] keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 enum CallRefusal {
   modelRequired,
   hermesLoading,
@@ -117,7 +116,7 @@ abstract class CallState with _$CallState {
     CallStandardReason? standardReason,
 
     /// With [errorKind] `message`: why core would not start the call, when
-    /// that is the error ([error] is its English).
+    /// that is the error ([error] is then null).
     CallRefusal? refusal,
   }) = _CallState;
 

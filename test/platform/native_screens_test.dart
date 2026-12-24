@@ -88,6 +88,22 @@ void main() {
     check(fellBack).equals(0);
   });
 
+  test('is finished once the chat it hands back is open', () async {
+    answer(PlatformNativeScreenExit.openChat, chatId: 'chat-flood');
+    final screens = NativeScreens(api: api);
+    final events = <String>[];
+    screens.pushed.addListener(() => events.add('${screens.pushed.value}'));
+    screens.finished.addListener(() => events.add('finished'));
+    await screens.present(
+      NativeScreen.placeholder,
+      resolveChat: (id, {required sharing}) =>
+          listed.where((chat) => chat.id == id).firstOrNull,
+      openChat: (chat) async => events.add('open'),
+      cannotOpen: () {},
+    );
+    check(events).deepEquals(['true', 'false', 'open', 'finished']);
+  });
+
   test('a chat handed back to share is shared once the screen has gone, '
       'and opens nothing', () async {
     answer(PlatformNativeScreenExit.shareChat, chatId: 'chat-ebb');

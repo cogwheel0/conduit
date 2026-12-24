@@ -1,4 +1,4 @@
-// Run with `dart run tool/benchmarks/markdown_sanitize.dart <revision>`.
+// Run with `dart tool/benchmarks/markdown_sanitize.dart <revision>`.
 // For timing, compile to an executable with `dart compile exe` first.
 import 'dart:convert';
 

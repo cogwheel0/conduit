@@ -229,10 +229,6 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "End your session",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
@@ -3072,6 +3068,10 @@
   "@openWebUiAppSessionsDisabled": {
     "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
   },
+  "earlierSignInNotCleared": "Conduit couldn't clear an earlier sign-in from this device. Try again, or restart Conduit.",
+  "@earlierSignInNotCleared": {
+    "description": "Sign-in error when what an earlier sign-in or sign-out left on this device (cookies, website data, saved sign-ins) could not be removed, so a new sign-in can't go through. Shown with Retry on the phone's sign-in page, and on the Mac's sign-in page."
+  },
   "webSignInNotFinished": "The sign-in didn't finish. Try again.",
   "@webSignInNotFinished": {
     "description": "Sign-in error on the SSO page when a sign-in through an Open WebUI server's own page (0.14.2 or later) did not finish: refused, too late, or an unexpected answer. The page offers Retry."
@@ -3851,6 +3851,31 @@
   "channelNoMessages": "No messages yet. Start the conversation!",
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
+  },
+  "channelTypingOne": "{name} is typing…",
+  "@channelTypingOne": {
+    "description": "Line above a channel's composer while one person ({name}) is typing.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingTwo": "{first} and {second} are typing…",
+  "@channelTypingTwo": {
+    "description": "Line above a channel's composer while two people are typing.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingMany": "Several people are typing…",
+  "@channelTypingMany": {
+    "description": "Line above a channel's composer while three or more people are typing."
   },
   "channelMembers": "{count} {count, plural, =1{member} other{members}}",
   "@channelMembers": {
@@ -6901,6 +6926,130 @@
       }
     }
   },
+  "hermesCadenceNone": "No schedule",
+  "@hermesCadenceNone": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. The job has none."
+  },
+  "hermesCadenceEveryMinute": "Every minute",
+  "@hermesCadenceEveryMinute": {
+    "description": "A Hermes scheduled agent's schedule, read from cron."
+  },
+  "hermesCadenceEveryMinutes": "{count, plural, =1{Every minute} other{Every {count} minutes}}",
+  "@hermesCadenceEveryMinutes": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesCadenceEveryHour": "Every hour",
+  "@hermesCadenceEveryHour": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. On the hour."
+  },
+  "hermesCadenceEveryHourAt": "Every hour at :{minute}",
+  "@hermesCadenceEveryHourAt": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').",
+    "placeholders": {
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceEveryHours": "{count, plural, =1{Every hour} other{Every {count} hours}}",
+  "@hermesCadenceEveryHours": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesCadenceEveryHoursAt": "{count, plural, =1{Every hour at :{minute}} other{Every {count} hours at :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceDaily": "Every day at {time}",
+  "@hermesCadenceDaily": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekdays": "Weekdays at {time}",
+  "@hermesCadenceWeekdays": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekends": "Weekends at {time}",
+  "@hermesCadenceWeekends": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekly": "{weekday, select, 0{Every Sunday at {time}} 1{Every Monday at {time}} 2{Every Tuesday at {time}} 3{Every Wednesday at {time}} 4{Every Thursday at {time}} 5{Every Friday at {time}} 6{Every Saturday at {time}} other{Every Monday at {time}}}",
+  "@hermesCadenceWeekly": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.",
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceMonthly": "{day, select, 1{Monthly on the 1st at {time}} 2{Monthly on the 2nd at {time}} 3{Monthly on the 3rd at {time}} 21{Monthly on the 21st at {time}} 22{Monthly on the 22nd at {time}} 23{Monthly on the 23rd at {time}} 31{Monthly on the 31st at {time}} other{Monthly on the {day}th at {time}}}",
+  "@hermesCadenceMonthly": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobNextRun": "Next {time}",
+  "@hermesJobNextRun": {
+    "description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobLastRan": "Last ran {time}",
+  "@hermesJobLastRan": {
+    "description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobNextRunUnknown": "Next run not reported",
+  "@hermesJobNextRunUnknown": {
+    "description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."
+  },
   "hermesSessionUntitled": "Untitled Conversation",
   "@hermesSessionUntitled": {
     "description": "Fallback title for a Hermes conversation without a name."
@@ -7979,6 +8128,8 @@
   "@directToolLoopNoAnswer": {"description": "Error shown when a Direct model kept asking for tools instead of answering after Conduit stopped offering them."},
   "heldReplyStillRunning": "The server is still working on this reply. Open this chat again later to see it.",
   "@heldReplyStillRunning": {"description": "Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it."},
+  "settingsUnread": "Couldn't read your settings on the server, so no answer was requested. Try again.",
+  "@settingsUnread": {"description": "Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent."},
   "directContextLimitOllamaNote": "For Ollama models on your own server, a limit you choose here is also the context window Ollama loads the model with. A larger window uses more memory.",
   "@directContextLimitOllamaNote": {"description": "Note under the Direct context limit list: for local Ollama models the chosen limit is also sent as the context window, which costs memory."},
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} models}}",
@@ -9886,6 +10037,10 @@
   "@accountsAddressChangeStopsReply": {
     "description": "Body of the confirmation shown before saving or removing the server address in use while a reply is still streaming."
   },
+  "libreChatConnectionChangeStopsReply": "Changing how Conduit connects to this server stops it.",
+  "@libreChatConnectionChangeStopsReply": {
+    "description": "Body of the confirmation shown before a LibreChat server's Tailscale routing is changed while a reply from it is still streaming. \"it\" is the reply."
+  },
   "accountsAddressChangeAnyway": "Change Anyway",
   "@accountsAddressChangeAnyway": {
     "description": "Confirms changing or removing the server address in use even though it stops the reply that is still streaming."
@@ -10231,6 +10386,22 @@
   "@authFieldRequired": {
     "description": "Placeholder inside a required text field whose leading label names it, as iOS account forms write it."
   },
+  "formFieldRequired": "This field is required",
+  "@formFieldRequired": {
+    "description": "Under an empty field when signing in or adding a server: it must be filled in."
+  },
+  "usernameTooShort": "Username must be at least 3 characters",
+  "@usernameTooShort": {
+    "description": "Under the email or username field when signing in: the username has fewer than 3 characters."
+  },
+  "usernameTooLong": "Username must be at most 20 characters",
+  "@usernameTooLong": {
+    "description": "Under the email or username field when signing in: the username has more than 20 characters."
+  },
+  "usernameInvalidCharacters": "Username can only contain letters, numbers, and underscores",
+  "@usernameInvalidCharacters": {
+    "description": "Under the email or username field when signing in: the username has a character it can't have."
+  },
   "authFieldOptional": "Optional",
   "@authFieldOptional": {
     "description": "Placeholder inside an optional text field whose leading label names it, as iOS account forms write it."
@@ -10254,6 +10425,40 @@
   "modelPickerApplePccSubtitle": "On Apple's private servers",
   "@modelPickerApplePccSubtitle": {
     "description": "One-line subtitle under Apple Private Cloud Compute in the model picker (the other rows show a model id there): where the model runs. Sentence case, short; the title already says Private Cloud Compute."
+  },
+  "modelPickerHermesSubtitle": "Your self-hosted Hermes agent",
+  "@modelPickerHermesSubtitle": {
+    "description": "One-line subtitle under the Hermes agent in the model picker (the other rows show a model id there). 'Hermes' is a product name; keep it."
+  },
+  "chatStatusSearchingKnowledge": "Searching Knowledge for “{query}”",
+  "@chatStatusSearchingKnowledge": {
+    "description": "A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStatusSearching": "Searching",
+  "@chatStatusSearching": {
+    "description": "A line of an answer's status timeline once its web searches are under way."
+  },
+  "chatStatusQuerying": "Querying",
+  "@chatStatusQuerying": {
+    "description": "A line of an answer's status timeline once its knowledge queries are under way."
+  },
+  "chatStatusSources": "{count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}",
+  "@chatStatusSources": {
+    "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusProcessing": "Processing",
+  "@chatStatusProcessing": {
+    "description": "A line of an answer's status timeline for an update that says nothing more."
   },
   "accountsSavedServers": "Saved Servers",
   "@accountsSavedServers": {
@@ -12303,6 +12508,26 @@
   "@voiceCallLibreChatUnavailable": {
     "description": "Shown when the voice call button is used in a LibreChat chat, which has no voice calls."
   },
+  "voiceCallModelRequired": "Choose a model before starting a voice call.",
+  "@voiceCallModelRequired": {
+    "description": "Why a voice call can't start: no model is chosen."
+  },
+  "voiceCallHermesLoading": "Hermes is still loading. Try again in a moment.",
+  "@voiceCallHermesLoading": {
+    "description": "Why a voice call can't start: Hermes's settings are still being read."
+  },
+  "voiceCallHermesUnavailable": "Hermes is unavailable. Check its server URL and API key.",
+  "@voiceCallHermesUnavailable": {
+    "description": "Why a voice call can't start: Hermes has no usable server URL or API key."
+  },
+  "voiceCallDirectUnavailable": "The selected Direct connection is unavailable.",
+  "@voiceCallDirectUnavailable": {
+    "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
+  },
+  "voiceCallSignInRequired": "Sign in to start a voice call.",
+  "@voiceCallSignInRequired": {
+    "description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."
+  },
   "messageHintTextForModel": "Ask {modelName}",
   "@messageHintTextForModel": {
     "description": "Placeholder in the chat message input naming the chat's selected model (its display name, cut short with an ellipsis after 24 characters). Falls back to messageHintText when no model is chosen.",
@@ -12862,9 +13087,21 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "On-device speech recognition isn't working on this device.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "On-device speech recognition isn't working on this device. Switch Speech to Text to Server in Settings → Voice.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
   "@voiceCallPowerSaveBlocked": {
-    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server could take the speech instead."
   },
   "tailscaleTitle": "Tailscale",
   "@tailscaleTitle": {
@@ -13142,8 +13379,25 @@
   "@tailscaleAlwaysNotInBuild": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library."
   },
+  "tailscaleAlwaysNoRoute": "This server is set to always use Tailscale, but Tailscale has no route to its address.",
+  "@tailscaleAlwaysNoRoute": {
+    "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet)."
+  },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {
     "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."
+  },
+  "toolSignInNotSetUp": "This tool's sign-in isn't set up correctly on the server. Ask an administrator.",
+  "@toolSignInNotSetUp": {
+    "description": "Shown on the sign-in page of a tool (an MCP server of an Open WebUI server that wants a sign-in of the user's own) when the server can't start that sign-in."
+  },
+  "toolSignInMessageSentWithout": "{tool} needs you to sign in, so your message was sent without it.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

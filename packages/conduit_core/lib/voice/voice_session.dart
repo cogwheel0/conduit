@@ -14,6 +14,8 @@ library;
 
 import 'package:meta/meta.dart';
 
+import 'voice_events.dart';
+
 enum VoiceCallState {
   idle,
   connecting,
@@ -44,6 +46,13 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// The device's recognizer does not work.
+  onDeviceSttFailed,
+
+  /// The device's recognizer does not work, and the chat's server could take
+  /// the speech instead.
+  onDeviceSttFailedUseServer,
+
   /// The device's recognizer was refused speech recognition.
   speechRecognitionDenied,
 
@@ -59,6 +68,10 @@ enum ChatVoiceModeError {
   /// Android Power saving mode may be blocking on-device speech recognition.
   onDeviceSttPowerSave,
 
+  /// Power saving may be blocking it, and the chat's server could take the
+  /// speech instead.
+  onDeviceSttPowerSaveUseServer,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,
@@ -68,11 +81,27 @@ enum ChatVoiceModeError {
   other,
 }
 
+/// The kind of an [error] the voice input threw.
+ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
+  VoiceInputPowerSaveException(:final serverTakesSpeech) =>
+    serverTakesSpeech
+        ? ChatVoiceModeError.onDeviceSttPowerSaveUseServer
+        : ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputDeviceFailedException(:final serverTakesSpeech) =>
+    serverTakesSpeech
+        ? ChatVoiceModeError.onDeviceSttFailedUseServer
+        : ChatVoiceModeError.onDeviceSttFailed,
+  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
+  VoiceInputSpeechRefusedException() =>
+    ChatVoiceModeError.speechRecognitionDenied,
+  _ => ChatVoiceModeError.other,
+};
+
 enum ChatVoiceModeStartResult { started, alreadyActive, cancelled, failed }
 
-/// Why core refused to start a call, beside its English
-/// [ChatVoiceModeSnapshot.errorMessage]: a code a client words in its own
-/// language (the phone shows the English as it is).
+/// Why core refused to start a call: a code each app words in its own
+/// language.
 enum VoiceCallRefusal {
   /// No model is chosen.
   modelRequired,
@@ -144,8 +173,8 @@ class ChatVoiceModeSnapshot {
   /// Why [errorMessage] is set; null when there is none.
   final ChatVoiceModeError? errorKind;
 
-  /// When core refused to start the call, why, as a code; [errorMessage]
-  /// is its English. It goes with the error it came with: a new
+  /// When core refused to start the call, why; [errorMessage] is then only
+  /// for logs. It goes with the error it came with: a new
   /// [errorMessage] replaces it, and clearing the error clears it.
   final VoiceCallRefusal? refusal;
   final bool isCollapsed;

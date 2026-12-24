@@ -6,6 +6,8 @@ import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:conduit_core/utils/profile_avatar.dart'
+    show extractAvatarInitials;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../services/raster_media_policy.dart';
@@ -157,23 +159,31 @@ class AvatarImage extends ConsumerWidget {
 class UserAvatar extends StatelessWidget {
   final double size;
   final String? imageUrl;
+
+  /// The name whose initials show without a picture.
   final String? fallbackText;
+
+  /// Shown instead of [fallbackText]'s, for a name with its own rule.
+  final String? initials;
 
   const UserAvatar({
     super.key,
     required this.size,
     this.imageUrl,
     this.fallbackText,
+    this.initials,
   });
 
   @override
   Widget build(BuildContext context) {
+    final name = fallbackText;
     return AvatarImage(
       size: size,
       imageUrl: imageUrl,
       fallbackBuilder: (context, size) => BrandService.createBrandAvatar(
         size: size,
-        fallbackText: fallbackText,
+        initials:
+            initials ?? (name == null ? null : extractAvatarInitials(name)),
         context: context,
       ),
     );

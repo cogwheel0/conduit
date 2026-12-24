@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
@@ -1420,7 +1421,7 @@ void main() {
     };
     const question = {
       'type': 'tool_call',
-      'tool_call': {'id': 'call-2', 'name': 'ask_user', 'args': '{}'},
+      'tool_call': {'id': 'call-2', 'name': 'ask_user_question', 'args': '{}'},
     };
     final only = snapshot(null);
     final unnamed = snapshot([], named: false);
@@ -1446,14 +1447,18 @@ void main() {
           ('told a blank text', [snapshot([blank])], _saved, reconcile, _saved),
           ('told of thinking yet to say anything', [snapshot([thinking])], _saved, failed, _saved),
           ('told only an open question', [snapshot([question])], _saved, reconcile, _saved),
+          ('told an open question and thinking yet to say anything', [snapshot([question, thinking])], _saved, reconcile, _saved),
           ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
+          ('told a text, then only its agent', [snapshot([text]), only, agent], 'Anew', reconcile, 'Anew'),
+          ('told a text, then only its agent, then failed', [snapshot([text]), only, agent], 'Anew', failed, 'Anew'),
           ('told a text, then empty', [snapshot([text])], 'Anew', ending([]), ''),
           ('told a text, then stopped empty', [snapshot([text])], 'Anew', ending([], aborted: true), ''),
           ('told reasoning', [snapshot([thought])], 'On reflection', reconcile, 'On reflection'),
           ('told a tool step', [snapshot([tool])], 'look_up', reconcile, 'look_up'),
           ('told its agent before its name, then a text', [unnamed, agent, snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text before its name', [snapshot([text], named: false), only], 'Anew', reconcile, 'Anew'),
+          ('told a text, then only its agent, before its name', [snapshot([text], named: false), unnamed, agent, only], 'Anew', failed, 'Anew'),
         ]) {
       test(label, () async {
         fake.addConversation(
@@ -2094,6 +2099,8 @@ void main() {
       check(container.read(libreChatUploadedFilesProvider)).isEmpty();
 
       final user = visible().firstWhere((m) => m.role == 'user');
+      container.read(contextAttachmentsProvider.notifier)
+          .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
       final edit = resendEditedUserMessage(
         container,
         messageId: user.id,

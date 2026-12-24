@@ -200,6 +200,8 @@ public enum NotSent: Equatable, Sendable {
   case replyRunning
   /// The chat's backend is signed out or not set up.
   case notReady
+  /// The chat's model is gone, and nothing may take its place.
+  case modelGone
   /// Flutter's composer holds files or context for its next message, which
   /// a send that names no tray may not take.
   case composerHolds
@@ -227,6 +229,9 @@ public enum NotSent: Equatable, Sendable {
   case comparison(reason: String, models: [String], source: String?)
   /// The server is set to Always use Tailscale, which isn't on.
   case always(AlwaysRefusal)
+  /// The account's settings, which hold a tool server or terminal picked for
+  /// it, could not be read.
+  case settingsUnread
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -249,6 +254,10 @@ public enum NotSent: Equatable, Sendable {
       self = .chatClosed
       return
     }
+    if error.args["reason"] == "settingsUnread" {
+      self = .settingsUnread
+      return
+    }
     switch error.code {
     case .conflict:
       switch error.args["reason"] {
@@ -269,15 +278,15 @@ public enum NotSent: Equatable, Sendable {
       case "contextNotOffered": self = .contextNotOffered
       default: self = .noModels
       }
+    case .notFound where error.args["model"] != nil: self = .modelGone
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     case .invalidParams where error.args["reason"] == "fileRefused":
       self = .fileRefused(
         reason: error.args["refusal"] ?? "", name: error.args["name"], limit: error.args["limit"].flatMap(Int.init))
     case .invalidParams where ComparisonRefusal.reasons.contains(error.args["reason"] ?? ""):
-      let payload = error.args["models"] ?? ""
-      let models =
-        payload.isEmpty ? [] : payload.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-      self = .comparison(reason: error.args["reason"] ?? "", models: models, source: error.args["source"])
+      self = .comparison(
+        reason: error.args["reason"] ?? "", models: ComparisonRefusal.ids(error.args["models"]),
+        source: error.args["source"])
     default: self = .failed
     }
   }

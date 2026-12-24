@@ -25,6 +25,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart' show ConduitButton;
+import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/sidebar_layout_constants.dart';
 import '../../../shared/widgets/sidebar_ios26_scaffold.dart';
@@ -955,7 +956,14 @@ class _SlidingSidebarPage extends ConsumerWidget {
                     const _SlidingSidebarDestinations(),
                   )
                 : _withHistoryHeader(
-                    const HermesSessionsTab(showBottomNavigationBar: false),
+                    Builder(
+                      builder: (context) => OnScreenScope(
+                        onScreen: tab == chatTab && OnScreenScope.of(context),
+                        child: const HermesSessionsTab(
+                          showBottomNavigationBar: false,
+                        ),
+                      ),
+                    ),
                   ),
         ],
       ),

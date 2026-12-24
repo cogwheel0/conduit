@@ -18,7 +18,9 @@ import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -518,15 +520,17 @@ void main() {
         required CodeInterpreterBlock? block,
         bool advanced = true,
         Model? model,
+        List<Tool>? keptOffline,
       }) async {
         late ProviderContainer container;
+        final api = _Api();
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
               selectedModelProvider.overrideWith(
                 () => _SeededModel(model ?? _serverModel),
               ),
-              apiServiceProvider.overrideWithValue(_Api()),
+              apiServiceProvider.overrideWithValue(api),
               authTokenProvider3.overrideWithValue('token'),
               isAuthenticatedProvider2.overrideWithValue(true),
               appSettingsProvider.overrideWith(
@@ -535,7 +539,15 @@ void main() {
               isChatStreamingProvider.overrideWithValue(false),
               webSearchAvailableProvider.overrideWithValue(false),
               imageGenerationAvailableProvider.overrideWithValue(false),
-              toolsListProvider.overrideWith(_NoTools.new),
+              if (keptOffline == null)
+                toolsListProvider.overrideWith(_NoTools.new)
+              else ...[
+                activeServerProvider.overrideWith((ref) async => null),
+                optimizedStorageServiceProvider.overrideWithValue(
+                  _KeptTools(keptOffline),
+                ),
+                toolsServiceProvider.overrideWithValue(_Unreachable(api)),
+              ],
               userPermissionsProvider.overrideWith(
                 (ref) async => const <String, dynamic>{},
               ),
@@ -568,6 +580,31 @@ void main() {
       Future<void> openPanel(WidgetTester tester) async {
         await tester.tap(find.byIcon(Icons.add));
         await tester.pumpAndSettle();
+      }
+
+      for (final kept in [
+        const [Tool(id: 'ferry', name: 'Ferry desk')],
+        const <Tool>[],
+      ]) {
+        testWidgets(
+          'started offline, the panel '
+          '${kept.isEmpty ? 'says the tools failed with none' : 'offers those'} '
+          'kept',
+          (tester) async {
+            await pump(tester, block: null, keptOffline: kept);
+            await tester.pumpAndSettle();
+            await openPanel(tester);
+
+            expect(
+              find.text('Ferry desk'),
+              kept.isEmpty ? findsNothing : findsOneWidget,
+            );
+            expect(
+              find.text(l10n.failedToLoadTools),
+              kept.isEmpty ? findsOneWidget : findsNothing,
+            );
+          },
+        );
       }
 
       testWidgets(
@@ -1371,6 +1408,29 @@ final class _Api extends ApiService {
   @override
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
       const <String, dynamic>{};
+}
+
+/// The tools the device kept, and nothing else.
+final class _KeptTools implements OptimizedStorageService {
+  _KeptTools(this.tools);
+
+  final List<Tool> tools;
+
+  @override
+  Future<List<Tool>> getLocalTools() async => tools;
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _Unreachable extends ToolsService {
+  _Unreachable(super.api);
+
+  @override
+  Future<List<Tool>> getTools() async => throw StateError('unreachable');
 }
 
 final class _NoTools extends ToolsList {

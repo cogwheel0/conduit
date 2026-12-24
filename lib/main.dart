@@ -78,6 +78,8 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
 
+import 'core/network/self_signed_image_cache_manager.dart'
+    show installDefaultImageCacheManager;
 import 'core/persistence/hive_bootstrap.dart';
 import 'core/utils/model_logos.dart';
 
@@ -105,7 +107,6 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 
-import 'core/utils/current_localizations.dart';
 import 'features/push/push_host_bindings.dart';
 
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -140,6 +141,7 @@ import 'platform/quick_actions_service.dart';
 import 'core/providers/app_startup_providers.dart';
 import 'features/notifications/services/calendar_reminder_scheduler.dart';
 import 'features/notifications/services/local_notification_service.dart';
+import 'features/notifications/services/removed_connection_notifications.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
@@ -273,6 +275,7 @@ void main() {
       WidgetsFlutterBinding.ensureInitialized();
       if (!kIsWeb) {
         TailscaleHttpOverrides.install();
+        installDefaultImageCacheManager();
       }
       // Conduit intentionally owns separate direct-local and per-server files.
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -539,29 +542,10 @@ void main() {
               );
             };
           }),
-          // A deleted Hermes connection takes its push subscription and its
-          // posted notifications with it. Push goes first, while the
-          // connection's key still works.
-          hostHermesConnectionRemovingProvider.overrideWith((ref) {
-            return (connectionId) async {
-              await ref
-                  .read(pushSignOutHookProvider)
-                  .beforeHermesConnectionRemoved(connectionId);
-              final scope = NotificationScope.hermes(connectionId).value;
-              try {
-                await ref
-                    .read(localNotificationServiceProvider)
-                    .cancelScope(scope);
-              } catch (error, stackTrace) {
-                DebugLogger.error(
-                  'hermes-removal-notification-clear-failed',
-                  scope: 'notifications/system',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }
-            };
-          }),
+          hostHermesConnectionRemovingProvider.overrideWith(
+            (ref) =>
+                (connectionId) => clearRemovedHermesConnection(ref, connectionId),
+          ),
           // The in-memory selection, so a language change applies to the
           // next request before the preference write lands.
           appLanguageTagProvider.overrideWith(
@@ -573,10 +557,7 @@ void main() {
           systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.
-          pushLocalizedStringsProvider.overrideWith((ref) {
-            ref.watch(appLocaleProvider);
-            return pushDisplayStrings(currentAppLocalizations());
-          }),
+          pushLocalizedStringsProvider.overrideWith(currentPushDisplayStrings),
           // The Conduit Push function bundled for one-tap installs.
           pushOpenWebUiFunctionSourceProvider.overrideWithValue(
             loadBundledConduitPushFunction,
@@ -845,7 +826,8 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       localeListResolutionCallback: (deviceLocales, supported) {
-        if (locale != null) return locale;
+        // Flutter keeps what this answers for the device's languages and falls
+        // back to it when no language is chosen, so the chosen one stays out.
         if (deviceLocales == null || deviceLocales.isEmpty) {
           return supported.first;
         }

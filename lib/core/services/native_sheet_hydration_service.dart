@@ -671,7 +671,7 @@ class NativeSheetHydrationService {
             return NativeSheetModelOption(
               id: model.id,
               name: model.name,
-              subtitle: model.description,
+              subtitle: modelDescriptionText(l10n, model),
               avatarBytes: hermesAvatarBytes,
               tags: model.modelTags,
             );

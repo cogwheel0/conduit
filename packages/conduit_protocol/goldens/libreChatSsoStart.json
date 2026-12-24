@@ -1,4 +1,5 @@
 {
   "url": "https://chat.example.org",
-  "provider": "openid"
+  "provider": "openid",
+  "tailscaleRouting": "always"
 }

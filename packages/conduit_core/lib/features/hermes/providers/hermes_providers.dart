@@ -28,7 +28,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
         activeServerProvider,
-        incompleteLogoutFenceProvider,
+        deviceConnectionsHeldProvider,
         reviewerModeProvider,
         selectedModelProvider;
 
@@ -57,6 +57,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
+import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
@@ -197,7 +199,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   @override
   HermesConfig build() {
     final epoch = ++_secretLoadEpoch;
-    _durableLogoutFenceBlocked = ref.watch(incompleteLogoutFenceProvider);
+    _durableLogoutFenceBlocked = ref.watch(deviceConnectionsHeldProvider);
     if (_durableLogoutFenceBlocked) {
       _runAdmissionBlocked = true;
       _profiles = const [];
@@ -3882,16 +3884,10 @@ class HermesSessionsController
   }
 }
 
-// Riverpod's default retry, and the daemon's on a dropped connection, read
-// a list ten more times over 38 s while a pull, or a first load, waits on
-// the last: a stopped gateway took that long to say so. A pull, and each
-// change that invalidates the list, is the retry.
-Duration? _doNotRetryHermesListRead(int retryCount, Object error) => null;
-
 final hermesSessionsProvider =
     AsyncNotifierProvider<HermesSessionsController, List<HermesSessionSummary>>(
       HermesSessionsController.new,
-      retry: _doNotRetryHermesListRead,
+      retry: doNotRetryHermesListRead,
     );
 
 /// How many set-aside chats are looked up at once on a server that cannot
@@ -3999,7 +3995,7 @@ final hermesArchivedSessionsProvider =
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
       return hermesArchivedSessionsListedBy(service);
-    }, retry: _doNotRetryHermesListRead);
+    }, retry: doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
 /// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
@@ -4114,18 +4110,19 @@ final hermesServerStatusProvider = FutureProvider<Map<String, dynamic>>((
 });
 
 /// The user's scheduled Hermes jobs (`/api/jobs`).
-class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
+class HermesJobsController extends AsyncNotifier<List<HermesJob>>
+    with HermesListReads<List<HermesJob>> {
   /// Bumped by every rebuild and by each change made here (as it starts and
   /// once it is answered): a quiet refresh read before a change must not
   /// put the list from before it back.
   int _generation = 0;
+  final _stops = HermesJobStops();
 
   @override
   Future<List<HermesJob>> build() async {
     _generation++;
     final service = ref.watch(hermesApiServiceProvider);
-    if (service == null) return const [];
-    return _load(service);
+    return service == null ? const [] : reading(() => _load(service));
   }
 
   /// Runs [change], marking the list read before it and while it runs as
@@ -4147,61 +4144,58 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
     final raw = service is HermesDesktopApiService
         ? await service.listJobs(live: live)
         : await service.listJobs();
-    final jobs = <HermesJob>[];
-    for (final item in raw) {
-      final job = HermesJob.fromJson(item);
-      if (job != null) jobs.add(job);
-    }
-    return jobs;
+    return raw.map(HermesJob.fromJson).nonNulls.toList();
   }
 
   HermesBackendService get _service =>
       ref.read(hermesApiServiceProvider) ??
       (throw StateError('Hermes is not configured'));
 
-  /// The quiet refresh in flight and the connection it reads. A rebuild
-  /// for another connection keeps this notifier, so a request still pending
-  /// for the previous one must not be shared with the new one.
-  ({
-    HermesBackendService service,
-    int generation,
-    Future<List<HermesJob>> jobs,
-  })?
-  _refreshing;
+  /// The quiet refresh in flight, and the connection it reads: this notifier
+  /// outlives a switch, and the next connection must not share it.
+  (HermesBackendService, int, Future<List<HermesJob>>)? _refreshing;
 
-  /// Reloads the list in place, without a loading state, for watching a run
-  /// that is in flight. Overlapping calls for the same connection share one
-  /// request, whose refusal each notes; a failure keeps the current list.
+  /// Reloads the list in place, without a loading state, to watch a live run.
+  /// A failure keeps the list and answers null; each call notes a refusal.
   Future<List<HermesJob>?> refreshQuietly() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) return null;
-    final shared = _refreshing;
-    final refresh =
-        shared != null &&
-            identical(shared.service, service) &&
-            shared.generation == _generation
-        ? shared
-        : _refreshing = (
-            service: service,
-            generation: _generation,
-            jobs: _load(service, live: true),
-          );
-    final pending = refresh.jobs;
     try {
-      final jobs = await pending;
-      if (!ref.mounted ||
-          !identical(ref.read(hermesApiServiceProvider), service) ||
-          refresh.generation != _generation) {
-        return null;
-      }
-      state = AsyncData(jobs);
-      return jobs;
+      return await _readNewest(service);
     } catch (error) {
       if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
       return null;
-    } finally {
-      if (identical(_refreshing?.jobs, pending)) _refreshing = null;
     }
+  }
+
+  /// The one way a list read beside the one shown replaces it: one that comes
+  /// or fails after something newer ([_generation]) is read again. Calls
+  /// that overlap share a request. Null once [service] is not in use.
+  Future<List<HermesJob>?> _readNewest(HermesBackendService service) async {
+    bool inUse() =>
+        ref.mounted && identical(ref.read(hermesApiServiceProvider), service);
+    while (inUse()) {
+      final generation = _generation;
+      final pending = switch (_refreshing) {
+        (final asked, final at, final jobs)
+            when identical(asked, service) && at == generation =>
+          jobs,
+        _ => _load(service, live: true),
+      };
+      _refreshing = (service, generation, pending);
+      try {
+        final jobs = await pending;
+        if (inUse() && generation == _generation) {
+          publish(jobs);
+          return jobs;
+        }
+      } catch (_) {
+        if (!inUse() || generation == _generation) rethrow;
+      } finally {
+        if (identical(_refreshing?.$3, pending)) _refreshing = null;
+      }
+    }
+    return null;
   }
 
   /// Job [id] as the gateway holds it now: read again for a change that
@@ -4279,15 +4273,21 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   /// Stops the job's running run. Only the Desktop Gateway can; the API
-  /// server has no cancel route.
-  Future<HermesJobStopResult> stopRun(String id) async {
+  /// server has no cancel route. [run]: see [stopShownHermesJobRun].
+  Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
     final service = _service;
     if (service is! HermesDesktopApiService) {
       throw const HermesJobStopUnsupportedException();
     }
-    // A poll read before the cancel must not settle the Stop with a list
-    // from before it.
-    final result = await _changing(() => service.stopJobRun(id));
+    // A poll read before the cancel must not settle the Stop.
+    final result = await _changing(
+      () => _stops.stop(
+        service,
+        id,
+        run: run,
+        readJobs: () => _readNewest(service),
+      ),
+    );
     ref.invalidate(hermesJobRunsProvider(id));
     return result;
   }
@@ -4301,6 +4301,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   Future<void> runNow(String id) async {
+    _stops.started(_service, id);
     try {
       await _service.runJob(id);
     } on HermesDashboardRequestWithdrawn {
@@ -4320,6 +4321,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
 final hermesJobsProvider =
     AsyncNotifierProvider<HermesJobsController, List<HermesJob>>(
       HermesJobsController.new,
+      retry: doNotRetryHermesListRead,
     );
 
 /// How long the delivery picker waits for each of its lists. Rooms come over
@@ -4391,7 +4393,7 @@ final hermesJobRunsProvider = FutureProvider.autoDispose
           .whereType<HermesSessionSummary>()
           .take(20)
           .toList(growable: false);
-    });
+    }, retry: doNotRetryHermesListRead);
 
 /// Collision-free address for a Hermes run inside a conversation.
 ///

@@ -87,6 +87,45 @@ extension _SignInServer on _AuthenticationPageState {
     }
   }
 
+  /// An optional notice: a read that fails shows none.
+  Future<bool> _lastSignedInWithPastedToken(
+    OptimizedStorageService storage,
+    String account,
+  ) async {
+    try {
+      return await lastSignedInWithPastedToken(storage, account);
+    } catch (error) {
+      DebugLogger.warning(
+        'pasted-token-fact-read-failed',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
+  }
+
+  /// [_signInAccountId], once the account in use is read; null when it cannot
+  /// be.
+  Future<String?> _readSignInAccountId() async {
+    if (_serverConfig == null) {
+      try {
+        await ref.read(activeServerProvider.future);
+      } catch (_) {
+        return null;
+      }
+      if (!mounted) return null;
+    }
+    return _signInAccountId;
+  }
+
+  bool get _fieldFocused => [
+    _usernameFocus,
+    _passwordFocus,
+    _ldapUsernameFocus,
+    _ldapPasswordFocus,
+    _tokenFocus,
+  ].any((node) => node.hasFocus);
+
   /// Whether what this sign-in signs in to is still selected. Cancel, or
   /// Back, while it is prepared ends the addition and makes the account it
   /// began from active again; a sign-in then would save this user's session

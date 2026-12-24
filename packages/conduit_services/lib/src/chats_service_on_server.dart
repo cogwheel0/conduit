@@ -23,59 +23,114 @@ extension _ChatsServiceOnServer on ChatsService {
         ));
   }
 
-  /// Makes [change], a pin or archive of Open WebUI chat [id], and notes it,
-  /// under the chat's lock: a pull that read the server before then writes
-  /// nothing over the chat. Noted even when the request fails, which may be
-  /// after the server took it.
-  ///
-  /// It goes as the account that asked, by its auth session, through the
-  /// client in use once the chat is free: one that another account replaced
-  /// while the chat was busy is refused. [taken] then writes, still under
-  /// the lock, what the server took to that account's database, which a
-  /// lease keeps open through an account switch until it has.
-  ///
-  /// Gives the id the chat went by, its server's by now perhaps. [before]
-  /// ends the log line of one refused.
-  Future<String> _onServer(
+  /// The account in charge as a request comes in that reads its folders
+  /// first. They are away with its client, so it waits for one on its way:
+  /// the server's address is that one's then. [before] ends the log line of
+  /// one refused.
+  Future<AccountScope> _connectedAccount(String before) async {
+    if (_container.read(apiServiceProvider) == null) {
+      _refuseSignedOut();
+      final session = _container.read(openWebUiAuthSessionEpochProvider);
+      await _asSession(before, () async {
+        await sendInOpenWebUiSession(_container, session, (_) async {});
+      });
+      if (!identical(
+        session,
+        _container.read(openWebUiAuthSessionEpochProvider),
+      )) {
+        await _asSession(
+          before,
+          () => throw const OpenWebUiAccountChangedException(),
+        );
+      }
+    }
+    return AccountScope.capture(_container);
+  }
+
+  /// [changeOpenWebUiChatOnServer], with its refusals as the windows read
+  /// them. [before] ends the log line of one refused; [store] writes what the
+  /// server took to the account's database.
+  Future<({String id, T answer})> _onServer<T>(
     String id,
     String before,
-    Future<void> Function(ApiService api, String id) change, {
-    Future<void> Function(AppDatabase database, String id)? taken,
+    Future<T> Function(ApiService api, String id) change, {
+    Future<void> Function(AppDatabase database, String id)? store,
   }) async {
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
-    _refuseSignedOut();
-    DatabaseLifetimeLease? lease;
-    try {
-      return await _asSession(before, () async {
-        final chatId = _container.read(apiServiceProvider) == null
-            ? await untilOpenWebUiClientBack(_container, session, id)
-            : id;
-        final database = _container.read(appDatabaseProvider);
-        if (database != null) {
-          lease = _container
-              .read(databaseManagerProvider)
-              .tryAcquireLease(database);
-        }
-        Future<void> send(ApiService api) async {
-          try {
-            await change(api, chatId);
-            if (database != null) await taken?.call(database, chatId);
-          } finally {
-            database?.chatsDao.noteEnvelopeChanged(chatId);
-          }
-        }
-
-        await _container
-            .read(chatLocksProvider)
-            .runExclusive(
-              chatId,
-              () => sendInOpenWebUiSession(_container, session, send),
-            );
-        return chatId;
-      });
-    } finally {
-      await lease?.release();
+    if (ChatsService._isDirectLocal(id)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'a chat kept on this device is not on the server',
+      );
     }
+    _refuseSignedOut();
+    return _asSession(
+      before,
+      () => changeOpenWebUiChatOnServer(
+        _container,
+        id,
+        change,
+        store: store == null ? null : (database, id, _) => store(database, id),
+      ),
+    );
+  }
+
+  /// Pins Open WebUI chat [id], or unpins it, and gives the id it went by.
+  /// The pin a queued update would put back (after a folder move cleared it)
+  /// is the one the server took last, so one that cannot be stored here is not
+  /// done.
+  Future<String> _pinOnServer(String id, bool pinned) async {
+    Object? notStored;
+    final sent = await _onServer(
+      id,
+      'the chat was pinned',
+      (api, id) => api.pinConversation(id, pinned),
+      store: (database, id) async {
+        try {
+          await database.chatsDao.updateEnvelope(id, pinned: Value(pinned));
+        } catch (error) {
+          notStored = error;
+          rethrow;
+        }
+      },
+    );
+    if (notStored case final error?) throw error;
+    return sent.id;
+  }
+
+  /// Makes [change] to the tags of Open WebUI chat [id], which answers with
+  /// the chat's tags after it.
+  Future<TagList> _changeTags(
+    String id,
+    Future<List<Map<String, dynamic>>> Function(ApiService api, String id)
+    change,
+  ) async {
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    final sent = await _onServer(id, 'the tags were changed', change);
+    await _afterEnvelopeChange(sent.id, madeIn: session);
+    return TagList(tags: ChatsService._tagsFrom(sent.answer));
+  }
+
+  /// The tags [read] gives of chat [chatId], or of the account when null, once
+  /// the account has a client. Refused once another account or connection is
+  /// in charge ([_stillThe]).
+  Future<TagList> _readTags(
+    String? chatId,
+    Future<List<Map<String, dynamic>>> Function(ApiService api, String id) read,
+  ) async {
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    var id = chatId ?? '';
+    if (_moved(id) case final moved?) id = await moved;
+    _refuseSignedOut();
+    return _asSession('the tags were read', () async {
+      if (_container.read(apiServiceProvider) == null) {
+        id = await untilOpenWebUiClientBack(_container, session, id);
+      }
+      return sendInOpenWebUiSession(_container, session, (api) async {
+        final rows = await read(api, id);
+        _stillThe(session, api);
+        return TagList(tags: ChatsService._tagsFrom(rows));
+      });
+    });
   }
 
   /// Runs [change], which goes by the session that asked for it, and refuses

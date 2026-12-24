@@ -2,6 +2,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/model_list_tile.dart';
@@ -9,6 +11,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'direct_connections_ui_test_support.dart';
+
+/// A model of the connection called [name], as its discovery makes it.
+Model _minted(String name, {List<String> tags = const []}) =>
+    DirectModelRegistry().replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'home',
+        name: name,
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://home.example',
+        tags: tags,
+      ),
+      [DirectRemoteModel(id: 'sample')],
+    ).single;
 
 void main() {
   group('direct connection form parsing', () {
@@ -157,28 +172,24 @@ void main() {
   });
 
   test('direct model badge uses its configured profile name', () {
-    const model = Model(
-      id: 'direct:home:encoded',
-      name: 'Local model',
-      metadata: {'backend': 'direct', 'profileName': 'Home Ollama'},
-    );
+    final model = _minted('Home Ollama');
     check(directModelSourceLabel(model)).equals('Home Ollama');
-    check(directModelSourceLabel(const Model(id: 'server', name: 'Server')))
-        .isNull();
+    // The same words from a server name no connection of this device's.
+    check(
+      directModelSourceLabel(
+        Model.fromJson(const {
+          'id': 'server',
+          'name': 'Server',
+          'metadata': {'backend': 'direct', 'profileName': 'Home Ollama'},
+        }),
+      ),
+    ).isNull();
   });
 
   testWidgets('direct source and model tags deduplicate case-insensitively', (
     tester,
   ) async {
-    const model = Model(
-      id: 'direct:work:model',
-      name: 'Local model',
-      metadata: {
-        'backend': 'direct',
-        'profileName': 'Work',
-        'tags': ['work'],
-      },
-    );
+    final model = _minted('Work', tags: ['work']);
 
     await tester.pumpWidget(
       MaterialApp(

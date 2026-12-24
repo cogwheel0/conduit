@@ -37,6 +37,19 @@ final class _Profiles extends DirectConnectionProfilesController {
   Future<List<DirectConnectionProfile>> build() async => const [];
 }
 
+/// The accounts' addresses, read once the accounts are: none is unused.
+final _addressesOfAccounts = openWebUiSavedAddressesProvider.overrideWith(
+  (ref) async => [
+    for (final account in await ref.watch(serverConfigsProvider.future))
+      (
+        serverId: account.id,
+        endpointId: account.id,
+        url: account.url,
+        routing: account.tailscaleRouting,
+      ),
+  ],
+);
+
 /// Sets each saved-server list's marker: null leaves it absent.
 void _markers(bool? mayHold, [Iterable<SavedServerList>? lists]) {
   for (final list in lists ?? SavedServerList.values) {
@@ -73,6 +86,7 @@ void main() {
       overrides: [
         tailscaleRouterProvider.overrideWithValue(router),
         serverConfigsProvider.overrideWith((ref) => saved()),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(_Registry.new),
         directConnectionProfilesProvider.overrideWith(_Profiles.new),
         hermesConnectionsProvider.overrideWithValue(const []),
@@ -172,12 +186,14 @@ void main() {
             const ServerConfig(id: 'tide', name: 'Tide', url: '$host:11434'),
           ],
         ),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(_Registry.new),
         directConnectionProfilesProvider.overrideWith(_Profiles.new),
         hermesConnectionsProvider.overrideWithValue(const []),
       ],
       'LibreChat': [
         serverConfigsProvider.overrideWith((ref) async => always),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(
           () => _ReadRegistry(
             () async => const LibreChatRegistry(
@@ -196,6 +212,7 @@ void main() {
       ],
       'Direct connections': [
         serverConfigsProvider.overrideWith((ref) async => always),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(_Registry.new),
         directConnectionProfilesProvider.overrideWith(
           () => _ReadProfiles(
@@ -213,6 +230,7 @@ void main() {
       ],
       'Hermes': [
         serverConfigsProvider.overrideWith((ref) async => always),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(_Registry.new),
         directConnectionProfilesProvider.overrideWith(_Profiles.new),
         hermesConnectionsProvider.overrideWithValue(const [
@@ -311,6 +329,7 @@ void main() {
           serverConfigsProvider.overrideWith(
             (ref) => read('Open WebUI', const <ServerConfig>[]),
           ),
+          _addressesOfAccounts,
           libreChatRegistryProvider.overrideWith(
             () => _ReadRegistry(
               () => read('LibreChat', const LibreChatRegistry()),
@@ -378,6 +397,53 @@ void main() {
 
     // A list being read again (after a save, say) keeps its last value,
     // which may lack a server just saved as Always.
+    // An address set to Always that no account uses is named by nothing else.
+    for (final failed in [false, true]) {
+      test('Open WebUI addresses ${failed ? 'failed' : 'loading'}, the '
+          'accounts read: held back unless the marker says no', () {
+        for (final mayHold in [true, false]) {
+          fakeAsync((time) {
+            _markers(false);
+            _markers(mayHold, [SavedServerList.openWebUi]);
+            final router = TailscaleRouter()
+              ..updateState(
+                config: const TailscaleConfig(),
+                status: const TailscaleStatus(),
+                configLoaded: true,
+              );
+            final container = ProviderContainer(
+              overrides: [
+                tailscaleRouterProvider.overrideWithValue(router),
+                serverConfigsProvider.overrideWith((ref) async => const []),
+                openWebUiSavedAddressesProvider.overrideWith(
+                  (ref) => failed
+                      ? Future.error(StateError('the store is unreadable'))
+                      : Completer<List<SavedAddress>>().future,
+                ),
+                libreChatRegistryProvider.overrideWith(_Registry.new),
+                directConnectionProfilesProvider.overrideWith(_Profiles.new),
+                hermesConnectionsProvider.overrideWithValue(const []),
+              ],
+            );
+            container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+            time.elapse(const Duration(milliseconds: 1));
+
+            final first = router.decide(own);
+            final waited = router.decide(own, waited: true);
+            if (mayHold) {
+              check(first).isA<TailscaleRefusedRoute>();
+              check(waited).isA<TailscaleRefusedRoute>();
+            } else {
+              check(waited).isA<TailscaleDirectRoute>();
+              if (failed) check(first).isA<TailscaleDirectRoute>();
+            }
+            container.dispose();
+            time.elapse(const Duration(minutes: 10));
+          });
+        }
+      });
+    }
+
     test('a list read again waits like one loading, and once its read has '
         'failed holds nothing back, when its marker says no', () {
       _markers(false);
@@ -399,6 +465,7 @@ void main() {
                   ? Future.value(const <ServerConfig>[])
                   : (pending = Completer<List<ServerConfig>>()).future;
             }),
+            _addressesOfAccounts,
             libreChatRegistryProvider.overrideWith(_Registry.new),
             directConnectionProfilesProvider.overrideWith(_Profiles.new),
             hermesConnectionsProvider.overrideWithValue(const []),
@@ -467,6 +534,7 @@ void main() {
                   ),
                 ]),
           ),
+          _addressesOfAccounts,
           libreChatRegistryProvider.overrideWith(
             () => _ReadRegistry(
               () => reading(
@@ -597,6 +665,7 @@ void main() {
             backendState: 'Running',
             proxyPort: 50000,
             proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
             proxyPassword: 'p',
           ),
         );
@@ -751,6 +820,7 @@ void main() {
               serverConfigsProvider.overrideWith(
                 (ref) async => const <ServerConfig>[],
               ),
+              _addressesOfAccounts,
               libreChatRegistryStoreProvider.overrideWithValue(
                 LibreChatRegistryStore(
                   InMemorySecureKeyValueStore({
@@ -805,6 +875,7 @@ void main() {
               serverConfigsProvider.overrideWith(
                 (ref) async => const <ServerConfig>[],
               ),
+              _addressesOfAccounts,
               libreChatRegistryStoreProvider.overrideWithValue(
                 LibreChatRegistryStore(store),
               ),
