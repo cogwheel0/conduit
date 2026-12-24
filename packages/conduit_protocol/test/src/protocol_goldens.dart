@@ -1589,6 +1589,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "localHistory": true,
+  "historyOffered": true,
   "openWebUiAvailable": true,
   "openWebUiMovedToTether": true,
   "preferred": true,

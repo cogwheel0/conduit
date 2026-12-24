@@ -20637,6 +20637,10 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   /// Keep direct chats on this computer only, rather than mirroring them
   /// to the Open WebUI server.
   public var localHistory: Bool
+  /// New direct chats could be saved to a signed-in Open WebUI account, so
+  /// the settings offer [localHistory]; [openWebUiAvailable] has no part in
+  /// it.
+  public var historyOffered: Bool
   /// The signed-in server lets its users keep direct connections in their
   /// account, so the settings offer a section for them.
   public var openWebUiAvailable: Bool
@@ -20659,6 +20663,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   public init(
     connections: [DirectConnectionSummary] = [],
     localHistory: Bool = false,
+    historyOffered: Bool = false,
     openWebUiAvailable: Bool = false,
     openWebUiMovedToTether: Bool = false,
     preferred: Bool = false,
@@ -20668,6 +20673,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   ) {
     self.connections = connections
     self.localHistory = localHistory
+    self.historyOffered = historyOffered
     self.openWebUiAvailable = openWebUiAvailable
     self.openWebUiMovedToTether = openWebUiMovedToTether
     self.preferred = preferred
@@ -20679,6 +20685,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case connections
     case localHistory
+    case historyOffered
     case openWebUiAvailable
     case openWebUiMovedToTether
     case preferred
@@ -20691,6 +20698,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.connections = try container.decodeIfPresent([DirectConnectionSummary].self, forKey: .connections) ?? []
     self.localHistory = try container.decodeIfPresent(Bool.self, forKey: .localHistory) ?? false
+    self.historyOffered = try container.decodeIfPresent(Bool.self, forKey: .historyOffered) ?? false
     self.openWebUiAvailable = try container.decodeIfPresent(Bool.self, forKey: .openWebUiAvailable) ?? false
     self.openWebUiMovedToTether = try container.decodeIfPresent(Bool.self, forKey: .openWebUiMovedToTether) ?? false
     self.preferred = try container.decodeIfPresent(Bool.self, forKey: .preferred) ?? false
@@ -20703,6 +20711,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.connections, forKey: .connections)
     try container.encode(self.localHistory, forKey: .localHistory)
+    try container.encode(self.historyOffered, forKey: .historyOffered)
     try container.encode(self.openWebUiAvailable, forKey: .openWebUiAvailable)
     try container.encode(self.openWebUiMovedToTether, forKey: .openWebUiMovedToTether)
     try container.encode(self.preferred, forKey: .preferred)
@@ -58309,7 +58318,7 @@ let wireEntries: [UInt64] = [
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0xe0e259967dce, // dto DirectConnectionEdit
-  0xe1aa0a07c10e, // dto DirectConnectionList
+  0x0785edf50bce, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
   0xbcb4483052b1, // dto DirectContextModel

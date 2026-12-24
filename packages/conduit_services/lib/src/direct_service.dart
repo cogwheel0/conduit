@@ -6,6 +6,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
@@ -53,6 +55,7 @@ final class DirectService {
       localHistory:
           _container.read(directHistoryPolicyProvider) ==
           DirectHistoryPolicy.localOnly,
+      historyOffered: _container.read(directChatsReachOpenWebUiProvider),
       openWebUiAvailable: _container.read(
         openWebUiDirectConnectionsAvailableProvider,
       ),
