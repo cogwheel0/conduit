@@ -852,15 +852,66 @@ void main() {
     test('a dictation to be sent goes to the page only while it is up', () {
       fakeAsync((async) {
         when(() => api.sendDictation(any())).thenAnswer((_) async {});
-        page.sendDictation('Low tide?');
+        page.sendDictation(() => 'Low tide?');
+        async.flushMicrotasks();
+        shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
         verifyNever(() => api.sendDictation(any()));
 
-        shownOn(page, _state(chatId: 'chat-ebb'));
-        async.flushMicrotasks();
-        page.sendDictation('Low tide?');
+        page.sendDictation(() => 'Low tide?');
         async.flushMicrotasks();
         verify(() => api.sendDictation('Low tide?')).called(1);
+      });
+    });
+
+    test('whether a dictation is sent is asked once the page has heard that it '
+        'is over, and only then', () {
+      fakeAsync((async) {
+        when(() => api.sendDictation(any())).thenAnswer((_) async {});
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        page.composerDictation(PlatformNativeChatDictation.listening);
+        async.flushMicrotasks();
+        String? words = 'Low tide?';
+        var asked = 0;
+        void ends() {
+          page.sendDictation(() {
+            asked++;
+            return words;
+          });
+          async.flushMicrotasks();
+        }
+
+        ends();
+        check(asked).equals(0);
+        final heard = Completer<void>();
+        when(() => api.update(any())).thenAnswer((_) => heard.future);
+        page.composerDictation(PlatformNativeChatDictation.idle);
+        async.flushMicrotasks();
+        check(asked).equals(0);
+        // Another model was picked meanwhile.
+        words = null;
+        heard.complete();
+        async.flushMicrotasks();
+        check(asked).equals(1);
+        verifyNever(() => api.sendDictation(any()));
+
+        words = 'Low tide?';
+        ends();
+        check(asked).equals(2);
+        verify(() => api.sendDictation('Low tide?')).called(1);
+
+        // One the page went away before is not sent by the next.
+        page.composerDictation(PlatformNativeChatDictation.listening);
+        async.flushMicrotasks();
+        ends();
+        page
+          ..pageVisible(false)
+          ..composerDictation(PlatformNativeChatDictation.idle);
+        async.flushMicrotasks();
+        page.gone();
+        page.pageVisible(true);
+        async.flushMicrotasks();
+        check(asked).equals(2);
       });
     });
 

@@ -6445,30 +6445,36 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// Sends what [run] wrote, as Return would, when Auto-Send is on; the native
-  /// page does it while it covers this. Not in a channel, where others read
-  /// it, as on the web, nor under the expanded editor, which does not show the
-  /// words. Nor with a file that is not uploaded: Return would queue the two.
+  /// page does it while it covers this. It can only a little later: whether it
+  /// still may is asked then.
   void _autoSend(ComposerDictation run) {
-    if (_isDeactivated ||
-        _expandModalOpen ||
-        widget.onPostDraft != null ||
-        ref
-            .read(attachedFilesProvider)
-            .any((file) => file.status != FileUploadStatus.completed)) {
-      return;
-    }
-    final sends = run.sends(
-      dictationTarget(ref.read),
-      text: _controller.text,
-      complete: _voiceInputService.heardToTheEnd,
-      autoSend: ref.read(dictationAutoSendProvider),
-    );
-    if (!sends) return;
+    if (!_autoSends(run)) return;
     final page = widget.nativePage;
     page != null && page.covered
-        ? page.sendDictation(_controller.text)
+        ? page.sendDictation(() => _autoSends(run) ? _controller.text : null)
         : _sendMessage();
   }
+
+  /// Whether what [run] wrote goes out by itself now. Not while Send is off,
+  /// nor in a channel, where others read it, as on the web, nor under the
+  /// expanded editor, which does not show the words. Nor with a file that is
+  /// not uploaded: Return would queue the two.
+  bool _autoSends(ComposerDictation run) =>
+      mounted &&
+      !_isDeactivated &&
+      _dictation == run &&
+      widget.enabled &&
+      !_expandModalOpen &&
+      widget.onPostDraft == null &&
+      ref
+          .read(attachedFilesProvider)
+          .every((file) => file.status == FileUploadStatus.completed) &&
+      run.sends(
+        dictationTarget(ref.read),
+        text: _controller.text,
+        complete: _voiceInputService.heardToTheEnd,
+        autoSend: ref.read(dictationAutoSendProvider),
+      );
 
   /// The native page's Cancel: nothing of the dictation is kept. No words
   /// come, no audio is sent to be transcribed, the draft goes back to what
