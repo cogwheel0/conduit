@@ -2189,6 +2189,8 @@ mod tests {
                 assert!(s.error.is_some(), "the editor did not say why");
                 assert!(!s.busy);
             });
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
         }
     }
 
