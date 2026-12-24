@@ -23,17 +23,28 @@ SentCreation? sentCreationOf(OutboxOp op) => switch (sentIn(op)) {
   _ => null,
 };
 
-/// What a note's creation sent: a hash of its title and one of its text.
-/// [after] is [SentCreation]'s, in the notes' nanoseconds.
-typedef SentNote = ({String title, String data, int after});
+/// What one try of a note's creation sent, as hashes: its title, its text as
+/// the server gives it back, and all of its data, pictures too.
+typedef SentNoteTry = ({String title, String text, String data});
+
+/// Every try of a note's creation that said something else, oldest first: the
+/// server can have made the note of any. [after] is [SentCreation]'s, in the
+/// notes' nanoseconds, from the first try.
+typedef SentNote = ({List<SentNoteTry> tries, int after});
 
 SentNote? sentNoteOf(OutboxOp op) => switch (sentIn(op)) {
-  {
-    'title': final String title,
-    'data': final String data,
-    'after': final int after,
-  } =>
-    (title: title, data: data, after: after),
+  {'tries': final List tries, 'after': final int after} => (
+    tries: [
+      for (final sent in tries)
+        if (sent case {
+          'title': final String title,
+          'text': final String text,
+          'data': final String data,
+        })
+          (title: title, text: text, data: data),
+    ],
+    after: after,
+  ),
   _ => null,
 };
 
@@ -60,8 +71,10 @@ extension OutboxSentCreations on OutboxDao {
       _noteSent(seq, {'messages': sent.messages, 'after': sent.after});
 
   Future<void> noteNoteSent(int seq, SentNote sent) => _noteSent(seq, {
-    'title': sent.title,
-    'data': sent.data,
+    'tries': [
+      for (final (:title, :text, :data) in sent.tries)
+        {'title': title, 'text': text, 'data': data},
+    ],
     'after': sent.after,
   });
 
@@ -83,10 +96,16 @@ extension OutboxSentCreations on OutboxDao {
             ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
           .get();
 
-  /// Takes waiting op [seq] from the drainer. False when it has it already.
-  Future<bool> claimWaiting(int seq) async =>
+  /// Takes waiting op [seq] from the drainer. False when it has it already, or
+  /// when it no longer says [contentHash], by which it was found.
+  Future<bool> claimWaiting(int seq, {String? contentHash}) async =>
       await (update(outboxOps)..where(
-            (t) => t.seq.equals(seq) & t.status.equals(OutboxStatus.pending),
+            (t) =>
+                t.seq.equals(seq) &
+                t.status.equals(OutboxStatus.pending) &
+                (contentHash == null
+                    ? const Constant(true)
+                    : t.contentHash.equals(contentHash)),
           ))
           .write(
             const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),

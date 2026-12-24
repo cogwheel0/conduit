@@ -113,7 +113,11 @@ class NotePullSync {
     )) {
       // From the drainer first, which locks the two ids the other way round.
       if (isSentNote(serverRaw, create) &&
-          await _db.outboxDao.claimWaiting(create.seq)) {
+          await _db.outboxDao.claimWaiting(
+            create.seq,
+            // Known by its words only, it may have been written on since.
+            contentHash: sentNoteOf(create) == null ? create.contentHash : null,
+          )) {
         claimed = create;
         break;
       }
@@ -143,12 +147,12 @@ class NotePullSync {
 
     try {
       await _locks.runExclusive(localId, () async {
-        await adoptSentNote(
+        await _adoptOwn(
           _db,
           remapper,
           create: op,
           raw: serverRaw,
-          readerId: _readerAccountId?.call(),
+          account: _readerAccountId,
         );
         // Alias the lock key so an edit/pin/delete already queued on the stale
         // local id reroutes to the server-id lock (the DAO resolves the remap
@@ -286,14 +290,14 @@ class NotePushSync {
               client,
               _db,
               op,
-              note,
               ownerId: _currentAccountId?.call(),
             );
       if (op != null && found == null) {
+        final sent = sentNoteOf(op);
+        final now = noteAsSent(note);
         await _db.outboxDao.noteNoteSent(op.seq, (
-          title: noteTitleHash(note),
-          data: noteDataHash(note),
-          after: await _db.syncMetaDao.getNotesPullWatermark(),
+          tries: [...?sent?.tries, if (sent?.tries.lastOrNull != now) now],
+          after: sent?.after ?? await _db.syncMetaDao.getNotesPullWatermark(),
         ));
       }
       final resp =
@@ -319,12 +323,12 @@ class NotePushSync {
       // taking localId and cannot form an opposite-order cycle.
       await _noteLocks.runExclusive(serverId, () async {
         if (found != null) {
-          await adoptSentNote(
+          await _adoptOwn(
             _db,
             _remapper,
             create: op!,
             raw: found,
-            readerId: _currentAccountId?.call(),
+            account: _currentAccountId,
           );
         } else {
           await _remapper.remapNote(
@@ -379,8 +383,10 @@ class NotePushSync {
       // The op's payload was the coalesced patch, but §3.iii: rebuild from the
       // CURRENT row so the latest committed title/data wins even after
       // coalescing collapsed several edits. `data` is sent iff the row's data
-      // axis is dirty (or the patch explicitly carried it).
-      final includeData = note.dirtyData || patch.containsKey('data');
+      // axis is dirty: a merge can have settled it since the op was queued, and
+      // what the row holds then is the server's own, or was.
+      if (!note.dirtyTitle && !note.dirtyData) return;
+      final includeData = note.dirtyData;
       var data = decodeNoteData(note.data);
       if (includeData &&
           noteDataIsMultiPage(data) &&
@@ -734,6 +740,26 @@ class _NoteContentSave {
 
   final Map<String, dynamic> body;
   final Map<String, dynamic>? ifRejected;
+}
+
+/// [adoptSentNote] for the account signed in now ([account]), which must still
+/// be the one that [raw] is of.
+Future<void> _adoptOwn(
+  AppDatabase db,
+  IdRemapper remapper, {
+  required OutboxOp create,
+  required Map<String, dynamic> raw,
+  required String? Function()? account,
+}) {
+  final reader = account?.call();
+  if (noteOwnerId(raw) != reader) throw const _NoteSessionUnavailable();
+  return adoptSentNote(
+    db,
+    remapper,
+    create: create,
+    raw: raw,
+    readerId: reader,
+  );
 }
 
 final class _NoteSessionUnavailable implements OutboxDeferralException {

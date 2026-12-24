@@ -5,7 +5,7 @@ import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:drift/drift.dart' show Value;
 
 import 'id_remapper.dart';
-import 'note_sync.dart' show kNotePullOverlapNs, kOpenWebUiNoteListPageSize;
+import 'note_sync.dart' show kOpenWebUiNoteListPageSize;
 import 'sync_api_client.dart';
 
 /// The key in a server note's `meta` that names the note as it was created on
@@ -19,12 +19,19 @@ String? noteCreatedAs(Map<String, dynamic> raw) => switch (raw['meta']) {
   _ => null,
 };
 
-/// Fingerprints of the title and of all else, pictures too, that [note]'s
-/// creation sends.
-String noteTitleHash(NoteRow note) =>
-    legacyNoteCreateContentHash(title: note.title, data: const {});
-String noteDataHash(NoteRow note) =>
-    legacyNoteCreateContentHash(title: '', data: decodeNoteData(note.data));
+/// What the creation of [note] sends as it is now.
+SentNoteTry noteAsSent(NoteRow note) => (
+  title: _titleHash(note.title),
+  text: _textHash(decodeNoteData(note.data)),
+  data: legacyNoteCreateContentHash(title: '', data: decodeNoteData(note.data)),
+);
+
+String _titleHash(Object? title) =>
+    noteCreateContentHash(title: title is String ? title : '', data: const {});
+String _textHash(Object? data) => noteCreateContentHash(
+  title: '',
+  data: data is Map ? Map<String, dynamic>.from(data) : const {},
+);
 
 /// Whether server note [raw] is the one that [create] made: by its mark or,
 /// without one, by what it says, if an earlier version tried to send it. That
@@ -39,25 +46,23 @@ bool isSentNote(Map<String, dynamic> raw, OutboxOp create) =>
     };
 
 /// The server's copy of the note that [create] is about to send, when an
-/// earlier try made it there, else null. A failed read throws: then nobody
-/// knows, and nothing may be sent.
+/// earlier try made it there, else null. A look that could not be finished
+/// throws: then nobody knows, and nothing may be sent. A note that an earlier
+/// version tried to send has no mark to look for.
 Future<Map<String, dynamic>?> findSentNote(
   SyncApiClient client,
   AppDatabase db,
-  OutboxOp create,
-  NoteRow local, {
+  OutboxOp create, {
   required String? ownerId,
 }) async {
-  final sent = sentNoteOf(create);
-  if (sent == null && create.attempts == 0) return null;
-  // An earlier version left only this device's date, a day of doubt between
-  // the two clocks.
-  final after = sent?.after ?? local.createdAt - 24 * 3600 * 1000000000;
+  final after = sentNoteOf(create)?.after;
+  if (after == null) return null;
   (Object, StackTrace)? unread;
   final seen = <String>{};
   pages:
   for (var page = 1; ; page++) {
-    final (items, _) = await client.getNoteListRaw(page: page);
+    final (items, allowed) = await client.getNoteListRaw(page: page);
+    if (!allowed) throw StateError('the notes may not be listed now');
     final before = seen.length;
     for (final item in items) {
       final id = item['id'];
@@ -69,11 +74,11 @@ Future<Map<String, dynamic>?> findSentNote(
       final Map<String, dynamic>? raw;
       try {
         raw = await client.getNoteRaw(id);
-      } on SyncTerminalException {
-        // Not this account's to read, so not its own.
-        continue;
       } catch (error, stackTrace) {
-        unread ??= (error, stackTrace);
+        // Not this account's to read, so not its own.
+        if (error is SyncTerminalException && error.statusCode == 403) continue;
+        // Not terminal for the note here: it waits for the next look.
+        unread ??= (StateError('a note could not be read: $error'), stackTrace);
         continue;
       }
       if (raw != null &&
@@ -110,21 +115,26 @@ Future<void> adoptSentNote(
   final here = await db.notesDao.getNote(serverId);
   final createdAt = asNs(raw['created_at']) ?? 0;
   final updatedAt = asNs(raw['updated_at']) ?? createdAt;
-  // The server stamps the two one after the other as it creates a note.
-  final changedThere = updatedAt - createdAt > kNotePullOverlapNs;
 
-  // One known by its fingerprint reads as the server's copy does. One that
-  // arrived late can be an earlier try than the last one noted.
-  final sent = sentNoteOf(create);
+  // What the server's note still shows of a try was not changed there, and
+  // what differs from that here is still to send. Where it shows none, it was
+  // changed there, and the last try says what was changed here.
+  final tries = sentNoteOf(create)?.tries ?? const <SentNoteTry>[];
+  final now = local == null ? null : noteAsSent(local);
   var title = false;
   var data = false;
-  if (local != null && sent != null) {
-    title =
-        noteTitleHash(local) != sent.title ||
-        !changedThere && local.title != raw['title'];
-    data =
-        noteDataHash(local) != sent.data ||
-        !changedThere && !_readsTheSame(local, raw);
+  var textChanged = true;
+  if (now != null && tries.isNotEmpty) {
+    final titleThere = _titleHash(raw['title']);
+    title = tries.any((sent) => sent.title == titleThere)
+        ? now.title != titleThere
+        : now.title != tries.last.title;
+    final shown = _textHash(raw['data']);
+    final same = tries.where((sent) => sent.text == shown);
+    textChanged = same.isEmpty;
+    data = textChanged
+        ? now.data != tries.last.data
+        : same.any((sent) => sent.data != now.data);
   }
 
   await remapper.remapNote(
@@ -154,12 +164,20 @@ Future<void> adoptSentNote(
   }
   if (!held) {
     // Just behind the server's note, so that all is taken but what was changed
-    // here; level with it where only the text here has changed.
+    // here. Level with it where the text here is the only one that has
+    // changed: that needs no copy, and goes out under the title there.
+    final level = data && !textChanged;
+    final titleThere = raw['title'];
     await (db.update(db.notes)..where((t) => t.id.equals(serverId))).write(
       NotesCompanion(
-        serverUpdatedAt: Value(
-          data && !changedThere ? updatedAt : updatedAt - 1,
-        ),
+        serverUpdatedAt: Value(level ? updatedAt : updatedAt - 1),
+        title: level && !title && here?.dirtyTitle != true
+            ? Value(titleThere is String ? titleThere : '')
+            : const Value.absent(),
+        // The merge keeps the pin of a note that is here already.
+        isPinned: here == null && local?.dirtyPinned == false
+            ? Value(raw['is_pinned'] == true)
+            : const Value.absent(),
       ),
     );
   }
@@ -167,11 +185,3 @@ Future<void> adoptSentNote(
     await db.notesDao.mergeServerNote(serverRaw: raw, readerId: readerId);
   }
 });
-
-bool _readsTheSame(NoteRow note, Map<String, dynamic> raw) {
-  String hash(Map<String, dynamic> data) =>
-      noteCreateContentHash(title: '', data: data);
-  final there = raw['data'];
-  return hash(decodeNoteData(note.data)) ==
-      hash(there is Map ? Map<String, dynamic>.from(there) : const {});
-}

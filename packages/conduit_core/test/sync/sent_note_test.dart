@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -14,6 +16,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
@@ -48,6 +51,14 @@ final class _Client extends FakeSyncApiClient {
   /// What goes on before the reply is lost, and while a note is read.
   Future<void> Function()? meanwhile;
   Future<void> Function()? whileRead;
+  bool hidesNotes = false;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({
+    int? page,
+  }) async => hidesNotes
+      ? (const <Map<String, dynamic>>[], true)
+      : await super.getNoteListRaw(page: page);
 
   Future<Map<String, dynamic>> _once(
     Future<Map<String, dynamic>> Function() make,
@@ -83,8 +94,10 @@ void main() {
   late NoteAdapter notes;
   late OutboxDrainer drainer;
   late NoteLocks noteLocks;
+  late String account;
 
   setUp(() {
+    account = FakeOpenWebUiServer.userId;
     clock = _Clock();
     server = FakeOpenWebUiServer(nowEpochSeconds: () => clock.now)
       ..tickNoteNs(_ns);
@@ -98,14 +111,14 @@ void main() {
         db: db,
         locks: noteLocks,
         remapper: remapper,
-        readerAccountId: () => FakeOpenWebUiServer.userId,
+        readerAccountId: () => account,
       ),
       push: NotePushSync(
         client: client,
         db: db,
         noteLocks: noteLocks,
         remapper: remapper,
-        currentAccountId: () => FakeOpenWebUiServer.userId,
+        currentAccountId: () => account,
       ),
     );
     drainer = OutboxDrainer(
@@ -359,6 +372,8 @@ void main() {
         createdAt: _ns,
         updatedAt: _ns,
       );
+      await runPullFor(notes, db: db);
+      check(await here()).length.equals(2);
       await tryAgain();
       check(client.createNoteCalls).equals(1);
       check(await waiting()).isEmpty();
@@ -373,7 +388,7 @@ void main() {
           'content': {'md': 'Two by the weir'},
         },
       );
-      await tryAgain();
+      await runPullFor(notes, db: db);
       check(client.createNoteCalls).equals(0);
       check(await waiting()).isEmpty();
     });
@@ -495,10 +510,7 @@ void main() {
         });
       await pull();
       await settle();
-      check(onServer()).unorderedEquals([
-        'Egrets: Two by the weir',
-        'Herons (conflict copy): Three',
-      ]);
+      check(onServer()).deepEquals(['Egrets: Three']);
     });
 
     for (final later in [Duration.zero, const Duration(minutes: 1)]) {
@@ -593,12 +605,11 @@ void main() {
               pulled.then((_) async => check(await here()).length.equals(1)),
             );
             unawaited(
-              Future(() async {
-                while ((await waiting()).single.status != 'pending') {
-                  await Future<void>.delayed(Duration.zero);
-                }
-                givenUp.complete();
-              }),
+              db
+                  .select(db.outboxOps)
+                  .watchSingle()
+                  .firstWhere((op) => op.status == OutboxStatus.pending)
+                  .then((_) => givenUp.complete()),
             );
           };
         await drainer.drain();
@@ -624,6 +635,150 @@ void main() {
       await db.customStatement('DROP TRIGGER stuck');
       await settle();
       check(client.createNoteCalls).equals(1);
+    });
+
+    // From the review of #2370.
+    test('is not joined for another account that has signed in while it was '
+        'looked for', () async {
+      await replyLost();
+      client.whileRead = () async => account = 'robin';
+      await tryAgain();
+      client.whileRead = null;
+      final row = (await db.select(db.notes).get()).single;
+      check(row.id).equals(localId);
+      check(row.rawExtra).not((it) => it.contains('robin'));
+      check(await waiting()).length.equals(1);
+
+      account = FakeOpenWebUiServer.userId;
+      await settle();
+      check(client.createNoteCalls).equals(1);
+    });
+
+    for (final (what, refuse) in <(String, void Function(bool))>[
+      ('the list is refused', (on) => client.notesFeatureEnabled = !on),
+      (
+        'the sign-in has run out as it is read',
+        (on) => client.whileRead = on
+            ? () async => throw const SyncTerminalException(
+                statusCode: 401,
+                message: 'signed out',
+              )
+            : null,
+      ),
+    ]) {
+      test('waits, and is not sent again, while $what', () async {
+        await replyLost();
+        refuse(true);
+        await tryAgain();
+        check(client.createNoteCalls).equals(1);
+        check((await waiting()).single.status).equals(OutboxStatus.pending);
+        refuse(false);
+        await settle();
+        check(client.createNoteCalls).equals(1);
+      });
+    }
+
+    test(
+      'known by its words only is not taken once it was written on',
+      () async {
+        await write(localId, 'Herons', 'Two by the weir');
+        final dao = db.outboxDao;
+        final found = (await dao.waitingCreations(OutboxKind.noteCreate))
+            .single;
+        await edit(text: 'Three');
+        check(await dao.claimWaiting(found.seq, contentHash: found.contentHash))
+            .isFalse();
+        check(await dao.claimWaiting(found.seq)).isTrue();
+      },
+    );
+
+    test(
+      'whose text went into a copy does not send what the server had then',
+      () async {
+        await replyLost();
+        await edit(text: 'Three');
+        editThere();
+        await pull();
+        server
+          ..tickNoteNs(_minuteNs)
+          ..updateNote(onlyId(), {'data': jsonDecode(data('Five'))});
+        await tryAgain();
+        await pull();
+        await settle();
+        check(onServer())
+            .unorderedEquals(['Herons: Five', 'Herons (conflict copy): Three']);
+        check(await here()).unorderedEquals(onServer());
+      },
+    );
+
+    for (final (what, text, kept) in [
+      ('only there', null, ['Egrets: Four']),
+      (
+        'on both sides',
+        'Three',
+        ['Egrets: Four', 'Herons (conflict copy): Three'],
+      ),
+    ]) {
+      test(
+        'changed $what in the moment it was made keeps every text',
+        () async {
+          await replyLost();
+          server.updateNote(onlyId(), {
+            'title': 'Egrets',
+            'data': jsonDecode(data('Four')),
+          });
+          if (text != null) await edit(text: text);
+          await pull();
+          await settle();
+          check(onServer()).unorderedEquals(kept);
+        },
+      );
+    }
+
+    test(
+      'whose first try arrived after all gets the picture of the second',
+      () async {
+        await replyLost(arrives: false);
+        await store(localId, data: withPictures(['pier']));
+        client.lost = (arrives: false);
+        await tryAgain();
+        server.createNote(
+          title: 'Herons',
+          data: jsonDecode(data('Two by the weir')) as Map<String, dynamic>,
+          meta: {'conduit_id': localId},
+        );
+        await pull();
+        await settle();
+        check(jsonEncode(server.getNoteById(onlyId()))).contains('pier');
+      },
+    );
+
+    test(
+      'is looked for since its first try, however far syncs have come',
+      () async {
+        await replyLost(arrives: false);
+        server.createNote(
+          title: 'Herons',
+          data: jsonDecode(data('Two by the weir')) as Map<String, dynamic>,
+          meta: {'conduit_id': localId},
+        );
+        // A look that came too early, and a sync since.
+        client.hidesNotes = true;
+        await db.syncMetaDao.setNotesPullWatermark(_ns + _minuteNs);
+        client.lost = (arrives: false);
+        await tryAgain();
+        client.hidesNotes = false;
+        await settle();
+        check(server.getNotes()).length.equals(1);
+      },
+    );
+
+    test('pinned elsewhere is pinned here', () async {
+      await replyLost();
+      server.togglePinNote(onlyId());
+      await pull();
+      await settle();
+      check((await db.select(db.notes).get()).single.isPinned).isTrue();
     });
   });
 }
