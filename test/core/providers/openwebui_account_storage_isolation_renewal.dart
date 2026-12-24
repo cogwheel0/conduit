@@ -174,5 +174,50 @@ void _renewalTests() {
       ).isNotNull().equals(marker!.sessionFingerprint!);
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
     });
+
+    for (final samePerson in [true, false]) {
+      test('the chats that waited for an approval, and their alerts, are '
+          '${samePerson ? 'kept for the same person' : 'forgotten for another'}'
+          ' signing in again', () async {
+        final harness = await _harness();
+        final approvals = harness.container.read(
+          pendingApprovalChatIdsProvider.notifier,
+        );
+        final changes = <WaitingPromptChange>[];
+        harness.container
+            .read(waitingPromptChangesProvider)
+            .stream
+            .listen(changes.add);
+        harness.container.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+        approvals.set('account-a-chat', pending: true);
+        final opened = changes.single as WaitingPromptOpened;
+
+        harness.auth.publish(
+          const AuthState(status: AuthStatus.tokenExpired, error: 'expired'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final user = samePerson ? _userA : _userB;
+        harness.container
+            .read(openWebUiValidatedIdentityLedgerProvider)
+            .record(token: 'token-2', userId: user.id);
+        harness.auth.publish(_authenticated('token-2', user));
+        for (var i = 0; i < 3; i++) {
+          await Future<void>.delayed(Duration.zero);
+          await harness.container
+              .read(openWebUiAccountStorageIsolationProvider.notifier)
+              .settled;
+        }
+
+        check(harness.container.read(openWebUiDatabaseAccessProvider))
+            .equals(OpenWebUiDatabaseAccessPhase.open);
+        check(approvals.unanswered)
+            .deepEquals(samePerson ? {'account-a-chat'} : <String>{});
+        // With no chat listed for them, nothing asks the server.
+        check([
+          for (final change in changes.whereType<WaitingPromptSettled>())
+            change.key,
+        ]).deepEquals(samePerson ? [] : [opened.key]);
+      });
+    }
   });
 }
