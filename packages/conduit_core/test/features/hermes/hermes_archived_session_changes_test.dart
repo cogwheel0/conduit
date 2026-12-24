@@ -38,6 +38,9 @@ final class _Server extends HermesApiService {
   bool activeGone = false;
   bool archivedGone = false;
 
+  /// While set, a list read is answered only after it, as it was before.
+  Future<void>? held;
+
   List<Map<String, dynamic>> _list({required bool archived}) =>
       gone || (archived ? archivedGone : activeGone)
       ? throw StateError('gone')
@@ -49,11 +52,17 @@ final class _Server extends HermesApiService {
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => _list(archived: false);
+  }) => _answer(archived: false);
 
   @override
-  Future<List<Map<String, dynamic>>?> listArchivedSessions() async =>
-      _list(archived: true);
+  Future<List<Map<String, dynamic>>?> listArchivedSessions() =>
+      _answer(archived: true);
+
+  Future<List<Map<String, dynamic>>> _answer({required bool archived}) async {
+    final rows = _list(archived: archived);
+    await held;
+    return rows;
+  }
 
   @override
   Future<void> deleteSession(String id, {CancelToken? cancelToken}) async =>
@@ -285,7 +294,61 @@ void main() {
         ..rows.remove('open');
       await readAgain();
       check(ofOpen()).isNull();
+      server.gone = true;
+      await readAgain();
+      check(ofOpen()).isNull();
     });
+
+    for (final archived in [false, true]) {
+      test('a read of the ${archived ? 'archived' : 'other'} list that a newer '
+          'one replaced says nothing of what became of a chat', () async {
+        // Moved to a list that was never read.
+        server = _Server({
+          'open': {'id': 'open', 'title': 'Tide tables', 'archived': !archived},
+        });
+        void gone(bool gone) => archived
+            ? server.archivedGone = gone
+            : server.activeGone = gone;
+        gone(true);
+        lists = container(server)
+          ..listen(hermesSessionsProvider, (_, _) {})
+          ..listen(hermesArchivedSessionsProvider, (_, _) {});
+        await readAgain();
+        await lists
+            .read(hermesSessionsProvider.notifier)
+            .setArchived(shown(archived: !archived).single, archived);
+        await readAgain();
+
+        // A read of it that ends well, but after the one that replaced it
+        // has failed.
+        final end = Completer<void>();
+        gone(false);
+        server.held = end.future;
+        void readIt() => archived
+            ? (lists..invalidate(hermesArchivedSessionsProvider))
+                  .read(hermesArchivedSessionsProvider)
+            : (lists..invalidate(hermesSessionsProvider))
+                  .read(hermesSessionsProvider);
+        readIt();
+        gone(true);
+        server.held = null;
+        readIt();
+        await pumpEventQueue();
+        end.complete();
+        await pumpEventQueue();
+
+        // The other list, where it no longer is, is read.
+        await readAgain();
+        check(
+          hermesOpenSession(
+            'open',
+            server,
+            sessions: lists.read(hermesSessionsProvider),
+            archived: lists.read(hermesArchivedSessionsProvider),
+          ),
+        ).isNotNull().has((s) => s.archived, 'archived').equals(archived);
+      });
+    }
 
     // Another client renamed it in the list it leaves, read since; the list
     // it goes to could not be, and holds an older row or change.
