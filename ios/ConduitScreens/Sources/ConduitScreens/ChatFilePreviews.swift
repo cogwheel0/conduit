@@ -9,9 +9,10 @@
   /// host (`ChatFiles`). The bytes are held in memory only until they are
   /// written, protected, as one file in a folder of its own
   /// (`PreviewFiles`), which goes when its preview ends: by Quick Look's
-  /// callback, by its view going (Quick Look may skip the callback), or by
-  /// the dismissal the page asks for when another chat shows or the page
-  /// stops, whichever comes first. Quick Look offers Share itself.
+  /// callback, by its view going (Quick Look may skip the callback), by its
+  /// controller going without ever having come up, or by the dismissal the
+  /// page asks for when another chat shows or the page stops, whichever comes
+  /// first. Quick Look offers Share itself.
   @MainActor
   final class ChatFilePreviews {
     weak var host: UIViewController?
@@ -20,9 +21,11 @@
     var strings: ConduitStrings
     /// Nil without a host: a server's file then steps aside.
     let files: ChatFiles?
-    /// The one preview up, its source and the file it shows.
-    private var source: PreviewSource?
-    private weak var preview: QLPreviewController?
+    /// The one preview, up or on its way: UIKit holds it.
+    private weak var preview: FilePreviewController?
+    /// A file that came while an earlier preview was still on its way or
+    /// going: shown once that one has gone.
+    private var waiting: (() -> Void)?
     private let previewFiles = PreviewFiles()
     /// The fetch out. `previewFiles.turn` says which opening it is for.
     private var task: Task<Void, Never>?
@@ -32,8 +35,14 @@
       self.strings = strings
     }
 
-    /// Whether `file` is being fetched: its chip shows it.
+    /// Whether `file` is being fetched, or its preview is on its way: its chip
+    /// shows it.
     func isOpening(_ file: ChatFileDto) -> Bool {
+      if let preview, preview.isStarting, previewFiles.current == preview.source?.file,
+        ChatFileWay(preview.shows) == ChatFileWay(file), preview.shows.dataUrl == file.dataUrl
+      {
+        return true
+      }
       guard let opening = files?.opening else { return false }
       return opening == ChatFileWay(file)
     }
@@ -44,8 +53,9 @@
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
+        guard !isOpening(file) else { return }
         let turn = begin()
-        show(data, name: file.name, contentType: file.contentType, turn: turn, drawn: drawn)
+        show(file, data, name: file.name, contentType: file.contentType, turn: turn, drawn: drawn)
       case .server, .terminal:
         guard let files else { return stepAside() }
         guard !isOpening(file) else { return }
@@ -56,9 +66,9 @@
           self.task = nil
           switch opened {
           case .file(let data, let contentType, let name)?:
-            self.show(data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn, drawn: drawn)
+            self.show(file, data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn, drawn: drawn)
           case .words(let data)?:
-            self.show(data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn, drawn: drawn)
+            self.show(file, data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn, drawn: drawn)
           case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
           case .ignored?, nil: break
           }
@@ -75,8 +85,10 @@
     }
 
     private func endTap() {
-      // One read already, waiting on a closing sheet, is not written then.
+      // One read already, waiting on a closing sheet, is not written then,
+      // and one whose preview is on its way goes.
       previewFiles.leave()
+      waiting = nil
       task?.cancel()
       task = nil
       files?.forget()
@@ -87,30 +99,43 @@
     /// goes with its file once its dismissal completes.
     func leave() {
       endTap()
-      guard let source else { return }
-      guard let preview, let presenter = preview.presentingViewController, !preview.isBeingDismissed else {
-        end(source)
-        return
-      }
-      presenter.dismiss(animated: false) { [weak self] in self?.end(source) }
+      preview?.goAway()
     }
 
-    /// `source`'s preview ended, by whichever way came first: its file goes.
-    /// A later report of the same ending, or of an older preview's, leaves
-    /// a newer preview and its file alone.
-    private func end(_ source: PreviewSource) {
-      previewFiles.ended(source.file)
-      if self.source === source { self.source = nil }
+    /// `preview` ended, by whichever way came first: its file goes. A later
+    /// report of the same ending, or of an older preview's, leaves a newer
+    /// preview and its file alone.
+    private func end(_ file: PreviewFiles.File, cameUp: Bool) {
+      // UIKit let it go though it was still asked for: something else is up.
+      let refused = !cameUp && previewFiles.current == file
+      previewFiles.ended(file)
+      files?.onChange?()
+      let next = waiting
+      waiting = nil
+      // Not in the middle of a dismissal, nor of a controller's end.
+      DispatchQueue.main.async { [weak self] in
+        if refused, let self { self.say(self.strings.nativeChatPageFileNotOpened) }
+        next?()
+      }
     }
 
     /// Shows `data` for the opening of `turn`, if `drawn`. With `only`,
     /// one Quick Look has no view for says so instead of showing its icon.
     private func show(
-      _ data: Data, name: String, contentType: String?, only: Bool = false, turn: Int, drawn: @escaping () -> Bool
+      _ shows: ChatFileDto, _ data: Data, name: String, contentType: String?, only: Bool = false, turn: Int, drawn: @escaping () -> Bool
     ) {
       guard drawn() else { return }
       // The page is not on screen: nothing is written that could not show.
       guard let host, host.viewIfLoaded?.window != nil else { return }
+      let again = { [weak self] () -> Void in
+        self?.show(shows, data, name: name, contentType: contentType, only: only, turn: turn, drawn: drawn)
+      }
+      // The one before is still on its way, or going: UIKit would take only
+      // one of the two.
+      if let preview, preview.isStarting || preview.isGoing {
+        waiting = again
+        return
+      }
       // A sheet opened while the file arrived (an embed, a diff): the file
       // shows over it, as asked, rather than being dropped unsaid. Over a
       // preview already up it is not shown: one at a time.
@@ -120,9 +145,7 @@
       // A sheet still closing over it: UIKit would refuse the preview, so it
       // waits for that dismissal to end, then tries again.
       if let closing = presenter.presentedViewController, let coordinator = closing.transitionCoordinator {
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-          self?.show(data, name: name, contentType: contentType, only: only, turn: turn, drawn: drawn)
-        }
+        coordinator.animate(alongsideTransition: nil) { _ in again() }
         return
       }
       let file: PreviewFiles.File
@@ -141,44 +164,86 @@
         say(strings.nativeChatPageFileNotOpened)
         return
       }
-      let source = PreviewSource(file: file)
-      self.source = source
-      let preview = FilePreviewController()
-      preview.dataSource = source
-      preview.delegate = source
+      let preview = FilePreviewController(shows: shows, source: PreviewSource(file: file))
       preview.overrideUserInterfaceStyle = presenter.traitCollection.userInterfaceStyle
-      let ended = { [weak self, weak source] in
-        guard let self, let source else { return }
-        self.end(source)
-      }
-      source.onDismiss = ended
-      preview.onGone = ended
+      preview.isWanted = { [weak self] in self?.previewFiles.current == file }
+      preview.onGone = { [weak self] cameUp in self?.end(file, cameUp: cameUp) }
       self.preview = preview
-      presenter.present(preview, animated: true)
-      // UIKit sets the presenter at once when it takes a preview. One it did
-      // not take never ends, so its file goes now.
-      let accepted = preview.presentingViewController != nil
-      previewFiles.presented(file, accepted: accepted)
-      if !accepted {
-        end(source)
-        say(strings.nativeChatPageFileNotOpened)
+      // Quick Look comes up when its extension has started, a second later on
+      // iOS 27: until then it has no presenter, which is no refusal.
+      presenter.present(preview, animated: true) { [weak self, weak preview] in
+        guard let preview else { return }
+        guard let self, self.previewFiles.shown(file) else { return preview.goAway() }
+        preview.cameUp()
+        self.files?.onChange?()
       }
+      files?.onChange?()
     }
   }
 
-  /// Reports its view going for good, as Quick Look may skip
+  /// One file's preview, which holds what it shows. It reports its end once:
+  /// its view going for good, as Quick Look may skip
   /// `previewControllerDidDismiss` (as `NativeImageViewerController` in
-  /// `ios/Runner` found). A screen over it (the share sheet) is not going.
+  /// `ios/Runner` found; a screen over it, the share sheet, is not that), or
+  /// itself going without having come up, when UIKit would not take it.
   private final class FilePreviewController: QLPreviewController {
-    var onGone: (() -> Void)?
+    let shows: ChatFileDto
+    private(set) var source: PreviewSource?
+    /// Whether it is still asked for as it comes up.
+    var isWanted: () -> Bool = { false }
+    var onGone: ((_ cameUp: Bool) -> Void)?
+    /// Asked for, and not up yet. One that takes longer than Quick Look ever
+    /// does keeps no other from being shown.
+    var isStarting: Bool { !isUp && !isGoing && Self.isRecent(asked) }
+    var isGoing: Bool { going.map(Self.isRecent) ?? false }
+    private let asked = Date()
+    private var going: Date?
+    private var isUp = false
+
+    init(shows: ChatFileDto, source: PreviewSource) {
+      self.shows = shows
+      self.source = source
+      super.init(nibName: nil, bundle: nil)
+      dataSource = source
+      delegate = source
+      source.onDismiss = { [weak self] in self?.gone() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    private static func isRecent(_ date: Date) -> Bool { date.timeIntervalSinceNow > -10 }
+
+    func cameUp() { isUp = true }
+
+    /// Takes it off the screen. One on its way is left to come up, and is told
+    /// to go then: nothing calls it off before.
+    func goAway() {
+      if presentingViewController == nil, !isUp { return }
+      going = Date()
+      guard let presenter = presentingViewController, !isBeingDismissed else { return gone() }
+      presenter.dismiss(animated: false) { [weak self] in self?.gone() }
+    }
+
+    private func gone() {
+      let onGone = self.onGone
+      self.onGone = nil
+      onGone?(isUp)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      // Another file, or another chat's page, was asked for since.
+      if !isUp, !isWanted() { view.isHidden = true }
+    }
 
     override func viewDidDisappear(_ animated: Bool) {
       super.viewDidDisappear(animated)
       guard isBeingDismissed || presentingViewController == nil else { return }
-      let onGone = self.onGone
-      self.onGone = nil
-      onGone?()
+      gone()
     }
+
+    deinit { onGone?(isUp) }
   }
 
   /// A Quick Look preview's one item, a file `PreviewFiles` holds.
