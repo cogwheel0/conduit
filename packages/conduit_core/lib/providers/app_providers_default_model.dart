@@ -5,6 +5,15 @@ part of 'app_providers.dart';
 Future<Model?> defaultModel(Ref ref) async {
   Model? resolved;
   var ownerRetries = 0;
+  final selected = ref.read(selectedModelProvider);
+  if (selected != null && !ModelService.of(selected).isOpenWebUi) {
+    // The last chat's, or the last account's, is not shown while the default
+    // is worked out. A build may not change another provider before its first
+    // wait.
+    await null;
+    if (!ref.mounted) return null;
+    ref.read(selectedModelProvider.notifier).dropUnpicked();
+  }
   while (true) {
     final reviewerAtStart = ref.read(reviewerModeProvider);
     final selectedAtStart = ref.read(selectedModelProvider);
@@ -366,12 +375,16 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
+    final chosenId = ref.read(appSettingsProvider).defaultModel;
     final standalone =
-        _modelForPreferredBackend(models, preferredBackend) ??
-        models.firstOrNull;
+        models.where((model) => model.id == chosenId).firstOrNull ??
+        automaticModel(ref.read, models);
     if (standalone != null && !_pickedElsewhere(ref)) {
       ref.read(selectedModelProvider.notifier).offer(standalone);
       return standalone;
+    }
+    if (standalone == null) {
+      ref.read(selectedModelProvider.notifier).dropUnpicked();
     }
     DebugLogger.warning('no-api', scope: 'models/default');
     return null;
@@ -623,20 +636,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       scope: 'models/default',
       data: {'count': models.length},
     );
-    // An Open WebUI account whose models did not load (an expired proxy
-    // session, a failed fetch) must not fall through to an on-device, Direct
-    // or Hermes model the user never chose for it.
-    final selectedModel =
-        _modelForPreferredBackend(models, preferredBackend) ??
-        models
-            .where(
-              (model) =>
-                  !isLocallyMintedDirectModel(model) &&
-                  !isHermesModel(model) &&
-                  !isLibreChatModel(model),
-            )
-            .firstOrNull;
+    final selectedModel = automaticModel(ref.read, models);
     if (selectedModel == null) {
+      ref.read(selectedModelProvider.notifier).dropUnpicked();
       DebugLogger.warning('no-models', scope: 'models/default');
       return null;
     }
@@ -750,14 +752,12 @@ Model? accountlessSelection({
       _matchesPreferredBackend(currentMatch, preferredBackend)) {
     return currentMatch;
   }
-  return _modelForPreferredBackend(available, preferredBackend) ??
-      switch (preferredBackend) {
-        PreferredBackend.owui ||
-        PreferredBackend.unset => available.firstOrNull,
-        PreferredBackend.direct ||
-        PreferredBackend.hermes ||
-        PreferredBackend.libreChat => null,
-      };
+  return automaticModelAmong(
+    available,
+    preferred: preferredBackend,
+    openWebUiAccount: false,
+    openWebUiHasNone: false,
+  );
 }
 
 bool _matchesPreferredBackend(Model model, PreferredBackend preferredBackend) =>

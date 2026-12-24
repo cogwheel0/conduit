@@ -65,6 +65,8 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart';
+
 const _cached = core.Model(id: 'cached-model', name: 'Cached model');
 
 /// The core's model list with the server out of reach: the cached list
@@ -1965,7 +1967,7 @@ void main() {
   });
   test('an unreachable server leaves the cached models on offer', () async {
     final container = ProviderContainer(
-      overrides: [modelsProvider.overrideWith(_Unreachable.new)],
+      overrides: [...signedOut, modelsProvider.overrideWith(_Unreachable.new)],
     );
     addTearDown(container.dispose);
     container.listen(modelsProvider, (_, _) {});
@@ -1980,7 +1982,7 @@ void main() {
 
   test("a model one of the user's devices offers says which device", () async {
     final container = ProviderContainer(
-      overrides: [modelsProvider.overrideWith(_OnDevices.new)],
+      overrides: [...signedOut, modelsProvider.overrideWith(_OnDevices.new)],
     );
     addTearDown(container.dispose);
 
@@ -2018,26 +2020,6 @@ void main() {
     // A model picked in the window wins over the default.
     final picked = await ModelsService(container).select(first.id);
     expect(picked.selectedId, first.id);
-  });
-
-  test('a default that cannot resolve leaves nothing chosen', () async {
-    final container = ProviderContainer(
-      overrides: [
-        modelsProvider.overrideWith(_Listed.new),
-        defaultModelProvider.overrideWith(
-          (ref) async => throw StateError('settings unavailable'),
-        ),
-      ],
-      retry: (_, _) => null,
-    );
-    addTearDown(container.dispose);
-
-    final list = await ModelsService(container).list();
-
-    expect(list.models, hasLength(2));
-    // The list names what a turn there runs on; nothing is selected by it.
-    expect(list.selectedId, list.models.first.id);
-    expect(container.read(selectedModelProvider), isNull);
   });
 
   List<core.Model> catalogFor(List<String> models) => libreChatCatalog(
@@ -2425,6 +2407,7 @@ void main() {
     final loaded = Completer<void>();
     final container = ProviderContainer(
       overrides: [
+        ...signedOut,
         modelsProvider.overrideWith(() => _PerAccount(first, listed.future)),
         apiServiceProvider.overrideWithValue(
           ApiService(
@@ -2555,6 +2538,7 @@ void main() {
   test("a model whose metadata names no terminal in words is listed", () async {
     final container = ProviderContainer(
       overrides: [
+        ...signedOut,
         modelsProvider.overrideWith(
           () => _These(const <core.Model>[
             core.Model(

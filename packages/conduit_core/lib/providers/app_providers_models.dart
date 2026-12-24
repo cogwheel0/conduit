@@ -49,38 +49,110 @@ String _modelBackendForDiagnostics(Model? model) {
   return 'openwebui';
 }
 
-/// The model a send takes when none is picked, once the models load (see
-/// [unpickedSendModelAmong]). With LibreChat in charge, it waits for
-/// LibreChat's catalog. Null when there is none to take.
+/// The model a send takes when none is picked: the default model's answer,
+/// waited for, which is also what the chat's header shows. With LibreChat in
+/// charge, its catalog is waited for first. Null when there is none to take,
+/// or it can't be worked out.
+///
+/// An open Hermes chat takes no default but goes on with its gateway's model,
+/// also before that is listed: whether Hermes can take the turn is asked of
+/// Hermes itself, which waits for its saved secrets.
 Future<Model?> modelForUnpickedSend(
   T Function<T>(ProviderListenable<T> provider) read,
 ) async {
-  final primary = read(primaryAccountKindProvider);
-  if (primary == PrimaryAccountKind.libreChat) {
+  if (isNativeHermesConversation(read(activeConversationProvider))) {
+    return hermesChatModelNow(read);
+  }
+  if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     try {
       await read(libreChatModelCatalogProvider.future);
     } catch (_) {
       // A refresh that failed keeps the models it last listed: one of
       // those is taken, when there are any.
     }
-    return unpickedSendModelAmong(await read(modelsProvider.future), primary);
   }
-  final listed = read(modelsProvider);
-  final models = listed.hasValue
-      ? listed.value!
-      : await read(modelsProvider.future);
-  return unpickedSendModelAmong(models, primary);
+  try {
+    return await read(defaultModelProvider.future);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'default-for-send-failed',
+      scope: 'models/default',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return null;
+  }
 }
 
-/// Among [models], the one a send takes when none is picked: the first. With
-/// LibreChat in charge ([primary]), the first of LibreChat's: the others
-/// listed meanwhile (Direct, Hermes) are not the user's choice.
-Model? unpickedSendModelAmong(
+/// The model a Hermes session's chat goes on with when none is selected: the
+/// first Hermes one listed ([hermesSessionChatModel]), else the connection's
+/// agent, which is not listed until Hermes is ready.
+Model hermesChatModelNow(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    hermesSessionChatModel(read(modelsProvider).value ?? const <Model>[]) ??
+    hermesSyntheticModel(name: read(hermesConfigProvider).name);
+
+/// The one of [models] to use where nobody picked one and no default is set:
+/// the first of the [preferred] backend, or with an Open WebUI account in use
+/// ([openWebUiAccount]) the first of its server.
+///
+/// An account's chats never go to another service unasked: only when its
+/// server's last answer was that it has no models ([openWebUiHasNone]) does
+/// another service's stand in, as the default everyone sees.
+Model? automaticModelAmong(
+  Iterable<Model> models, {
+  required PreferredBackend preferred,
+  required bool openWebUiAccount,
+  required bool openWebUiHasNone,
+}) {
+  final own = _modelForPreferredBackend(models, preferred);
+  if (own != null || preferred == PreferredBackend.libreChat) return own;
+  if (openWebUiAccount) {
+    final servers = models
+        .where((model) => ModelService.of(model).isOpenWebUi)
+        .firstOrNull;
+    if (servers != null || !openWebUiHasNone) return servers;
+    return models.firstOrNull;
+  }
+  return switch (preferred) {
+    PreferredBackend.owui || PreferredBackend.unset => models.firstOrNull,
+    _ => null,
+  };
+}
+
+/// [automaticModelAmong] for the account and backend in use now.
+Model? automaticModel(
+  T Function<T>(ProviderListenable<T> provider) read,
   Iterable<Model> models,
-  PrimaryAccountKind primary,
-) => primary == PrimaryAccountKind.libreChat
-    ? models.where(isLibreChatModel).firstOrNull
-    : models.firstOrNull;
+) {
+  if (models.isEmpty) return null;
+  final libreChat =
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  if (!libreChat && read(reviewerModeProvider)) return models.first;
+  return automaticModelAmong(
+    models,
+    preferred: libreChat
+        ? PreferredBackend.libreChat
+        : read(preferredBackendProvider),
+    openWebUiAccount: !libreChat && _openWebUiAccountInUse(read),
+    openWebUiHasNone: read(modelsProvider.notifier).openWebUiHasNone,
+  );
+}
+
+/// Signed in to Open WebUI, or not known to be signed out.
+bool _openWebUiAccountInUse(
+  T Function<T>(ProviderListenable<T> provider) read,
+) {
+  final auth = read(_modelAuthReadinessProvider);
+  return !_shouldUseAccountlessModelSelection(
+    isAuthenticated: auth.authenticated,
+    isAuthLoading: auth.loading,
+    authStatus: auth.status,
+    preferredBackend: read(preferredBackendProvider),
+    hasApiService: read(apiServiceProvider) != null,
+  );
+}
 
 @Riverpod(keepAlive: true)
 class Models extends _$Models {
@@ -89,6 +161,15 @@ class Models extends _$Models {
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
+  OpenWebUiCacheOwnershipSnapshot? _saidNone;
+
+  /// Whether the Open WebUI server's last answer in the session in use was a
+  /// list with nothing in it. Not one whose models are all hidden, and not a
+  /// list kept on the device, still on its way or refused.
+  bool get openWebUiHasNone {
+    final owner = _saidNone;
+    return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
+  }
 
   @override
   Future<List<Model>> build() async {
@@ -583,10 +664,7 @@ class Models extends _$Models {
       return models;
     }
 
-    final replacement = replacementForUnavailableLocalModel(
-      models: models,
-      current: currentSelected,
-    );
+    final replacement = _replacementFor(currentSelected, models);
     ref.read(isManualModelSelectionProvider.notifier).set(false);
     ref.read(selectedModelProvider.notifier).set(replacement);
     DebugLogger.warning(
@@ -861,10 +939,7 @@ class Models extends _$Models {
             );
           }
         } catch (_) {
-          final replacement = replacementForUnavailableLocalModel(
-            models: freshModels,
-            current: currentSelected,
-          );
+          final replacement = _replacementFor(currentSelected, freshModels);
           ref.read(isManualModelSelectionProvider.notifier).set(false);
           ref.read(selectedModelProvider.notifier).set(replacement);
           DebugLogger.warning(
@@ -881,6 +956,18 @@ class Models extends _$Models {
     }
   }
 
+  Model? _replacementFor(Model current, List<Model> models) =>
+      replacementForUnavailableLocalModel(
+        models: models,
+        current: current,
+        automatic: automaticModelAmong(
+          models,
+          preferred: ref.read(preferredBackendProvider),
+          openWebUiAccount: _openWebUiAccountInUse(ref.read),
+          openWebUiHasNone: openWebUiHasNone,
+        ),
+      );
+
   Future<_OwnedModels?> _load(ApiService api, ListLoad load) async {
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
@@ -891,7 +978,8 @@ class Models extends _$Models {
     _retryOwnership = null;
     try {
       DebugLogger.log('fetch-start', scope: 'models');
-      final models = await api.getModels();
+      // The hidden ones too, which tell a list without entries from others.
+      final models = await api.getModels(includeHidden: true);
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
@@ -907,12 +995,14 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
+      _saidNone = models.isEmpty ? ownership : null;
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
       if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
         return null;
       }
+      _saidNone = null;
       final status = e is DioException ? e.response?.statusCode : null;
       if ((status == null || status >= 500) &&
           ErrorRecoveryPolicy().isRetryable(e)) {
@@ -1004,26 +1094,21 @@ bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
     (ref.read(isManualModelSelectionProvider) ||
         ref.read(activeConversationProvider) != null);
 
+/// What takes the place of [current], a selected model that is no longer
+/// listed: another of its service, else the [automatic] one. A missing Open
+/// WebUI model (its list failed to load, or it was removed) is replaced only
+/// by another of its server's.
 @visibleForTesting
 Model? replacementForUnavailableLocalModel({
   required Iterable<Model> models,
   required Model current,
+  required Model? automatic,
 }) {
-  if (isHermesModel(current)) {
-    return models.where(isHermesModel).firstOrNull ?? models.firstOrNull;
-  }
-  if (isLocallyMintedDirectModel(current)) {
-    return models.where(isLocallyMintedDirectModel).firstOrNull ??
-        models.firstOrNull;
-  }
-  // A missing Open WebUI model (its list failed to load, or it was removed)
-  // is replaced only by another Open WebUI model, never by an on-device,
-  // Direct or Hermes one the user did not choose.
+  final service = ModelService.of(current);
   return models
-      .where(
-        (model) => !isLocallyMintedDirectModel(model) && !isHermesModel(model),
-      )
-      .firstOrNull;
+          .where((model) => ModelService.of(model) == service)
+          .firstOrNull ??
+      (service.isOpenWebUi ? null : automatic);
 }
 
 typedef _OwnedModels = ({
@@ -1046,6 +1131,8 @@ final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
 @Riverpod(keepAlive: true)
 class SelectedModel extends _$SelectedModel {
   bool _authenticatedDefaultRestoreScheduled = false;
+  bool _accountChanged = false;
+  String? _lastSessionKey;
   bool _accountlessBackendReconciliationPending = false;
 
   @override
@@ -1069,6 +1156,10 @@ class SelectedModel extends _$SelectedModel {
           next == PreferredBackend.hermes ||
           next == PreferredBackend.libreChat;
       _schedulePrimaryAccountlessRestore();
+      // Signing in makes Open WebUI the preferred one only afterwards.
+      if (ref.read(_modelAuthReadinessProvider).authenticated) {
+        _scheduleAuthenticatedDefaultRestore();
+      }
     });
     // LibreChat's models arrive once its account is signed in and its
     // catalog loads; a LibreChat primary picks among them then.
@@ -1112,8 +1203,11 @@ class SelectedModel extends _$SelectedModel {
       if (next != null) _scheduleAuthenticatedDefaultRestore();
     });
     ref.listen<String?>(openWebUiSessionKeyProvider, (previous, next) {
+      // Changing accounts signs out in between, which leaves no key.
+      _lastSessionKey = previous ?? _lastSessionKey;
       if (previous != next &&
           ref.read(_modelAuthReadinessProvider).authenticated) {
+        _accountChanged = _lastSessionKey != null && _lastSessionKey != next;
         _scheduleAuthenticatedDefaultRestore();
       }
     });
@@ -1299,7 +1393,10 @@ class SelectedModel extends _$SelectedModel {
     unawaited(
       Future<void>.microtask(() {
         _authenticatedDefaultRestoreScheduled = false;
+        final accountChanged = _accountChanged;
+        _accountChanged = false;
         if (!ref.mounted) return;
+        dropUnpicked(accountChanged: accountChanged);
         final current = state;
         final staleLocalTransport =
             current != null &&
@@ -1332,6 +1429,32 @@ class SelectedModel extends _$SelectedModel {
         );
       }),
     );
+  }
+
+  /// Clears a model nobody picked for a new chat of the account signed in,
+  /// before the default is known, unless it could be that default: another
+  /// service's only by the rule ([automaticModel]) or as the Default Model in
+  /// Settings, and the server's own, a Direct one it relays included, unless
+  /// [accountChanged].
+  void dropUnpicked({bool accountChanged = false}) {
+    final current = state;
+    if (current == null ||
+        ref.read(reviewerModeProvider) ||
+        ref.read(isManualModelSelectionProvider) ||
+        ref.read(activeConversationProvider) != null) {
+      return;
+    }
+    if (ModelService.of(current).isOpenWebUi ||
+        directBindingOf(current)?.source == DirectModelSource.openWebUi) {
+      if (accountChanged) clear();
+      return;
+    }
+    final listed = ref.read(modelsProvider).value ?? [current];
+    if (ref.read(_modelAuthReadinessProvider).authenticated &&
+        current.id != ref.read(appSettingsProvider).defaultModel &&
+        automaticModel(ref.read, listed)?.id != current.id) {
+      clear();
+    }
   }
 
   void set(Model? model, {bool allowHidden = false}) {
