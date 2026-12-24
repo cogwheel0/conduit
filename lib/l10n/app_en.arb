@@ -2183,6 +2183,16 @@
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
   },
+  "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
+  "@voiceCallAnsweredByVoice": {
+    "description": "Quiet line under the caption of a realtime call, when the voice answered by itself and passed nothing on to the chat's model.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -5219,6 +5229,14 @@
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
+  },
+  "notificationDeviceChatGone": "This chat is no longer on this device.",
+  "@notificationDeviceChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a chat that was saved on this device and has since been deleted."
+  },
+  "notificationTemporaryChatGone": "This chat was temporary and is no longer available.",
+  "@notificationTemporaryChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a temporary chat, which was never saved and has since been closed."
   },
   "notificationsPermissionDenied": "Notifications are turned off in system settings.",
   "@notificationsPermissionDenied": {

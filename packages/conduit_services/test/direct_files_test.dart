@@ -1040,6 +1040,35 @@ void main() {
     check(after.attachmentRoute).isNull();
   });
 
+  test('a temporary chat goes on with what was said after its scope closed, with '
+      'no Open WebUI account', () async {
+    final started = await turns.send(
+      SendTurn(model: model, text: 'My heron is Gus', temporary: true),
+    );
+    await answered(started.assistantMessageId);
+    await turns.settled(started.chatId);
+    // As its linger does.
+    turns.forgetIdle(started.chatId);
+    check(turns.hasScope(started.chatId)).isFalse();
+
+    final again = await turns.send(
+      SendTurn(
+        model: model,
+        text: 'What is my heron called?',
+        chatId: started.chatId,
+      ),
+    );
+    await answered(again.assistantMessageId);
+
+    check(again.chatId).equals(started.chatId);
+    check(provider.requests.last.map((message) => message['content']))
+        .deepEquals([
+          'My heron is Gus',
+          'Answer to: My heron is Gus',
+          'What is my heron called?',
+        ]);
+  });
+
   test('with no model in the one read of it, where the files go is pending, '
       'whatever is chosen meanwhile', () async {
     final selection = runtime.container.read(selectedModelProvider.notifier);
