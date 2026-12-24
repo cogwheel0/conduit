@@ -9,7 +9,6 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
-import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -434,17 +433,6 @@ final class ShareImport {
     return true;
   }
 
-  /// Whether files attached for [model] stay in the message box, on this
-  /// device, instead of going to a server.
-  bool _keepsFilesHere(Model? model) =>
-      nativeShareOwnership(
-        model,
-        directSource: model == null
-            ? null
-            : ref.read(directModelRegistryProvider).resolve(model)?.source,
-      ) ==
-      NativeShareOwnership.composer;
-
   Future<SharedPayloadProcessResult> process(
     IncomingShare payload, {
     required bool Function() attachmentsAvailable,
@@ -454,7 +442,6 @@ final class ShareImport {
     SharedStagedFileRollback? stagedFileRollback,
     LegacyPluginSourceRootResolver? legacyPluginSourceRootResolver,
   }) async {
-    final modelAtStart = ref.read(selectedModelProvider);
     final deferredRollback = _rollbackRegistry.batchFor(payload);
     if (deferredRollback != null) {
       final rolledBack = await _rollbackSharedAttachmentBatchForRetry(
@@ -524,23 +511,19 @@ final class ShareImport {
       // Prefer attaching files to the composer so user can add text before sending
       if (attachments.isNotEmpty) {
         final nativePayloadId = payload.id;
-        // The model can change while the files are staged, by the user or as
-        // the new chat takes its default. Of the two, the one that keeps the
-        // files on this device: neither choice uploads what the other would
-        // not. If both do, the later, which the files are for. Handed on, as
-        // it can change again before each file's turn.
-        final modelNow = ref.read(selectedModelProvider);
-        final selectedModel =
-            _keepsFilesHere(modelAtStart) && !_keepsFilesHere(modelNow)
-            ? modelAtStart
-            : modelNow;
-        final attachedFor = (
-          model: selectedModel,
-          chat: ref.read(activeConversationProvider),
-        );
+        final selectedModel = ref.read(selectedModelProvider);
         // Plugin shares have no exact-ID record to deduplicate after restart.
         if (nativePayloadId == null ||
-            _keepsFilesHere(selectedModel)) {
+            nativeShareOwnership(
+                  selectedModel,
+                  directSource: selectedModel == null
+                      ? null
+                      : ref
+                            .read(directModelRegistryProvider)
+                            .resolve(selectedModel)
+                            ?.source,
+                ) ==
+                NativeShareOwnership.composer) {
           ref.read(attachedFilesProvider.notifier).addFiles(attachments);
           await attachmentBatch!.commit();
           for (final prepared in attachmentBatch.prepared) {
@@ -551,7 +534,6 @@ final class ShareImport {
                     filePath: attachment.file.path,
                     fileName: attachment.displayName,
                     fileSize: prepared.fileSize,
-                    attachedFor: attachedFor,
                   )
                   .catchError(
                     (Object error) => DebugLogger.warning(
@@ -581,7 +563,6 @@ final class ShareImport {
                 itemOrdinal: index,
               ),
               publishAttachment: attachment,
-              attachedFor: attachedFor,
             );
             receiptKeys.add(acceptance.receiptKey);
             if (acceptance.providedPathOwned) {

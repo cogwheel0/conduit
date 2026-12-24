@@ -769,7 +769,7 @@ void main() {
   });
 
   test('a branch that was here first gets the text once the chat it was made '
-      'of is here', () async {
+      'of is here, and keeps its own over that one', () async {
     final device = _Device(server);
     void branchAt(int at) => server.seedChat(
       id: 'chat-2',
@@ -800,6 +800,17 @@ void main() {
     await device.engine.pullChatNow('chat-2');
 
     check(await device.stored('chat-2')).contains(_text);
+
+    final own = (await device.stored('chat-2')).replaceAll(_text, 'Low tide.');
+    await (device.db.update(device.db.messages)
+          ..where((t) => t.chatId.equals('chat-2')))
+        .write(MessagesCompanion(payload: Value(own)));
+    branchAt(8000);
+    await device.engine.pullChatNow('chat-2');
+
+    check(await device.stored('chat-2'))
+      ..contains('Low tide.')
+      ..not((it) => it.contains(_text));
   });
 
   // Regenerate gives an answer a new reading of its PDF, or none, under the

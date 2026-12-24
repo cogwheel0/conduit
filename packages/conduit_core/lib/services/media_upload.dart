@@ -32,7 +32,6 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
-import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -116,10 +115,6 @@ final class NativeShareUploadAcceptance {
   /// duplicate composer attachment; the caller may roll this extra copy back.
   final bool providedPathOwned;
 }
-
-/// What a file was attached for, decided before a wait: the [model] its
-/// message goes to, and its [chat] (null: a new one).
-typedef AttachedFor = ({Model? model, Conversation? chat});
 
 /// What the user is told of a file in a chat kept on the device by a Direct
 /// connection, while the model chosen is not one of a Direct connection.
@@ -520,17 +515,12 @@ class MediaUploadCoordinator {
   /// `task_worker._performUploadMediaInner`: image conversion for unsupported
   /// formats, instant-display byte pre-cache, share-staging cleanup on terminal
   /// status, and `userFilesProvider` sync on completion.
-  ///
-  /// [attachedFor] is given by a caller that waited since the file was
-  /// attached; null reads the chat and its model now, and so does one without
-  /// a model for the model.
   Future<void> upload({
     required String filePath,
     required String fileName,
     int? fileSize,
     String? mimeType,
     String? checksum,
-    AttachedFor? attachedFor,
   }) {
     return _startUpload(
       filePath: filePath,
@@ -538,7 +528,6 @@ class MediaUploadCoordinator {
       fileSize: fileSize,
       mimeType: mimeType,
       checksum: checksum,
-      attachedFor: attachedFor,
     ).inflight.terminalFuture;
   }
 
@@ -580,10 +569,8 @@ class MediaUploadCoordinator {
     String? mimeType,
     String? checksum,
     LocalAttachment? publishAttachment,
-    AttachedFor? attachedFor,
   }) async {
     final inflight = await _enqueueUploadOwned(
-      attachedFor: attachedFor,
       filePath: filePath,
       fileName: fileName,
       fileSize: fileSize,
@@ -657,7 +644,6 @@ class MediaUploadCoordinator {
     required String? checksum,
     required LocalAttachment? publishAttachment,
     NativeShareUploadIdentity? nativeShareIdentity,
-    AttachedFor? attachedFor,
   }) {
     var attachmentPublished = false;
 
@@ -692,7 +678,6 @@ class MediaUploadCoordinator {
       mimeType: mimeType,
       checksum: checksum,
       nativeShareIdentity: nativeShareIdentity,
-      attachedFor: attachedFor,
       onLocalOwnershipAcquired: publishAttachmentOnce,
       onQueueOwnershipAcquired: publishAttachmentOnce,
     );
@@ -753,7 +738,6 @@ class MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     FileUploadState? attachment,
-    AttachedFor? attachedFor,
   }) {
     final existing = _inflight[filePath];
     if (existing != null && existing.isJoinable) {
@@ -780,7 +764,6 @@ class MediaUploadCoordinator {
       onLocalOwnershipAcquired: onLocalOwnershipAcquired,
       onQueueOwnershipAcquired: onQueueOwnershipAcquired,
       inflight: inflight,
-      attachedFor: attachedFor,
     );
     inflight.bindTerminal(terminal);
     return (inflight: inflight, started: true);
@@ -796,11 +779,9 @@ class MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     required UploadAttempt inflight,
-    required AttachedFor? attachedFor,
   }) async {
     try {
       await _uploadInner(
-        attachedFor: attachedFor,
         filePath: filePath,
         fileName: fileName,
         fileSize: fileSize,

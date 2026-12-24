@@ -353,7 +353,6 @@ final class _RecordingUploads extends MediaUploadController {
     int? fileSize,
     String? mimeType,
     String? checksum,
-    AttachedFor? attachedFor,
   }) async {
     uploads.add(filePath);
   }

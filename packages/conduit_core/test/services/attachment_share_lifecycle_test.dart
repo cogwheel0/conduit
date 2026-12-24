@@ -41,7 +41,6 @@ class _Uploads extends Fake implements MediaUploadCoordinator {
     String? mimeType,
     String? checksum,
     LocalAttachment? publishAttachment,
-    AttachedFor? attachedFor,
   }) async {
     final action = items[identity.itemOrdinal];
     if (action == 'reject') throw StateError('Synthetic admission failure');

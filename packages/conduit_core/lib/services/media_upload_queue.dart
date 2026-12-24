@@ -135,19 +135,14 @@ extension _UploadExecution on MediaUploadCoordinator {
     void Function(UploadAttempt)? onLocalOwnershipAcquired,
     void Function(UploadAttempt)? onQueueOwnershipAcquired,
     required UploadAttempt inflight,
-    AttachedFor? attachedFor,
   }) async {
     _throwIfOperationNotActive(filePath, inflight);
     final lowerName = fileName.toLowerCase();
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
     // The model decides where the file goes: that of the chat it was added in.
-    // Handed on without one, none was chosen yet: asked for now, as a default
-    // that settled meanwhile may keep files on this device.
-    final chat = attachedFor == null
-        ? _ref.read(activeConversationProvider)
-        : attachedFor.chat;
-    final asked = attachedFor?.model ?? chatTurnModel(_ref, chat);
+    final chat = _ref.read(activeConversationProvider);
+    final asked = chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&

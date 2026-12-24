@@ -702,8 +702,9 @@ LIMIT ?
 
   /// The messages of [rows], a server's copy of a chat. In a clone or fork
   /// each has the text of its documents from the chat it was made of, when
-  /// that is here. A provider's reading of a PDF only if it is not stored here
-  /// yet: a stored one may have none on purpose, or its own.
+  /// that is here and the stored message has none of its own. A provider's
+  /// reading of a PDF only if the message is not stored here yet: a stored one
+  /// may have none on purpose.
   Future<List<MessageRowData>> withTextOfOrigin(ChatRows rows) async {
     final origin = rows.chat.rawExtra[kCloneOfKey];
     if (origin is! String || origin == rows.chat.id) return rows.messages;
@@ -712,7 +713,7 @@ LIMIT ?
     };
     if (known.isEmpty) return rows.messages;
     final stored = {
-      for (final row in await getForChat(rows.chat.id)) row.id,
+      for (final row in await getForChat(rows.chat.id)) row.id: row.payload,
     };
     return [
       for (final message in rows.messages)
@@ -726,9 +727,13 @@ LIMIT ?
           createdAt: message.createdAt,
           orderIndex: message.orderIndex,
           payload: withStoredDeviceText(
-            message.payload,
+            withStoredDeviceText(
+              message.payload,
+              stored[message.id],
+              fromServer: true,
+            ),
             known[message.id],
-            fromServer: !stored.contains(message.id),
+            fromServer: !stored.containsKey(message.id),
           ),
         ),
     ];
