@@ -6310,7 +6310,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!widget.enabled || _startingVoice) return;
     _startingVoice = true;
     final generation = ++_voiceStartGeneration;
-    // Kept up to date from here on: an account's setting takes a request.
+    // An account's setting takes a request, and can have been changed on the web
+    // since the last dictation.
+    readDictationAutoSendAnew(ref.invalidate);
     _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
@@ -6443,10 +6445,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// Sends what [run] wrote, as Return would, when Auto-Send is on. Not in a
-  /// channel, where others read it, as on the web, nor under the native page.
+  /// channel, where others read it, as on the web, nor under the native page
+  /// or the expanded editor, which does not show the words. Nor with a file
+  /// that is not uploaded: Return would queue the two.
   void _autoSend(ComposerDictation run) {
     if (_isDeactivated ||
+        _expandModalOpen ||
         widget.onPostDraft != null ||
+        ref
+            .read(attachedFilesProvider)
+            .any((file) => file.status != FileUploadStatus.completed) ||
         (widget.nativePage?.covered ?? false)) {
       return;
     }

@@ -137,6 +137,10 @@ abstract class VoiceCapture implements VoiceModeInput {
 
   /// Whether this listen ran into its time limit, perhaps in mid-sentence.
   bool _cutOff = false;
+
+  /// Whether this listen was asked to stop. The device's recognizers finish
+  /// no words after that.
+  bool _stopAsked = false;
   StreamController<int>? _intensityController;
   final StreamController<Object> _responseCaptureFailureController =
       StreamController<Object>.broadcast();
@@ -313,11 +317,12 @@ abstract class VoiceCapture implements VoiceModeInput {
   @override
   bool get lastCompletedTranscriptSendable => _completedTranscriptIsSendable;
 
-  /// Whether the last listen ended with all of its words: none of them was
-  /// still being recognized, as when the recognizer stops by itself, and no
-  /// time limit cut the speaker off.
+  /// Whether the last listen ended with all of its words: by a stop asked for,
+  /// or with none still being recognized, and no time limit cut it off.
   bool get heardToTheEnd =>
-      _completedTranscriptIsSendable && _endsFinal && !_cutOff;
+      !_cutOff &&
+      (_stopAsked && !_discardOnStop && _currentText.trim().isNotEmpty ||
+          _completedTranscriptIsSendable && _endsFinal);
   bool get localeMetadataIncomplete => _usingFallbackLocales;
 
   /// Checks if on-device STT is properly supported.
@@ -668,7 +673,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     _isListening = true;
     _receivedFinalResult = false;
     _completedTranscriptIsSendable = false;
-    _endsFinal = _cutOff = false;
+    _endsFinal = _cutOff = _stopAsked = false;
     _cancelNativeDictationSettle();
     _intensityController = StreamController<int>.broadcast();
     _lastIntensity = 0;
@@ -841,6 +846,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   @override
   Future<void> stopListening() async {
     ++_stopRequests;
+    _stopAsked = true;
     await _stopListening();
     _releaseIfIdle();
   }

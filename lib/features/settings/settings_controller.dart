@@ -537,11 +537,11 @@ class SettingsController {
                 .read(appSettingsProvider.notifier)
                 .setVoiceSilenceDuration(ms);
           }
-        case 'stt-auto-send':
+        case nativeAccountAutoSendId || nativeDeviceAutoSendId:
           if (value is! bool) return;
           await ref
               .read(dictationAutoSendProvider.notifier)
-              .set(value)
+              .set(value, account: event.id == nativeAccountAutoSendId)
               .onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':

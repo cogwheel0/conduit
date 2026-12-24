@@ -90,19 +90,26 @@ class _NoVoices extends Fake implements TextToSpeechService {
   bool get deviceEngineAvailable => true;
 }
 
+class _ShownAutoSend extends Notifier<AutoSendSwitch> {
+  @override
+  AutoSendSwitch build() => (on: null, account: true);
+
+  void become(AutoSendSwitch next) => state = next;
+}
+
+final _shownAutoSend = NotifierProvider<_ShownAutoSend, AutoSendSwitch>(
+  _ShownAutoSend.new,
+);
+
 class _AutoSend extends DictationAutoSend {
   bool refuses = false;
+  final set_ = <(bool, bool)>[];
 
   @override
-  bool build() => false;
-
-  @override
-  Future<bool?> known() async => state;
-
-  @override
-  Future<void> set(bool on) async {
+  Future<void> set(bool on, {required bool account}) async {
     if (refuses) throw StateError('refused');
-    state = on;
+    set_.add((on, account));
+    ref.read(_shownAutoSend.notifier).become((on: on, account: account));
   }
 }
 
@@ -324,35 +331,65 @@ void main() {
     },
   );
 
-  testWidgets('Auto-Send is saved, and one the server does not take goes back '
-      'on the page', (tester) async {
+  testWidgets('Auto-Send on Voice follows the switch that counts, and a tap '
+      'saves the one that was shown', (tester) async {
     final patches = _recordPatches();
     final autoSend = _AutoSend();
     final container = await pumpApp(
       tester,
       overrides: [
         dictationAutoSendProvider.overrideWith(() => autoSend),
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
         textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
       ],
     );
-    await openPage(tester, container, 'voice');
-    Future<(Object?, bool)> change(bool on) async {
-      patches.clear();
-      NativeSheetBridge.instance.onControlChanged(
-        PlatformNativeSheetControlChangedEvent(id: 'stt-auto-send', value: on),
-      );
-      await tester.pumpAndSettle();
-      final row = patches
-          .singleWhere((patch) => patch.detailId == 'voice')
+    (String, Object?, bool) row() {
+      final item = patches
+          .lastWhere((patch) => patch.detailId == 'voice')
           .sections
           .expand((section) => section.items)
-          .singleWhere((item) => item.id == 'stt-auto-send');
-      return (row.value, row.disabled ?? false);
+          .singleWhere((item) => item.id.startsWith('stt-auto-send'));
+      return (item.id, item.value, item.disabled ?? false);
     }
 
-    check(await change(true)).equals((true, false));
+    Future<void> become(AutoSendSwitch next) async {
+      patches.clear();
+      container.read(_shownAutoSend.notifier).become(next);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(bool on) async {
+      final (id, _, _) = row();
+      patches.clear();
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(id: id, value: on),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openPage(tester, container, 'voice');
+    check(row()).equals((nativeAccountAutoSendId, false, true));
+    // The account's answer comes late.
+    await become((on: true, account: true));
+    check(row()).equals((nativeAccountAutoSendId, true, false));
+    await tap(false);
+    check(row()).equals((nativeAccountAutoSendId, false, false));
+    // The new chat's model turns out to be a connection of this device.
+    await become((on: false, account: false));
+    check(row()).equals((nativeDeviceAutoSendId, false, false));
+    await tap(true);
+    check(autoSend.set_).deepEquals([(false, true), (true, false)]);
+
     autoSend.refuses = true;
-    check(await change(false)).equals((true, false));
+    await tap(false);
+    check(row()).equals((nativeDeviceAutoSendId, true, false));
+
+    // Another page is on screen: Voice is not drawn any more.
+    await openPage(tester, container, 'message-actions');
+    await become((on: true, account: true));
+    check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
   });
 
   testWidgets('the native Advanced toggle saves its boolean, and Chats, '

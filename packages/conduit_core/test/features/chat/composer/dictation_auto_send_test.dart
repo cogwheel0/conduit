@@ -228,6 +228,8 @@ void main() {
         )
         .single;
 
+    final rig = direct(DirectModelSource.device);
+
     // An Open WebUI account is there, unless [configured] is false. The
     // models and connections are still loading unless they are [listed].
     ProviderContainer open({
@@ -284,6 +286,14 @@ void main() {
       return seen.future;
     }
 
+    Future<void> set(
+      ProviderContainer container,
+      bool on, {
+      required bool account,
+    }) => container
+        .read(dictationAutoSendProvider.notifier)
+        .set(on, account: account);
+
     bool here(ProviderContainer container) =>
         container.read(appSettingsProvider).voiceAutoSendFinal;
 
@@ -294,10 +304,10 @@ void main() {
         check(on(container)).isFalse();
         await turnedOn(container);
 
-        await container.read(dictationAutoSendProvider.notifier).set(false);
+        await set(container, false, account: true);
         check(on(container)).isFalse();
-        check(await container.read(dictationAutoSendProvider.notifier).known())
-            .equals(false);
+        check(container.read(dictationAutoSendSwitchProvider))
+            .equals((on: false, account: true));
         check(server.settings['ui'] as Map)
             .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
         check(here(container)).isFalse();
@@ -309,6 +319,37 @@ void main() {
         ..settings = {'ui': <String, dynamic>{}}
         ..interfaceDefaults = {'speechAutoSend': true};
       await turnedOn(open());
+    });
+
+    test('switched off on the web, is off here once it is read anew, and what '
+        'was read last counts until then', () async {
+      final container = open();
+      await turnedOn(container);
+      server.settings = {
+        'ui': {'speechAutoSend': false},
+      };
+      await pumpEventQueue();
+      check(on(container)).isTrue();
+
+      readDictationAutoSendAnew(container.invalidate);
+      check(on(container)).isTrue();
+      await pumpEventQueue();
+      check(on(container)).isFalse();
+    });
+
+    test('a tap sets the switch that was shown, or none', () async {
+      final accounts = open();
+      await turnedOn(accounts);
+      await set(accounts, false, account: false);
+      check(server.settings['ui'] as Map)
+          .deepEquals({'speechAutoSend': true, 'theme': 'dark'});
+      check(on(accounts)).isTrue();
+
+      final device = open(model: rig);
+      final asked = server.log.length;
+      await set(device, true, account: true);
+      check(server.log).length.equals(asked);
+      check(here(device)).isFalse();
     });
 
     test('stays off when the account\'s cannot be read', () async {
@@ -333,12 +374,10 @@ void main() {
           check(on(container)).isFalse();
           await pumpEventQueue();
           check(on(container)).isFalse();
-          check(
-            await container.read(dictationAutoSendProvider.notifier).known(),
-          ).isNull();
-          await check(
-            container.read(dictationAutoSendProvider.notifier).set(false),
-          ).throws<StateError>();
+          check(container.read(dictationAutoSendSwitchProvider))
+              .equals((on: null, account: true));
+          await check(set(container, false, account: true))
+              .throws<StateError>();
           check(here(container)).isTrue();
         }
       },
@@ -351,7 +390,6 @@ void main() {
       }
     });
 
-    final rig = direct(DirectModelSource.device);
     test('words are spoken for a model of one service, in one conversation, '
         'however often the server list is read', () async {
       final container = open(model: rig);
@@ -476,7 +514,7 @@ void main() {
         await pumpEventQueue();
         check(on(container)).isFalse();
         final asked = server.log.length;
-        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await set(container, true, account: false);
         await pumpEventQueue();
         check(on(container)).isTrue();
         check(server.log).length.equals(asked);
@@ -497,6 +535,19 @@ void main() {
       await pumpEventQueue();
       final target = dictationTarget(container.read);
       check(target.modelId).not((it) => it.equals(account.id));
+    });
+
+    test('words are spoken for no model while the picked one is still looked '
+        'for', () async {
+      final container = open(
+        model: account,
+        chat: opened('egret', ChatStorageKind.openWebUi),
+      );
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      await pumpEventQueue();
+      check(dictationTarget(container.read).modelId).isNull();
+      // Whose switch counts, the pick says already.
+      check(container.read(dictationAutoSendSwitchProvider).account).isTrue();
     });
 
     for (final (what, model, configured, primary) in [
@@ -520,7 +571,7 @@ void main() {
         final container = open(model: model, configured: configured);
         await pumpEventQueue();
         check(on(container)).isFalse();
-        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await set(container, true, account: false);
         await pumpEventQueue();
         check(on(container)).isTrue();
         check(here(container)).isTrue();

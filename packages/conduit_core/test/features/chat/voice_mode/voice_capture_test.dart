@@ -671,6 +671,37 @@ void main() {
     });
   }
 
+  // Neither phone's recognizer finishes the last words when it is stopped.
+  for (final (what, text, cancelled, complete) in [
+    ('words never final', 'two herons', false, true),
+    ('nothing heard', '', false, false),
+    ('a Cancel', 'two herons', true, false),
+  ]) {
+    test('a listen stopped by hand with $what is ${complete ? '' : 'not '}'
+        'heard to the end, and nothing comes after', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final heard = <String>[];
+      (await capture.beginListeningEvents()).listen((e) => heard.add(e.text));
+      void hears(String text) => capture.speech.events.add(
+        NativeSttEvent(type: 'result', text: text, isFinal: false),
+      );
+      if (text.isNotEmpty) hears(text);
+      await pumpEventQueue();
+
+      final stopping = cancelled
+          ? capture.cancelListening()
+          : capture.stopListening();
+      hears('two herons and an egret');
+      await stopping;
+
+      expect(capture.heardToTheEnd, complete);
+      expect(heard.toSet(), {if (text.isNotEmpty) text});
+    });
+  }
+
   test('a recognizer that heard words works, so its failure is another',
       () async {
     expect(
