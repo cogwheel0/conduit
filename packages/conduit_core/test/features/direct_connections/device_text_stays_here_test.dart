@@ -11,6 +11,7 @@ import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -20,6 +21,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -590,6 +592,59 @@ void main() {
     check(now.last.metadata!['openrouterFileAnnotationsV1'])
         .isA<Map>()
         .deepEquals({'content': _text});
+  });
+
+  // The save keeps no reading of a PDF; the next question was refused for it.
+  test('a saved temporary chat with a PDF goes on without it, and answering '
+      'the PDF\'s own question again is refused', () async {
+    const pdf = 'direct-openrouter-pdf:tides';
+    final saved = await _api(server).createConversation(
+      title: 'Tides',
+      messages: [
+        ChatMessage(
+          id: 'u0',
+          role: 'user',
+          content: 'Read this',
+          timestamp: DateTime.utc(2026),
+          attachmentIds: const [pdf],
+          files: const [
+            {
+              'type': 'file',
+              'source': 'direct_openrouter_pdf',
+              'url': pdf,
+              'name': 'tides.pdf',
+            },
+          ],
+        ),
+        ChatMessage(
+          id: 'a0',
+          role: 'assistant',
+          content: 'High tide at six.',
+          timestamp: DateTime.utc(2026),
+        ),
+      ],
+    );
+    final device = _Device(server);
+    await device.openPulled(saved.id);
+
+    // Regenerate, on the PDF's own question.
+    await check(
+      regenerateHistoricalMessageById(device.container, 'a0'),
+    ).throws<FileRefusalException>(
+      (it) => it
+          .has((e) => e.refusal.reason, 'reason')
+          .equals(FileRefusalReason.fileUnreadable),
+    );
+    check(device.provider.requests).isEmpty();
+    check(device.container.read(chatMessagesProvider).last.versions.single.content)
+        .equals('High tide at six.');
+
+    await device.openPulled(saved.id);
+    await device.ask('And tomorrow?');
+    check(device.provider.requests).length.equals(1);
+    check(device.provider.asked)
+      ..contains(kDirectOmittedAttachmentsReplayText)
+      ..contains('And tomorrow?');
   });
 
   test('a temporary chat\'s text waits for its first pull', () async {
