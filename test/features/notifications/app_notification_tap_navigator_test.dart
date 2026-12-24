@@ -2,18 +2,27 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
+    show sidebarOverlayDismissRequestProvider;
+import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
+    show SidebarOverlayDismissListener;
+import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 /// Records the chat a tap asked to open and answers with [result].
 final class _RecordingSelection extends ConversationSelection {
@@ -93,9 +102,8 @@ void main() {
       // server without a copy here) and makes it the active conversation.
       check(selected).length.equals(1);
       check(selected.single.id).equals('c1');
-      check(
-        selected.single.metadata[kChatStorageKindMetadataKey],
-      ).equals(ChatStorageKind.openWebUi.name);
+      check(selected.single.metadata[kChatStorageKindMetadataKey])
+          .equals(ChatStorageKind.openWebUi.name);
     });
 
     test('a chat that fails to load does not throw', () async {
@@ -110,6 +118,110 @@ void main() {
 
       check(selected.single.id).equals('c1');
     });
+  });
+
+  group('the sidebar', () {
+    /// The app's shape: the sidebar around chat and channels, and Settings a
+    /// page over them, opened from the open sidebar.
+    Future<(ProviderContainer, ResponsiveDrawerLayoutState)> underSettings(
+      WidgetTester tester,
+      Size size,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer(
+        overrides: [
+          conversationSelectionProvider.overrideWith(
+            () => _RecordingSelection(
+              const ConversationSelectionResult.committed(),
+              [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();
+      final router = GoRouter(
+        initialLocation: Routes.chat,
+        routes: [
+          ShellRoute(
+            builder: (_, _, child) => ResponsiveDrawerLayout(
+              key: layoutKey,
+              drawer: const SizedBox.expand(),
+              layoutBuilder: (layout) =>
+                  SidebarOverlayDismissListener(child: layout),
+              child: child,
+            ),
+            routes: [
+              GoRoute(path: Routes.chat, builder: (_, _) => const Text('Chat')),
+              GoRoute(
+                path: Routes.channel,
+                builder: (_, _) => const Text('Channel'),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: Routes.profile,
+            builder: (_, _) => const Text('Settings'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      layoutKey.currentState!.open();
+      await tester.pumpAndSettle();
+      unawaited(NavigationService.pushTo(Routes.profile));
+      await tester.pumpAndSettle();
+      check(find.text('Settings').evaluate()).isNotEmpty();
+      check(layoutKey.currentState!.isOpen).isTrue();
+      return (container, layoutKey.currentState!);
+    }
+
+    for (final (device, size, staysOpen) in [
+      ('phone', const Size(390, 844), false),
+      ('tablet', const Size(1024, 1366), true),
+    ]) {
+      for (final (target, page, open)
+          in <
+            (
+              String,
+              String,
+              FutureOr<void> Function(AppNotificationTapNavigator),
+            )
+          >[
+            (
+              'chat',
+              'Chat',
+              (navigator) =>
+                  navigator.openLibreChatConversation('c1', title: 'Plan'),
+            ),
+            ('channel', 'Channel', (navigator) => navigator.openChannel('ch1')),
+          ]) {
+        testWidgets(
+          staysOpen
+              ? 'stays beside a $target opened on a $device'
+              : 'makes way for a $target opened on a $device',
+          (tester) async {
+            final (container, sidebar) = await underSettings(tester, size);
+
+            await open(container.read(_navigatorProvider));
+            await tester.pumpAndSettle();
+
+            check(find.text('Settings').evaluate()).isEmpty();
+            check(find.text(page).evaluate()).isNotEmpty();
+            check(sidebar.isOpen).equals(staysOpen);
+          },
+        );
+      }
+    }
   });
 
   group('openHermesSession', () {
@@ -180,4 +292,80 @@ void main() {
       check(started()).isFalse();
     });
   });
+
+  // The root navigator, whose context a tap opens with, is above the sidebar:
+  // the tap itself has to close it.
+  for (final opens in [true, false]) {
+    testWidgets(
+      'a Hermes session that ${opens ? 'opens closes' : 'does not '
+                'open leaves'} the sidebar',
+      (tester) async {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            hermesActiveConnectionIdProvider.overrideWithValue('conn-home'),
+            hermesApiServiceProvider.overrideWithValue(_Transcripts(opens)),
+            hermesSessionsProvider.overrideWith(
+              () => _PendingSessions(Future.value(const [])),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          navigatorKey: NavigationService.navigatorKey,
+          initialLocation: Routes.profile,
+          routes: [
+            for (final path in [Routes.chat, Routes.profile])
+              GoRoute(
+                path: path,
+                builder: (_, _) => Scaffold(body: Text(path)),
+              ),
+          ],
+        );
+        addTearDown(router.dispose);
+        NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+            ),
+          ),
+        );
+
+        await container
+            .read(_navigatorProvider)
+            .openHermesSession('s-1', connectionId: 'conn-home', title: 'Plan');
+        await tester.pumpAndSettle();
+
+        check(find.text(Routes.chat).evaluate().isNotEmpty).equals(opens);
+        check(container.read(sidebarOverlayDismissRequestProvider))
+            .equals(opens ? 1 : 0);
+      },
+    );
+  }
+}
+
+/// A connection whose sessions can be read, or not.
+class _Transcripts extends HermesApiService {
+  _Transcripts(this.readable)
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          connectionId: 'conn-home',
+          baseUrl: 'https://hermes.example',
+          apiKey: 'test-key',
+        ),
+      );
+
+  final bool readable;
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => readable ? const [] : throw StateError('socket closed');
 }

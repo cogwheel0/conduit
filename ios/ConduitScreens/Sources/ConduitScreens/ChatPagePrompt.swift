@@ -212,7 +212,7 @@
       title.text = prompt.title.isEmpty ? (approval ? strings.hermesApprovalRequired : strings.confirm) : prompt.title
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
       message.font =
-        approval ? .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular) : footnote
+        approval ? .monospacedSystemFont(ofSize: footnote.pointSize, weight: BoldText.code) : footnote
       message.text = prompt.message
       scroll.isHidden = prompt.message.isEmpty
       problem.text = strings.errorMessage
@@ -308,7 +308,8 @@
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
       super.traitCollectionDidChange(previous)
-      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let last
+      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        || previous?.legibilityWeight != traitCollection.legibilityWeight, let last
       else { return }
       show(
         last.prompt, arrival: last.arrival, deciding: last.deciding, failed: last.failed,

@@ -16,13 +16,14 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required Object? openWebUiAuthSessionEpoch,
   required SyncEngine? openWebUiSyncEngine,
   String? pendingFolderId,
+  required bool startsTemporary,
   List<String> attachmentNames = const [],
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
-  final isTemporary =
-      ref.read(temporaryChatEnabledProvider) ||
-      (active != null && isTemporaryChat(active.id) && !storedActive);
+  final isTemporary = active == null
+      ? startsTemporary || _chatsAreKeptTemporary(ref)
+      : isTemporaryChat(active.id) && !storedActive;
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   // A turn without words is named by its files. A server image joins the
   // message's files only once it is fetched, after this, so the names the
@@ -44,6 +45,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
                   title: title,
                   createdAt: DateTime.now(),
                   updatedAt: DateTime.now(),
+                  folderId: pendingFolderId,
                 ))
             .copyWith(
               model: route.model.id,
@@ -66,6 +68,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     if (!bindOwner(owner)) return null;
     if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
       ref.read(activeConversationProvider.notifier).set(conversation);
+      ref.read(pendingFolderIdProvider.notifier).clear();
     }
     return owner;
   }
