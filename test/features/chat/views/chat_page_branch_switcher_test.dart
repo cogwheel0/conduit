@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
@@ -293,9 +295,11 @@ void main() {
     expect(find.byType(ChatBranchSwitcher), findsOneWidget);
   });
 
-  // The page dropped the refusal, so Regenerate looked dead.
-  testWidgets('Regenerate says why a question with a document of this device '
-      'is not answered again', (tester) async {
+  // The page dropped the refusal, so Regenerate looked dead. Under another
+  // page it is not said: that page is not about the chat.
+  for (final under in [false, true]) {
+  testWidgets('Regenerate ${under ? 'under another page is silent' : 'says why'} when a question has a document of this '
+      'device', (tester) async {
     await mountPage(
       tester,
       signedIn: true,
@@ -305,18 +309,32 @@ void main() {
       ],
     );
 
-    tester
+    final regenerate = tester
         .widget<AssistantMessageWidget>(find.byType(AssistantMessageWidget))
-        .onRegenerate!();
+        .onRegenerate!;
+    if (under) {
+      unawaited(
+        Navigator.of(tester.element(find.byType(ChatPage))).push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    regenerate();
     for (var frame = 0; frame < 6; frame++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
     expect(
       find.text(AppLocalizationsEn().fileRefusalNotRegenerated),
+      under ? findsNothing : findsOneWidget,
+    );
+    expect(
+      find.text('answer a1', skipOffstage: false),
       findsOneWidget,
     );
-    expect(find.text('answer a1'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   });
+  }
 }

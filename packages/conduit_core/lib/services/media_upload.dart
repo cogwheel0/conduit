@@ -114,11 +114,15 @@ final class NativeShareUploadAcceptance {
 
 enum NativeShareOwnership { composer, durableQueue, unavailable }
 
-/// Only Open WebUI has durable queue receipts. Direct and Hermes keep their
-/// bytes in the composer. LibreChat uploads to its own server without a
+/// Only Open WebUI has durable queue receipts, also for a model of its own
+/// Direct connections ([directSource]). Direct and Hermes keep their bytes in
+/// the composer. LibreChat uploads to its own server without a
 /// recoverable receipt, so a native import must remain pending.
-NativeShareOwnership nativeShareOwnership(Model? model) {
-  if (model != null) {
+NativeShareOwnership nativeShareOwnership(
+  Model? model, {
+  DirectModelSource? directSource,
+}) {
+  if (model != null && directSource != DirectModelSource.openWebUi) {
     if (isHermesModel(model) || hasReservedDirectIdentity(model)) {
       return NativeShareOwnership.composer;
     }
