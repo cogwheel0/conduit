@@ -10,7 +10,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
-    show AnswerState;
+    show
+        AnswerState,
+        queuedCompletionActionsProvider,
+        queuedCompletionInfoByMessageProvider;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -344,7 +347,29 @@ void main() {
 
       await claim();
       await pumpEventQueue();
-      check(shown().stop).equals(messages.last.id == 'a1');
+      check(shown()).equals(written);
+    }
+  });
+
+  test('this account\'s running answer keeps its Stop with another person\'s '
+      'after it, in the open chat and in a stored one', () async {
+    final messages = [
+      _answer('a1', author: 'me'),
+      _question('q2'),
+      _answer('b2', author: 'bo'),
+    ];
+    await request('a1', submitted: true);
+    open('c1');
+    show(messages);
+    await pumpEventQueue();
+    check(shown()).equals(written);
+    for (final (states, stop) in [
+      (const {'a1': AnswerState.written}, true),
+      (const {'a1': AnswerState.waiting}, false),
+    ]) {
+      check(
+        storedReplyFacts(messages, userId: 'me', ownerId: 'me', states: states),
+      ).equals((answering: true, stop: stop));
     }
   });
 
@@ -543,26 +568,101 @@ void main() {
     check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
-  test('Stop ends this account\'s answer and its request, though another '
-      'person\'s runs after it', () async {
-    serverAt(_Server()..tasks = ['task-1']);
+  test('a late Cancel stops the answer it names, not the newer one whose '
+      'request is still being made', () async {
+    final server = _Server()..tasks = ['task-1'];
+    serverAt(server);
     await request('a1', submitted: true);
     open('c1');
-    show([
-      _answer('a1', author: 'me', task: 'task-1'),
-      _question('q2'),
-      _answer('b2', author: 'bo'),
-    ]);
+    show(twoTurns);
     await pumpEventQueue();
 
-    await container.read(stopGenerationSettledProvider)();
+    check(await container.read(stopAnswerProvider)('a1')).equals(true);
 
     check(await requests()).deepEquals({'a1': true});
-    check({
+    check(server.chatStops).equals(1);
+    check([
       for (final message in container.read(chatMessagesProvider))
-        if (message.role == 'assistant') message.id: message.isStreaming,
-    }).deepEquals({'a1': false, 'b2': true});
+        if (message.isStreaming) message.id,
+    ]).deepEquals(['a2']);
   });
+
+  for (final way in ['Stop', 'Cancel']) {
+    test('$way keeps an answer that a message on the page follows, though it '
+        'is not stored yet', () async {
+      serverAt(_Server());
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'c1',
+              title: 'Seeds',
+              createdAt: 1,
+              updatedAt: 1,
+              currentMessageId: const Value('a1'),
+              bodySynced: const Value(true),
+            ),
+          );
+      await seedFollowedAnswer(db, 'c1', 'a1');
+      await (db.delete(
+        db.messages,
+      )..where((m) => m.id.equals('second-question'))).go();
+      final seq = await request('a1');
+      if (way == 'Cancel') await db.outboxDao.markParked(seq, error: 'refused');
+      open('c1');
+      show([
+        _question('first-question'),
+        _answer('a1'),
+        _question('second-question').copyWith(metadata: {'parentId': 'a1'}),
+      ]);
+      await pumpEventQueue();
+
+      if (way == 'Stop') {
+        await container.read(stopGenerationSettledProvider)();
+      } else {
+        final infos = container.listen(
+          queuedCompletionInfoByMessageProvider,
+          (_, _) {},
+        );
+        await pumpEventQueue();
+        check(
+          await container
+              .read(queuedCompletionActionsProvider)
+              .cancel(infos.read().requireValue['a1']!),
+        ).equals(1);
+      }
+      check(await requests()).isEmpty();
+      final kept = await db.messagesDao.getMessage('c1', 'a1');
+      check(kept).isNotNull();
+      check((jsonDecode(kept!.payload) as Map)['done']).equals(true);
+    });
+  }
+
+  for (final (name, stop) in [
+    ('Stop', stopGenerationSettledProvider),
+    ('Stop & Send', stopOpenWebUiMainResponseProvider),
+  ]) {
+    test('$name ends this account\'s answer and its request, though another '
+        'person\'s runs after it', () async {
+      serverAt(_Server()..tasks = ['task-1']);
+      await request('a1', submitted: true);
+      open('c1');
+      show([
+        _answer('a1', author: 'me', task: 'task-1'),
+        _question('q2'),
+        _answer('b2', author: 'bo'),
+      ]);
+      await pumpEventQueue();
+
+      await container.read(stop)();
+
+      check(await requests()).deepEquals({'a1': true});
+      check({
+        for (final message in container.read(chatMessagesProvider))
+          if (message.role == 'assistant') message.id: message.isStreaming,
+      }).deepEquals({'a1': false, 'b2': true});
+    });
+  }
 
   test('a message to a Direct model waits for an answer that waits, and is '
       'queued behind it', () async {

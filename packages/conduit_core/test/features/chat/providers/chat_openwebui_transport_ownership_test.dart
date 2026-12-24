@@ -13697,8 +13697,8 @@ void main() {
       check(cut.metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
     });
 
-    test('the composer offers no Stop when the newest running reply is '
-        'another person\'s', () async {
+    test('the composer offers Stop while this account\'s reply runs, though '
+        'the newest is another person\'s, and not for that one alone', () async {
       final (:api, :socket, :client, :container) = await openDraft(
         account: const User(
           id: 'me',
@@ -13726,6 +13726,10 @@ void main() {
             ], ChatStorageKind.openWebUi),
           );
 
+      check(container.read(isOwnChatStreamingProvider)).isTrue();
+      container
+          .read(chatMessagesProvider.notifier)
+          .setMessages([running('theirs-newer', 'someone-else')]);
       check(container.read(isChatStreamingProvider)).isTrue();
       check(container.read(isOwnChatStreamingProvider)).isFalse();
     });

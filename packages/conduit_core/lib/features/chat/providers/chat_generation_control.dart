@@ -316,7 +316,7 @@ Future<bool?> Function(String answerId) _stopAnswerAction(Ref ref) =>
         outbox,
       );
       return written.any((answer) => answer.id == answerId)
-          ? _stopAnswers(ref, outbox)
+          ? _stopAnswers(ref, outbox, answerId: answerId)
           : null;
     });
 
@@ -466,12 +466,17 @@ Future<bool> _stopGeneration(Ref ref) =>
 
 /// Stops the answers being written by [outbox], the chat's requests as Stop
 /// was pressed: which those are is decided here, once, and no other's request
-/// is touched, whatever the outbox says by the time it is written to.
+/// is touched, whatever the outbox says by the time it is written to. With
+/// [answerId], that answer and those beside it, though a newer one runs.
 ///
 /// Every server-side effect of a stop is collected rather than abandoned, so a
 /// caller that needs the cancellation to have happened can wait for it. The
 /// synchronous part, and its order, is what the Stop button always did.
-Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
+Future<bool> _stopAnswers(
+  Ref ref,
+  Map<String, AnswerState> outbox, {
+  String? answerId,
+}) {
   final settled = <Future<bool>>[];
   Future<bool> allSettled() async =>
       (await Future.wait(settled)).every((accepted) => accepted);
@@ -499,13 +504,6 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   final userId = ref.read(currentUserProvider2)?.id;
   // Nor is one that only waits to be sent: Cancel takes that one back.
   final waiting = _waitingAnswers(outbox);
-  bool runsOnLast() {
-    final tail = ref.read(chatMessagesProvider).lastOrNull;
-    return tail != null &&
-        tail.role == 'assistant' &&
-        tail.isStreaming &&
-        (!tail.isWrittenBy(userId) || waiting.contains(tail.id));
-  }
 
   Future<bool> cancelOnServer(
     Future<bool> Function(String chatId) run, {
@@ -520,7 +518,9 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   final messages = _asRunning(ref.read(chatMessagesProvider), outbox);
   // The answers this Stop ends, one kept among another's versions included,
   // their tasks, and one ask again for every step of it at a time.
-  final target = _stopTarget(messages, outbox, userId);
+  final target = answerId == null
+      ? _stopTarget(messages, outbox, userId)
+      : messages.where((message) => message.id == answerId).firstOrNull;
   final stopping = [
     for (final answer in answersOfTurn(messages, target?.id))
       if (!waiting.contains(answer.id)) answer,
@@ -533,6 +533,16 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
     ],
   };
   final askAgainWith = _stopAskAgain(ref, stopping, userId);
+
+  bool runsOnLast() {
+    final tail = ref.read(chatMessagesProvider).lastOrNull;
+    return tail != null &&
+        tail.role == 'assistant' &&
+        tail.isStreaming &&
+        (!tail.isWrittenBy(userId) ||
+            waiting.contains(tail.id) ||
+            answerId != null && !stoppedIds.contains(tail.id));
+  }
 
   try {
     // The tail of a multi-model turn may have finished while a sibling is
