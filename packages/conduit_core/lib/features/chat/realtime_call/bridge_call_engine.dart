@@ -200,7 +200,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   void _onCapture(Uint8List frame) {
-    if (!_connected || _state.muted) return;
+    if (!_captures) return;
     _send(BridgeCommands.appendAudio(base64.encode(frame)));
   }
 

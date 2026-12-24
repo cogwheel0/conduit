@@ -905,6 +905,14 @@ void main() {
           .deepEquals({'type': 'bridge.respond', 'item_id': 'item-2'});
     });
 
+    test('sound captured before it and delivered after is not sent', () async {
+      await engine.setHeld(true);
+      final sent = transport.sent.length;
+      audio.frames.add(Uint8List(4));
+      await _settle();
+      check(transport.sent).length.equals(sent);
+    });
+
     test('an answer waits until the call has its audio back', () async {
       say('item-1', 'Plan my week');
       await _settle();

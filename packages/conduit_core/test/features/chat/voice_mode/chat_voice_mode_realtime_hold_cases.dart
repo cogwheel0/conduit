@@ -191,6 +191,25 @@ void _realtimeHoldCases() {
     await call.controller.stop();
   });
 
+  test('held anew as it is given back, it stays paused until that hold is over '
+      'too', () async {
+    final call = _HeldCall();
+    await call.start();
+    await call.hold(true);
+    final configuring = call.session.bargeInModeGate = Completer<void>();
+    await call.hold(false);
+    await call.interrupt(true);
+    configuring.complete();
+    await pumpEventQueue();
+    check(call.phase).equals(ChatVoiceModePhase.paused);
+    check(call.audio.open).isFalse();
+
+    await call.interrupt(false);
+    check(call.phase).equals(ChatVoiceModePhase.listening);
+    check(call.audio.open).isTrue();
+    await call.controller.stop();
+  });
+
   test('hung up as it is given back, it opens no microphone', () async {
     final call = _HeldCall();
     await call.start();

@@ -1109,7 +1109,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _inBackground(
       _enqueue(() async {
         bool current() => _isCurrent(token) && !_paused;
-        if (!current() || await _takeRealtimeBack(realtime, token)) return;
+        if (!current() || await _takeRealtimeBack(realtime, current)) return;
         if (!current()) return;
         await _fail(
           'Could not start the microphone.',
@@ -1122,8 +1122,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   /// Gives a held Realtime call its audio back, for the person too. Whether
-  /// it has it: a phone call still under way may keep it.
-  Future<bool> _takeRealtimeBack(RealtimeCallEngine realtime, int token) async {
+  /// it has it: a phone call still under way may keep it. [wanted] is asked
+  /// once the audio session is ready, which another hold can come before.
+  Future<bool> _takeRealtimeBack(
+    RealtimeCallEngine realtime,
+    bool Function() wanted,
+  ) async {
     if (!realtime.state.held) return true;
     try {
       // A phone call leaves the session in a mode of its own.
@@ -1135,7 +1139,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    return _isCurrent(token) && await realtime.setHeld(false);
+    return wanted() && await realtime.setHeld(false);
   }
 
   /// Queues [work], which sets facts and moves the speech. Only the caller
@@ -1158,7 +1162,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!state.canResume) return;
       final realtime = _realtime;
       if (realtime != null) {
-        if (!await _takeRealtimeBack(realtime, _token)) return;
+        final token = _token;
+        if (!await _takeRealtimeBack(realtime, () => _isCurrent(token))) {
+          return;
+        }
         _facts.comeBack();
         realtime
           ..setMuted(false)
@@ -1207,7 +1214,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (muted == realtime.state.muted) return;
       // Unmuting ends a pause too: the call is back.
       if (!muted) {
-        if (!await _takeRealtimeBack(realtime, _token)) return;
+        final token = _token;
+        if (!await _takeRealtimeBack(realtime, () => _isCurrent(token))) {
+          return;
+        }
         _facts.comeBack();
         realtime.setPaused(false);
       }
