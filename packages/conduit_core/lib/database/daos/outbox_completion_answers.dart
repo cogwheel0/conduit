@@ -168,32 +168,77 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
-  /// Takes the [removed] answers out of the comparison [op] asks for, so that
-  /// it asks for those left: as a comparison, or for the only one as an
-  /// ordinary turn.
-  Future<void> dropComparisonAnswers(OutboxOp op, Set<String> removed) async {
-    final payload = jsonDecode(op.payload);
-    if (payload is! Map<String, dynamic> || payload['comparison'] == null) {
-      return;
+  /// Takes the [removed] answers out of the requests of chat [chatId], and
+  /// puts what is left behind all that is queued for it now. One that may have
+  /// reached the server keeps its place while it is under way; one only taken
+  /// up waits again, which its runner sees ([completionTakenBack]).
+  Future<void> requeueCompletionsWithout(
+    String chatId,
+    Set<String> removed,
+  ) async {
+    for (final (op, asked) in await _completionOps(chatId)) {
+      final payload = _withoutAnswers(asked, removed);
+      final underWay = op.status == OutboxStatus.inFlight;
+      if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
+        await markDone(op.seq);
+      } else if (underWay && _triedOf(op, asked) != null) {
+        await _write(op, payload, const {});
+      } else {
+        await markDone(op.seq);
+        await into(outboxOps).insert(
+          op
+              .toCompanion(true)
+              .copyWith(
+                seq: const Value.absent(),
+                payload: Value(jsonEncode(payload)),
+                status: Value(underWay ? OutboxStatus.pending : op.status),
+              ),
+        );
+      }
     }
+  }
+
+  /// A request's [payload] for the answers left of its comparison without the
+  /// [removed]: a comparison still, or an ordinary turn for the only one.
+  static Map<String, dynamic> _withoutAnswers(
+    Map<String, dynamic> payload,
+    Set<String> removed,
+  ) {
+    if (payload['comparison'] == null) return payload;
     final group = ComparisonGroupSnapshot.fromJson(payload['comparison']);
     final left = [
       for (final slot in group.slots)
         if (!removed.contains(slot.assistantMessageId)) slot,
     ];
     if (!group.isUsable || left.isEmpty || left.length == group.slots.length) {
-      return;
+      return payload;
     }
-    if (left.length == 1) payload.remove('comparison');
-    await _write(op, payload, {
+    return {
+      ...payload,
       'assistantMessageId': left.first.assistantMessageId,
       'model': left.first.model,
-      if (left.length > 1)
-        'comparison': ComparisonGroupSnapshot(
-          userMessageId: group.userMessageId,
-          slots: left,
-        ).toJson(),
-    });
+      'comparison': ComparisonGroupSnapshot(
+        userMessageId: group.userMessageId,
+        slots: left,
+      ).toJson(),
+    }..removeWhere((key, _) => key == 'comparison' && left.length == 1);
+  }
+
+  /// Whether a delete took back the request for [answers] of chat [chatId]
+  /// since it was taken up: a server delete goes before it now, and nothing is
+  /// taken up behind one of those.
+  Future<bool> completionTakenBack(
+    String chatId,
+    Iterable<String> answers,
+  ) async {
+    for (final op in await activeForChat(chatId)) {
+      if (op.kind == OutboxKind.deleteMessages.name) return true;
+      if (op.kind == OutboxKind.requestCompletion.name &&
+          requestCompletionAnswerIds(op.payload).any(answers.contains)) {
+        return false;
+      }
+    }
+    return false;
   }
 
   Future<void> _write(

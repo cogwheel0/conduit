@@ -173,12 +173,11 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   var chatId = updatedConversation.id;
   try {
     if (unsent) {
-      chatId = await deleteOpenWebUiMessages(
+      chatId = await deleteUnsentOpenWebUiMessages(
         ref,
         chatId,
         orderedIds,
         shown: removedIds,
-        onDeleted: deletedOnServer.add,
       );
     } else {
       for (final id in orderedIds) {

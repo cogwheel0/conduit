@@ -12,10 +12,10 @@ import 'chats_dao.dart';
 import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
-/// Deletes in a chat made here whose server id is not known. Nothing is asked
-/// of the server, which may hold a copy all the same: a try to create the chat
-/// can have lost its reply. Such a copy comes with the next pull, as a chat of
-/// its own.
+/// Deletes in a chat made here. While its server id is not known the server is
+/// told nothing, and may hold a copy all the same: a try to create the chat can
+/// have lost its reply. Such a copy comes with the next pull, as a chat of its
+/// own.
 ///
 /// The caller holds the chat's lock, which a create holds from reading the
 /// rows until the chat has its server id: no create is out meanwhile.
@@ -24,9 +24,11 @@ extension UnsentChatDeletes on ChatsDao {
   /// [messageIds], in order, takes from the stored copy: a question's earlier
   /// answers are not messages of their own on screen. What followed a deleted
   /// message follows the last one kept before it. The requests for the deleted
-  /// answers go too, and the chat is created as what is left. A chat that got
-  /// its server id while the delete waited is changed the same way, once the
-  /// server has deleted them: an update waiting for it is built from these rows.
+  /// answers go too, and the chat is created as what is left.
+  ///
+  /// A chat that got its server id while the delete waited is changed the same
+  /// way, and the server's delete queued with it, ahead of the requests still
+  /// to be made: Open WebUI answers from the messages it has stored.
   Future<void> deleteUnsentMessages(
     String chatId,
     List<String> messageIds, {
@@ -102,14 +104,23 @@ extension UnsentChatDeletes on ChatsDao {
     );
 
     final outbox = attachedDatabase.outboxDao;
-    for (final op in await _opsOf(chatId, OutboxKind.requestCompletion)) {
-      if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
-        await outbox.markDone(op.seq);
-      } else {
-        await outbox.dropComparisonAnswers(op, removed);
-      }
+    if (!chatId.startsWith('local:')) {
+      await outbox.enqueue(
+        kind: OutboxKind.deleteMessages,
+        chatId: chatId,
+        payload: {
+          kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
+        },
+      );
     }
-    final create = (await _opsOf(chatId, OutboxKind.createChat)).firstOrNull;
+    await outbox.requeueCompletionsWithout(chatId, removed);
+    final create =
+        await (outbox.select(outbox.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.createChat.name),
+            ))
+            .getSingleOrNull();
     if (create == null) return;
     final hash = createChatContentHash(
       chatRowsFromDb(
@@ -120,7 +131,12 @@ extension UnsentChatDeletes on ChatsDao {
     await (outbox.update(
       outbox.outboxOps,
     )..where((t) => t.seq.equals(create.seq))).write(
-      OutboxOpsCompanion(contentHash: Value(hash), attempts: const Value(0)),
+      OutboxOpsCompanion(
+        contentHash: Value(hash),
+        attempts: const Value(0),
+        lastError: const Value(null),
+        nextAttemptAt: const Value(null),
+      ),
     );
   });
 
@@ -139,12 +155,5 @@ extension UnsentChatDeletes on ChatsDao {
       return words.length <= 50 ? words : words.substring(0, 50);
     }
     return 'New Chat';
-  }
-
-  Future<List<OutboxOp>> _opsOf(String chatId, OutboxKind kind) {
-    final outbox = attachedDatabase.outboxDao;
-    return (outbox.select(
-      outbox.outboxOps,
-    )..where((t) => t.chatId.equals(chatId) & t.kind.equals(kind.name))).get();
   }
 }

@@ -164,7 +164,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // before this is only on the op. The answers' send is registered, then
     // the op is read under the chat lock, behind any Stop's write already
     // asked for. A Stop while it is read is only in memory, its write queued
-    // behind the read: both are asked.
+    // behind the read: both are asked. A delete may have taken the op back.
     Future<bool> settledIfStopped(Iterable<String> answers) async {
       final api = owner.api;
       if (api is ApiService) {
@@ -172,14 +172,18 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
           api.beginSend(id, adopt: true);
         }
       }
-      final marked = await _ref
+      final (marked, takenBack) = await _ref
           .read(chatLocksProvider)
           .runExclusive(
             chatId,
-            () => db.outboxDao.completionStopped(chatId, assistantMessageId),
+            () async => (
+              await db.outboxDao.completionStopped(chatId, assistantMessageId),
+              await db.outboxDao.completionTakenBack(chatId, answers),
+            ),
           );
       requireCurrentConversationOwner();
       if (!marked && !(api is ApiService && answers.any(api.sendStopped))) {
+        if (takenBack) throw CompletionBusyException(chatId);
         return false;
       }
       await settleStoppedOpenWebUiCompletion(

@@ -567,10 +567,10 @@ class FakeOpenWebUiServer {
   bool deleteChat(String id) => _chats.remove(id) != null;
 
   /// Mirrors `DELETE /api/v1/chats/{id}/messages/{messageId}`
-  /// (`delete_message_from_history`): the message and every reply under it
-  /// leave the chat's history, its parent stops naming it, and a current
-  /// message among them falls back to that parent. A message already gone
-  /// changes nothing. False when the chat does not exist.
+  /// (`delete_message_from_history`): the message and the replies to it leave
+  /// the chat's history, what follows those moves to its parent, and the last
+  /// message below that parent is current. A message already gone changes
+  /// nothing. False when the chat does not exist.
   bool deleteChatMessage(String chatId, String messageId) {
     final record = _chats[chatId];
     if (record == null) return false;
@@ -578,27 +578,36 @@ class FakeOpenWebUiServer {
     final messages = history is Map ? history['messages'] : null;
     if (messages is! Map || messages[messageId] is! Map) return true;
     final parentId = (messages[messageId] as Map)['parentId'];
-    final removed = <String>{};
-    void remove(String id) {
-      final message = messages.remove(id);
-      if (message is! Map) return;
-      removed.add(id);
-      for (final child in [...?(message['childrenIds'] as List?)]) {
-        remove(child.toString());
-      }
-    }
-
-    remove(messageId);
-    final parent = parentId == null ? null : messages[parentId];
-    if (parent is Map && parent['childrenIds'] is List) {
+    List<Object?> below(Object? id) => [
+      if (messages[id] case {'childrenIds': final List children})
+        for (final child in children)
+          if (messages.containsKey(child)) child,
+    ];
+    final removed = {messageId, ...below(messageId)};
+    final moved = [for (final id in below(messageId)) ...below(id)];
+    if (messages[parentId] case final Map parent) {
       parent['childrenIds'] = [
-        for (final child in parent['childrenIds'] as List)
+        for (final child in below(parentId))
           if (child != messageId) child,
+        ...moved,
       ];
     }
-    if (removed.contains((history as Map)['currentId'])) {
-      history['currentId'] = parentId;
+    for (final id in moved) {
+      (messages[id] as Map)['parentId'] = parentId;
     }
+    messages.removeWhere((id, _) => removed.contains(id));
+    var current = parentId;
+    var next = parentId == null
+        ? [
+            for (final MapEntry(:key, :value) in messages.entries)
+              if ((value as Map)['parentId'] == null) key,
+          ]
+        : below(parentId);
+    while (next.isNotEmpty) {
+      current = next.last;
+      next = below(current);
+    }
+    (history as Map)['currentId'] = current;
     record.updatedAt = _now();
     return true;
   }
