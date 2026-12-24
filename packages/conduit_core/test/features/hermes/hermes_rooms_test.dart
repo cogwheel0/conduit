@@ -1416,7 +1416,6 @@ void main() {
           bool none(Object? value) =>
               value == null || value is List && value.isEmpty;
           void look() {
-            // On screen for a moment: one more event to ask on.
             final onScreen = container.listen(
               hermesFailedListReadsProvider,
               (_, _) {},
@@ -1425,7 +1424,6 @@ void main() {
             onScreen.close();
           }
 
-          // Only followed, as behind a closed sidebar.
           container.listen(provider, (_, _) {});
           async.elapse(const Duration(seconds: 1));
           check(container.read(provider).hasError).isTrue();
@@ -1451,8 +1449,7 @@ void main() {
           check(container.read(provider).hasError).isTrue();
           check(none(shown())).isFalse();
           // They are not another connection's.
-          final other = _service(_Gateway());
-          check(hermesStillRead(other, container.read(provider))).isNull();
+          check(hermesStillRead(_service(_Gateway()), container.read(provider))).isNull();
 
           now = {
             'error': {'code': -32601, 'message': 'unknown method: $method'},
@@ -1463,6 +1460,7 @@ void main() {
           final settled = asked();
           look();
           check(asked()).equals(settled);
+
           container.dispose();
           async.elapse(const Duration(minutes: 1));
         });

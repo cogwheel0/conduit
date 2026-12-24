@@ -41,17 +41,12 @@ class HermesRoomsSection extends ConsumerWidget {
     final service = ref.watch(hermesApiServiceProvider);
     final capabilitiesAsync = ref.watch(hermesRoomCapabilitiesProvider);
     final capabilities = hermesStillRead(service, capabilitiesAsync);
-    // A gateway that has no rooms answered null.
-    final offered =
-        capabilities != null ||
-        capabilitiesAsync.hasError &&
-            !(capabilitiesAsync.hasValue && capabilitiesAsync.value == null);
-    if (!offered) {
+    if (capabilities == null && !capabilitiesAsync.hasError) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final roomsAsync = ref.watch(hermesRoomsProvider);
-    final listed = hermesStillRead(service, roomsAsync);
-    final rooms = listed ?? const <HermesRoom>[];
+    final rooms =
+        hermesStillRead(service, roomsAsync) ?? const <HermesRoom>[];
     final bots =
         hermesStillRead(service, ref.watch(hermesBotsProvider)) ??
         const <HermesBot>[];
@@ -59,7 +54,7 @@ class HermesRoomsSection extends ConsumerWidget {
         capabilities != null && hermesRoomsCanCreate(capabilities, bots);
     final failed =
         tellFailure && (capabilitiesAsync.hasError || roomsAsync.hasError);
-    if (rooms.isEmpty && !canCreate && (listed != null || !failed)) {
+    if (rooms.isEmpty && !canCreate && !failed) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final expanded = ref.watch(hermesShowRoomsProvider);

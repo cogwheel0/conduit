@@ -144,10 +144,12 @@ final class _Server extends HermesApiService {
 
   final Map<String, Map<String, dynamic>> rows;
 
-  /// While set, no list can be read.
+  /// While set, no list can be read, or not the archived one.
   bool gone = false;
+  bool archivedGone = false;
 
-  List<Map<String, dynamic>> _list({required bool archived}) => gone
+  List<Map<String, dynamic>> _list({required bool archived}) =>
+      gone || archived && archivedGone
       ? throw StateError('gone')
       : [
           for (final row in rows.values)
@@ -306,7 +308,9 @@ void main() {
     });
     await container.read(userPermissionsProvider.future);
     await container.read(hermesSessionsProvider.future);
-    await container.read(hermesArchivedSessionsProvider.future);
+    await container
+        .read(hermesArchivedSessionsProvider.future)
+        .then<void>((_) {}, onError: (_) {});
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -476,6 +480,20 @@ void main() {
       await openOverflow(tester);
       expect(find.text(_en.unarchive), findsOneWidget);
       expect(find.text(_en.archive), findsNothing);
+    });
+
+    testWidgets('More keeps its actions for a chat archived while the '
+        'archived list was never read', (tester) async {
+      final server = _Server({
+        'stored-1': {'id': 'stored-1', 'title': 'Synthetic chat'},
+      })..archivedGone = true;
+      await mountPage(tester, _session(), server: server);
+      await openOverflow(tester);
+      await tester.tap(find.text(_en.archive));
+      await tester.pumpAndSettle();
+      await openOverflow(tester);
+      expect(find.text(_en.unarchive), findsOneWidget);
+      expect(find.text(_en.rename), findsOneWidget);
     });
 
     testWidgets('Rename, then Rename offers the new name', (tester) async {

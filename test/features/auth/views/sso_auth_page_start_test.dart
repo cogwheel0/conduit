@@ -406,6 +406,7 @@ final class _Actions extends Fake implements AuthActions {
     bool rememberCredentials = false,
     String authType = 'token',
     ServerConfig? expectedServerConfig,
+    bool Function()? canCommit,
   }) async {
     askedFor.add(expectedServerConfig!);
     throw Exception('refused');

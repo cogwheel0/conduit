@@ -3062,7 +3062,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _finishStreamingProfile(reason: 'cleared');
   }
 
-  void failLastStreamingAssistant(Object error, {String? assistantMessageId}) {
+  void failLastStreamingAssistant(
+    Object error, {
+    String? assistantMessageId,
+    bool persistTurn = true,
+  }) {
     if (state.isEmpty) {
       if (assistantMessageId != null) return;
       // No placeholder to mark failed, but still release any dangling
@@ -3097,7 +3101,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         target.id,
         (message) => message.copyWith(error: chatError),
       );
-      finishStreaming();
+      _completeStreamingMessage(
+        releaseTransport: true,
+        persistTurn: persistTurn,
+      );
       return;
     }
     // Update by id so the error lands on the captured message even if it is no
@@ -3114,6 +3121,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // unrelated tail.
     retireObsoleteStreamingTransport(target.id);
   }
+
+  /// Nothing here stores [send]'s turn before the chat has it for good.
+  void storeOnlyOnceAccepted(ChatSendPlaceholderHandle send) =>
+      _storedOnceAccepted = send;
+  ChatSendPlaceholderHandle? _storedOnceAccepted;
 
   void setMessages(List<ChatMessage> messages) {
     final kept = {for (final message in messages) message.id};
@@ -4342,6 +4354,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
   }
 
+  /// The answers that ended here and whose end waits to be stored, by store,
+  /// chat and answer, once for each write. Until it is, the stored copy still
+  /// has them running, as their request left them.
+  final List<(AppDatabase, String, String)> _endsBeingStored = [];
+
   Future<void> _writeTurnEcho({
     required AppDatabase db,
     required ChatLocks locks,
@@ -4349,8 +4366,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required ChatMessage? trailingUser,
     required ChatMessage assistant,
   }) async {
+    final end = (db, chatId, assistant.id);
+    if (!assistant.isStreaming) _endsBeingStored.add(end);
     try {
       await locks.runExclusive(chatId, () async {
+        final held = _storedOnceAccepted;
+        if (held?.assistantMessageId == assistant.id && !held!._storesFailure) {
+          return;
+        }
         await db.messagesDao.upsertLocalEchoTurn(
           chatId: chatId,
           user: trailingUser == null
@@ -4367,6 +4390,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         stackTrace: stackTrace,
         data: {'chatId': chatId},
       );
+    } finally {
+      if (!assistant.isStreaming) _endsBeingStored.remove(end);
     }
   }
 

@@ -448,6 +448,11 @@ void main() {
     test('pushUpdateChat does NOT send a local:-prefixed folder id; leaves the '
         'chat dirty and lets the drainer back off the existing op', () async {
       // A server chat whose folderId points at a still-local folder.
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: 'local:pendingFolder',
+        name: 'Pending',
+        createIfAbsent: true,
+      );
       await db
           .into(db.chats)
           .insert(
