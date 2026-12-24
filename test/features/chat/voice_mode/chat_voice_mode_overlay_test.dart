@@ -521,11 +521,17 @@ void main() {
         final line = find.byWidgetPredicate(
           (widget) => widget is Text && widget.semanticsLabel == sentence,
         );
+        final words = find.byWidgetPredicate(
+          (widget) => widget is Text && widget.semanticsLabel == reply,
+        );
+        RenderParagraph paragraph(Finder text) => tester.renderObject(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
         final end = find.byWidgetPredicate(
           (widget) =>
               widget is AdaptiveTooltip && widget.message == l10n.voiceCallEnd,
         );
-        expect(find.text(reply), findsOneWidget);
+        expect(words, findsOneWidget);
         expect(line, findsNothing);
 
         // Muted, the user hears it go on, and still reads it.
@@ -533,7 +539,7 @@ void main() {
           said.copyWith(phase: ChatVoiceModePhase.muted, isMuted: true),
         );
         await tester.pumpAndSettle();
-        expect(find.text(reply), findsOneWidget);
+        expect(words, findsOneWidget);
 
         // Everything stays where it is as the line comes and goes.
         controller.update(
@@ -554,22 +560,18 @@ void main() {
 
         controller.update(own);
         await tester.pumpAndSettle();
-        expect(find.text(reply), findsOneWidget);
+        expect(words, findsOneWidget);
         expect(line, findsOneWidget);
         // Text without room to paint in is found all the same.
-        for (final shown in [find.text(reply), line]) {
+        for (final shown in [words, line]) {
           expect(at(shown).width, greaterThan(panel.width / 2));
         }
         // Of a long reply its end is seen, two lines of it, over the line.
-        final words = at(
-          find.ancestor(
-            of: find.text(reply),
-            matching: find.byType(SingleChildScrollView),
-          ),
-        );
-        expect(at(find.text(reply)).height, greaterThan(words.height));
-        expect(at(find.text(reply)).bottom, moreOrLessEquals(words.bottom));
-        expect(words.bottom, lessThan(at(line).top));
+        final lastLines = tester.widget<Text>(words).data!;
+        expect(reply, endsWith(lastLines));
+        expect(lastLines.length, lessThan(reply.length));
+        expect(paragraph(words).didExceedMaxLines, isFalse);
+        expect(at(words).bottom, lessThan(at(line).top));
         // The test font is too wide for the whole name: it is cut, and what is
         // said of it is not.
         final drawn = tester.widget<Text>(line).data!;
@@ -577,14 +579,7 @@ void main() {
         expect(drawn, endsWith("… wasn't asked."));
         if (scale == 1) {
           expect(drawn, contains('Kestrel'));
-          expect(
-            tester
-                .renderObject<RenderParagraph>(
-                  find.descendant(of: line, matching: find.byType(RichText)),
-                )
-                .didExceedMaxLines,
-            isFalse,
-          );
+          expect(paragraph(line).didExceedMaxLines, isFalse);
         }
         expect(tester.takeException(), isNull);
         nothingMoved();
@@ -593,7 +588,7 @@ void main() {
         // A phone call holds this one: words and line stay together.
         controller.update(own.copyWith(phase: ChatVoiceModePhase.paused));
         await tester.pumpAndSettle();
-        expect(find.text(reply), findsOneWidget);
+        expect(words, findsOneWidget);
         expect(line, findsOneWidget);
 
         controller.update(
@@ -622,7 +617,7 @@ void main() {
           ..isRealtimeCall = false
           ..update(said);
         await tester.pumpAndSettle();
-        expect(find.text(reply), findsNothing);
+        expect(words, findsNothing);
       },
       variant: ios26
           ? TargetPlatformVariant.only(TargetPlatform.iOS)

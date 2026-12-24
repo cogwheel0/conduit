@@ -768,6 +768,20 @@ class _VoiceCaption extends ConsumerWidget {
 StrutStyle _evenLines(TextStyle style) =>
     StrutStyle.fromTextStyle(style, forceStrutHeight: true);
 
+/// [style] as a [Text] in [context] draws it.
+TextStyle _drawnStyle(BuildContext context, TextStyle style) =>
+    DefaultTextStyle.of(context).style
+        .merge(style)
+        .withBoldText(MediaQuery.boldTextOf(context));
+
+/// Measures what a [Text] in [context] draws in [_evenLines].
+TextPainter _linesPainter(BuildContext context, TextStyle style) => TextPainter(
+  strutStyle: _evenLines(style),
+  textDirection: Directionality.of(context),
+  textScaler: MediaQuery.textScalerOf(context),
+  locale: Localizations.maybeLocaleOf(context),
+);
+
 /// That the voice answered and [model] was not asked. A long name is cut, so
 /// that the sentence around it is read to its end.
 class _OwnAnswerLine extends StatelessWidget {
@@ -779,19 +793,11 @@ class _OwnAnswerLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sentence = AppLocalizations.of(context)!.voiceCallAnsweredByVoice;
-    final style = DefaultTextStyle.of(context).style
-        .merge(this.style)
-        .withBoldText(MediaQuery.boldTextOf(context));
-    final strut = _evenLines(style);
+    final style = _drawnStyle(context, this.style);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final painter = TextPainter(
-          strutStyle: strut,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          maxLines: _ownAnswerMaxLines,
-        );
+        final painter = _linesPainter(context, style)
+          ..maxLines = _ownAnswerMaxLines;
         bool fits(String name) {
           painter
             ..text = TextSpan(text: sentence(name), style: style)
@@ -817,7 +823,7 @@ class _OwnAnswerLine extends StatelessWidget {
           sentence(name),
           semanticsLabel: sentence(model),
           style: style,
-          strutStyle: strut,
+          strutStyle: _evenLines(style),
           maxLines: _ownAnswerMaxLines,
           overflow: TextOverflow.ellipsis,
         );
@@ -837,23 +843,35 @@ class _LastLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // So that none is cut through.
-    final strut = _evenLines(style);
-    final painter = TextPainter(
-      text: TextSpan(text: '\n' * (lines - 1), style: style),
-      strutStyle: strut,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final height = painter.height;
-    painter.dispose();
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: height),
-      child: SingleChildScrollView(
-        reverse: true,
-        physics: const NeverScrollableScrollPhysics(),
-        child: Text(text, style: style, strutStyle: strut),
-      ),
+    final style = _drawnStyle(context, this.style);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = _linesPainter(context, style)
+          ..text = TextSpan(text: text, style: style)
+          ..layout(maxWidth: constraints.maxWidth);
+        final all = painter.computeLineMetrics();
+        var from = 0;
+        if (all.length > lines) {
+          final first = all[all.length - lines];
+          from = painter
+              .getLineBoundary(
+                painter.getPositionForOffset(
+                  Offset(first.left + first.width / 2, first.baseline),
+                ),
+              )
+              .start;
+        }
+        painter.dispose();
+        // The lines before are left out, not clipped: marks may reach out of
+        // their line.
+        return Text(
+          text.substring(from),
+          semanticsLabel: text,
+          style: style,
+          strutStyle: _evenLines(style),
+          maxLines: lines,
+        );
+      },
     );
   }
 }
