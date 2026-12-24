@@ -6,6 +6,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatSessionRegistryProvider, openChatAwaitsAnswer;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -302,12 +304,12 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     final socket = _socket;
     if (!ref.mounted ||
         chatId is! String ||
-        deadlineFor(chatId) == null ||
         data is! Map ||
         data['data'] is! Map) {
       return false;
     }
-    final live = _live();
+    final kept = deadlineFor(chatId) != null;
+    final live = kept ? _live() : _liveShowing(chatId, event['message_id']);
     if (live == null) return false;
     // Held, or waiting behind another chat's prompt: the live prompt decides.
     live.handleSocketRequest(
@@ -316,8 +318,26 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       data: Map<String, dynamic>.from(data['data'] as Map),
       acknowledge: ack,
       socket: socket,
+      open: !kept,
     );
     return true;
+  }
+
+  /// The live prompt of the app's page, or of a chat's own window, that has
+  /// [chatId] open while its answer [answerId] has a request out in the outbox.
+  /// The answer of the first of two waiting messages is fetched, with no stream
+  /// here to take its form.
+  OpenWebUiLivePromptNotifier? _liveShowing(String chatId, Object? answerId) {
+    for (final container in [
+      ref.container,
+      for (final scope in ref.read(chatSessionRegistryProvider).scopes)
+        if (scope.isShown) scope.container,
+    ]) {
+      if (openChatAwaitsAnswer(container, chatId, answerId)) {
+        return container.read(openWebUiLivePromptProvider.notifier);
+      }
+    }
+    return null;
   }
 
   /// Nothing came back for [chatId]: its form ends, and it is forgotten.

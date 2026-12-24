@@ -681,6 +681,92 @@ void main() {
     );
 
     test(
+      'a pick the chat refuses fails when the chat\'s own effort still goes '
+      'out, and leaves the model\'s pick as it was',
+      () async {
+        await _seed(db, 'c1', params: {'reasoning_effort': 'low'});
+        final c = container(
+          active: _conversation('c1').copyWith(
+            chatParams: {'reasoning_effort': 'low'},
+          ),
+          access: const OpenWebUiChatSettingsAccess(
+            canEditSystemPrompt: true,
+            canEditParameters: false,
+          ),
+        );
+        const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+        await setReasoningEffortForModel(c.read, reasoner, 'medium');
+
+        await check(selectReasoningEffortForModel(c, reasoner, 'high'))
+            .throws<OpenWebUiChatSettingsException>();
+        check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+
+        // This one is sent its own pick, whatever the chat has.
+        const plain = Model(id: 'plain-chat-model', name: 'Plain');
+        await selectReasoningEffortForModel(c, plain, 'high');
+        check(localReasoningEffortForModel(c.read, plain)).equals('high');
+      },
+    );
+
+    test('a refused pick leaves a newer one, and goes by the effort stored for '
+        'the chat since the picker opened', () async {
+      const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+      await _seed(db, 'c1', params: {'reasoning_effort': 'low'});
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final picking = selectReasoningEffortForModel(c, reasoner, 'high');
+      await setReasoningEffortForModel(c.read, reasoner, 'medium');
+      gate.complete(OpenWebUiChatSettingsAccess.denied);
+
+      await check(picking).throws<OpenWebUiChatSettingsException>();
+      check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
+    });
+
+    test('a pick that waited longer to be saved leaves a later one', () async {
+      const plain = Model(id: 'plain-chat-model', name: 'Plain');
+      await _seed(db, 'c1');
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final earlier = selectReasoningEffortForModel(c, plain, 'high');
+      await setReasoningEffortForModel(c.read, plain, 'low');
+      gate.complete(OpenWebUiChatSettingsAccess.all);
+      await earlier;
+
+      check(await stored('c1')).deepEquals({'reasoning_effort': 'high'});
+      check(localReasoningEffortForModel(c.read, plain)).equals('low');
+      await selectReasoningEffortForModel(c, plain, 'medium');
+      check(localReasoningEffortForModel(c.read, plain)).equals('medium');
+    });
+
+    test('shows the effort the open chat, or the next new one, sends', () async {
+      const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
+      final c = container(
+        extraOverrides: [selectedModelProvider.overrideWithValue(reasoner)],
+      );
+      final shown = c.listen(reasoningEffortProvider, (_, _) {});
+      await setReasoningEffortForModel(c.read, reasoner, 'high');
+      check(shown.read()).equals('high');
+
+      c.read(pendingOpenWebUiChatSettingsProvider.notifier).replace({
+        'reasoning_effort': 'low',
+      });
+      check(shown.read()).equals('low');
+      final active = c.read(activeConversationProvider.notifier);
+      active.set(
+        _conversation('c1').copyWith(chatParams: {'reasoning_effort': null}),
+      );
+      check(shown.read()).equals(kAutomaticReasoningEffort);
+      active.set(_conversation('c2'));
+      check(shown.read()).equals('high');
+    });
+
+    test(
       'the picker entry point records the pick and saves it on the chat',
       () async {
         await _seed(db, 'c1');
