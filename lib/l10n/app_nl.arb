@@ -3852,6 +3852,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systeeminstellingen voor meldingen",
   "proxyAuthSignInAgain": "Opnieuw aanmelden via proxy",
+  "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
   "reasoningEffortDeep": "Diep",

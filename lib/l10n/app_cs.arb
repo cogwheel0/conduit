@@ -5990,6 +5990,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systémové nastavení oznámení",
   "proxyAuthSignInAgain": "Znovu se přihlásit přes proxy",
+  "proxySignInEnded": "Vaše přihlášení k proxy vypršelo.",
   "readOnly": "Jen pro čtení",
   "readOnlySharedChat": "Tento chat byl sdílen s vámi. Zprávy může posílat pouze jeho vlastník.",
   "reasoningEffortDeep": "Hluboké",

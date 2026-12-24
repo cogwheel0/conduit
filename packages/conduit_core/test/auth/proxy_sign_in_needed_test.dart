@@ -249,6 +249,7 @@ void main() {
         await later();
         check(needed(process)).isNull();
         check(process.current.status).equals(AuthStatus.error);
+        check(process.current.isLoading).isFalse();
       });
     });
   }
@@ -322,6 +323,43 @@ void main() {
       check(needed(process)).isNull();
       await later();
       check(needed(process)).equals('a');
+    });
+  });
+
+  test('a refusal seen while a question is out, or before another answer in '
+      'its pause, is not forgotten', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final refusal = proxyAnswers['a 401 with an empty object']!;
+      const down = (status: 502, type: null, location: null, body: '');
+      for (final other in [
+        // The question ends without an answer that tells.
+        () => server.held!.complete(),
+        // An answer that is not the proxy's comes after it.
+        () {
+          server
+            ..held!.complete()
+            ..proxied = ((path) => path == '/api/v1/auths/');
+          ask(process).ignore();
+        },
+      ]) {
+        server
+          ..proxied = null
+          ..held = Completer<void>()
+          ..proxy = down;
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        process.container.read(apiServiceProvider)!.onAnswered!(byProxy: true);
+        other();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        server.proxy = refusal;
+        await later();
+        check(needed(process)).equals('a');
+        server.proxy = null;
+        await ask(process);
+        await later();
+        check(needed(process)).isNull();
+      }
     });
   });
 
@@ -441,6 +479,39 @@ void main() {
       },
     );
   }
+
+  test('a renewal turned away at an address no longer in use shows no '
+      'connection issue', () {
+    onFakeTime(() async {
+      final process = await signedIn(version: '0.14.2', inPlace: false);
+      server
+        ..proxy = proxyAnswers['a 401 in plain text']
+        ..proxiedHost = 'a.example'
+        ..proxied = ((path) => path == '/api/v1/auths/sessions/refresh')
+        ..held = Completer<void>();
+      await Future<void>.delayed(const Duration(minutes: 40));
+      check(server.openWebUiAndProxyRequests)
+          .contains('POST /api/v1/auths/sessions/refresh');
+      await use(process, account.copyWith(url: 'https://a2.example'));
+      server.held!.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(process.current.status).equals(AuthStatus.authenticated);
+    });
+  });
+
+  test('signing in again with the same key starts afresh', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      check(needed(process)).equals('a');
+      final token = process.current.token!;
+      server.proxy = null;
+      check(await process.auth.loginWithApiKey(token)).isTrue();
+      check(needed(process)).isNull();
+    });
+  });
 
   test('it goes with the client it was said of: moved to an address without a '
       'proxy, or signed in to anew', () {

@@ -3853,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "系統通知設定",
   "proxyAuthSignInAgain": "重新透過代理伺服器登入",
+  "proxySignInEnded": "您的代理伺服器登入已失效。",
   "readOnly": "唯讀",
   "readOnlySharedChat": "這個對話是分享給你的。只有擁有者可以傳送訊息。",
   "reasoningEffortDeep": "深入",
