@@ -2505,7 +2505,7 @@ void main() {
       check(onServer('a1'))
         ..has((it) => it['content'], 'content').equals(kept)
         ..has((it) => it.containsKey('output'), 'sends output').isTrue()
-        ..has((it) => it['output'], 'output').isNull();
+        ..has((it) => it['output'], 'output').isA<List>().isEmpty();
     });
 
     test('a cut-off answer with the same text as the output stored on the '
@@ -2538,7 +2538,7 @@ void main() {
 
       check(onServer('a1'))
         ..has((it) => it.containsKey('output'), 'sends output').isTrue()
-        ..has((it) => it['output'], 'output').isNull();
+        ..has((it) => it['output'], 'output').isA<List>().isEmpty();
     });
 
     test('a cut-off answer whose unfinished copy on the server holds more '
