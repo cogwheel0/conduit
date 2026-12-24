@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "Noter Conduit",
   "releaseNotesDoneButton": "Terminé",
   "signOut": "Se déconnecter",
-  "endYourSession": "Terminer votre session",
   "signOutOptionsDescription": "La déconnexion efface de cet appareil les préférences de l’application ainsi que les connexions Direct et Hermes. Les conversations enregistrées et les données du serveur ne sont pas affectées.",
   "keepServerDetails": "Conserver les détails du serveur",
   "keepServerDetailsDescription": "Adresse du serveur et paramètres de connexion non sensibles ; les jetons et en-têtes Cookie sont supprimés",
@@ -5708,5 +5707,7 @@
   "tailscaleAlwaysNotConnected": "Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté.",
   "tailscaleAlwaysNotInBuild": "Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version.",
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",
-  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout."
+  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout.",
+  "toolSignInNotSetUp": "La connexion à cet outil n'est pas correctement configurée sur le serveur. Adressez-vous à un administrateur.",
+  "toolSignInMessageSentWithout": "{tool} nécessite une connexion de votre part ; votre message a donc été envoyé sans cet outil."
 }

@@ -414,6 +414,24 @@ void main() {
     ]);
   });
 
+  test('a tool counts as deleted only when the server says so', () async {
+    await _api(_RecordingAdapter((_) => _json(true))).deleteTool('weather');
+    for (final answer in [
+      _json(false),
+      ResponseBody.fromString(
+        '<html>Please sign in</html>',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html'],
+        },
+      ),
+    ]) {
+      await check(
+        _api(_RecordingAdapter((_) => answer)).deleteTool('weather'),
+      ).throws<StateError>();
+    }
+  });
+
   test('skill access errors remain Dio errors with server status', () async {
     final adapter = _RecordingAdapter((request) {
       check(request.method).equals('POST');
