@@ -38,7 +38,7 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The native chat page to say so and to offer Sign In to Proxy Again, with the chat still open. |
+| A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The native chat page to say so and to offer Sign In to Proxy Again, with the chat still open. Until then the connection issue page takes the chat's place where the native page is on: turn it on there too (`proxySignInShownByFlutter`). |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |

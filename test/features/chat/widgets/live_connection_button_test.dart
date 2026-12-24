@@ -48,6 +48,7 @@ class _Socket extends Fake implements SocketService {
 Widget _harness(_Socket socket, {double textScale = 1}) => ProviderScope(
   overrides: [
     openWebUiAccountAvailableProvider.overrideWithValue(true),
+    apiServiceProvider.overrideWithValue(null),
     socketServiceProvider.overrideWithValue(socket),
   ],
   child: MaterialApp(

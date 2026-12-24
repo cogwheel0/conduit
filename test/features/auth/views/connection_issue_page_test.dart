@@ -294,7 +294,10 @@ void main() {
       expect(routes.renewed, cookie == 'signed' ? 1 : 0);
       expect(auth.adopting.isCompleted, !early);
       expect(find.text('Chat'), findsOneWidget);
-      expect(find.text('Could not connect. Please try again.'), findsNothing);
+      expect(
+        find.text("Couldn't connect. Double-check the address and try again."),
+        findsNothing,
+      );
       await tester.pumpWidget(const SizedBox());
       await settle();
     });

@@ -3853,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systemeinstellungen für Mitteilungen",
   "proxyAuthSignInAgain": "Erneut über Proxy anmelden",
+  "proxySignInEnded": "Ihre Proxy-Anmeldung ist abgelaufen.",
   "readOnly": "Schreibgeschützt",
   "readOnlySharedChat": "Dieser Chat wurde mit dir geteilt. Nur der Besitzer kann Nachrichten senden.",
   "reasoningEffortDeep": "Tief",
