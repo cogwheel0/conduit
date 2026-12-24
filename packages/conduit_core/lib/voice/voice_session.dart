@@ -120,6 +120,9 @@ enum VoiceCallRefusal {
 
   /// The model's backend has no voice calls (LibreChat).
   backendUnsupported,
+
+  /// The Open WebUI server has calls switched off for the account.
+  notAllowed,
 }
 
 /// Something worth telling the user mid-call that does not end it.

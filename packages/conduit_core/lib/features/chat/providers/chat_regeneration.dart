@@ -1491,9 +1491,10 @@ Future<void> regenerateMessage(
     final webSearchEnabled =
         ref.read(webSearchEnabledProvider) &&
         ref.read(webSearchAvailableProvider);
-    final imageGenerationEnabled =
-        (forceImageGeneration || ref.read(imageGenerationEnabledProvider)) &&
-        ref.read(imageGenerationAvailableProvider);
+    final imageGenerationEnabled = forceImageGeneration
+        ? imageRetryAvailableFor(ref.read, selectedModel)
+        : ref.read(imageGenerationEnabledProvider) &&
+              ref.read(imageGenerationAvailableProvider);
 
     final modelItem = _buildLocalModelItem(
       selectedModel,

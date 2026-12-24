@@ -196,7 +196,9 @@ final class LibreChatPrimarySync implements PrimarySync {
           error is LibreChatIllegalRequestException) {
         return;
       }
-      if (error.statusCode == null || error.statusCode! >= 500) {
+      final status = error.statusCode;
+      // 401 and 403 can be a proxy's, from before it let the app through.
+      if (status == null || status == 401 || status == 403 || status >= 500) {
         _ref.invalidate(provider);
       }
     }

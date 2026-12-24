@@ -833,11 +833,14 @@ public final class TranscriptModel {
   /// whatever else asks meanwhile folds into it; one read is out at a time,
   /// and asks while it is out fold into one more. A change while an answer
   /// streams waits for that answer's end, which reads anyway: the live
-  /// answer is drawn from its frames.
+  /// answer is drawn from its frames. Not while another waits in the offline
+  /// queue: the change can be that one's, cancelled or sent.
   private func read(_ reason: ReadReason) {
     guard chatId != nil, !stopped else { return }
     if !pendingReasons.contains(reason) { pendingReasons.append(reason) }
-    if reason == .changed, live.values.contains(where: { !$0.ended }) { return }
+    if reason == .changed, live.values.contains(where: { !$0.ended }), !stored.contains(where: { $0.queued != nil }) {
+      return
+    }
     // No read goes out while the chat's subscription is out (`chats.changed`
     // is unscoped, and can come first): the subscribe's end reads.
     if subscriptionPending { return }
@@ -1266,7 +1269,8 @@ public final class TranscriptModel {
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
     // One still to come keeps the chat's earlier answers as they are.
-    let chatStreaming = answering || stored.contains { $0.queued != nil }
+    let told = messageFacts.chatId == chatId ? messageFacts.answering : nil
+    let chatStreaming = Self.owed(stored, live: live, writing: told)
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -1293,7 +1297,7 @@ public final class TranscriptModel {
           row.version != nil ? row.text : placement.group.map { built[$0].text }.joined(separator: "\n\n")
         let reading = messageFacts.readAloudMessageId == row.id
         var facts = FooterFacts(
-          responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
+          responseCompleted: row.finished, uiStreaming: !row.finished,
           chatStreaming: chatStreaming, readOnly: readOnly,
           // `turns.regenerate` names the transcript's message: another
           // column's answer is not this page's to redo.

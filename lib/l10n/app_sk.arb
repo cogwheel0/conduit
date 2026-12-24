@@ -1303,6 +1303,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Na tento server sa neodosiela a pri uložení sa odstráni: {names}. Ak to server potrebuje, pridajte to znova.",
   "allowSelfSignedCertificates": "Dôverovať certifikátom podpísaným vlastným podpisom",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -5491,9 +5492,6 @@
   "directConnectionCredentialsReentryRequired": "Pri zmene servera zadajte prihlasovacie údaje znova.",
   "directConnectionApiKeyRequired": "Zadajte kľúč API alebo zvoľte Bez overenia.",
   "directConnectionHeaderNameRequired": "Zadajte názov hlavičky a potom hlavičku pridajte.",
-  "directConnectionCredentialTransferTitle": "Použiť prihlasovacie údaje s novým serverom?",
-  "directConnectionCredentialTransferMessage": "Kľúč API a všetky vlastné hlavičky sa odošlú na nový server. Pokračujte, iba ak mu dôverujete.",
-  "directConnectionCredentialTransferConfirm": "Použiť prihlasovacie údaje",
   "directConnectionSaveFailed": "Toto pripojenie sa nepodarilo uložiť.",
   "directConnectionSaveConflict": "Toto pripojenie bolo zmenené inde. Pred uložením ho znova otvorte.",
   "directConnectionReachFailed": "Poskytovateľ nie je dostupný.",
@@ -7613,6 +7611,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané priame pripojenie nie je k dispozícii.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Váš účet nemôže na tomto serveri začínať hlasové hovory.",
   "voiceCallSignInRequired": "Ak chcete začať hlasový hovor, prihláste sa.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Opýtať sa modelu {modelName}",

@@ -308,6 +308,7 @@
   "advancedSettings": "Paramètres avancés",
   "customHeaders": "En-têtes personnalisés",
   "customHeadersDescription": "Ajoutez des en-têtes HTTP personnalisés pour l'authentification, les clés API ou des exigences spécifiques du serveur.",
+  "savedHeadersNotSent": "Non envoyé à ce serveur et supprimé à l'enregistrement : {names}. Ajoutez-le à nouveau s'il en a besoin.",
   "allowSelfSignedCertificates": "Faire confiance aux certificats auto-signés",
   "@allowSelfSignedCertificates": {
     "description": "Libellé du commutateur permettant d'autoriser les certificats TLS auto-signés pour le serveur configuré."
@@ -3354,9 +3355,6 @@
   "directConnectionCredentialsReentryRequired": "Saisissez à nouveau les identifiants lorsque vous changez de serveur.",
   "directConnectionApiKeyRequired": "Saisissez une clé API ou choisissez l’option sans authentification.",
   "directConnectionHeaderNameRequired": "Saisissez un nom, puis ajoutez l’en-tête.",
-  "directConnectionCredentialTransferTitle": "Utiliser les identifiants avec le nouveau serveur ?",
-  "directConnectionCredentialTransferMessage": "La clé API et l’ensemble des en-têtes personnalisés seront envoyés au nouveau serveur. Continuez uniquement si vous lui faites confiance.",
-  "directConnectionCredentialTransferConfirm": "Utiliser les identifiants",
   "directConnectionSaveFailed": "Impossible d’enregistrer cette connexion.",
   "directConnectionSaveConflict": "Cette connexion a été modifiée ailleurs. Rouvrez-la avant d’enregistrer.",
   "directConnectionReachFailed": "Impossible de joindre le fournisseur.",
@@ -5476,6 +5474,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "La connexion directe sélectionnée n'est pas disponible.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Votre compte ne peut pas passer d'appels vocaux sur ce serveur.",
   "voiceCallSignInRequired": "Connectez-vous pour lancer un appel vocal.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Demander à {modelName}",

@@ -3574,8 +3574,7 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (error, stackTrace) {
       if (proxyPageForNow &&
           error is DioException &&
-          error.response != null &&
-          answeredWithWebPage(error.response!.headers)) {
+          _turnedAwayByProxy(error)) {
         Error.throwWithStackTrace(
           const BrowserSignInException(
             BrowserSignInFailure.proxySignInRequired,
@@ -4484,12 +4483,12 @@ class AuthStateManager extends _$AuthStateManager {
         errorText.contains('twostepverificationrequired') ||
         errorText.contains('accountpendingapproval');
 
-    if ((!isNetworkError &&
-            (statusCode == 400 ||
-                statusCode == 401 ||
-                statusCode == 403 ||
-                errorText.contains('401 unauthorized') ||
-                errorText.contains('authentication failed'))) ||
+    final isRefused = error is DioException
+        ? isOpenWebUiError(error.response) &&
+              (statusCode == 400 || statusCode == 401 || statusCode == 403)
+        : errorText.contains('401 unauthorized') ||
+              errorText.contains('authentication failed');
+    if ((!isNetworkError && isRefused) ||
         isInvalidSavedToken ||
         isUnfinishedSignIn ||
         isBrowserSignInEnded ||
@@ -4738,11 +4737,7 @@ class AuthStateManager extends _$AuthStateManager {
     }
     // An answer for another user keeps the issue, with the session.
     if (refused != null || error == null) return;
-    final proxyPage =
-        error is DioException &&
-        error.response != null &&
-        answeredWithWebPage(error.response!.headers);
-    if (!proxyPage && isConfirmedAuthFailure(error)) {
+    if (isConfirmedAuthFailure(error)) {
       await onTokenInvalidated();
       return;
     }
