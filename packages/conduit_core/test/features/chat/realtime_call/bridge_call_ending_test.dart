@@ -39,8 +39,13 @@ final class _Audio extends Fake implements RealtimePcmAudioPort {
   @override
   Future<void> start() async => open = true;
 
+  Object? stopError;
+
   @override
-  Future<void> stop() async => open = false;
+  Future<void> stop() async {
+    if (stopError case final error?) throw error;
+    open = false;
+  }
 
   @override
   Stream<Uint8List> get captureFrames => const Stream.empty();
@@ -99,4 +104,23 @@ void main() {
       });
     }
   }
+
+  test('audio that fails to stop is not said to have ended, and the call '
+      'still ends', () async {
+    final audio = _Audio()..stopError = StateError('stop failed');
+    final engine = BridgeCallEngine(
+      transport: _Transport(() async {}),
+      audio: audio,
+      host: _Host(),
+    );
+    var audioEnded = false;
+    unawaited(engine.audioEnded.then((_) => audioEnded = true));
+    await engine.connect(engine.openAudio());
+
+    await engine.end();
+    await pumpEventQueue();
+
+    check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    check(audioEnded).isFalse();
+  });
 }

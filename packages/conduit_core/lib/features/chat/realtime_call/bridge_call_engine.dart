@@ -1051,7 +1051,10 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     // Neither waits for the other, so the microphone closes whatever the
     // connection does.
     await Future.wait([
-      _quietly('audio-stop', _audio.stop).whenComplete(_audioEnded.complete),
+      _quietly('audio-stop', () async {
+        await _audio.stop();
+        _audioEnded.complete();
+      }),
       _quietly('close', _transport.close),
     ]);
     await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
