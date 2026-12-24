@@ -28,6 +28,7 @@ import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../automations/scheduled_task_format.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
+import '../../navigation/providers/sidebar_providers.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'scheduled_task_page_ids.dart';
@@ -1974,6 +1975,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         RouteNames.channel,
         pathParameters: {'id': destination.id},
       );
+      _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
       return;
     }
     final originRoute = NavigationService.currentRoute;
@@ -1998,6 +2000,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     switch (result.disposition) {
       case ConversationSelectionDisposition.committed:
         NavigationService.router.go(Routes.chat);
+        _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
       case ConversationSelectionDisposition.canceled:
         break;
       case ConversationSelectionDisposition.failed:

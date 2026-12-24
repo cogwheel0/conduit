@@ -603,7 +603,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   final Map<String, double> _rowExtents = <String, double>{};
   _RowExtentIndex? _rowExtentIndex;
   double? _typicalRowExtent;
-  (double, TextScaler)? _rowExtentLayoutInputs;
+  (double, TextScaler, bool)? _rowExtentLayoutInputs;
   final Map<String, ({int sourceIndex, Object? rebuildKey, Widget widget})>
   _rowWidgetCache = {};
   Map<String, Rect>? _cachedFrameRowRects;
@@ -812,11 +812,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Row heights depend on the viewport width and text scale; remembered
-    // extents from another layout would misestimate unbuilt rows.
+    // Extents remembered from another layout would misestimate unbuilt rows.
     final layoutInputs = (
       MediaQuery.sizeOf(context).width,
       MediaQuery.textScalerOf(context),
+      MediaQuery.boldTextOf(context),
     );
     if (_rowExtentLayoutInputs != layoutInputs) {
       _rowExtentLayoutInputs = layoutInputs;

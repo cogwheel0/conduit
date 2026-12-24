@@ -139,6 +139,7 @@ Future<void>? requireChatBackendReady(
   Model? model, {
   Conversation? conversation,
   bool openChatDecides = false,
+  bool? temporary,
 }) {
   if (model == null) return null;
   void check() {
@@ -168,6 +169,7 @@ Future<void>? requireChatBackendReady(
     ref,
     model,
     conversation: conversation,
+    temporary: temporary,
     shows: !openChatDecides,
   );
 }
@@ -218,8 +220,8 @@ const Duration kAccountStoreOpening = Duration(seconds: 10);
 /// ([_belongsToAccount]) or the account is ready, so that it goes on at once.
 ///
 /// Afterwards the turn is still what was asked for: the same account at the
-/// same address, for one in the app's [openChat] that chat, its folder and
-/// whether it is temporary too, with nothing started or opened in between, and
+/// same address, for one in the app's [openChat] that chat and its folder
+/// too, with nothing started or opened in between, and
 /// for one on the model the app [shows] that as well. Throws
 /// [ChatSendNotSent] otherwise, and when the store takes too long; and
 /// [ChatBackendNotReadyException] when it could not be opened. A new Direct
@@ -252,7 +254,6 @@ Future<void>? accountStoreForTurn(
           .conversation,
       (ref.read(activeConversationProvider) as Conversation?)?.id,
       ref.read(pendingFolderIdProvider),
-      _isTemporary(ref, conversation, temporary),
     ],
     if (shows) (ref.read(selectedModelProvider) as Model?)?.id,
   ];
@@ -276,11 +277,12 @@ void requireAccountStore(
   dynamic ref,
   Model model, {
   Conversation? conversation,
+  bool? temporary,
 }) {
   if (_accountStore(ref) != null ||
       !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
       _onDevice(ref, model) ||
-      _isTemporary(ref, conversation, null) ||
+      _isTemporary(ref, conversation, temporary) ||
       !_belongsToAccount(
         ref,
         model,

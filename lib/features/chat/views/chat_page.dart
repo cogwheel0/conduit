@@ -1974,7 +1974,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     var didDispatch = false;
     try {
       if (compareModels == null) {
-        final preparing = prepareChatTurnBackend(ref);
+        final preparing = prepareChatTurnBackend(
+          ref,
+          temporary: owner.temporary,
+        );
         if (preparing != null) await preparing;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return false;
@@ -2021,7 +2024,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           .resolve(selectedModel);
       final ChatSendRouteFacts routeFacts = (
         temporaryChat: isTemporaryChat(activeChat?.id),
-        temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
+        temporaryChatEnabled: owner.temporary,
         hasDatabase: ref.read(appDatabaseProvider) != null,
         reviewerMode: ref.read(reviewerModeProvider),
         modelSelected: true,
@@ -3844,6 +3847,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final boldText = MediaQuery.boldTextOf(context);
     final extentMemory = ChatRowExtentMemory.instance;
     ChatMessage? historyMessageAtRenderIndex(int renderIndex) {
       final sourceIndex = timeline.sourceIndexAtRenderIndex(renderIndex);
@@ -3873,6 +3877,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.sources.length,
         message.versions.length,
         layoutRowIsArchived(message.id),
+        boldText,
       ),
       viewportWidth: viewportWidth,
       textScale: textScale,
@@ -4612,7 +4617,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final greetingText = resolvedGreetingName != null
         ? l10n.greetingTitle(resolvedGreetingName)
         : l10n.finishDirectSetup;
-    final isTemporary = ref.watch(temporaryChatEnabledProvider);
+    final isTemporary = openChatIsTemporary(ref.watch);
 
     // Check if there's a pending folder for the new chat
     final pendingFolderId = ref.watch(pendingFolderIdProvider);
@@ -5364,7 +5369,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ref.watch(currentUserProvider2.select((user) => user?.id)),
           ) ||
           watchHermesReadOnlySessionSource(ref, activeConversation) != null,
-      temporary: ref.watch(temporaryChatEnabledProvider),
+      temporary: openChatIsTemporary(ref.watch),
       hermes:
           (selectedModel != null && isHermesModel(selectedModel)) ||
           isNativeHermesConversation(activeConversation),
@@ -5625,7 +5630,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
-    final isTemporary = ref.watch(temporaryChatEnabledProvider);
+    final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
       conversation: activeConversation,
