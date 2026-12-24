@@ -113,7 +113,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show asItsOwners;
+    show ChatOwner, asItsOwners;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';

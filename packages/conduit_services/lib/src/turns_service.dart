@@ -97,11 +97,7 @@ import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show
-        PrimaryAccountKind,
-        PrimaryAccountRef,
-        primaryAccountKindProvider,
-        primaryAccountProvider;
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
@@ -3465,6 +3461,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // with what the window chose ([_voiceSend]).
       if (chatId == null) {
         session.callNewChat = (
+          owner: newChatOwner(scope, scope.read(selectedModelProvider)),
           temporary: temporary,
           folderId: (folderId?.isNotEmpty ?? false) ? folderId : null,
         );
@@ -5942,17 +5939,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_isTemporaryConversation(conversation)) {
       return temporary.ownerOf(conversation!.id, session.scope.messages);
     }
-    // A call's chat not begun yet is whose first answer it would be.
-    if (conversation == null &&
-        session.chatId == null &&
-        session.callNewChat != null &&
-        !session.scope.isDisposed) {
-      return newChatOwner(
-        session.scope.container.read(selectedModelProvider),
-        libreChat:
-            _container.read(primaryAccountKindProvider) ==
-            PrimaryAccountKind.libreChat,
-      );
+    if (session.callNewChat case final call?
+        when conversation == null && session.chatId == null) {
+      return call.owner;
     }
     return chatOwnerOf(conversation, chatId: session.chatId);
   }
@@ -6987,7 +6976,7 @@ final class _ChatSession {
 
   /// A call in a new chat: the window's temporary and folder choices, for
   /// the turn that makes the chat.
-  ({bool temporary, String? folderId})? callNewChat;
+  ({ChatOwner owner, bool temporary, String? folderId})? callNewChat;
 
   /// Tells the call in the chat that its scope closed under it.
   void Function()? callClosed;

@@ -537,6 +537,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     required bool startNewConversation,
     bool Function()? shouldStart,
     Model? admittedModel,
+    ChatAccounts? accounts,
   }) async {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
@@ -552,9 +553,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       ref,
       chat: startNewConversation ? null : openChat,
       leaving: startNewConversation ? openChat : null,
+      accounts: accounts,
       model: admittedModel,
       onGone: _accountGone,
-    );
+    )..look();
     var keepsAccount = false;
     await _enqueue(() async {
       if (cancellationRequested()) {
@@ -633,6 +635,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
           void cancelIfRequested() {
             if (cancellationRequested() ||
+                account.look() ||
                 (shouldStart != null && !shouldStart())) {
               throw const _ChatVoiceModeStartCancelled();
             }
@@ -1971,6 +1974,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await _backgroundCoordinator?.keepAlive();
       if (!_isCurrent(token)) return;
       final selectedToolIds = ref.read(selectedToolIdsProvider);
+      _account?.speaks();
       await ref.read(chatVoiceSendProvider)(
         ref,
         transcript,

@@ -8,12 +8,13 @@ const _heron = User(
 );
 
 final class _Session extends AuthStateManager {
+  _Session(this.token);
+
+  final String token;
+
   @override
-  Future<AuthState> build() async => const AuthState(
-    status: AuthStatus.authenticated,
-    token: 'token-heron',
-    user: _heron,
-  );
+  Future<AuthState> build() async =>
+      AuthState(status: AuthStatus.authenticated, token: token, user: _heron);
 
   void publish(AuthState value) => state = AsyncData(value);
 }
@@ -50,6 +51,26 @@ final class _Primary extends Notifier<PrimaryAccountRef> {
   void set(PrimaryAccountRef next) => state = next;
 }
 
+final class _History extends DirectHistoryPolicyController {
+  _History(this.policy);
+
+  final DirectHistoryPolicy policy;
+
+  @override
+  DirectHistoryPolicy build() => policy;
+}
+
+/// A Direct model of the device's own connections, or of the account's, which
+/// Open WebUI relays.
+Model _directModel(DirectModelSource source) => DirectModelRegistry()
+    .replaceProfileModels(
+      _directProfile,
+      [DirectRemoteModel(id: 'reed')],
+      source: source,
+      openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
+    )
+    .single;
+
 final class _LibreChat extends LibreChatSessionController {
   static const _account = LibreChatAccount(
     id: 'marsh',
@@ -71,12 +92,20 @@ final class _AccountCall {
   _AccountCall(
     this.call, {
     PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
+    this.directHistory = DirectHistoryPolicy.localOnly,
+    this.certifies = true,
+    this.token = 'token-heron',
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
   }
 
   final _CallKind call;
+  final DirectHistoryPolicy directHistory;
+
+  /// Whether the account's database opens.
+  final bool certifies;
+  final String token;
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
   final input = _FakeVoiceInputService();
@@ -101,7 +130,8 @@ final class _AccountCall {
       appDatabaseProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
       selectedModelProvider.overrideWith(_NullSelectedModel.new),
-      authStateManagerProvider.overrideWith(_Session.new),
+      authStateManagerProvider.overrideWith(() => _Session(token)),
+      directHistoryPolicyProvider.overrideWith(() => _History(directHistory)),
       primaryAccountKindProvider.overrideWith((ref) => ref.watch(primary).kind),
       primaryAccountProvider.overrideWith((ref) => ref.watch(primary)),
       openWebUiAccountOwnerMarkerStoreProvider.overrideWithValue(
@@ -170,15 +200,22 @@ final class _AccountCall {
   Future<ChatVoiceModeStartResult> begin({
     Conversation? chat,
     Model model = _model,
+    ChatAccounts? accounts,
   }) async {
-    container.listen(openWebUiAccountStorageIsolationProvider, (_, _) {});
+    if (certifies) {
+      container.listen(openWebUiAccountStorageIsolationProvider, (_, _) {});
+    }
     await container.read(activeServerProvider.future);
     await container.read(authStateManagerProvider.future);
     await pumpEventQueue();
     if (chat != null) {
       container.read(activeConversationProvider.notifier).set(chat);
     }
-    return controller.start(startNewConversation: false, admittedModel: model);
+    return controller.start(
+      startNewConversation: false,
+      admittedModel: model,
+      accounts: accounts,
+    );
   }
 
   Future<void> start({Conversation? chat, Model model = _model}) async {
@@ -232,9 +269,16 @@ void _accountCases() {
         call.publish(const AuthState(status: AuthStatus.unauthenticated)),
     'a session the server ends': (call) =>
         call.publish(const AuthState(status: AuthStatus.tokenExpired)),
-    'a switch to another account': (call) =>
-        call.isolation.beginAccountSwitch(),
-    'removing the account': (call) => call.isolation.purgeAccount('marsh'),
+    // As AuthStateManager does both: tokenless first, then the barrier.
+    'a switch to another account': (call) {
+      call.publish(const AuthState(status: AuthStatus.loading));
+      call.isolation.beginAccountSwitch();
+    },
+    'removing the account': (call) {
+      call.publish(const AuthState(status: AuthStatus.loading));
+      call.isolation.beginAccountSwitch();
+      return call.isolation.purgeAccount('marsh');
+    },
   };
   for (final kind in _CallKind.values) {
     for (final MapEntry(key: way, value: leave) in ways.entries) {
@@ -267,6 +311,118 @@ void _accountCases() {
       await call.checkGoesOn();
     },
   );
+
+  for (final (what, source, history, ends) in [
+    (
+      'a device model whose chats stay on the device goes on',
+      DirectModelSource.device,
+      DirectHistoryPolicy.localOnly,
+      false,
+    ),
+    (
+      'a device model whose chats sync with the account ends',
+      DirectModelSource.device,
+      DirectHistoryPolicy.syncWithOpenWebUI,
+      true,
+    ),
+    (
+      'a model of the account\'s own connections ends',
+      DirectModelSource.openWebUi,
+      DirectHistoryPolicy.localOnly,
+      true,
+    ),
+  ]) {
+    test('before its chat has begun, a call with $what', () async {
+      final call = _AccountCall(_CallKind.ordinary, directHistory: history);
+      await call.start(model: _directModel(source));
+      call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      await (ends ? call.checkEnded() : call.checkGoesOn());
+    });
+  }
+
+  test('a session that ends before the account\'s database opened ends the '
+      'call', () async {
+    final call = _AccountCall(_CallKind.ordinary, certifies: false);
+    await call.start();
+    call.publish(const AuthState(status: AuthStatus.tokenExpired));
+    await call.checkEnded();
+  });
+
+  test('a call asked for under one account does not open the microphone under '
+      'the next', () async {
+    for (final kind in _CallKind.values) {
+      final call = _AccountCall(kind);
+      final result = await call.begin(
+        accounts: (openWebUi: 'token-bittern', libreChat: null),
+      );
+      check(result).equals(ChatVoiceModeStartResult.cancelled);
+      check(call.input.beginCalls).equals(0);
+      check(call.audio.started).isFalse();
+      check(call.voice.sent).isEmpty();
+    }
+  });
+
+  test('a chat only looked at is not the call\'s: one begun in no chat goes on '
+      'in a chat kept on the device', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(model: hermesSyntheticModel());
+    final chats = call.container.read(activeConversationProvider.notifier);
+    chats
+      ..set(_chatIn(ChatStorageKind.openWebUi))
+      ..set(_chatIn(ChatStorageKind.directLocal, 'rushes'));
+    call.publish(const AuthState(status: AuthStatus.unauthenticated));
+    await call.checkGoesOn();
+  });
+
+  test('a call whose words went to the account stays the account\'s, though a '
+      'device\'s model and chat are open now', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start();
+    await call.input.completeCurrent('How deep is the pond?');
+    await pumpEventQueue();
+    check(call.sent).isNotEmpty();
+    call.container.read(activeConversationProvider.notifier)
+      ..set(_chatIn(ChatStorageKind.openWebUi))
+      ..set(_chatIn(ChatStorageKind.directLocal, 'rushes'));
+    call.container
+        .read(selectedModelProvider.notifier)
+        .set(hermesSyntheticModel());
+    call.publish(const AuthState(status: AuthStatus.unauthenticated));
+    await call.checkEnded();
+  });
+
+  test('a call that goes on while LibreChat takes over ends with the LibreChat '
+      'session of the chat it is in then', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+    call.container
+        .read(call.primary.notifier)
+        .set(const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'marsh'));
+    await pumpEventQueue();
+    call.container
+        .read(activeConversationProvider.notifier)
+        .set(_chatIn(ChatStorageKind.libreChat, 'rushes'));
+    check(call.listens).isTrue();
+    call.libreChat.end();
+    await call.checkEnded();
+  });
+
+  test('a renewed token leaves the call on', () async {
+    final call = _AccountCall(
+      _CallKind.ordinary,
+      certifies: false,
+      token: sessionToken(user: 'heron', session: 's1'),
+    );
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    call.publish(
+      AuthState(
+        status: AuthStatus.authenticated,
+        token: sessionToken(user: 'heron', session: 's1', exp: 4102448400),
+        user: _heron,
+      ),
+    );
+    await call.checkGoesOn();
+  });
 
   test('a call goes on while the server is only out of reach', () async {
     final call = _AccountCall(_CallKind.ordinary);

@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -28,6 +29,8 @@ void main() {
   late CallsService calls;
   late CallWindow window;
   late String directModel;
+  late DirectService direct;
+  late ScriptedOpenAi provider;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('call-account');
@@ -42,7 +45,7 @@ void main() {
     );
     owui.models = const <String>['harbor-model'];
     addTearDown(owui.close);
-    final provider = await ScriptedOpenAi.start();
+    provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     final events = EventBus();
     final turns = TurnsService(runtime.container, events);
@@ -69,7 +72,9 @@ void main() {
     await runtime.container
         .read(appSettingsProvider.notifier)
         .setVoiceCallMode(VoiceCallMode.standard);
-    final saved = await DirectService(runtime.container).save(
+    direct = DirectService(runtime.container);
+    await direct.setHistory(localOnly: true);
+    final saved = await direct.save(
       DirectConnectionEdit(
         name: 'Scripted',
         kind: DirectKind.openai,
@@ -149,4 +154,41 @@ void main() {
       expect(window.stopped, contains(heard));
     });
   }
+
+  test('a switch ends a call with a Direct model whose chats the account '
+      'keeps', () async {
+    final bob = await signIn('bob@example.com', 'pw-bob');
+    await signIn('ada@example.com', 'pw-ada');
+    await direct.setHistory(localOnly: false);
+    await listening(directModel);
+    final heard = window.listens.last.listen;
+    await accounts.switchTo(AccountRef(accountId: bob));
+    await window.until(() => window.last?.phase == CallPhase.ended);
+    expect(window.stopped, contains(heard));
+  });
+
+  test(
+    'a call that ended while its answer still ran does not listen again',
+    () async {
+      await signIn('ada@example.com', 'pw-ada');
+      await direct.setHistory(localOnly: false);
+      await listening(directModel);
+      window.say(window.listens.last.listen, 'hold:tide The tide is');
+      await window.until(() => window.last!.reply.contains('The tide is'));
+      final listens = window.listens.length;
+
+      // As the app looks at the session again: the chats close, the account
+      // stays.
+      runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+      runtime.container.read(openWebUiAuthSessionEpochProvider);
+      await window.until(() => window.last?.phase == CallPhase.ended);
+      provider.release('tide');
+      await window.until(
+        () => window.events.contains(ConduitEvents.turnFinished),
+      );
+      await pumpEventQueue();
+      expect(window.listens, hasLength(listens));
+      expect(calls.get().phase, CallPhase.ended);
+    },
+  );
 }

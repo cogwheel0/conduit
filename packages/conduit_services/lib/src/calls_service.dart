@@ -151,15 +151,17 @@ final class CallsService {
       return _state;
     }
     _hold = hold;
-    hold.onClosed = () {
-      // Before the call lets go of its microphone, or nothing tells the
-      // window to close it.
-      unawaited(_ports.input.stopListening());
-      _ended(call);
-    };
     final scope = hold.scope.container;
     final controller = scope.read(chatVoiceModeControllerProvider.notifier);
     _controller = controller;
+    hold.onClosed = () {
+      // Its scope can stay a while, for an answer to stop: the call itself is
+      // over at once. Its microphone closes before the call lets go of it, or
+      // nothing tells the window to.
+      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(_ports.input.stopListening());
+      _ended(call);
+    };
     _watches
       ..add(
         scope.listen<ChatVoiceModeSnapshot>(
