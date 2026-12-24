@@ -5,6 +5,9 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart'
+    show doNotRetryHermesListRead;
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -21,8 +24,7 @@ const Duration kHermesRoomPollInterval = Duration(seconds: 2);
 
 /// What this gateway can do with Group Chats. Null on the API server and on
 /// a gateway without rooms, which hides the sidebar section. A read that
-/// failed for another reason is an error, which also hides the section
-/// until the sidebar is refreshed.
+/// failed for another reason is an error.
 final hermesRoomCapabilitiesProvider = FutureProvider<HermesRoomCapabilities?>((
   ref,
 ) async {
@@ -30,13 +32,14 @@ final hermesRoomCapabilitiesProvider = FutureProvider<HermesRoomCapabilities?>((
   if (service is! HermesDesktopApiService) return null;
   ref.watch(hermesDesktopContractProvider);
   try {
-    return await service.roomCapabilities();
+    final capabilities = await service.roomCapabilities();
+    return hermesReadFrom<HermesRoomCapabilities>(service, capabilities);
   } on HermesDesktopRpcException catch (error) {
     // Only a gateway without the method has no rooms.
     if (error.code == -32601) return null;
     rethrow;
   }
-});
+}, retry: doNotRetryHermesListRead);
 
 /// Whether the Hermes sidebar tab shows its Rooms section expanded.
 class HermesShowRoomsNotifier extends Notifier<bool> {
@@ -91,11 +94,11 @@ final hermesRoomsProvider = FutureProvider<List<HermesRoom>>((ref) async {
   if (service is! HermesDesktopApiService) return const [];
   ref.watch(hermesDesktopContractProvider);
   final rooms = await service.listRooms();
-  return [
+  return hermesReadFrom(service, [
     for (final room in rooms)
       if (!room.disbanded) room,
-  ];
-});
+  ]);
+}, retry: doNotRetryHermesListRead);
 
 /// An open room: what Hermes last reported, and its log so far.
 class HermesRoomView {

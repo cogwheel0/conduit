@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_bot_face.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
@@ -26,7 +27,10 @@ class HermesRoomMemberAvatar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bots = ref.watch(hermesBotsProvider).asData?.value;
+    final bots = hermesStillRead(
+      ref.watch(hermesApiServiceProvider),
+      ref.watch(hermesBotsProvider),
+    );
     final bot = hermesRoomMemberBot(bots, member.profile);
     if (bot == null) {
       final rgb = hermesRoomMemberFaceColor(member.profile);
