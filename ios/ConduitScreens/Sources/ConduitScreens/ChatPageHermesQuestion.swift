@@ -53,7 +53,7 @@
     private let hint = UILabel()
     private let problem = UILabel()
     private let sentLine = UILabel()
-    private let secure = UITextField()
+    private let secure = SecretTextField()
     private let skip = UIButton(configuration: .plain())
     private let send = UIButton(configuration: .plain())
     private let notNow = UIButton(configuration: .plain())
