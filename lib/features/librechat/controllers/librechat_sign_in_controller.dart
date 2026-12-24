@@ -54,6 +54,8 @@ enum LibreChatSignInIssue {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+  /// Not sent: a list of saved servers could not be read.
+  savedServersUnread,
 }
 
 /// Saves a signed-in session as an account and returns it.
@@ -134,8 +136,21 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final candidate =
-        await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
+    final LibreChatServer candidate;
+    try {
+      candidate =
+          await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
+    } catch (error, stackTrace) {
+      // Nothing was sent: only the saved accounts were asked for.
+      DebugLogger.error(
+        'librechat-saved-accounts-unread',
+        scope: 'librechat/sign-in',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      issue = LibreChatSignInIssue.savedServersUnread;
+      return;
+    }
     final result = await probeLibreChatServer(candidate, adapter: _adapter);
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -306,6 +321,7 @@ class LibreChatSignInController extends ChangeNotifier {
     notConnected: LibreChatSignInIssue.tailscaleAlwaysNotConnected,
     notInBuild: LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
     noRoute: LibreChatSignInIssue.tailscaleAlwaysNoRoute,
+    listUnread: LibreChatSignInIssue.savedServersUnread,
   );
 
   void _notify() {

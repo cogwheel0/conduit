@@ -146,6 +146,13 @@
         "content": "This server is set to always use Tailscale, but Tailscale has no route to its address."
       },
       "expected": "tailscaleAlwaysNoRoute"
+    },
+    {
+      "name": "Tailscale: a list of saved servers that could not be read",
+      "error": {
+        "content": "Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only."
+      },
+      "expected": "savedServersUnread"
     }
   ],
   "looksLikeError": [

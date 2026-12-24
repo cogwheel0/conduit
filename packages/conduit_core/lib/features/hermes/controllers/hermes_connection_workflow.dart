@@ -46,6 +46,7 @@ final class HermesConnectionMessages {
     required this.tailscaleAlwaysNotConnected,
     required this.tailscaleAlwaysNotInBuild,
     required this.tailscaleAlwaysNoRoute,
+    required this.savedServersUnread,
     required this.persistenceFailed,
     required this.activationFailed,
   });
@@ -61,6 +62,9 @@ final class HermesConnectionMessages {
   final String tailscaleAlwaysNotConnected;
   final String tailscaleAlwaysNotInBuild;
   final String tailscaleAlwaysNoRoute;
+
+  /// The same for one refused because the saved servers could not be read.
+  final String savedServersUnread;
   final String persistenceFailed;
   final String activationFailed;
 
@@ -71,6 +75,7 @@ final class HermesConnectionMessages {
         notConnected: tailscaleAlwaysNotConnected,
         notInBuild: tailscaleAlwaysNotInBuild,
         noRoute: tailscaleAlwaysNoRoute,
+        listUnread: savedServersUnread,
       ) ??
       unreachable;
 }
