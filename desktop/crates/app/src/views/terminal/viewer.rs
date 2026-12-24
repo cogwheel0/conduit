@@ -368,6 +368,35 @@ impl Render for FileSheet {
 mod tests {
     use super::*;
 
+    /// A file asked for by its name alone: the sheet, and with it Download…,
+    /// goes by the path that was read, and shows neither name nor path in
+    /// disguise.
+    #[gpui_kit::test]
+    fn the_sheet_is_of_the_file_that_was_read(cx: &mut gpui_kit::TestAppContext) {
+        let read = "/srv/report\u{202e}gnp.exe";
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        daemon.returns::<methods::TerminalRead>(TerminalFileContent {
+            name: "report\u{202e}gnp.exe".into(),
+            path: Some(read.into()),
+            ..content("text/plain", Some("High water"), None)
+        });
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        vcx.update(|window, cx| {
+            let asked = Asked {
+                path: "report".into(),
+                page: None,
+                failed: String::new(),
+            };
+            show(stores, "h1".into(), asked, |_| true, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
+            assert_eq!(sheet.read(cx).path, read);
+            assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
+        });
+    }
+
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {
         TerminalFileContent {
             name: "f".into(),
