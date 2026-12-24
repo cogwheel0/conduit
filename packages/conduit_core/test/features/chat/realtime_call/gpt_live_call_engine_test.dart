@@ -14,6 +14,13 @@ import 'package:test/test.dart';
 
 import 'own_answer_cases.dart';
 
+extension on GptLiveCallEngine {
+  Future<void> giveBack() async {
+    await openAudio();
+    setHeld(false);
+  }
+}
+
 final class _Media implements RealtimeWebRtcMediaPort {
   final _messages = StreamController<String>.broadcast();
   final _states = StreamController<RealtimeMediaState>.broadcast();
@@ -54,6 +61,23 @@ final class _Media implements RealtimeWebRtcMediaPort {
 
   @override
   void setMicrophoneEnabled(bool enabled) => microphone = enabled;
+
+  var held = false;
+  Completer<void>? backGate;
+
+  int? sentBeforeHeld;
+
+  @override
+  Future<void> openMicrophone() async {
+    held = false;
+    await backGate?.future;
+  }
+
+  @override
+  Future<void> releaseMicrophone() async {
+    sentBeforeHeld = sent.length;
+    held = true;
+  }
 
   @override
   Future<void> close() async => closed = true;
@@ -143,7 +167,9 @@ void main() {
   late List<(String, List<Map<String, Object?>>)> opened;
 
   Future<void> start() async {
-    final connecting = engine.connect();
+    final connecting = engine.connect(
+      engine.state.held ? Future.value() : engine.openAudio(),
+    );
     await _settle();
     media.receive({
       'type': 'session.started',
@@ -324,6 +350,108 @@ void main() {
     await engine.end();
   });
 
+  group('while the system has the audio', () {
+    List<Object?> said() => [
+      for (final event in media.sent)
+        if (event['type'] == 'session.commentary.append') event['content'],
+    ];
+
+    test('the voice stops, and its answer waits until the audio is back',
+        () async {
+      await start();
+      says('Plan my day');
+      delegates('del-1');
+      await _settle();
+
+      final sent = media.sent.length;
+      engine.setHeld(true);
+      check(media.held).isTrue();
+      check(media.sentBeforeHeld).equals(sent);
+      check(engine.state.held).isTrue();
+      check(media.types).contains('session.input_audio.mute');
+      check(media.sent.last['content'])
+          .equals('Stop speaking now and listen to the user.');
+      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym at 7.');
+      await _settle();
+      check(said()).isEmpty();
+
+      final gate = media.backGate = Completer<void>();
+      unawaited(engine.giveBack());
+      await _settle();
+      check(media.held).isFalse();
+      check(engine.state.held).isTrue();
+      check(said()).isEmpty();
+      gate.complete();
+      await _settle();
+      check(engine.state.held).isFalse();
+      check(media.types).contains('session.input_audio.unmute');
+      check(said()).deepEquals(['Gym at 7.']);
+      await engine.end();
+    });
+
+    test('a mute and a pause are still there after it', () async {
+      await start();
+      says('Plan my day');
+      delegates('del-1');
+      await _settle();
+      engine
+        ..setHeld(true)
+        ..setMuted(true)
+        ..setPaused(true);
+      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym at 7.');
+      await _settle();
+      await engine.giveBack();
+      await _settle();
+
+      check(engine.state.muted).isTrue();
+      check(media.microphone).equals(false);
+      check(media.types)
+          .not((it) => it.contains('session.input_audio.unmute'));
+      check(said()).isEmpty();
+
+      engine
+        ..setMuted(false)
+        ..setPaused(false);
+      check(media.types).contains('session.input_audio.unmute');
+      check(said()).deepEquals(['Gym at 7.']);
+      await engine.end();
+    });
+
+    test('a call it takes while it connects is quiet once it is up', () async {
+      engine.setHeld(true);
+      await start();
+      check(engine.state.phase).equals(RealtimeCallPhase.live);
+      check(media.held).isTrue();
+      check(media.types).contains('session.input_audio.mute');
+
+      await engine.giveBack();
+      await _settle();
+      check(media.types.last).equals('session.input_audio.unmute');
+      await engine.end();
+    });
+
+  });
+
+  for (final opening in [false, true]) {
+    test('a call that ends does not get its audio back'
+        '${opening ? ' from an opening under way' : ''}', () async {
+      await start();
+      engine.setHeld(true);
+      final gate = media.backGate = Completer<void>();
+      Future<void>? back;
+      if (opening) back = engine.openAudio();
+      // The session has yet to confirm its close.
+      final ending = engine.end();
+      back ??= engine.openAudio();
+      gate.complete();
+      await back;
+      check(media.closed).isFalse();
+      check(media.held).isTrue();
+      media.receive({'type': 'session.closed'});
+      await ending;
+    });
+  }
+
   test('resuming does not say a finished request still waits for approval',
       () async {
     await start();
@@ -482,7 +610,7 @@ void main() {
         clock: () => now,
         open: (offer, history) async => 'v=0\r\nanswer\r\n',
       );
-      unawaited(timed.connect());
+      unawaited(timed.connect(timed.openAudio()));
       async.flushMicrotasks();
       media.receive({
         'type': 'session.started',
@@ -516,7 +644,7 @@ void main() {
   test('a session that never starts fails the call', () {
     fakeAsync((async) {
       Object? failure;
-      engine.connect().catchError((Object error) => failure = error);
+      engine.connect(engine.openAudio()).catchError((Object error) => failure = error);
       async.elapse(const Duration(seconds: 16));
 
       check(failure).isA<RealtimeBridgeException>();
@@ -540,7 +668,7 @@ void main() {
         closeTimeout: const Duration(milliseconds: 20),
         open: (_, _) async => 'v=0\r\nanswer\r\n',
       );
-      unawaited(engine.connect());
+      unawaited(engine.connect(engine.openAudio()));
       async.flushMicrotasks();
       media.receive({'type': 'session.started'});
       async.flushMicrotasks();

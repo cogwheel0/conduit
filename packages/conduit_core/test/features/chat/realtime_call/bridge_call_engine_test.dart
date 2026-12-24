@@ -16,6 +16,13 @@ import 'package:test/test.dart';
 
 import 'own_answer_cases.dart';
 
+extension on BridgeCallEngine {
+  Future<void> giveBack() async {
+    await openAudio();
+    setHeld(false);
+  }
+}
+
 /// A bridge that holds the engine to Open WebUI's rules: every command goes
 /// through the same checks the server makes, and any it would refuse is
 /// recorded in [refused].
@@ -92,8 +99,36 @@ final class _Audio implements RealtimePcmAudioPort {
     ),
   );
 
+  /// Whether the microphone and the speaker are open.
+  var open = false;
+  Object? startError;
+
   @override
-  Future<void> start() async => startGate?.future;
+  Future<void> start() async {
+    open = true;
+    received = 0;
+    clears.clear();
+    captureEnabled = false;
+    await startGate?.future;
+    if (startError case final error?) {
+      open = false;
+      throw error;
+    }
+  }
+
+  /// How many commands the server had been sent as the audio was given up.
+  int Function()? commandsSent;
+  int? sentBeforeRelease;
+
+  @override
+  Future<List<RealtimeRenderedItem>> release() async {
+    sentBeforeRelease = commandsSent?.call();
+    open = false;
+    received = 0;
+    clears.clear();
+    captureEnabled = false;
+    return rendered;
+  }
 
   @override
   Stream<Uint8List> get captureFrames => frames.stream;
@@ -101,8 +136,12 @@ final class _Audio implements RealtimePcmAudioPort {
   @override
   Stream<RealtimePlaybackReport> get reports => _reports.stream;
 
+  final _failures = StreamController<String>();
+
+  void fail(String message) => _failures.add(message);
+
   @override
-  Stream<String> get failures => const Stream.empty();
+  Stream<String> get failures => _failures.stream;
 
   @override
   void setCaptureEnabled(bool enabled) => captureEnabled = enabled;
@@ -236,7 +275,7 @@ void main() {
       callId: 'call',
       heldAnswerWait: const Duration(milliseconds: 100),
     );
-    await engine.connect();
+    await engine.connect(engine.openAudio());
     await _settle();
   });
 
@@ -1042,6 +1081,271 @@ void main() {
         .deepEquals({'type': 'bridge.respond', 'call_id': 'fn-1'});
   });
 
+  group('while the system has the audio', () {
+    List<Map<String, Object?>> asked() => transport.sent
+        .where((command) => command['type'] == 'bridge.respond')
+        .toList();
+
+    test('the voice is cut off, and the call talks on after it', () async {
+      say('item-1', 'Tell me a story');
+      await _settle();
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      speaks('resp-1', 'speech-1', 'Once upon a time');
+      await _settle();
+      audio.rendered = [
+        (
+          responseId: 'resp-1',
+          itemId: 'speech-1',
+          contentIndex: 0,
+          samples: 2400,
+        ),
+      ];
+
+      audio.commandsSent = () => transport.sent.length;
+      final sent = transport.sent.length;
+      engine.setHeld(true);
+      // Before anything that a server or a socket could keep waiting.
+      check(audio.sentBeforeRelease).equals(sent);
+      await _settle();
+      check(audio.open).isFalse();
+      check(engine.state.held).isTrue();
+      check(engine.state.assistantSpeaking).isFalse();
+      check(transport.types).contains('response.cancel');
+      check(
+        transport.sent.where((c) => c['type'] == 'conversation.item.truncate'),
+      ).single.deepEquals({
+        'type': 'conversation.item.truncate',
+        'item_id': 'speech-1',
+        'content_index': 0,
+        'audio_end_ms': 50,
+      });
+      transport.receive({
+        'type': 'response.done',
+        'response': {'id': 'resp-1', 'status': 'cancelled'},
+      });
+      await _settle();
+      check(engine.state.phase).equals(RealtimeCallPhase.live);
+
+      audio.rendered = [];
+      await engine.giveBack();
+      await _settle();
+      check(audio.open).isTrue();
+      check(audio.captureEnabled).equals(true);
+      check(engine.state.held).isFalse();
+      // The new audio counts from nothing; its reports count.
+      audio.idle();
+      await _settle();
+      say('item-2', 'Go on');
+      await _settle();
+      check(asked().last)
+          .deepEquals({'type': 'bridge.respond', 'item_id': 'item-2'});
+    });
+
+    test('sound captured before it and delivered after is not sent', () async {
+      engine.setHeld(true);
+      final sent = transport.sent.length;
+      audio.frames.add(Uint8List(4));
+      await _settle();
+      check(transport.sent).length.equals(sent);
+    });
+
+    test('an answer waits until the call has its audio back', () async {
+      say('item-1', 'Plan my week');
+      await _settle();
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      delegates('resp-1', 'fn-1');
+      await replyEnds('resp-1');
+
+      engine.setHeld(true);
+      host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+      await _settle();
+      check(engine.state.working).isFalse();
+      check(asked()).length.equals(1);
+
+      final gate = audio.startGate = Completer<void>();
+      unawaited(engine.giveBack());
+      await _settle();
+      check(asked()).length.equals(1);
+      check(engine.state.held).isTrue();
+      gate.complete();
+      await _settle();
+      check(asked().last)
+          .deepEquals({'type': 'bridge.respond', 'call_id': 'fn-1'});
+    });
+
+    test('a request that began to wait for approval says so after it',
+        () async {
+      say('item-1', 'Delete the old files');
+      await _settle();
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      delegates('resp-1', 'fn-1');
+      await replyEnds('resp-1');
+      engine.setHeld(true);
+      host.turn.move(DelegatedTurnState.approval);
+      await _settle();
+      check(transport.types).not((it) => it.contains('bridge.status'));
+
+      await engine.giveBack();
+      await _settle();
+      check(transport.sent.last)
+          .deepEquals({'type': 'bridge.status', 'status': 'approval'});
+    });
+
+    test('speech cut off by it is dropped, and speech before it answered',
+        () async {
+      for (final itemId in ['item-1', 'item-2']) {
+        transport.receive({
+          'type': 'input_audio_buffer.speech_started',
+          'item_id': itemId,
+        });
+      }
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'item-1',
+        'transcript': 'What time is it',
+      });
+      await _settle();
+      engine.setHeld(true);
+      // Heard just before the microphone closed, and told only now.
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'item-3',
+      });
+      await _settle();
+      check(transport.types).contains('input_audio_buffer.clear');
+      check(engine.state.userSpeaking).isFalse();
+      check(asked()).isEmpty();
+
+      await engine.giveBack();
+      await _settle();
+      check(asked()).single
+          .deepEquals({'type': 'bridge.respond', 'item_id': 'item-1'});
+    });
+
+    for (final during in [false, true]) {
+      test(
+          'a mute and a pause ${during ? 'during' : 'before'} it are still '
+          'there after it', () async {
+        if (during) engine.setHeld(true);
+        engine
+          ..setMuted(true)
+          ..setPaused(true);
+        if (!during) engine.setHeld(true);
+        await _settle();
+        await engine.giveBack();
+        await _settle();
+        check(audio.open).isTrue();
+        check(audio.captureEnabled).equals(false);
+        check(engine.state.muted).isTrue();
+
+        say('item-1', 'Hello');
+        await _settle();
+        check(asked()).isEmpty();
+        engine
+          ..setMuted(false)
+          ..setPaused(false);
+        await _settle();
+        check(audio.captureEnabled).equals(true);
+        check(asked()).length.equals(1);
+      });
+    }
+
+    test('unmuting a held call opens no microphone', () async {
+      engine
+        ..setMuted(true)
+        ..setHeld(true)
+        ..setMuted(false);
+      await _settle();
+      check(audio.open).isFalse();
+      check(audio.captureEnabled).equals(false);
+    });
+
+    test('one that connects without its audio opens it afterwards', () async {
+      final audio = _Audio();
+      final early = BridgeCallEngine(
+        transport: _Transport(),
+        audio: audio,
+        host: _Host(),
+      )..setHeld(true);
+      addTearDown(early.end);
+      await early.connect(Future.value());
+      await _settle();
+      check(early.state.phase).equals(RealtimeCallPhase.live);
+      check(audio.open).isFalse();
+      check(audio.captureEnabled).not((it) => it.equals(true));
+
+      await early.giveBack();
+      check(audio.open).isTrue();
+      check(audio.captureEnabled).equals(true);
+    });
+
+    test('audio that fails while it is given up does not end the call',
+        () async {
+      engine.setHeld(true);
+      audio.fail('The call audio stopped after an audio route change.');
+      await _settle();
+      check(engine.state.phase).equals(RealtimeCallPhase.live);
+
+      await engine.giveBack();
+      audio.fail('The call audio stopped after an audio route change.');
+      await _settle();
+      check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    });
+
+    for (final approved in [false, true]) {
+      test('a notice that waited as it began is '
+          '${approved ? 'dropped once approved' : 'said after it'}', () async {
+        say('item-1', 'Delete the old files');
+        await _settle();
+        replyStarts('resp-1', {'input_item_id': 'item-1'});
+        delegates('resp-1', 'fn-1');
+        await replyEnds('resp-1');
+        // Speech under way keeps the notice waiting.
+        transport.receive({
+          'type': 'input_audio_buffer.speech_started',
+          'item_id': 'item-2',
+        });
+        await _settle();
+        host.turn.move(DelegatedTurnState.approval);
+        await _settle();
+        engine.setHeld(true);
+        await _settle();
+        if (approved) host.turn.move(DelegatedTurnState.working);
+        await _settle();
+        check(transport.types).not((it) => it.contains('bridge.status'));
+
+        await engine.giveBack();
+        await _settle();
+        check(transport.types.where((type) => type == 'bridge.status'))
+            .length
+            .equals(approved ? 0 : 1);
+      });
+    }
+
+    test('the connection is kept through a hold of minutes', () {
+      fakeAsync((async) {
+        final transport = _Transport();
+        final held = BridgeCallEngine(
+          transport: transport,
+          audio: _Audio(),
+          host: _Host(),
+        );
+        unawaited(held.connect(held.openAudio()));
+        async.flushMicrotasks();
+        held.setHeld(true);
+        for (var ping = 0; ping < 60; ping++) {
+          async.elapse(const Duration(seconds: 10));
+          check(transport.types.last).equals('bridge.ping');
+          transport.receive({'type': 'bridge.pong'});
+        }
+        check(held.state.phase).equals(RealtimeCallPhase.live);
+        check(held.state.held).isTrue();
+        unawaited(held.end());
+        async.elapse(const Duration(seconds: 1));
+      });
+    });
+  });
+
   test('muting mid-speech lets a finished answer be said', () async {
     say('item-1', 'Plan my week');
     await _settle();
@@ -1129,7 +1433,7 @@ void main() {
       host: _Host(),
     );
 
-    final connecting = early.connect();
+    final connecting = early.connect(early.openAudio());
     await early.end();
     gate.complete();
     await connecting;
@@ -1149,7 +1453,7 @@ void main() {
         audio: audio,
         host: _Host(),
       );
-      unawaited(engine.connect());
+      unawaited(engine.connect(engine.openAudio()));
       async.flushMicrotasks();
 
       for (final event in [
@@ -1210,7 +1514,7 @@ void main() {
         audio: _Audio(),
         host: _Host(),
       );
-      unawaited(silent.connect());
+      unawaited(silent.connect(silent.openAudio()));
       async.flushMicrotasks();
 
       async.elapse(const Duration(seconds: 40));
