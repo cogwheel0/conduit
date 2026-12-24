@@ -3202,6 +3202,8 @@
   "notificationWaitingTitle": "Ждёт вас",
   "notificationWaitingDescription": "Уведомлять, когда чату нужно ваше подтверждение или ответ. Hermes может уведомлять, даже когда Conduit закрыт; другие бэкенды — только пока он запущен.",
   "notificationTargetUnavailable": "Аккаунта или подключения из этого уведомления больше нет на этом устройстве.",
+  "notificationDeviceChatGone": "Этого чата больше нет на этом устройстве.",
+  "notificationTemporaryChatGone": "Этот чат был временным и больше недоступен.",
   "notificationsEnabledDescription": "Получать уведомления, когда приложение работает в фоне и внутри приложения.",
   "notificationsEnabledTitle": "Включить уведомления",
   "notificationsPermissionDenied": "Уведомления отключены в системных настройках.",

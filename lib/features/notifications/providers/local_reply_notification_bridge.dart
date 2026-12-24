@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/notifications/services/openable_notification.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -62,8 +63,21 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
     ref.onDispose(waiting.dispose);
   }
 
+  /// Routes [notification], unless its chat was a temporary one that was
+  /// left. Asked here, as it goes out: a waiting alert comes a while after
+  /// its question opened.
   void _route(AppNotification? notification) {
     if (notification == null) return;
+    switch (openableNotification(ref, notification)) {
+      case final Future<AppNotification?> openable:
+        unawaited(openable.then(_send));
+      case final AppNotification? openable:
+        _send(openable);
+    }
+  }
+
+  void _send(AppNotification? notification) {
+    if (notification == null || !ref.mounted) return;
     unawaited(
       ref.read(notificationRouterProvider).route(notification).catchError((
         Object e,
