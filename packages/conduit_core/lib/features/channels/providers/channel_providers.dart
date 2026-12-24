@@ -62,6 +62,9 @@ final class _AskedList {
   /// How often it was requested; only the latest request answers.
   int requests = 0;
 
+  /// The server's answer to the latest request.
+  Future<void>? latest;
+
   /// The list was changed here since the latest request, whose answer may not
   /// have the change.
   bool outdated = false;
@@ -110,15 +113,22 @@ class ChannelsList extends _$ChannelsList {
   }
 
   /// Requests the list for [asked]. The latest request answers, unless the
-  /// list was changed here meanwhile: then it is requested again.
+  /// list was changed here meanwhile: then it is requested again. One that
+  /// another replaced ends with that one's answer, or when the list is there.
   Future<void> _request(ApiService api, _AskedList asked) async {
     final request = ++asked.requests;
     asked.outdated = false;
-    final result = await AsyncValue.guard(() async {
+    final read = AsyncValue.guard(() async {
       final (rows, enabled) = await api.getChannels();
       return (rows.map(Channel.fromJson).toList(), enabled);
     });
-    if (!identical(asked, _asked) || request != asked.requests) return;
+    asked.latest = read;
+    final result = await read;
+    if (!identical(asked, _asked)) return;
+    if (request != asked.requests) {
+      await Future.any([asked.latest!, asked.answer.future]);
+      return;
+    }
     if (_account() != asked.account) return _dropAsked();
     if (asked.outdated) {
       // Not waited for: a busy channel can outdate each answer in turn.
@@ -168,8 +178,8 @@ class ChannelsList extends _$ChannelsList {
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
   /// list that is there when it fails, unless it joins one that was asked
-  /// for. Ends as its own request is answered, though a change made here
-  /// meanwhile has the list requested once more.
+  /// for. Ends as its own request is answered, or a later one that replaced
+  /// it, though a change made here meanwhile has the list requested once more.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -384,6 +394,10 @@ class ChannelMessages extends _$ChannelMessages {
   /// posted: the page holds none.
   int _replyHeardAt = 0;
 
+  /// The messages that have come and are not in the list yet, each as
+  /// whether the visit it came in goes on.
+  final _coming = <bool Function()>{};
+
   /// The server and session [_replyHeardAt] is from.
   (Object?, Object?)? _session;
 
@@ -422,7 +436,12 @@ class ChannelMessages extends _$ChannelMessages {
       );
       return;
     }
-    if (!_raiseShown(message.createdAt ?? 0)) return;
+    _readUpTo(message.createdAt ?? 0, socket);
+  }
+
+  /// Reads the channel up to [newest], with nothing before it missed.
+  void _readUpTo(int newest, SocketService socket) {
+    if (!_raiseShown(newest)) return;
     sendChannelRead(socket, channelId);
     ref.read(channelsListProvider.notifier).markRead(channelId);
   }
@@ -436,12 +455,26 @@ class ChannelMessages extends _$ChannelMessages {
     _noteArrived(reply);
   }
 
+  /// A message has come, and is shown once its data is read: until the
+  /// answer is called, and while [visited], nothing after it counts as seen.
+  void Function() messageComing(bool Function() visited) {
+    _coming.add(visited);
+    return () {
+      _coming.remove(visited);
+      if (!ref.mounted || !_whole || state.isLoading || !state.hasValue) return;
+      final socket = _joinedSocket();
+      if (socket == null || !identical(socket, _liveOn)) return;
+      _readUpTo(max(_newestOf(state.requireValue), _replyHeardAt), socket);
+    };
+  }
+
   static int _newestOf(List<ChannelMessage> messages) =>
       messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
 
   /// Whether the channel is on screen and [newest] goes further than what was
-  /// shown.
+  /// shown, with no message still to come.
   bool _raiseShown(int newest) =>
+      !_coming.any((visited) => visited()) &&
       ref.read(shownChannelsProvider).containsValue(channelId) &&
       raiseNewestShown(
         ref.read(newestShownInChannelsProvider),
