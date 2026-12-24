@@ -246,11 +246,26 @@ void main() {
       }
     }
 
+    // On its way as the proxy is first noticed, and back in the queue after.
     final before = await send('before');
+    Future<int?> claim() async => (await tester.runAsync(
+      () => db.outboxDao.claimNextRunnable(nowEpochSeconds: 1, busyChatIds: {}),
+    ))?.seq;
+    Future<void> turnedAway(int seq) => tester.runAsync(
+      () => db.outboxDao.markFailedRetryable(
+        seq,
+        error: 'refused',
+        nextAttemptAt: 0,
+      ),
+    );
+    expect(await claim(), before);
     final container = await openChat(tester, database: db);
     await answered(tester, container, byProxy: true);
     await seen();
     await noticeGoes(tester);
+    await turnedAway(before);
+    await seen();
+    expect(find.text(_notice), findsNothing);
 
     final sent = await send('sent');
     await seen();
@@ -258,18 +273,9 @@ void main() {
 
     // Tried again by itself, it is the same message.
     await tester.runAsync(() => db.outboxDao.markDone(before));
-    final claimed = await tester.runAsync(
-      () => db.outboxDao.claimNextRunnable(nowEpochSeconds: 1, busyChatIds: {}),
-    );
-    expect(claimed?.seq, sent);
+    expect(await claim(), sent);
     await seen();
-    await tester.runAsync(
-      () => db.outboxDao.markFailedRetryable(
-        sent,
-        error: 'refused',
-        nextAttemptAt: 0,
-      ),
-    );
+    await turnedAway(sent);
     await seen();
     expect(find.text(_notice), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -375,6 +381,21 @@ void main() {
       find.text("Couldn't connect. Double-check the address and try again."),
       findsNothing,
     );
+  });
+
+  testWidgets('a renewal that fails once another account is in use says '
+      'nothing there', (tester) async {
+    final container = await openChat(tester);
+    var asked = 0;
+    final failure = await renewProxySignIn(
+      container,
+      _server,
+      const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
+      AppLocalizations.of(NavigationService.context!)!,
+      inUse: () => asked++ == 0,
+    );
+    expect(failure, isNull);
+    expect(asked, 2);
   });
 
   test('said in Flutter only where its chat page is the one shown', () {

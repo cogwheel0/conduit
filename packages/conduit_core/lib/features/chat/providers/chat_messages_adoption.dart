@@ -13,9 +13,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   /// ids. The replaced client's answers have ended.
   List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
     final before = _activeOpenWebUiOwner;
-    final read = _readOpenWebUiOwner(_ref);
-    // Between two clients there is none: the account is the last one's still.
-    final now = (user: read.user, account: read.account ?? before.account);
+    final now = _readOpenWebUiOwner(_ref, before);
     _activeOpenWebUiOwner = now;
     if (now.user == null || now != before) return const [];
     // The open chat is still the one it was: a change to its settings is

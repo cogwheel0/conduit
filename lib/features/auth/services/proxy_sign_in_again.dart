@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
@@ -39,14 +40,19 @@ const _otherBackends = {
 bool proxySignInShownByFlutter(Ref ref) =>
     !ref.watch(nativeChatPageChosenProvider);
 
-/// The answers asked for that wait in the outbox of the account in use, by the
-/// newest: a message for a new chat waits there for its chat, and fails
+/// The answers asked for that are in the outbox of the account in use, waiting
+/// or on their way, by the newest: a message for a new chat waits there for its chat, and fails
 /// nowhere, while nothing reaches the server.
 final _newestQueuedAnswerProvider = StreamProvider.autoDispose<int>((ref) {
   final database = ref.watch(appDatabaseProvider);
   if (database == null) return const Stream.empty();
-  return database.outboxDao.watchQueuedCompletions().map(
-    (ops) => ops.lastOrNull?.seq ?? 0,
+  return database.outboxDao.watchChatQueuesWithCompletions().map(
+    (ops) =>
+        ops
+            .where((op) => op.kind == OutboxKind.requestCompletion.name)
+            .lastOrNull
+            ?.seq ??
+        0,
   );
 });
 
@@ -113,7 +119,7 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     final seq = queued.value;
     if (seq == null) return;
     final before = newest ??= seq;
-    // One tried again leaves the queue and comes back: no news.
+    // One tried again, or done, is no news.
     if (seq <= before) return;
     newest = seq;
     showAgain();
@@ -231,6 +237,8 @@ Future<String?> renewProxySignIn(
     );
     return null;
   } catch (error) {
+    // Left for another account meanwhile, where it would mean nothing.
+    if (!inUse()) return null;
     DebugLogger.error(
       'proxy-reauth-failed',
       scope: 'auth/connection',

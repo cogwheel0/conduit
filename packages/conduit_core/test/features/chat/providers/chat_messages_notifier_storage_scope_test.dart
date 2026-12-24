@@ -471,6 +471,14 @@ void main() {
       container.read(context.notifier).use(null, _user('user'));
       await _settle();
       container
+          .read(activeConversationProvider.notifier)
+          .set(
+            container
+                .read(activeConversationProvider)!
+                .copyWith(title: 'Changed meanwhile'),
+          );
+      await _settle();
+      container
           .read(context.notifier)
           .use(
             _CountingApi(account: account, host: 'moved.example.test'),
