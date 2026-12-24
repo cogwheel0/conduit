@@ -32,7 +32,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// Some proxies guard a few addresses only, or let a few through.
   static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  Future<void>? _question;
+  Future<bool?>? _question;
   Timer? _pause;
 
   /// What another answer said since the last question: that a proxy gave it.
@@ -67,23 +67,26 @@ final class ProxySignInNeeded extends Notifier<String?> {
     return true;
   }
 
-  /// Whether the proxy asks for its sign-in, by an answer had now: for a caller
-  /// that would otherwise take a refusal as the server's last word. It waits
-  /// for no pause. Another client by then has not been refused: true, to try
-  /// again through it.
-  Future<bool> asksNow() async {
-    if (state != null) return true;
+  /// A refusal counts only once the server itself has answered since: whether
+  /// it does, asked who is signed in after this call. Not with a proxy's answer,
+  /// with none, or once another client is in use, which was refused nothing.
+  /// True unasked where [ask] would not ask.
+  Future<bool> serverAnswers() async {
     final api = _askable();
-    if (api == null) return false;
+    if (api == null) return true;
+    // One already out may have been answered before the refusal.
+    await _question;
+    if (!ref.mounted ||
+        !identical(api, ref.read(apiServiceProvider)) ||
+        state != null) {
+      return false;
+    }
     if (_question == null) {
       _pause?.cancel();
       _pause = null;
       _seen = true;
     }
-    await _putQuestion(api);
-    return !ref.mounted ||
-        !identical(api, ref.read(apiServiceProvider)) ||
-        state != null;
+    return await _putQuestion(api) == false;
   }
 
   ApiService? _askable() {
@@ -96,7 +99,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
         : null;
   }
 
-  Future<void> _putQuestion(ApiService api) {
+  Future<bool?> _putQuestion(ApiService api) {
     if (_question case final question?) return question;
     if (_pause != null || _seen == null || _seen == (state != null)) {
       return Future.value();
@@ -106,13 +109,14 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _putQuestion(api).ignore();
     });
-    late final Future<void> question;
+    late final Future<bool?> question;
     return question = _question = () async {
       final needed = await _isAskedFor(api);
-      if (!identical(question, _question)) return;
+      if (!identical(question, _question)) return null;
       _question = null;
       if (needed != null) state = needed ? api.serverConfig.id : null;
       _putQuestion(api).ignore();
+      return needed;
     }();
   }
 

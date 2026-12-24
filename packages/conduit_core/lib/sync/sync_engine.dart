@@ -825,7 +825,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db!,
           locks: locks!,
           pull: pull,
-          proxyAsks: _proxyAsks,
+          serverAnswers: _serverAnswers,
           session: () =>
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
@@ -842,9 +842,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     ];
   }
 
-  Future<bool> _proxyAsks() async =>
-      !ref.mounted ||
-      await ref.read(proxySignInNeededProvider.notifier).asksNow();
+  Future<bool> _serverAnswers() async =>
+      ref.mounted &&
+      await ref.read(proxySignInNeededProvider.notifier).serverAnswers();
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
@@ -913,7 +913,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _authEpoch == drainerAuthEpoch &&
           ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
-      proxyAsks: _proxyAsks,
+      serverAnswers: _serverAnswers,
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {

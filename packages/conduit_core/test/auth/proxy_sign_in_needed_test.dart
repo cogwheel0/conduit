@@ -185,32 +185,52 @@ void main() {
     });
   });
 
-  test('asked for now, it does not wait for the pause, and knows no more of '
-      'another client than that it was not asked', () {
+  test('the server answers only when it has itself since being asked for: not '
+      'by an answer already on its way, by none, or for another client', () {
     onFakeTime(() async {
       final process = await signedIn();
-      ProxySignInNeeded proxy() =>
-          process.container.read(proxySignInNeededProvider.notifier);
+      Future<bool> answers() => process.container
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers();
+      final asks = proxyAnswers['a 401 with an empty object'];
       server
-        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxy = asks
         ..proxied = ((path) => path == '/api/models');
-      check(await proxy().asksNow()).isFalse();
-
-      server.held = Completer<void>();
-      server.proxied = null;
-      final asked = proxy().asksNow();
-      await Future<void>.delayed(const Duration(seconds: 1));
-      await use(process, account.copyWith(url: 'https://moved.example'));
-      server.proxy = null;
-      server.held!.complete();
-      check(await asked).isTrue();
+      check(await answers()).isTrue();
+      server.openWebUi.userChecksOffline = true;
+      check(await answers()).isFalse();
       check(needed(process)).isNull();
 
-      server
-        ..held = null
-        ..proxy = proxyAnswers['a 401 with an empty object'];
-      check(await proxy().asksNow()).isTrue();
+      // Asked as the session there still held; it ends before the answer.
+      final held = server.openWebUi
+        ..userChecksOffline = false
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      await later();
+      await ask(process);
+      await held.userCheckAsked.future;
+      server.proxied = null;
+      final refusedSince = [answers(), answers()];
+      server.openWebUiAndProxyRequests.clear();
+      held.holdUserChecks!.complete();
+      check(await Future.wait(refusedSince)).deepEquals([false, false]);
+      check(sessionChecks()).equals(1);
       check(needed(process)).equals('a');
+
+      server
+        ..proxy = null
+        ..held = null;
+      held.holdUserChecks = null;
+      await later();
+      await ask(process);
+      check(needed(process)).isNull();
+      held.holdUserChecks = Completer<void>();
+      final before = [answers(), answers()];
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await use(process, account.copyWith(url: 'https://moved.example'));
+      held.holdUserChecks!.complete();
+      check(await Future.wait(before)).deepEquals([false, false]);
+      check(needed(process)).isNull();
     });
   });
 

@@ -32,13 +32,13 @@ class RefusedChatChanges {
     required ConversationLocks locks,
     required PullSync pull,
     required Object? Function() session,
-    Future<bool> Function()? proxyAsks,
+    Future<bool> Function()? serverAnswers,
     void Function(ChatRefusal refusal, String title)? tell,
   }) : _db = db,
        _locks = locks,
        _pull = pull,
        _session = session,
-       _proxyAsks = proxyAsks,
+       _serverAnswers = serverAnswers,
        _tell = tell;
 
   final AppDatabase _db;
@@ -50,9 +50,8 @@ class RefusedChatChanges {
   final Object? Function() _session;
   final void Function(ChatRefusal refusal, String title)? _tell;
 
-  /// As the drainer's ([OutboxDrainer]): what a sign-in proxy refused is none
-  /// of the server's refusals.
-  final Future<bool> Function()? _proxyAsks;
+  /// As the drainer's ([OutboxDrainer]).
+  final Future<bool> Function()? _serverAnswers;
 
   /// Returns once the refused update [op] is done with. Rethrows [refused] for
   /// one to be set aside until the chat is changed again, and throws what the
@@ -60,8 +59,8 @@ class RefusedChatChanges {
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     final chatId = op.chatId!;
     if ((refused.statusCode == 401 || refused.statusCode == 403) &&
-        await (_proxyAsks?.call() ?? Future.value(false))) {
-      throw const RefusedByProxy();
+        !await (_serverAnswers?.call() ?? Future.value(true))) {
+      throw const RefusalUnconfirmed();
     }
     final session = _session();
     final server = await _serverCopy(chatId, refused);

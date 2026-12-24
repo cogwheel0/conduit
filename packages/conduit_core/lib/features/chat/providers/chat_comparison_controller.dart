@@ -1030,7 +1030,7 @@ Future<void> runComparisonCompletion(
       // outbox; any other refusal, a failed relay to a device's included,
       // settles every answer, since sending it again could run it twice.
       if (refusal.mayPassLater) rethrow;
-      await _deferIfProxyRefused(ref, refusal);
+      await _deferUnlessServerRefused(ref, refusal);
       await _refuseComparison(
         ref,
         owner: owner,

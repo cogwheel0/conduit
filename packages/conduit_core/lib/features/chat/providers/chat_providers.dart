@@ -134,7 +134,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
     show
         OfflineOutboxDeferral,
         OutboxDeferralException,
-        RefusedByProxy,
+        RefusalUnconfirmed,
         TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;

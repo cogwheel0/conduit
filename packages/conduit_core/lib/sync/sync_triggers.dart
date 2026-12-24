@@ -64,10 +64,7 @@ class SyncTriggers extends _$SyncTriggers {
       _maybeFireStart();
     });
     ref.listen(appDatabaseProvider, (_, _) => _queueMaybeFireStart());
-    ref.listen(syncApiClientProvider, (_, _) {
-      _queueMaybeFireStart();
-      _drainPastProxy();
-    });
+    ref.listen(syncApiClientProvider, (_, _) => _queueMaybeFireStart());
 
     // A LibreChat account that becomes signed in pulls at once, so its Chats
     // tab fills without waiting for another trigger. The pull reaches it
@@ -107,7 +104,7 @@ class SyncTriggers extends _$SyncTriggers {
     ref.listen(proxySignInNeededProvider, (previous, next) {
       if (previous == null || next != null) return;
       _proxyLetsThrough = true;
-      _drainPastProxy();
+      _queueMaybeFireStart();
     });
 
     // A Tailscale refusal lifting (the node ready, or the saved servers read):
@@ -200,7 +197,7 @@ class SyncTriggers extends _$SyncTriggers {
   }
 
   void _drainPastProxy() {
-    if (!_proxyLetsThrough || ref.read(syncApiClientProvider) == null) return;
+    if (!_proxyLetsThrough) return;
     _proxyLetsThrough = false;
     _runEngineOperation(
       'drain-now',
@@ -216,6 +213,7 @@ class SyncTriggers extends _$SyncTriggers {
     if (!ref.read(isAuthenticatedProvider2) || db == null || client == null) {
       return;
     }
+    _drainPastProxy();
 
     final currentPairAlreadyStarted =
         _startFired &&

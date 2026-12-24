@@ -9,10 +9,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -93,6 +95,9 @@ final class _Server implements HttpClientAdapter {
 
   bool pinned = false;
 
+  /// Who is signed in gets no answer.
+  bool silent = false;
+
   /// What the proxy lets through while it asks.
   String? letThrough;
 
@@ -111,6 +116,12 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     requests.add(path);
+    if (silent && path == _whoIsSignedIn) {
+      throw DioException.connectionTimeout(
+        timeout: const Duration(seconds: 1),
+        requestOptions: options,
+      );
+    }
     if (path == asksFrom && before-- == 0) proxyAsks = true;
     if (proxyAsks && '${options.method} $path' != letThrough) {
       return asksWith == 200
@@ -164,6 +175,22 @@ final class _Client extends Notifier<ApiService?> {
   ApiService? build() => null;
 
   void use(ApiService? client) => state = client;
+}
+
+final class _StorageReady extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void say(bool ready) => state = ready;
+}
+
+final _storageReady = NotifierProvider<_StorageReady, bool>(_StorageReady.new);
+
+final class _FakeClock implements SyncClock {
+  const _FakeClock();
+
+  @override
+  int nowEpochSeconds() => clock.now().millisecondsSinceEpoch ~/ 1000;
 }
 
 final _client = NotifierProvider<_Client, ApiService?>(_Client.new);
@@ -358,7 +385,11 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            ...openWebUiStorageOpenOverrides(database: db),
+            openWebUiStorageOpenOverrides().first,
+            appDatabaseProvider.overrideWith(
+              (ref) => ref.watch(_storageReady) ? db : null,
+            ),
+            syncClockProvider.overrideWithValue(const _FakeClock()),
             isAuthenticatedProvider2.overrideWithValue(true),
             reviewerModeProvider.overrideWithValue(false),
             currentUserProvider2.overrideWithValue(
@@ -428,7 +459,11 @@ void main() {
                 ..arrived.clear();
               container.read(_client.notifier).use(null);
               await settled();
+              // Its storage is certified for it later still.
+              container.read(_storageReady.notifier).say(false);
               container.read(_client.notifier).use(client('new'));
+              await settled();
+              container.read(_storageReady.notifier).say(true);
               await settled();
             },
           );
@@ -561,6 +596,70 @@ void main() {
     );
   }
 
+  queued(
+    'a chat that must be read before its change goes waits as the proxy '
+    'refuses the read',
+    kind: OutboxKind.updateChat,
+    libreChat: true,
+    pin: true,
+    given: (server) => server
+      ..asksFrom = '/api/v1/chats/$_chatId'
+      ..asksWith = 403,
+    (server, op, drain, signInAtProxy) async {
+      check((await op())!.lastError).equals('offline');
+      check((await op())!.attempts).equals(0);
+
+      await signInAtProxy();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(await op()).isNull();
+      check(server.pinned).isTrue();
+    },
+  );
+
+  queued(
+    'a message whose settings are not read is a failed try when nothing says '
+    'that a proxy asks',
+    payload: _message(),
+    given: (server) => server
+      ..refused = '/api/v1/users/user/settings'
+      ..silent = true,
+    (server, op, drain, _) async {
+      check((await op())!.attempts).isGreaterThan(0);
+    },
+  );
+
+  for (final (open, path) in [
+    (false, _completions),
+    (true, _completions),
+    (false, '/api/v1/chats/$_chatId'),
+  ]) {
+    queued(
+      'a refused message waits while nothing tells whose refusal it is, and is '
+      'tried again by itself: $path${open ? ', in the open chat' : ''}',
+      payload: _message(),
+      libreChat: true,
+      open: open,
+      given: (server) => server
+        ..refused = path
+        ..silent = true,
+      (server, op, drain, _) async {
+        for (var i = 0; i < 8; i++) {
+          await drain();
+        }
+        check((await op())!.status).equals('pending');
+        check((await op())!.attempts).equals(0);
+
+        server
+          ..refused = null
+          ..silent = false;
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.arrived.where((it) => it == 'POST $_completions')).length
+            .equals(1);
+      },
+    );
+  }
+
   test('changes set aside are looked at again only once something can go', () {
     onFakeTime(() async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -606,9 +705,14 @@ void main() {
         open: what.contains('open chat'),
         shownInPlace: shown,
         proxyCookie: cookie,
-        given: (server) => server
-          ..refused = path
-          ..refusal = body,
+        // The proxy asks where the app cannot help; else one request is refused.
+        given: (server) => shown && cookie
+            ? (server
+                ..refused = path
+                ..refusal = body)
+            : (server
+                ..asksFrom = path
+                ..asksWith = 403),
         (server, op, drain, _) async {
           check((await op())!.status).equals('failed');
         },
