@@ -113,6 +113,7 @@ final class FakeOwuiChats {
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;
+  Map<String, dynamic>? lastSave;
 
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
   /// is done, and its answer waits for it. [messageDeleteAsked] completes as
@@ -134,11 +135,21 @@ final class FakeOwuiChats {
   /// (`/api/tasks/chat/{id}/stop`).
   final List<String> stopped = <String>[];
 
-  /// While set, a stop of one task ([stopped]) is answered once it completes.
+  /// While set, a stop of a task ([stopped]) is answered once it completes.
   Completer<void>? holdStop;
 
   /// The running tasks, by id, and the chat each answers in.
   final Map<String, String> _running = <String, String>{};
+  final _written = <String, Map<String, dynamic>>{}; // No word yet.
+  /// The next stopped answer's unheard text, saved with its stop or [late].
+  ({String text, bool late})? textOfStopped;
+  Future<void> _finishStopped(String task) async {
+    await holdStop?.future;
+    final message = _written.remove(task), said = textOfStopped;
+    textOfStopped = null;
+    void save() => message?.addAll({'content': ?said?.text, 'done': true});
+    said?.late ?? false ? _lateSave = save : save();
+  }
 
   var _made = 0;
   var _tasks = 0;
@@ -1065,6 +1076,7 @@ final class FakeOwuiChats {
         final chat = (await body())['chat'];
         if (chat is Map<String, dynamic>) {
           final before = row['chat'] as Map<String, dynamic>;
+          lastSave = chat;
           row['chat'] = <String, dynamic>{...before, ...chat};
           _keepUnfinishedAnswers(before, row['chat'] as Map<String, dynamic>);
           if (chat['title'] case final String title) row['title'] = title;
@@ -1230,7 +1242,7 @@ final class FakeOwuiChats {
       _running.remove(task);
       final open = _holds.remove(task);
       if (open != null && !open.isCompleted) open.complete();
-      await holdStop?.future;
+      await _finishStopped(task);
       return json(<String, dynamic>{'status': true});
     }
     final stopChat = RegExp(r'^/api/tasks/chat/([^/]+)/stop$')
@@ -1246,6 +1258,7 @@ final class FakeOwuiChats {
         _running.remove(task);
         final open = _holds.remove(task);
         if (open != null && !open.isCompleted) open.complete();
+        await _finishStopped(task);
       }
       if (tasks.isEmpty) _finishUnfinished(stopChat, userId);
       return json(<String, dynamic>{'status': true});
@@ -1343,6 +1356,7 @@ final class FakeOwuiChats {
     final first = holdFirstWord;
     holdFirstWord = null;
     if (first != null) {
+      if (message != null) _written[task] = message;
       await first.future;
       if (!_running.containsKey(task)) return;
     }

@@ -176,7 +176,8 @@ void main() {
         QueueDraftRef(chatId: chatId, draftId: queue.drafts.single.id),
       ),
     );
-    await pumpEventQueue();
+    // Stopped once it no longer shows as answering, whatever was read first.
+    await until(() => !turns.queueGet(chatId).answering);
     chats.holdChatSaves = null;
     saves.complete();
     await clock.during(sending);
@@ -200,6 +201,7 @@ void main() {
     await until(() => turns.queueGet(chatId).offer);
     expect(chats.completions, isEmpty);
     final stopping = clock.during(turns.stop(chatId));
+    await until(() => !turns.queueGet(chatId).answering);
     chats.holdChatSaves = null;
     saves.complete();
     await clock.during(sending);
@@ -236,4 +238,38 @@ void main() {
       expect(asked(), <String>['Answer slow', 'And the south side?']);
     },
   );
+
+  /// The stopped answer's text in the save the chat's next message sent.
+  Object? savedOfStopped(Map<String, dynamic> save) =>
+      ((save['history'] as Map)['messages'] as Map).values
+          .cast<Map<String, dynamic>>()
+          .firstWhere((message) => message['role'] == 'assistant')['content'];
+
+  for (final late in [false, true]) {
+    test('words of a stopped answer that only the server had are read before '
+        'the next message, ${late ? 'also when saved after' : 'saved with'} '
+        'its answer to the stop', () async {
+      if (late) TurnsService.syncRetryDelays = const <Duration>[Duration.zero];
+      const chatId = 'chat-larder';
+      await askSlow(chatId);
+      final chats = owui.chats..textOfStopped = (text: 'The', late: late);
+      final answered = chats.holdStop = Completer<void>();
+      final stopping = clock.during(turns.stop(chatId));
+      await until(() => !turns.queueGet(chatId).answering);
+      final sending = clock.during(
+        turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            text: 'And the south side?',
+          ),
+        ),
+      );
+      answered.complete();
+      await stopping;
+      await sending;
+      await until(() => !turns.isRunning(chatId) && asked().length == 2);
+      expect(savedOfStopped(chats.lastSave!), 'The');
+    });
+  }
 }

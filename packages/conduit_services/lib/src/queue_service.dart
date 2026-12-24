@@ -260,11 +260,13 @@ extension TurnsQueue on TurnsService {
     final session = _queueSession(request.chatId);
     final before = session.stoppedToSend;
     session.noteStopToSend();
-    final outcome = await session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .sendNow(request.draftId);
-    if (outcome == ChatDraftSendNowOutcome.unavailable ||
-        outcome == ChatDraftSendNowOutcome.blockedByUpload) {
+    final ChatDraftSendNowOutcome outcome;
+    try {
+      outcome = await session.scope.container
+          .read(chatDraftQueueProvider.notifier)
+          .sendNow(request.draftId);
+    } finally {
+      // Ended by now: held longer, it would keep a whole turn in memory.
       session.stoppedToSend = before;
     }
     return QueueSendNowResult(

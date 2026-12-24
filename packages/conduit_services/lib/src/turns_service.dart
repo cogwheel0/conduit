@@ -4868,8 +4868,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         code: failed ? ConduitErrorCodes.serverError : null,
       ),
     );
-    final wordless = failed || session.stoppedWordless(turn, answer);
-    final settling = _settle(session, turn, wordless: wordless);
+    final settling = _settleTurn(session, turn, answer, failed: failed);
     session.settling = settling;
     unawaited(
       settling.whenComplete(() {
@@ -4879,14 +4878,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// After the turn: makes sure the stored copy has its answer, if not
-  /// [wordless], tells every window, and lets the scope go once unneeded.
+  /// [failed], tells every window, and lets the scope go once unneeded.
   Future<void> _settle(
     _ChatSession session,
     _Turn turn, {
-    required bool wordless,
+    required bool failed,
+    int? asOf,
   }) async {
     // The account the turn ran under, before the wait for its send.
-    final switches = _container.read(accountSwitchCountProvider);
+    final switches = asOf ?? _container.read(accountSwitchCountProvider);
     // A direct or Hermes send settles once its answer is stored. This
     // turn's own send: a queued message may already have put its own in
     // [session.pending], and it waits for this settle to start.
@@ -4939,7 +4939,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         () => session.scope.isDisposed
             ? turn.chatId
             : (session.scope.conversation?.id ?? turn.chatId),
-        answerId: wordless ? null : turn.messageId,
+        answerId: failed ? null : turn.messageId,
         switches: switches,
       );
     }

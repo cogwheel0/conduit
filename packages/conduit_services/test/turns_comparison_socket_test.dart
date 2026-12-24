@@ -21,8 +21,9 @@ import 'support/window.dart';
 /// Comparisons as an Open WebUI server answers them on its socket, and what a
 /// window hears of each answer's end.
 void main() {
-  /// A comparison of two models, asked and not answered yet.
-  Future<_Comparison> compare() async {
+  /// A comparison of two models, asked and not answered yet: the answers
+  /// [begun] have a word.
+  Future<_Comparison> compare({List<int> begun = const [0, 1]}) async {
     final folder = Directory.systemTemp.createTempSync('comparison-socket');
     addTearDown(() => folder.deleteSync(recursive: true));
     final runtime = await startTestCore(folder);
@@ -96,7 +97,7 @@ void main() {
     subscribeWindow(events, turns, 'window', [chatId]);
     await owui.chats.taskStarted.future;
     // Both are listened to once the words of each have come.
-    for (final slot in [0, 1]) {
+    for (final slot in begun) {
       await comparison.writes(slot);
     }
     return comparison;
@@ -213,6 +214,30 @@ void main() {
       expect(c.turns.isRunning(c.chatId), isTrue);
     });
   }
+
+  for (final byServer in [false, true]) {
+    test('a first answer stopped before its first word'
+        '${byServer ? ', elsewhere,' : ''} is not looked for once the other '
+        'has ended', () async {
+      final delays = TurnsService.syncRetryDelays;
+      addTearDown(() => TurnsService.syncRetryDelays = delays);
+      final c = await compare(begun: const [1]);
+      TurnsService.syncRetryDelays = const [Duration(hours: 1)];
+      if (byServer) {
+        c.server
+          ..finish(c.chatId, c.server.compared[0])
+          ..cancel(c.chatId, c.server.compared[0], const []);
+      } else {
+        expect(
+          await c.turns.stopAnswer(c.chatId, c.server.compared[0]),
+          isTrue,
+        );
+      }
+      c.say(1, {'done': true, 'content': 'An egret.'});
+      await c.heard(ConduitEvents.turnFinished);
+      await c.turns.settled(c.chatId);
+    });
+  }
 }
 
 Map<String, Object?> _call(String status) => {
@@ -243,6 +268,14 @@ Map<String, Object?> _message(String status) => {
     {'type': 'output_text', 'text': status == 'completed' ? 'A heron.' : ''},
   ],
 };
+
+extension on FakeOwuiChats {
+  /// Stores [answerId] as finished, as Open WebUI does with a stopped answer.
+  void finish(String chatId, String answerId) {
+    final history = (stored[chatId]!['chat'] as Map)['history'] as Map;
+    ((history['messages'] as Map)[answerId] as Map)['done'] = true;
+  }
+}
 
 final class _Comparison {
   _Comparison(this.server, this.turns, this.locks);

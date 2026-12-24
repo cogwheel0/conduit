@@ -62,8 +62,9 @@ extension _StoppedWordless on _ChatSession {
     stoppedToSend = turn != null && !turn.finished ? turn : pending;
   }
 
-  /// Whether a Stop, or the queue's Stop & Send, ended [turn] before its
-  /// [answer] had a word: the stored copy may never have one to wait for.
+  /// Whether a Stop (of this answer alone, in a comparison, or on another
+  /// device, too), or the queue's Stop & Send, ended [turn] before its
+  /// [answer] had a word here.
   bool stoppedWordless(_Turn turn, ChatMessage? answer) {
     if (turn.text.isNotEmpty || (answer?.content.isNotEmpty ?? false)) {
       return false;
@@ -72,8 +73,62 @@ extension _StoppedWordless on _ChatSession {
     return turn.stopped ||
         (pending?.dropped ?? false) ||
         identical(stoppedToSend, turn) ||
-        pending != null && identical(stoppedToSend, pending);
+        pending != null && identical(stoppedToSend, pending) ||
+        answer?.metadata?['tasksCancelled'] == true ||
+        answer != null && _TurnColumns._stopped(turn, answer);
   }
+}
+
+extension _StoppedTurns on TurnsService {
+  /// [TurnsService._settle] for [turn], which ended with [answer].
+  Future<void> _settleTurn(
+    _ChatSession session,
+    _Turn turn,
+    ChatMessage? answer, {
+    required bool failed,
+  }) => session.stoppedWordless(turn, answer)
+      ? _settleStopped(session, turn)
+      : _settle(session, turn, failed: failed);
+
+  /// Settles [turn], stopped with no word here. The server may never have one
+  /// either, so none is waited for; but it may have some that did not get
+  /// here, and the chat's next save, sent without them, wipes them from a
+  /// server older than Open WebUI 0.12. It has saved them when it answers the
+  /// stop, or, with several workers, a moment later: the chat is read then,
+  /// and once more unless its copy says the answer is finished.
+  Future<void> _settleStopped(_ChatSession session, _Turn turn) async {
+    final switches = _container.read(accountSwitchCountProvider);
+    // The core notes its stop in the same turn as it ends the answer, after.
+    await Future<void>.value();
+    if (!session.scope.isDisposed) {
+      await _atMost(
+        openChatStopsAnswered(session.scope.container),
+        TurnsService._settleTimeout,
+      );
+    }
+    if (_disposed) return;
+    await _settle(session, turn, failed: true, asOf: switches);
+    String chatId() => session.scope.isDisposed
+        ? turn.chatId
+        : (session.scope.conversation?.id ?? turn.chatId);
+    bool over() =>
+        _disposed || _container.read(accountSwitchCountProvider) != switches;
+    if (session.root || turn.clientOwned || over()) return;
+    if (await _storedFinished(chatId(), turn.messageId)) return;
+    await Future<void>.delayed(TurnsService.syncRetryDelays.first);
+    if (!over()) await _announceWhenSynced(chatId, switches: switches);
+  }
+
+  /// Whether the stored copy says answer [id] is finished, or has none.
+  Future<bool> _storedFinished(String chatId, String id) => _synced(() async {
+    try {
+      final store = _container.read(appDatabaseProvider)?.messagesDao;
+      final row = await store?.getMessage(chatId, id);
+      return row == null || (jsonDecode(row.payload) as Map)['done'] == true;
+    } on Object {
+      return true;
+    }
+  });
 }
 
 /// Another column's answer of a Compare Models turn, streamed beside the
