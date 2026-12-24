@@ -17,7 +17,8 @@ enum HermesDashboardSignInOutcome {
   /// Closed first, or the dashboard did not say the user is signed in.
   notSignedIn,
 
-  /// Not opened: the web view rule its server needs is not in force.
+  /// Not opened, or stopped on the way: a web view rule that its server, or
+  /// one it went on to, needs is not in force.
   notCovered,
 }
 
@@ -57,7 +58,8 @@ class HermesDashboardSignIn {
   /// The sheet's web view takes the app's web view rule
   /// ([TailscaleWebViewGate]): it opens only once the rule covers this
   /// server, and not at all when a rule it needs is not in force, which
-  /// the sign-in answers for Settings to say.
+  /// the sign-in answers for Settings to say. A page it goes on to is asked
+  /// about too; its frames, which the sheet does not tell, are not.
   Future<HermesDashboardSignInOutcome> _signInOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
@@ -69,6 +71,11 @@ class HermesDashboardSignIn {
         bridge,
         config,
         () async => covered = await gate.ready(),
+        (url) async {
+          final stopped = await gate.stopsAddress(url);
+          if (stopped) covered = false;
+          return stopped;
+        },
       )) {
         return HermesDashboardSignInOutcome.signedIn;
       }
@@ -84,6 +91,7 @@ class HermesDashboardSignIn {
     NativeSheetBridge bridge,
     HermesConfig config,
     Future<bool> Function() mayLoad,
+    Future<bool> Function(Uri url) stops,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -108,9 +116,10 @@ class HermesDashboardSignIn {
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
       loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
-      allowsNavigation: (url) {
+      allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;
+        if (await stops(target)) return null;
         final transition = hermesDashboardNavigationTransition(
           target: target,
           dashboardRoot: root,

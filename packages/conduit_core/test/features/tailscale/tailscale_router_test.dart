@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart'
     show upgradeSchemeLessServerUrl;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 
 void main() {
@@ -643,8 +644,8 @@ void main() {
       ('reefslan', false),
     ]) {
       // Also as written with the root's dot, by which Chromium compares it.
-      check(because: '$host.', _matchesAny(rules, '$host.')).equals(refused);
-      check(because: host, _matchesAny(rules, host)).equals(refused);
+      check(because: '$host.', chromiumRulesName(rules, '$host.')).equals(refused);
+      check(because: host, chromiumRulesName(rules, host)).equals(refused);
       check(
         because: '$host, asked for by the app',
         router.decide(Uri.parse('https://$host/')) is TailscaleRefusedRoute,
@@ -659,8 +660,8 @@ void main() {
       '%7B',
     ]) {
       for (final host in ['tub$sign.reef.lan', 'b${sign}x.reef.lan']) {
-        check(because: host, _matchesAny(rules, host)).isTrue();
-        check(because: '$host.', _matchesAny(rules, '$host.')).isTrue();
+        check(because: host, chromiumRulesName(rules, host)).isTrue();
+        check(because: '$host.', chromiumRulesName(rules, '$host.')).isTrue();
       }
     }
     // It splits its rules at `,` and `;`: `*,.reef.lan` would name every host.
@@ -1297,18 +1298,3 @@ bool _inAny(List<String> ranges, String address) {
   }
   return false;
 }
-
-/// Whether one of Chromium's host patterns in [rules] names [host]: a `*` in
-/// one stands for any characters or none, a `?` for one or none
-/// (base/strings/pattern.h), rules are lowercased but hosts are not, and one
-/// that starts with a dot is read with a `*` before it
-/// (scheme_host_port_matcher_rule.cc).
-bool _matchesAny(List<String> rules, String host) => rules
-    .where((rule) => !rule.contains('/'))
-    .map((rule) => rule.startsWith('.') ? '*$rule' : rule)
-    .map((rule) => rule.toLowerCase())
-    .any(
-      (rule) => RegExp(
-        '^${RegExp.escape(rule).replaceAll(r'\*', '.*').replaceAll(r'\?', '.?')}\$',
-      ).hasMatch(host),
-    );
