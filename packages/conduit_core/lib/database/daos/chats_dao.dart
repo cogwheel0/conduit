@@ -3537,6 +3537,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.isIn(goneIds))).go();
     await _dropFromLegacyMessages(chatId, goneIds);
+    // Open WebUI keeps what a save leaves out, and a save may have put the
+    // empty answer there. Queued ahead of the save that follows.
+    if (goneIds.isNotEmpty && !chatId.startsWith('local:')) {
+      await _outboxDao.enqueue(
+        kind: OutboxKind.deleteMessages,
+        chatId: chatId,
+        payload: {
+          kDeleteMessagesIdsKey: [...goneIds],
+          kDeleteOnlyEmptyKey: true,
+        },
+      );
+    }
     final current = (await getChat(chatId))?.currentMessageId;
     final tip = gone.where((row) => row.id == current).firstOrNull;
     return (

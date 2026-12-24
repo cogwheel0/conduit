@@ -1300,7 +1300,7 @@ void main() {
           (await db.outboxDao.pendingForChat('c1'))
               .map((op) => op.kind)
               .toList(),
-        ).deepEquals(['updateChat']);
+        ).deepEquals(['updateChat', 'deleteMessages']);
       },
     );
 
@@ -1375,7 +1375,7 @@ void main() {
           (await db.outboxDao.pendingForChat('c1'))
               .map((op) => op.kind)
               .toList(),
-        ).deepEquals(['updateChat']);
+        ).deepEquals(['updateChat', 'deleteMessages']);
       },
     );
 
@@ -1469,7 +1469,7 @@ void main() {
       check(metadata['childrenIds'] as List<dynamic>).deepEquals(<String>[]);
       check(
         (await db.outboxDao.pendingForChat('c1')).map((op) => op.kind).toList(),
-      ).deepEquals(['updateChat']);
+      ).deepEquals(['deleteMessages', 'updateChat']);
     });
 
     test('cancelQueuedCompletion enqueues an update after a pending response was pushed', () async {
@@ -1550,7 +1550,7 @@ void main() {
       check(metadata['childrenIds'] as List<dynamic>).deepEquals(<String>[]);
       check(
         (await db.outboxDao.pendingForChat('c1')).map((op) => op.kind).toList(),
-      ).deepEquals(['updateChat']);
+      ).deepEquals(['deleteMessages', 'updateChat']);
     });
   });
 
@@ -1698,7 +1698,7 @@ void main() {
         ).deepEquals(<String>[]);
         check(
           (await db.outboxDao.pendingForChat('c1')).map((op) => op.kind),
-        ).deepEquals(['updateChat']);
+        ).deepEquals(['updateChat', 'deleteMessages']);
       },
     );
 
@@ -1782,7 +1782,7 @@ void main() {
         check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('u2');
         check(
           (await db.outboxDao.pendingForChat('c1')).map((op) => op.kind),
-        ).deepEquals(['updateChat']);
+        ).deepEquals(['updateChat', 'deleteMessages']);
       },
     );
 
