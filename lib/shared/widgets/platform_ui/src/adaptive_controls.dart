@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
+import 'adaptive_focus_target.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
 import 'sf_symbols.dart';
@@ -722,6 +723,7 @@ class AdaptivePopupMenuButton<T> {
     bool triggerOnLongPress = false,
     VoidCallback? onTap,
     String? semanticLabel,
+    OutlinedBorder focusShape = const StadiumBorder(),
     required Widget child,
   }) {
     final menu = Builder(
@@ -740,12 +742,9 @@ class AdaptivePopupMenuButton<T> {
           _showWidgetMenu<T>(context, items, onSelected);
         }
 
-        return FocusableActionDetector(
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) => open(),
-            ),
-          },
+        return AdaptiveFocusTarget(
+          onActivate: open,
+          shape: focusShape,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: open,
