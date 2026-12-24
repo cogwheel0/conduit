@@ -317,6 +317,11 @@ abstract class ServerAddressCheckRequest with _$ServerAddressCheckRequest {
     /// The address being edited; null adds one.
     String? endpointId,
     required ServerAddressForm form,
+
+    /// The form as the editor was filled when it opened on [endpointId]. What
+    /// [form] holds alike was not changed, and stays as saved now: another
+    /// window may have changed it since. Null takes all of [form].
+    ServerAddressForm? filledWith,
   }) = _ServerAddressCheckRequest;
 
   factory ServerAddressCheckRequest.fromJson(Map<String, dynamic> json) =>
@@ -352,6 +357,10 @@ abstract class ServerAddressCheckResult with _$ServerAddressCheckResult {
     /// The address as it will be saved (a scheme added, a redirect to https
     /// followed).
     String? url,
+
+    /// The Tailscale setting it was checked with, which the proxy's sign-in
+    /// window takes too: it can be another window's, not the form's.
+    String? tailscaleRouting,
     ServerAddressProblemCode? problem,
 
     /// The error's own words, its secrets taken out, when no [problem]
