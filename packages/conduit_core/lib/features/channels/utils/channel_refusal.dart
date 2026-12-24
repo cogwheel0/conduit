@@ -46,7 +46,7 @@ class _ChannelsDenied extends Notifier<bool> {
   @override
   bool build() {
     final session = ref.watch(openWebUiAuthSessionEpochProvider);
-    final answer = currentServerAnswer(ref.watch(userPermissionsProvider));
+    final answer = settledServerAnswer(ref.watch(userPermissionsProvider));
     // Without features it is the stand-in for a client not there yet.
     if (answer?['features'] case final Map<dynamic, dynamic> features) {
       _denied = features['channels'] == false;

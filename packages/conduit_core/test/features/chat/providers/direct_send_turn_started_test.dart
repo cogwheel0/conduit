@@ -26,12 +26,16 @@ import 'package:conduit_core/features/notifications/models/notification_scope.da
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
@@ -122,11 +126,19 @@ final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
   bool build() => false;
 }
 
+/// An Open WebUI account that keeps the Direct chats' history.
+typedef _Account = ({
+  ApiService api,
+  AppDatabase store,
+  Future<Map<String, dynamic>> permissions,
+});
+
 /// A container whose selected model is a Direct one answered by [adapter].
 ProviderContainer _directContainer(
   _WaitingAdapter adapter, {
   List<FileUploadState> tray = const [],
   Future<List<int>> Function()? trustKey,
+  _Account? account,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
@@ -146,7 +158,24 @@ ProviderContainer _directContainer(
         ref.onDispose(() => unawaited(database.close()));
         return database;
       }),
-      apiServiceProvider.overrideWithValue(null),
+      apiServiceProvider.overrideWithValue(account?.api),
+      if (account != null) ...[
+        appDatabaseProvider.overrideWithValue(account.store),
+        syncEngineProvider.overrideWith(
+          () => _RemapSyncEngine(IdRemapper(account.store)),
+        ),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'heron',
+            username: 'heron',
+            email: 'heron@example.test',
+            role: 'user',
+          ),
+        ),
+        userPermissionsProvider.overrideWith((ref) => account.permissions),
+        directHistoryPolicyProvider.overrideWith(_SyncWithOpenWebUiPolicy.new),
+      ],
       socketServiceProvider.overrideWithValue(null),
       selectedModelProvider.overrideWith(() => _FixedSelectedModel(model)),
       reviewerModeProvider.overrideWithValue(false),
@@ -248,6 +277,48 @@ void main() {
     check(steps).deepEquals(['placeholder', 'started']);
     check(_answering(container, chat)).isFalse();
   });
+
+  for (final enforced in [true, false]) {
+    test('a Direct chat kept in the account waits to hear whether it may be: '
+        '${enforced ? 'it is a temporary one' : 'it is stored'}', () async {
+      final store = AppDatabase(NativeDatabase.memory());
+      addTearDown(store.close);
+      final permissions = Completer<Map<String, dynamic>>();
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(
+        adapter,
+        account: (
+          api: ApiService(
+            serverConfig: const ServerConfig(
+              id: 'harbour',
+              name: 'Harbour',
+              url: 'https://harbour.example.test',
+            ),
+            workerManager: WorkerManager(),
+          ),
+          store: store,
+          permissions: permissions.future,
+        ),
+      );
+      container.listen(temporaryChatEnforcedProvider, (_, _) {});
+      final send = durableSend(container, 'Any egrets?', null);
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider)).isNotEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+
+      permissions.complete({
+        'chat': {'temporary': true, 'temporary_enforced': enforced},
+      });
+      await adapter.asked.future;
+      check((await store.select(store.messages).get()).isEmpty)
+          .equals(enforced);
+
+      adapter.events.add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check((await store.select(store.chats).get()).isEmpty).equals(enforced);
+    });
+  }
 
   group('an MCP approval a Direct reply waits on', () {
     const approval = DirectToolApprovalRequest(

@@ -53,14 +53,21 @@ final class _Config extends BackendConfigNotifier {
   @override
   Future<BackendConfig?> build() async => _with(images: true);
 
-  static BackendConfig _with({required bool images}) =>
-      BackendConfig(serverId: 'harbour', enableImageGeneration: images);
+  static BackendConfig _with({required bool images, bool search = true}) =>
+      BackendConfig(
+        serverId: 'harbour',
+        enableImageGeneration: images,
+        enableWebSearch: search,
+      );
 
   void updateImages(bool images) => state = AsyncData(_with(images: images));
+
+  void updateSearch(bool search) =>
+      state = AsyncData(_with(images: true, search: search));
 }
 
 void main() {
-  test('windows hear that the server switched pictures, and that the '
+  test('windows hear that the server switched pictures or web search, and that the '
       'account may not call', () async {
     final permissions = Completer<Map<String, dynamic>>();
     final container = ProviderContainer(
@@ -97,6 +104,12 @@ void main() {
       config.updateImages(images);
       await pumpEventQueue();
       expect(changes, isEmpty);
+    }
+    for (final search in [false, true]) {
+      config.updateSearch(search);
+      await pumpEventQueue();
+      expect(changes, [ConduitEvents.modelsChanged]);
+      changes.clear();
     }
     permissions.complete({
       'chat': {'call': false},

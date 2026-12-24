@@ -389,14 +389,12 @@ final class ModelsService {
       watchToolSignIns(_container, _announce),
       // What the composers offer beside the model: the server's answers may
       // come after a window has asked for its options.
-      _container.listen<bool>(
+      for (final switchedOn in [
         openWebUiImageGenerationSwitchedOnProvider,
-        (_, _) => _announce(),
-      ),
-      _container.listen<bool>(
+        openWebUiWebSearchSwitchedOnProvider,
         openWebUiCallsSwitchedOnProvider,
-        (_, _) => _announce(),
-      ),
+      ])
+        _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
     List<(String, String)>? last;
     var images = false;
