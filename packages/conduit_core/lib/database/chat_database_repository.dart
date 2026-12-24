@@ -778,15 +778,21 @@ Future<String?> committedChatRemapTarget(
 });
 
 /// The id live chat [chatId] is stored under in [database] now: its own, or
-/// the one it moved to. Null for one that is not stored, or deleted. Read in
-/// one transaction, so a move committed meanwhile hides the chat from neither
-/// read.
-Future<String?> storedChatIdNow(AppDatabase database, String chatId) =>
-    database.transaction(() async {
-      final row = await database.chatsDao.getChat(chatId);
-      if (row != null) return row.deleted ? null : chatId;
-      return committedChatRemapTarget(database, chatId);
-    });
+/// the one it moved to. Null for one that is not stored, or [deleted] as far
+/// as the store still tells. Read in one transaction, so a move committed
+/// meanwhile hides the chat from neither read.
+Future<({String? id, bool deleted})> storedChatIdNow(
+  AppDatabase database,
+  String chatId,
+) => database.transaction(() async {
+  final row = await database.chatsDao.getChat(chatId);
+  if (row != null) {
+    return (id: row.deleted ? null : chatId, deleted: row.deleted);
+  }
+  final id = await committedChatRemapTarget(database, chatId);
+  final moved = await database.syncMetaDao.getChatRemapTarget(chatId) != null;
+  return (id: id, deleted: id == null && moved);
+});
 
 List<LocatedChatListEntry> _locatedList(
   ChatStorageKind storage,

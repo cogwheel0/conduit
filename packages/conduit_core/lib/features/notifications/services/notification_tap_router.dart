@@ -134,14 +134,15 @@ abstract interface class NotificationTapNavigator {
   });
 
   /// What the user has chosen to see: it changes when another chat or New
-  /// Chat is chosen. A chat looked up for a while does not open over it.
+  /// Chat is chosen, and not when the open chat takes its server's id. A chat
+  /// looked up for a while does not open over it.
   Object? chatChoice();
 
   /// Says the notification's account or connection is no longer here.
   void showTargetUnavailable();
 
-  /// Says the notification's chat was a temporary one that is gone.
-  void showTemporaryChatGone();
+  /// Says why the notification's chat can't be opened.
+  void showChatGone(ChatGone why);
 
   /// Says the notification could not be opened.
   void showError();
@@ -304,7 +305,7 @@ class NotificationTapRouter {
           );
         case NotificationDestination.chat:
           final choice = _navigator.chatChoice();
-          final chatId = await _openableChat(sourceId);
+          final chat = await _openableChat(sourceId);
           // Another chat was chosen, or another notification tapped, since.
           if (!_ref.mounted ||
               tapped != _taps ||
@@ -316,11 +317,11 @@ class NotificationTapRouter {
           ) when !_accountInUse(accountId)) {
             return;
           }
-          if (chatId == null) {
-            _navigator.showTemporaryChatGone();
+          if (chat.gone case final why?) {
+            _navigator.showChatGone(why);
             return;
           }
-          await _navigator.openOpenWebUiChat(chatId);
+          await _navigator.openOpenWebUiChat(chat.id!);
         case NotificationDestination.jobs:
           // The jobs page reads whichever connection is in use: another may
           // have taken over while this one was being switched to.
@@ -342,7 +343,7 @@ class NotificationTapRouter {
           // A chat kept on the device never has a `local:` id.
           if (isTemporaryChat(sourceId) &&
               _ref.read(activeConversationProvider)?.id != sourceId) {
-            _navigator.showTemporaryChatGone();
+            _navigator.showChatGone(ChatGone.temporary);
             return;
           }
           await _navigator.openDirectConversation(sourceId, title: title);
@@ -362,14 +363,14 @@ class NotificationTapRouter {
   /// [chatId] as it opens now ([openableChatId]). One with a `local:` id is
   /// looked up in the account's store, which a switch or a cold launch may
   /// still be opening.
-  Future<String?> _openableChat(String chatId) async {
-    if (!isTemporaryChat(chatId)) return chatId;
+  Future<({String? id, ChatGone? gone})> _openableChat(String chatId) async {
+    if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
     final deadline = clock.now().add(_settleTimeout);
     while (_ref.read(activeConversationProvider)?.id != chatId &&
         _ref.read(chatDatabaseRepositoryProvider).openWebUiLocation == null &&
         clock.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      if (!_ref.mounted) return null;
+      if (!_ref.mounted) return (id: null, gone: ChatGone.notLoaded);
     }
     return openableChatId(_ref, chatId);
   }

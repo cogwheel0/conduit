@@ -219,22 +219,43 @@ FutureOr<String> currentChatId(dynamic ref, String chatId) {
   }
 }
 
-/// The id to open Open WebUI chat [chatId] under now, or null when there is
-/// nothing to open: a temporary chat that is not the open chat any more. Its
-/// id looks like that of a stored chat its server has not made yet
-/// ([isTemporaryChat]), so the account's store decides.
-Future<String?> openableChatId(dynamic ref, String chatId) async {
-  if (!isTemporaryChat(chatId)) return chatId;
+/// Why a chat can't be opened ([openableChatId]).
+enum ChatGone {
+  /// A temporary chat that is not the open chat any more.
+  temporary,
+
+  /// A stored chat that was deleted, or a temporary one that can't be told
+  /// from it.
+  deleted,
+
+  /// The account's store is not open, so nothing is known of the chat.
+  notLoaded,
+}
+
+/// The id to open Open WebUI chat [chatId] under now, or why there is
+/// nothing to open. A temporary chat's id looks like that of a stored chat
+/// its server has not made yet ([isTemporaryChat]), so the account's store
+/// decides.
+Future<({String? id, ChatGone? gone})> openableChatId(
+  dynamic ref,
+  String chatId,
+) async {
+  if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
   final open = ref.read(activeConversationProvider) as Conversation?;
-  if (open?.id == chatId) return chatId;
+  if (open?.id == chatId) return (id: chatId, gone: null);
   final repository =
       ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
   final location = repository.openWebUiLocation;
-  if (location == null) return null;
+  if (location == null) return (id: null, gone: ChatGone.notLoaded);
   final held = _holdForRead(ref, location.database);
-  if (held.closing) return null;
+  if (held.closing) return (id: null, gone: ChatGone.notLoaded);
   try {
-    return await storedChatIdNow(location.database, chatId);
+    final (:id, :deleted) = await storedChatIdNow(location.database, chatId);
+    if (id != null) return (id: id, gone: null);
+    // One deleted before its server made it leaves no trace. A stored chat's
+    // id never names a socket session, as a temporary one's does.
+    final temporary = !deleted && chatId.split(':').length > 2;
+    return (id: null, gone: temporary ? ChatGone.temporary : ChatGone.deleted);
   } finally {
     held.lease?.release();
   }

@@ -146,17 +146,10 @@ void main() {
       );
       addTearDown(router.dispose);
       NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
     }
 
-    Future<void> untilChat(WidgetTester tester) => tester.runAsync(() async {
-      for (var i = 0; i < 200 && NavigationService.currentRoute != '/chat'; i++) {
-        await pumpEventQueue();
-      }
-    });
-
-    testWidgets('a temporary chat still open is gone back to, not loaded', (
-      tester,
-    ) async {
+    test('a temporary chat still open is gone back to, not loaded', () async {
       final container = containerAnswering(
         const ConversationSelectionResult.canceled(),
         open: 'local:s1:harbour',
@@ -164,15 +157,33 @@ void main() {
       attachRouter();
       check(NavigationService.currentRoute).not((it) => it.equals('/chat'));
 
-      unawaited(
-        container
-            .read(_navigatorProvider)
-            .openOpenWebUiChat('local:s1:harbour'),
-      );
-      await untilChat(tester);
+      await container
+          .read(_navigatorProvider)
+          .openOpenWebUiChat('local:s1:harbour');
 
       check(selected).isEmpty();
       check(NavigationService.currentRoute).equals('/chat');
+    });
+
+    test('the choice changes with another chat or New Chat, not with the '
+        "open chat's id", () {
+      final container = containerAnswering(
+        const ConversationSelectionResult.canceled(),
+        open: 'local:tides',
+      );
+      final navigator = container.read(_navigatorProvider);
+      final open = container.read(activeConversationProvider.notifier);
+      final before = navigator.chatChoice();
+
+      open.remapIdInPlace(fromId: 'local:tides', toId: 'tides');
+      check(container.read(activeConversationProvider)?.id).equals('tides');
+      check(navigator.chatChoice()).equals(before);
+
+      open.clear();
+      final cleared = navigator.chatChoice();
+      check(cleared).not((it) => it.equals(before));
+      container.read(conversationSelectionProvider.notifier).cancel();
+      check(navigator.chatChoice()).not((it) => it.equals(cleared));
     });
 
     test('a chat that took its server id meanwhile is looked up again, '

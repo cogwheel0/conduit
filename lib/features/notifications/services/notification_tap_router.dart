@@ -80,7 +80,9 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   @override
   Object? chatChoice() => (
     _ref.read(conversationSelectionProvider).generation,
-    _ref.read(activeConversationProvider)?.id,
+    // Counts each change of the open chat to another one or none, whichever
+    // backend's.
+    _ref.read(hermesSessionNavigationEpochProvider),
   );
 
   @override
@@ -88,8 +90,14 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       _showMessage(currentAppLocalizations().notificationTargetUnavailable);
 
   @override
-  void showTemporaryChatGone() =>
-      _showMessage(currentAppLocalizations().notificationTemporaryChatGone);
+  void showChatGone(ChatGone why) {
+    final l10n = currentAppLocalizations();
+    _showMessage(switch (why) {
+      ChatGone.temporary => l10n.notificationTemporaryChatGone,
+      ChatGone.deleted => l10n.notificationDeviceChatGone,
+      ChatGone.notLoaded => l10n.errorMessage,
+    });
+  }
 
   @override
   void showError() => _showMessage(currentAppLocalizations().errorMessage);
@@ -110,13 +118,13 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         isTemporaryChat(chatId)) {
       // The server may have given the chat its own id since it was looked up.
       final choice = chatChoice();
-      final now = await openableChatId(_ref, chatId);
+      final (id: now, :gone) = await openableChatId(_ref, chatId);
       if (!_ref.mounted || chatChoice() != choice) return;
-      if (now == null) {
-        showTemporaryChatGone();
+      if (gone != null) {
+        showChatGone(gone);
         return;
       }
-      if (now != chatId) {
+      if (now != null && now != chatId) {
         result = await _selectOpenWebUiChat(now);
         if (!_ref.mounted) return;
       }

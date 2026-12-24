@@ -258,7 +258,7 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void showTargetUnavailable() => calls.add('unavailable');
 
   @override
-  void showTemporaryChatGone() => calls.add('temporary-gone');
+  void showChatGone(ChatGone why) => calls.add('gone:${why.name}');
 
   /// What is chosen; [chooseNext] is, once it has been asked for.
   Object? _choice;
@@ -482,7 +482,7 @@ void main() {
       }
 
       check(await opened('local:kiln')).deepEquals(['chat:kiln-log']);
-      check(await opened('local:s1:harbour')).deepEquals(['temporary-gone']);
+      check(await opened('local:s1:harbour')).deepEquals(['gone:temporary']);
     });
 
     test('a chat still being looked up does not open over one chosen, or '
@@ -1033,7 +1033,7 @@ void main() {
       await router.openTap(
         tap(NotificationKind.chatCompletion, 'local:harbour', scope: 'direct'),
       );
-      check(navigator.calls).deepEquals(['temporary-gone']);
+      check(navigator.calls).deepEquals(['gone:temporary']);
     });
 
     test('a Direct reply opens its on-device conversation', () async {

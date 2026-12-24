@@ -82,27 +82,33 @@ void main() {
     });
   });
 
-  Future<String?> openable(String chatId, {String? open}) {
+  Future<Object?> openable(
+    String chatId, {
+    String? open,
+    bool storeOpen = true,
+  }) async {
     final container = ProviderContainer(
       overrides: [
         activeConversationProvider.overrideWith(() => _Open(open)),
         chatDatabaseRepositoryProvider.overrideWithValue(
           ChatDatabaseRepository(
-            openWebUiDatabase: server,
+            openWebUiDatabase: storeOpen ? server : null,
             directLocalDatabase: device,
           ),
         ),
       ],
     );
     addTearDown(container.dispose);
-    return openableChatId(container, chatId);
+    final chat = await openableChatId(container, chatId);
+    return chat.id ?? chat.gone;
   }
 
   // A temporary chat and a stored chat its server has not made yet have ids
   // of the same shape: only the store and the open chat tell them apart.
   test('a temporary chat opens only while it is the open one', () async {
-    check(await openable('local:s1:harbour')).isNull();
-    check(await openable('local:s1:harbour', open: 'tides')).isNull();
+    check(await openable('local:s1:harbour')).equals(ChatGone.temporary);
+    check(await openable('local:s1:harbour', open: 'tides'))
+        .equals(ChatGone.temporary);
     check(
       await openable('local:s1:harbour', open: 'local:s1:harbour'),
     ).equals('local:s1:harbour');
@@ -119,6 +125,19 @@ void main() {
     check(await openable('local:kiln')).equals('kiln-log');
   });
 
+  test('a deleted chat, or any while the store is not open, is not called '
+      'temporary', () async {
+    await server.chatsDao.upsertServerChat(rows: _rows('local:tides'));
+    await server.chatsDao.upsertServerChat(rows: _rows('kiln-log'));
+    await server.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+    await server.customStatement('UPDATE chats SET deleted = 1');
+    check(await openable('local:tides')).equals(ChatGone.deleted);
+    check(await openable('local:kiln')).equals(ChatGone.deleted);
+    check(await openable('local:never-synced')).equals(ChatGone.deleted);
+    check(await openable('local:tides', storeOpen: false))
+        .equals(ChatGone.notLoaded);
+  });
+
   test('a stored chat is found while its server id is being written', () async {
     await server.chatsDao.upsertServerChat(rows: _rows('local:tides'));
     late Future<void> moved;
@@ -130,7 +149,7 @@ void main() {
       await server.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
     });
 
-    check(await openable('local:tides')).isNotNull();
+    check(await openable('local:tides')).isA<String>();
     await moved;
     check(await openable('local:tides')).equals('tides');
   });

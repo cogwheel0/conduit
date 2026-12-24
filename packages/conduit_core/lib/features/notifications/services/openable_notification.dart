@@ -34,7 +34,7 @@ Future<AppNotification?> _inOpenWebUi(
   AppNotification notification,
 ) async {
   try {
-    final chatId = await openableChatId(ref, notification.sourceId);
+    final chatId = (await openableChatId(ref, notification.sourceId)).id;
     if (chatId == null) return null;
     return chatId == notification.sourceId
         ? notification
