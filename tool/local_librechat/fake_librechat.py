@@ -1616,7 +1616,13 @@ def status(h, user, cid):
 def stream(h, user, cid):
     job = STATE.jobs.get(unquote(cid))
     if job is None:
-        return h.send(404, {"message": "Stream not found"})
+        return h.send(
+            404,
+            {
+                "error": "Stream not found",
+                "message": "The generation job does not exist or has expired.",
+            },
+        )
     wanted = h.query.get("generationCreatedAt")
     if wanted and wanted != str(job.created_at):
         return h.send(409, {"message": "Replaced by a newer generation"})
