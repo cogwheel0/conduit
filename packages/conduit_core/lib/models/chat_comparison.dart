@@ -83,16 +83,10 @@ extension ChatMessageComparisonFields on ChatMessage {
     return stored is String && stored.isNotEmpty ? stored : null;
   }
 
-  /// Whether account [userId] wrote this message. The server names no author
-  /// for the chat owner's, so a reply it reports running without one is
-  /// [ownerId]'s, where that is given; one made here has none yet, and is this
-  /// account's.
-  bool isWrittenBy(String? userId, {String? ownerId}) {
-    final author =
-        authorUserId ??
-        (metadata?[kMessageServerUnfinishedMetadataKey] == true
-            ? ownerId
-            : null);
+  /// Whether account [userId] wrote this message: a message that names no
+  /// author is the chat owner's, as Open WebUI's web client takes it.
+  bool isWrittenBy(String? userId) {
+    final author = authorUserId;
     return author == null || userId == null || author == userId;
   }
 

@@ -568,63 +568,6 @@ void main() {
     check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
-  test('in another person\'s chat a running reply the server names no author '
-      'for is the owner\'s, and one made here is this account\'s', () async {
-    final server = _Server()..tasks = ['task-1'];
-    serverAt(server);
-    container
-        .read(activeConversationProvider.notifier)
-        .set(_chat('c1').copyWith(userId: 'owner'));
-    ChatMessage owners(String id) {
-      final answer = _answer(id);
-      return answer.copyWith(
-        metadata: {
-          ...?answer.metadata,
-          kMessageServerUnfinishedMetadataKey: true,
-        },
-      );
-    }
-
-    for (final (messages, stop) in [
-      ([owners('o1')], false),
-      ([owners('o1'), _answer('b1', author: 'bo')], false),
-      ([_answer('a1', task: 'task-1'), owners('o1')], true),
-    ]) {
-      show(messages);
-      await pumpEventQueue();
-      check(shown()).equals((responding: true, stop: stop));
-      check(
-        storedReplyFacts(
-          messages,
-          userId: 'me',
-          ownerId: 'owner',
-          states: const {},
-        ),
-      ).equals((answering: true, stop: stop));
-    }
-
-    // Beside the owner's reply, and with a question of theirs between.
-    await request('a1', submitted: true);
-    for (final between in [
-      const <ChatMessage>[],
-      [_question('q2')],
-    ]) {
-      server.tasks = ['task-1'];
-      show([_answer('a1', task: 'task-1'), ...between, owners('o1')]);
-      await pumpEventQueue();
-      check(shown()).equals(written);
-      await container.read(stopGenerationSettledProvider)();
-      check({
-        for (final message in container.read(chatMessagesProvider))
-          if (message.role == 'assistant') message.id: message.isStreaming,
-      }).deepEquals({'a1': false, 'o1': true});
-      // Its request, stopped, says no more that it is being written.
-      await db.delete(db.outboxOps).go();
-      await request('a1', submitted: true);
-    }
-    check(server.chatStops).equals(2);
-  });
-
   for (final way in ['Stop', 'Cancel']) {
     test('$way keeps an answer that a message on the page follows, though it '
         'is not stored yet', () async {

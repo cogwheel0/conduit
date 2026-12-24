@@ -378,9 +378,7 @@ bool _ownAnswerIsStreaming(
   String? ownerId,
   Map<String, AnswerState> states,
 ) => answersBeingWritten(messages, states).any(
-  (reply) =>
-      reply.isWrittenBy(userId, ownerId: ownerId) ||
-      _runsAnswerOf(reply, userId, ownerId),
+  (reply) => reply.isWrittenBy(userId) || _runsAnswerOf(reply, userId, ownerId),
 );
 
 /// Whether another of [message]'s comparison answers still running is

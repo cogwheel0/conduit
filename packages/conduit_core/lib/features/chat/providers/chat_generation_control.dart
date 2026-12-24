@@ -63,7 +63,6 @@ Future<bool> Function(String chatId)? Function(ApiService? api) _stopAskAgain(
   final ownTasks = _tasksOfRunningAnswers(
     answers,
     userId,
-    (ref.read(activeConversationProvider) as Conversation?)?.userId,
     (messageId) => stopping._answersThisAccountRuns(inMessage: messageId),
   );
   Future<bool>? askingAgain;
@@ -161,18 +160,15 @@ void requireEditTaken(dynamic ref, List<ChatMessage> cut) {
 }
 
 /// The answer a Stop means: the newest being written ([answersBeingWritten])
-/// that [userId] wrote, in a chat [ownerId] owns, or else the newest, another
-/// person's: this account's may run among its versions.
+/// that [userId] wrote, or else the newest, another person's: this account's
+/// may run among its versions.
 ChatMessage? _stopTarget(
   List<ChatMessage> messages,
   Map<String, AnswerState> states,
   String? userId,
-  String? ownerId,
 ) {
   final written = answersBeingWritten(messages, states);
-  return written
-          .where((message) => message.isWrittenBy(userId, ownerId: ownerId))
-          .firstOrNull ??
+  return written.where((message) => message.isWrittenBy(userId)).firstOrNull ??
       written.firstOrNull;
 }
 
@@ -184,17 +180,13 @@ ChatMessage? _stopTarget(
 ({Set<String> ids, bool known}) _tasksOfRunningAnswers(
   Iterable<ChatMessage> answers,
   String? userId,
-  String? ownerId,
   List<String> Function(String messageId) versionsOf,
 ) {
   final ids = <String>{};
   var known = true;
   for (final message in answers) {
     if (versionsOf(message.id).any((id) => id != message.id)) known = false;
-    if (!message.isStreaming ||
-        !message.isWrittenBy(userId, ownerId: ownerId)) {
-      continue;
-    }
+    if (!message.isStreaming || !message.isWrittenBy(userId)) continue;
     final taskId = message.metadata?['taskId'];
     if (taskId is String && taskId.isNotEmpty) {
       ids.add(taskId);
@@ -392,7 +384,6 @@ Future<bool> _stopMainResponse(Ref ref, Map<String, AnswerState> outbox) {
     ref.read(chatMessagesProvider),
     outbox,
     ref.read(currentUserProvider2)?.id,
-    ref.read(activeConversationProvider)?.userId,
   );
   if (running != null && !chatReplyGoesToOpenWebUi(running)) {
     return Future<bool>.value(false);
@@ -466,7 +457,6 @@ bool _openWebUiReplyStreaming(Ref ref) {
     ref.watch(chatMessagesProvider),
     _readAnswerStates(ref) ?? const {},
     ref.watch(currentUserProvider2.select((user) => user?.id)),
-    ref.watch(activeConversationProvider.select((chat) => chat?.userId)),
   );
   return running != null && chatReplyGoesToOpenWebUi(running);
 }
@@ -507,7 +497,6 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   // and the chat keeps following it. The server's stop of the chat's tasks
   // ends this account's tasks alone.
   final userId = ref.read(currentUserProvider2)?.id;
-  final ownerId = ref.read(activeConversationProvider)?.userId;
   // Nor is one that only waits to be sent: Cancel takes that one back.
   final waiting = _waitingAnswers(outbox);
   bool runsOnLast() {
@@ -515,8 +504,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
     return tail != null &&
         tail.role == 'assistant' &&
         tail.isStreaming &&
-        (!tail.isWrittenBy(userId, ownerId: ownerId) ||
-            waiting.contains(tail.id));
+        (!tail.isWrittenBy(userId) || waiting.contains(tail.id));
   }
 
   Future<bool> cancelOnServer(
@@ -532,7 +520,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   final messages = _asRunning(ref.read(chatMessagesProvider), outbox);
   // The answers this Stop ends, one kept among another's versions included,
   // their tasks, and one ask again for every step of it at a time.
-  final target = _stopTarget(messages, outbox, userId, ownerId);
+  final target = _stopTarget(messages, outbox, userId);
   final stopping = [
     for (final answer in answersOfTurn(messages, target?.id))
       if (!waiting.contains(answer.id)) answer,
@@ -551,7 +539,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
     // still streaming; stopping must still reach that sibling.
     if (target != null) {
       hadStreamingAssistant = true;
-      final last = target.isWrittenBy(userId, ownerId: ownerId) ? target : null;
+      final last = target.isWrittenBy(userId) ? target : null;
 
       if (last == null) {
         // Only another person's answers show running. Stop was offered for
