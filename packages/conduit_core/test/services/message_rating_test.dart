@@ -125,6 +125,7 @@ class _Server {
         if ((message as Map)['parentId'] == id) message['id'],
     };
     final parent = (messages[id] as Map)['parentId'];
+    _link(messages);
     messages.removeWhere((key, _) => gone.contains(key));
     for (final message in messages.values) {
       if (gone.contains((message as Map)['parentId'])) {
@@ -132,6 +133,18 @@ class _Server {
       }
     }
     _link(messages);
+    // The end of the newest branch from there.
+    Object? end = parent;
+    List<Object?> next() => end == null
+        ? [
+            for (final message in messages.values)
+              if ((message as Map)['parentId'] == null) message['id'],
+          ]
+        : ((messages[end] as Map)['childrenIds'] as List).cast();
+    while (next().isNotEmpty) {
+      end = next().last;
+    }
+    ((chat['chat'] as Map)['history'] as Map)['currentId'] = end;
   }
 
   void serve(_Api api) {
@@ -155,7 +168,11 @@ class _Server {
       beforeWrite?.call(chat);
       beforeWrite = null;
       if (keepsFields) {
-        _merge((incoming['history'] as Map)['messages'] as Map);
+        final history = incoming['history'] as Map;
+        _merge(history['messages'] as Map? ?? const {});
+        if (history['currentId'] case final end?) {
+          ((chat['chat'] as Map)['history'] as Map)['currentId'] = end;
+        }
         return <String, dynamic>{};
       }
       final stored = messagesOf(chat);
@@ -608,7 +625,7 @@ void main() {
       // Now q2, a2. A greeting before them goes as the answer is rated.
       final messages = _Server.messagesOf(server.chat);
       (messages['q2'] as Map)['parentId'] = 'hi';
-      messages['hi'] = {'id': 'hi', 'role': 'assistant', 'parentId': null};
+      messages['hi'] = <String, dynamic>{'id': 'hi', 'role': 'assistant', 'parentId': null};
       server.beforeWrite = (chat) => _Server.delete(chat, 'hi');
       await rate();
       expect(ids(server), ['a2']);
@@ -616,11 +633,55 @@ void main() {
       expect(server.answer('a2')['feedbackId'], 'fb1');
     });
 
-    test('is not made anew when it is the rated one', () async {
+    for (final model in ['m1', null]) {
+      test('is not made anew when it is the rated one, of model $model, and '
+          'leaves no evaluation and the chat where it was', () async {
+        final server = twoTurns('0.14.3');
+        final messages = _Server.messagesOf(server.chat);
+        (messages['a2'] as Map)['model'] = model;
+        // Newer than the first question, with an answer of its own.
+        messages['q3'] = <String, dynamic>{'id': 'q3', 'role': 'user', 'parentId': null};
+        messages['a3'] = <String, dynamic>{'id': 'a3', 'role': 'assistant', 'parentId': 'q3'};
+        final deleted = <Object?>[];
+        when(() => api.deleteFeedback(any())).thenAnswer((call) async {
+          deleted.add(call.positionalArguments.single);
+          return true;
+        });
+        server.beforeWrite = (chat) => _Server.delete(chat, 'q2');
+        await expectLater(rate(), throwsStateError);
+        expect(ids(server), ['q1', 'a1', 'q3', 'a3']);
+        expect(deleted, ['fb1']);
+        expect(
+          ((server.chat['chat'] as Map)['history'] as Map)['currentId'],
+          'a1',
+        );
+      });
+    }
+
+    test('leaves a text edited at the same moment as it is', () async {
       final server = twoTurns('0.14.3')
-        ..beforeWrite = (chat) => _Server.delete(chat, 'q2');
-      await expectLater(rate(), throwsStateError);
-      expect(ids(server), ['q1', 'a1']);
+        ..beforeWrite = (chat) =>
+            (_Server.messagesOf(chat)['a2'] as Map)['content'] = 'Edited';
+      await rate();
+      expect(server.answer('a2')['content'], 'Edited');
+      expect(server.answer('a2')['feedbackId'], 'fb1');
+    });
+
+    test('stays deleted when a refused removal puts the rating back', () async {
+      final server = twoTurns('0.14.3');
+      await rate();
+      when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
+      when(() => api.deleteFeedback(any())).thenAnswer((_) async {
+        server.beforeWrite = (chat) => _Server.delete(chat, 'a1');
+        throw StateError('refused');
+      });
+      await expectLater(
+        MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
+        throwsStateError,
+      );
+      expect(ids(server), ['q1', 'a2']);
+      expect(server.answer('a2')['parentId'], 'q1');
+      expect(server.answer('a2')['feedbackId'], 'fb1');
     });
 
     test('stays deleted as a rating is taken off', () async {
