@@ -11,6 +11,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Asks the user whether to carry on in a new chat with the model named
 /// [modelName]. Resolves false when declined or when nobody can be asked.
@@ -139,7 +140,17 @@ class ChatHandoffCoordinator {
 
     _asking = true;
     try {
-      final model = await _findModel(request.modelId);
+      final Model? model;
+      try {
+        model = await _findModel(request.modelId);
+      } catch (error) {
+        DebugLogger.warning(
+          'handoff-model-unread',
+          scope: 'chat/handoff',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+        return ChatHandoffRefusal.modelUnavailable.reply;
+      }
       if (model == null) return ChatHandoffRefusal.modelUnavailable.reply;
       // Finding it may have asked the server, and the user decides in their
       // own time: either way they may have left the chat, or the account.

@@ -4,6 +4,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show WebEmbedNetwork;
 import 'package:conduit_core/ports/paths_port.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:conduit_protocol/conduit_protocol.dart' show HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -315,6 +317,10 @@ final class ProtocolServices {
       paths: ports.paths,
     );
     ports.window.noteRefusals.attach(notes.deleteRefused);
+    ports.window.chatRefusals.attach(
+      events,
+      inCharge: () => container.read(chatRefusalOwnerProvider),
+    );
     _channels = ChannelsService(
       container,
       events: events,
@@ -577,6 +583,7 @@ final class ProtocolServices {
     tailscale: _tailscale,
     settingsPages: _settingsPages,
     notes: _notes,
+    chatRefusals: _ports.window.chatRefusals,
     channels: _channels,
     workspace: _workspace,
     terminals: transports ? _terminals : null,
@@ -693,6 +700,7 @@ final class ProtocolServices {
     _coreSettings?.dispose();
     _ports.window.handoff.detach();
     _ports.window.noteRefusals.detach();
+    _ports.window.chatRefusals.detach();
     // The window ports the host keeps reach none of this aggregate's
     // windows once it is gone.
     if (_apple != null) _ports.window.apple.unbind();

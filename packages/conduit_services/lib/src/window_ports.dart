@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hostHermesDashboardSignOutProvider;
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:riverpod/misc.dart' show Override;
 
 import 'apple_models_service.dart' show AppleModelsBridge, appleModelsOverrides;
@@ -19,6 +21,7 @@ import 'calls_service.dart' show CallPorts;
 import 'hermes_dashboard_cookies.dart';
 import 'location_bridge.dart';
 import 'ports/handoff.dart';
+import 'ports/chat_refusals.dart';
 import 'ports/note_refusals.dart';
 import 'ports/open_url.dart';
 import 'ports/ui_requests.dart';
@@ -78,6 +81,9 @@ final class WindowPorts {
   /// there is one.
   final NoteRefusalsPort noteRefusals = NoteRefusalsPort();
 
+  /// Changes of chats a server refused; attached with the event bus.
+  final ChatRefusalsPort chatRefusals = ChatRefusalsPort();
+
   /// A voice call's microphone and realtime audio: the window, through the
   /// calls service, which attaches once there is one.
   final CallPorts calls;
@@ -109,6 +115,14 @@ final class WindowPorts {
       // new chat themselves; a phone's coordinator asks its screen.
       chatHandoffCoordinatorProvider.overrideWith(handoff.coordinator),
       hostNoteDeleteRefusedProvider.overrideWithValue(noteRefusals.refused),
+      hostChatChangeRefusedProvider.overrideWith(
+        (ref) =>
+            (refusal, title) => chatRefusals.refused(
+              refusal,
+              title,
+              owner: ref.read(chatRefusalOwnerProvider),
+            ),
+      ),
       // A voice call listens through the window (dictation's engines), and
       // for a realtime voice runs the window's echo-cancelled audio, or its
       // WebRTC peer for Hermes GPT-Live.
