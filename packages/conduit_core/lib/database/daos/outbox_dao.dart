@@ -290,6 +290,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     _validatePayload(kind, payload, contentHash);
     if (kind == OutboxKind.updateChat) payload = {'v': 2, ...payload};
 
+    if (kind == OutboxKind.folderUpsert && chatId != null) {
+      final again = await retryRefusedFolder(chatId, payload);
+      if (again != null) return again;
+    }
+
     final decision = await _coalesce(
       kind: kind,
       chatId: chatId,
@@ -1138,25 +1143,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // delete preserves order).
         final upsert = newestOfKind(OutboxKind.folderUpsert);
         if (upsert != null) {
-          final priorPayload = _decodePayload(upsert.payload);
-          final merged = <String, dynamic>{...priorPayload, ...payload};
-          // The server merges `data` and `meta` key by key, so two pending
-          // patches to different keys must both reach it. A newer map that
-          // replaced the older one would drop the earlier patch.
-          for (final key in const ['data', 'meta']) {
-            final older = priorPayload[key];
-            final newer = payload[key];
-            if (older is Map && newer is Map) {
-              merged[key] = <String, dynamic>{...older, ...newer};
-            }
-          }
-          if (priorPayload['createIfAbsent'] == true) {
-            merged['createIfAbsent'] = true;
-          }
           return _CoalesceDecision(
             insert: false,
             survivorSeq: upsert.seq,
-            mergedPayload: merged,
+            mergedPayload: mergeFolderPatches(upsert.payload, payload),
           );
         }
         return const _CoalesceDecision(insert: true);

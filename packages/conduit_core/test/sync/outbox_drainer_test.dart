@@ -28,7 +28,6 @@ import 'package:drift/drift.dart'
         Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
-
 import 'package:conduit_core/testing.dart';
 
 /// Mutable epoch-seconds clock for deterministic backoff scheduling.
@@ -196,6 +195,8 @@ class RecordingSyncApiClient implements SyncApiClient {
       throw UnimplementedError();
   @override
   Future<bool> probeChatExists(String id) async => throw UnimplementedError();
+  @override
+  Future<Map<String, dynamic>?> getFolderRaw(String id) async => null;
   @override
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async =>
       throw UnimplementedError();
@@ -430,9 +431,8 @@ void main() {
           await entered.future;
           await pumpEventQueue();
           check(client.calls).isEmpty();
-          check(
-            (await dao.pendingForChat('c1')).map((op) => op.status),
-          ).deepEquals(['pending']);
+          check((await dao.pendingForChat('c1')).map((op) => op.status))
+              .deepEquals(['pending']);
           gate.complete();
         }
         await draining;

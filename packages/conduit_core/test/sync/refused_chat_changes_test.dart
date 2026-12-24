@@ -80,6 +80,27 @@ class _Client extends FakeSyncApiClient {
   Future<bool> getChatPinned(String id) =>
       _pinTaken.contains(id) ? throw _refusal : super.getChatPinned(id);
 
+  /// Listed before the account's own.
+  Map<String, dynamic>? sharedFolder;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
+    final (own, enabled) = await super.getFoldersRaw();
+    return ([?sharedFolder, ...own], enabled);
+  }
+
+  /// The next deletion of a folder gets no answer.
+  bool failNextFolderDelete = false;
+
+  @override
+  Future<bool> deleteFolder(String id, {bool deleteContents = false}) {
+    if (failNextFolderDelete) {
+      failNextFolderDelete = false;
+      throw StateError('no answer');
+    }
+    return super.deleteFolder(id, deleteContents: deleteContents);
+  }
+
   /// Thrown for a new folder while set.
   Object? folderError;
 
@@ -582,13 +603,13 @@ void main() {
       const SyncTerminalException(statusCode: 403, message: 'refused'),
     ),
     (
-      'as one there already',
+      'for a time',
       DioException.badResponse(
-        statusCode: 400,
+        statusCode: 500,
         requestOptions: RequestOptions(path: '/api/v1/folders/'),
         response: Response(
           requestOptions: RequestOptions(path: '/api/v1/folders/'),
-          statusCode: 400,
+          statusCode: 500,
         ),
       ),
     ),
@@ -622,6 +643,178 @@ void main() {
       check(await db.messagesDao.getForChat('heron')).length.equals(2);
     });
   }
+
+  group('a folder made here', () {
+    Future<void> make(
+      String id,
+      String name, {
+      String? parent,
+      Map<String, dynamic>? data,
+    }) => db.foldersDao.upsertFolderWithOutbox(
+      id: id,
+      name: name,
+      parentId: Value(parent),
+      data: data,
+      createIfAbsent: true,
+    );
+    Future<void> asksIn(String folderId) async {
+      await writes('And in spring?');
+      await change(folderId: Value(folderId));
+      await ask();
+    }
+
+    Future<void> drains() async {
+      for (var i = 0; i < 4; i++) {
+        await drainer.drain();
+        clock.now += 3600;
+      }
+    }
+
+    List<Object?> names() => [for (final f in server.getFolders()) f['name']];
+    Object? folderOf(String id) => server.getChatById(id)!['folder_id'];
+
+    test('that the server has by that name is the server\'s, and keeps what it '
+        'has there', () async {
+      final there = server.createFolder(
+        name: 'REEDS',
+        data: {'system_prompt': 'Be brief.'},
+      )['id'];
+      server.createFolder(name: 'Reeds', parentId: 'marsh');
+      client.sharedFolder = {
+        'id': 'bens',
+        'name': 'Reeds',
+        'parent_id': null,
+        'shared': true,
+        'created_at': 1,
+        'updated_at': 1,
+      };
+      await make(
+        'local:reeds',
+        'Reeds',
+        data: {
+          'system_prompt': 'Be long.',
+          'model_ids': ['m'],
+        },
+      );
+      await asksIn('local:reeds');
+      await drains();
+
+      check(folderOf('heron')).equals(there);
+      check((await chat())!.folderId).equals(there as String);
+      check(answers.asked).deepEquals(['heron']);
+      check(server.getFolders()).length.equals(3);
+      check(server.getFolders().firstWhere((f) => f['id'] == there)['data'])
+          .isA<Map<String, dynamic>>()
+          .deepEquals({
+            'system_prompt': 'Be brief.',
+            'model_ids': ['m'],
+          });
+      check(await db.foldersDao.getFolder('local:reeds')).isNull();
+      check(told).isEmpty();
+      check(await queued()).isEmpty();
+    });
+
+    test('by the name of one deleted here is another', () async {
+      final old = server.createFolder(name: 'Reeds')['id'] as String;
+      await pulls();
+      await db.foldersDao.tombstoneFolderWithOutbox(old);
+      client.failNextFolderDelete = true;
+      await make('local:reeds', 'Reeds');
+      await asksIn('local:reeds');
+      await drains();
+
+      check(folderOf('heron')).isA<String>().not((it) => it.equals(old));
+      check(names()).unorderedEquals(['marsh', 'Reeds']);
+      check(await queued()).isEmpty();
+    });
+
+    test('has the new id of its parent', () async {
+      await make('local:reeds', 'Reeds');
+      await make('local:nests', 'Nests', parent: 'local:reeds');
+      await asksIn('local:nests');
+      await drains();
+
+      final byName = {for (final f in server.getFolders()) f['name']: f};
+      check(byName['Nests']!['parent_id']).equals(byName['Reeds']!['id']);
+      check(folderOf('heron')).equals(byName['Nests']!['id']);
+      check(answers.asked).deepEquals(['heron']);
+      check(await queued()).isEmpty();
+    });
+
+    for (final (status, inside) in [(400, false), (403, false), (403, true)]) {
+      test('and refused ($status${inside ? ', with one in it' : ''}) holds up '
+          'no message: the chat is where it was, told once', () async {
+        client.folderError = SyncTerminalException(
+          statusCode: status,
+          message: 'refused',
+        );
+        await make('local:reeds', 'Reeds');
+        if (inside) await make('local:nests', 'Nests', parent: 'local:reeds');
+        await asksIn(inside ? 'local:nests' : 'local:reeds');
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'local:new',
+                title: 'Made in it',
+                createdAt: 1,
+                updatedAt: 1,
+                folderId: Value(inside ? 'local:nests' : 'local:reeds'),
+                bodySynced: const Value(true),
+              ),
+            );
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.createChat,
+          chatId: 'local:new',
+          contentHash: 'h',
+        );
+        await drains();
+
+        check(answers.asked).deepEquals(['heron']);
+        check((await chat())!.folderId).isNull();
+        check(told).deepEquals([(ChatRefusal.moved, 'About the heron')]);
+        final made = (await db.select(db.chats).get()).singleWhere(
+          (c) => c.id != 'heron' && c.id != 'egret',
+        );
+        check(made.id.startsWith('local:')).isFalse();
+        check(made.folderId).isNull();
+        check(await db.foldersDao.getFolder('local:reeds')).isNotNull();
+        check(await queued()).deepEquals([
+          'folderUpsert failed',
+          if (inside) 'folderUpsert failed',
+        ]);
+      });
+    }
+
+    test('and refused is made once it is changed, or goes when it is '
+        'deleted', () async {
+      client.folderError = const SyncTerminalException(
+        statusCode: 403,
+        message: 'refused',
+      );
+      await make('local:reeds', 'Reeds', data: {'system_prompt': 'Be brief.'});
+      await make('local:nests', 'Nests');
+      await drains();
+      check(await queued())
+          .deepEquals(['folderUpsert failed', 'folderUpsert failed']);
+
+      client.folderError = null;
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: 'local:reeds',
+        name: 'Rushes',
+        createIfAbsent: false,
+      );
+      await db.foldersDao.tombstoneFolderWithOutbox('local:nests');
+      await drains();
+
+      check(names()).unorderedEquals(['marsh', 'Rushes']);
+      check(server.getFolders().last['data'])
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'system_prompt': 'Be brief.'});
+      check(await db.foldersDao.getFolder('local:nests')).isNull();
+      check(await queued()).isEmpty();
+    });
+  });
 
   for (final piece in ['pin', 'archive', 'move']) {
     test('a refused $piece keeps no other part of the update from the server, '

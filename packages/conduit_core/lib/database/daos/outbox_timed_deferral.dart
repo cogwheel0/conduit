@@ -19,6 +19,15 @@ bool isTriedAgain(OutboxOp op) =>
     op.lastError != null && op.lastError != kTimedDeferral;
 
 extension OutboxTimedDeferral on OutboxDao {
+  /// Makes due what waits for something here ([kUntimedDeferral]).
+  Future<void> releaseUntimed({required int nowEpochSeconds}) =>
+      (update(outboxOps)..where(
+            (t) =>
+                t.status.equals(OutboxStatus.pending) &
+                t.lastError.like('$kUntimedDeferral%'),
+          ))
+          .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds)));
+
   /// When the first op put off with [kTimedDeferral] is due, or null when none
   /// waits so. One put off again for another reason (offline) waits for that.
   Future<int?> earliestTimedDeferral() async {

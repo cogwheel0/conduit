@@ -155,6 +155,9 @@ abstract interface class SyncApiClient {
   /// the folders table from a partial result.
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw();
 
+  /// GET `/api/v1/folders/{id}`, with the `data` that the list leaves out.
+  Future<Map<String, dynamic>?> getFolderRaw(String id);
+
   /// This client bound to the session that owns [db]'s account as it is
   /// asked: every request it makes goes as that session, and one made
   /// once another session has replaced it is refused unsent. Null while no
@@ -398,6 +401,10 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   }
 
   @override
+  Future<Map<String, dynamic>?> getFolderRaw(String id) =>
+      api.getFolderById(id, authSnapshot: _session);
+
+  @override
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
     final (owned, enabled) = await api.getFolders(authSnapshot: _session);
     if (!enabled) return (owned, false);
@@ -572,10 +579,12 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       );
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 401 || code == 403) {
+      // 400: one of that name is there, or none could be made. 404, 422: what
+      // it names is gone, or it takes no such folder.
+      if (const [400, 401, 403, 404, 422].contains(code)) {
         throw SyncTerminalException(
           statusCode: code,
-          message: 'createFolder forbidden',
+          message: 'createFolder refused',
         );
       }
       rethrow;

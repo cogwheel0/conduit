@@ -107,6 +107,10 @@ final class _Server implements HttpClientAdapter {
   /// What the proxy lets through while it asks.
   String? letThrough;
 
+  /// Why the server makes no folder, and those it lists.
+  int folderStatus = 400;
+  List<Map<String, Object?>> folders = const [];
+
   /// The note as stored here, when the queue was last looked at.
   NoteRow? note;
 
@@ -157,6 +161,14 @@ final class _Server implements HttpClientAdapter {
       final (status, body) = chatReads.removeAt(0);
       return _answer(body, status);
     }
+    if (path == '/api/v1/folders/') {
+      return options.method == 'GET'
+          ? _answer(jsonEncode(folders))
+          : _answer(
+              '{"detail":"[ERROR: Folder already exists]"}',
+              folderStatus,
+            );
+    }
     return switch (path) {
       _whoIsSignedIn => _answer(
         jsonEncode({
@@ -189,6 +201,9 @@ final class _Server implements HttpClientAdapter {
       ),
       '/api/v1/notes/n1/delete' || '/api/v1/folders/f1' => _answer('true'),
       '/api/v1/folders/f1/update' => _answer('{"id":"f1","name":"Fen"}'),
+      '/api/v1/chats/$_chatId/folder' => _answer(
+        jsonEncode({..._chat, 'folder_id': (options.data as Map)['folder_id']}),
+      ),
       '/api/tasks/chat/$_chatId' => _answer('{"task_ids":[]}'),
       _ => _answer('[]'),
     };
@@ -940,6 +955,7 @@ void main() {
     given: (server) {
       const gone = (401, '{"detail":"Chat not found"}');
       final there = (200, jsonEncode(_chat));
+      server.folderStatus = 500;
       server.chatReads.addAll([there, gone, (500, '{}'), gone, gone]);
     },
     (server, op, drain, _) async {
@@ -949,6 +965,50 @@ void main() {
       check(server.chatReads).isEmpty();
     },
   );
+
+  for (final there in [true, false]) {
+    queued(
+      'a chat moved to a new folder the server will not make goes on by itself: '
+      '${there ? 'into its folder of that name' : 'where it was'}',
+      queue: (db) async {
+        await db.foldersDao.upsertFolderWithOutbox(
+          id: 'local:reeds',
+          name: 'Reeds',
+          data: const {'system_prompt': 'Be brief.'},
+          createIfAbsent: true,
+        );
+        await db.chatsDao.updateEnvelopeWithOutbox(
+          _chatId,
+          folderId: const Value('local:reeds'),
+          enqueue: true,
+        );
+      },
+      given: (server) => server.folders = [
+        if (there)
+          {
+            'id': 'f9',
+            'name': 'reeds',
+            'parent_id': null,
+            'meta': null,
+            'created_at': 1,
+            'updated_at': 1,
+          },
+      ],
+      (server, op, drain, _) async {
+        await Future<void>.delayed(const Duration(minutes: 1));
+        final move = 'POST /api/v1/chats/$_chatId/folder';
+        check(server.arrived.where((it) => it == move)).length
+            .equals(there ? 1 : 0);
+        // Else the folder's own op alone, set aside.
+        final left = await op();
+        there
+            ? check(left).isNull()
+            : check(left!.kind).equals(OutboxKind.folderUpsert.name);
+        check(server.told)
+            .deepEquals([if (!there) '${ChatRefusal.moved} Herons']);
+      },
+    );
+  }
 
   test('changes set aside are looked at again only once something can go', () {
     onFakeTime(() async {

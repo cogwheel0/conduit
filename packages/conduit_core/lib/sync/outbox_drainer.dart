@@ -520,6 +520,17 @@ class OutboxDrainer {
     _workers.add(worker);
   }
 
+  /// A folder made here has its id, or is refused: the chats and folders that
+  /// waited for it go now, those that find out this moment too.
+  Future<void> _folderTried(OutboxOp op) async {
+    final left = await _db.outboxDao.opBySeq(op.seq);
+    if (left?.status == OutboxStatus.pending) return;
+    _dueOnFailure.addAll(_underWay);
+    await _db.outboxDao.releaseUntimed(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
+  }
+
   Future<void> _worker() async {
     while (true) {
       final op = await _claimNextReserved();
@@ -530,6 +541,7 @@ class OutboxDrainer {
       _retries.remove(op.seq);
       try {
         await _process(op);
+        if (op.kind == OutboxKind.folderUpsert.name) await _folderTried(op);
       } finally {
         _underWay.remove(op.seq);
         _dueOnFailure.remove(op.seq);
