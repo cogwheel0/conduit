@@ -614,4 +614,47 @@ extension _SignOut on AuthStateManager {
     final inUse = registry.account(active)?.serverId;
     return inUse == null || inUse == serverId;
   }
+
+  /// Whose session a token's sign-in through [api] would be. A window's token
+  /// is only for the account as it was [opened]: refused here, it was sent to
+  /// nobody. It clears nothing. Storage that does not answer in
+  /// [_signInAccountLimit] is told as [finishUnfinishedSignOut] tells it, or
+  /// with no sign-out unfinished, as too slow.
+  Future<ServerSessionOwnershipSnapshot> _tokenOwnership(
+    OptimizedStorageService storage,
+    ApiService api, {
+    required ServerConfig? opened,
+  }) {
+    Future<ServerSessionOwnershipSnapshot> read() async {
+      final expected = opened == null
+          ? null
+          : await storage.captureServerSessionOwnership(
+              validatedConfig: opened,
+              requireActive: true,
+            );
+      final ownership = await _captureLoginServerOwnership(
+        storage,
+        api,
+        requireActive: true,
+      );
+      if (opened != null &&
+          (expected == null ||
+              expected.revision != ownership.revision ||
+              expected.serverConfig.id != ownership.serverConfig.id)) {
+        throw Exception(
+          'SSO server configuration changed before token validation. Please retry.',
+        );
+      }
+      return ownership;
+    }
+
+    return read().timeout(
+      _signInAccountLimit,
+      onTimeout: () => throw signOutUnfinished
+          ? const OpenWebUiWebSignInException(
+              OpenWebUiWebSignInFailure.signOutUnfinished,
+            )
+          : TimeoutException(signInTimedOutMessage),
+    );
+  }
 }

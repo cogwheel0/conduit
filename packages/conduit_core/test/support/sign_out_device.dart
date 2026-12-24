@@ -139,6 +139,9 @@ final class SignOutDevice {
   /// Run once as the next conditional clear waits for storage's lock.
   Future<void> Function()? beforeNextClear;
 
+  /// Run once a conditional clear is done, storage's lock let go.
+  void Function()? afterClear;
+
   /// While set, there is no live client: the server reloading.
   var clientless = false;
 
@@ -614,7 +617,9 @@ final class _Storage extends OptimizedStorageService {
     final before = _device.beforeNextClear;
     _device.beforeNextClear = null;
     await before?.call();
-    return super.clearAuthDataIf(canClear: canClear);
+    final cleared = await super.clearAuthDataIf(canClear: canClear);
+    _device.afterClear?.call();
+    return cleared;
   }
 
   @override
