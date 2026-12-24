@@ -46,10 +46,12 @@ CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
     return CodeInterpreterBlock.notOpenWebUi;
   }
   return _evaluateCodeInterpreterSupport(
-    config: ref.watch(backendConfigProvider).asData?.value,
+    config: settledServerAnswer<BackendConfig?>(
+      ref.watch(backendConfigProvider),
+    ),
     serverId: api.serverConfig.id,
     user: ref.watch(currentUserProvider2),
-    permissions: ref.watch(userPermissionsProvider).asData?.value,
+    permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
     model: model,
     terminalId: ref.watch(selectedTerminalIdProvider),
   );
@@ -58,7 +60,6 @@ CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
 /// one selected.
 CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  // Typed: `asData` is an extension's, which a dynamic call does not find.
   final ChatModelRead read = ref.read;
   final api = read(apiServiceProvider);
   if (api == null ||
@@ -69,10 +70,10 @@ CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
     return CodeInterpreterBlock.notOpenWebUi;
   }
   return _evaluateCodeInterpreterSupport(
-    config: read(backendConfigProvider).asData?.value,
+    config: settledServerAnswer<BackendConfig?>(read(backendConfigProvider)),
     serverId: api.serverConfig.id,
     user: read(currentUserProvider2),
-    permissions: read(userPermissionsProvider).asData?.value,
+    permissions: settledServerAnswer(read(userPermissionsProvider)),
     model: model,
     terminalId: read(selectedTerminalIdProvider),
   );
@@ -206,10 +207,12 @@ final codeInterpreterAvailableProvider = Provider<bool>((ref) {
     return false;
   }
   return codeInterpreterServerBlock(
-        config: ref.watch(backendConfigProvider).asData?.value,
+        config: settledServerAnswer<BackendConfig?>(
+          ref.watch(backendConfigProvider),
+        ),
         serverId: api.serverConfig.id,
         user: ref.watch(currentUserProvider2),
-        permissions: ref.watch(userPermissionsProvider).asData?.value,
+        permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
       ) ==
       null;
 });

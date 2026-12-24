@@ -210,12 +210,19 @@ typedef FeatureAvailabilityReader = T Function<T>(
   ProviderListenable<T> provider,
 );
 
-/// What the server said to this account and session; null while that is still
-/// loading or could not be read. [AsyncValue.value] keeps the last account's
-/// answer meanwhile, which says nothing of this one: also where an account
-/// change invalidated the provider, which Riverpod calls a refresh.
-T? currentServerAnswer<T>(AsyncValue<T> answer) =>
+/// What the server said, once it is read for this account and session, which
+/// is what decides whether a feature is offered. Null while it is being read,
+/// also when that is again, or could not be: an account change invalidates the
+/// provider, and the last account's answer stays in it meanwhile. Riverpod
+/// can't tell that from [lastServerAnswerWhileRefreshed]'s case.
+T? settledServerAnswer<T>(AsyncValue<T> answer) =>
     answer.isLoading || answer.hasError ? null : answer.value;
+
+/// As [settledServerAnswer], but the last answer goes on counting while the
+/// same question is asked again (`invalidate`). Only for a provider that no
+/// account change invalidates: it must watch what tells the accounts apart.
+T? lastServerAnswerWhileRefreshed<T>(AsyncValue<T> answer) =>
+    answer.isReloading || answer.hasError ? null : answer.value;
 
 final imageGenerationAvailableProvider = Provider<bool>(
   _imageGenerationAvailable,
@@ -301,23 +308,32 @@ bool _userPermissionsLoaded(Ref ref) {
 /// permission, whatever model is selected. What the server does not say, or
 /// could not be read, switches nothing off.
 bool _openWebUiAllowsImageGeneration(FeatureAvailabilityReader read) {
-  final config = currentServerAnswer(read(backendConfigProvider));
-  // The configuration kept on the device may be another server's until this
-  // one has answered.
-  if (config?.enableImageGeneration == false &&
-      config?.serverId == read(activeServerProvider).asData?.value?.id) {
-    return false;
-  }
+  if (_activeServersConfig(read)?.enableImageGeneration == false) return false;
   return _accountMayGenerateImages(read);
 }
 
+/// The active server's configuration, null while it isn't known: the one kept
+/// on the device may be another server's until this one has answered.
+BackendConfig? _activeServersConfig(FeatureAvailabilityReader read) {
+  final config = settledServerAnswer(read(backendConfigProvider));
+  return config?.serverId == read(activeServerProvider).asData?.value?.id
+      ? config
+      : null;
+}
+
 bool _accountMayGenerateImages(FeatureAvailabilityReader read) =>
-    _userCanUseFeature(
-      user: read(currentUserProvider2),
-      permissions:
-          currentServerAnswer(read(userPermissionsProvider)) ?? const {},
-      featureKey: 'image_generation',
-    );
+    _accountHasFeature(read, 'image_generation', read(currentUserProvider2));
+
+/// What the server doesn't say of the account, or hasn't yet, it may.
+bool _accountHasFeature(
+  FeatureAvailabilityReader read,
+  String featureKey,
+  User? user,
+) => _userCanUseFeature(
+  user: user,
+  permissions: settledServerAnswer(read(userPermissionsProvider)) ?? const {},
+  featureKey: featureKey,
+);
 
 /// Whether Image Generation has a place in the app's settings: not while the
 /// server or the account has it switched off.
@@ -367,7 +383,7 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
 
 bool _accountMay(FeatureAvailabilityReader read, String permission) {
   if (read(currentUserProvider2)?.role == 'admin') return true;
-  final chat = currentServerAnswer(read(userPermissionsProvider))?['chat'];
+  final chat = settledServerAnswer(read(userPermissionsProvider))?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
 
@@ -456,26 +472,17 @@ final openWebUiWebSearchSwitchedOnProvider = Provider<bool>(
   (ref) => _openWebUiAllowsWebSearch(ref.watch),
 );
 
-/// The Open WebUI server's web search switch and the user's permission.
+/// The Open WebUI server's web search switch and the user's permission, known
+/// or not as in [_openWebUiAllowsImageGeneration].
 bool _openWebUiAllowsWebSearch(FeatureAvailabilityReader read) {
-  final backendConfig = read(backendConfigProvider)
-      .maybeWhen(data: (config) => config, orElse: () => null);
-  if (backendConfig?.enableWebSearch == false) {
-    return false;
-  }
-
-  final user = read(currentUserProvider)
-      .maybeWhen(data: (value) => value, orElse: () => null);
-  final perms = read(userPermissionsProvider);
-  return perms.maybeWhen(
-    data: (data) => _userCanUseFeature(
-      user: user,
-      permissions: data,
-      featureKey: 'web_search',
-    ),
-    // Permissions unavailable (loading, error, older server) — assume available.
-    orElse: () => true,
-  );
+  // The user kept on the device, for a session that doesn't name one yet.
+  final kept = read(currentUserProvider).asData?.value;
+  return _activeServersConfig(read)?.enableWebSearch != false &&
+      _accountHasFeature(
+        read,
+        'web_search',
+        read(currentUserProvider2) ?? kept,
+      );
 }
 
 /// Tracks whether the folders feature is enabled on the server.

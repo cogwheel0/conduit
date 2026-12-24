@@ -255,7 +255,7 @@ final channelMemberManagementProvider = Provider.autoDispose
         channel: ref.watch(activeChannelProvider),
         user: ref.watch(currentUserProvider2),
         channelsEnabled: ref.watch(channelsFeatureEnabledProvider),
-        permissions: ref.watch(userPermissionsProvider).asData?.value,
+        permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
       );
     });
 

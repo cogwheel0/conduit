@@ -2080,7 +2080,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     final channelList = _ref.read(channelsListProvider).asData?.value;
     final user = _ref.read(currentUserProvider2);
     final permissions =
-        _ref.read(userPermissionsProvider).asData?.value ??
+        settledServerAnswer(_ref.read(userPermissionsProvider)) ??
         const <String, dynamic>{};
     final enabled = _ref.read(channelsFeatureEnabledProvider);
     final access = {

@@ -1403,7 +1403,7 @@ final temporaryChatEnforcedProvider = Provider<bool>((ref) {
   if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
   if (user == null || user.role == 'admin') return false;
-  final chat = ref.watch(userPermissionsProvider).value?['chat'];
+  final chat = settledServerAnswer(ref.watch(userPermissionsProvider))?['chat'];
   return chat is Map &&
       chat['temporary'] != false &&
       chat['temporary_enforced'] == true;

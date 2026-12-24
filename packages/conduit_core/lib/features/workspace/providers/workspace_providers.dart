@@ -26,7 +26,10 @@ part 'workspace_providers.g.dart';
 /// backend config plumbing, and so tests can pin a version cheaply. Fails open
 /// (null) while the config is loading or belongs to another server.
 final workspaceServerVersionProvider = Provider<String?>((ref) {
-  return ref.watch(backendConfigProvider).asData?.value?.version;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
+  return config?.serverId == ref.watch(activeServerProvider).asData?.value?.id
+      ? config?.version
+      : null;
 });
 
 class WorkspaceCollectionState<T> {
