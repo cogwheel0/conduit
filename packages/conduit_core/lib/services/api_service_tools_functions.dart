@@ -72,13 +72,15 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
         options: response.requestOptions,
         response: response,
       );
+      final path = next?.uri.path.replaceAll(':', '%3A');
       if (next == null ||
-          !next.uri.path
-              .replaceAll(':', '%3A')
-              .endsWith('$client/$step')) {
+          !path!.endsWith('$client/$step') &&
+              !path.endsWith('$client/$step/')) {
         return response;
       }
       _authInterceptor.prepareRedirectReplay(next);
+      // Added anew too, from the request's own ([requestCookieExtraKey]).
+      next.headers.removeWhere((name, _) => name.toLowerCase() == 'cookie');
       response = await _dio.fetch<dynamic>(next);
     }
   }

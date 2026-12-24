@@ -48,8 +48,10 @@ RequestOptions? nextSameOriginRedirectRequest({
   final convertsToGet = status == HttpStatus.seeOther && method != 'HEAD';
   if (method != 'GET' && method != 'HEAD' && !convertsToGet) return null;
 
-  final locationValue = response.headers.value(HttpHeaders.locationHeader);
-  final location = locationValue == null ? null : Uri.tryParse(locationValue);
+  final locations = response.headers[HttpHeaders.locationHeader];
+  final location = locations?.length == 1
+      ? Uri.tryParse(locations!.single)
+      : null;
   if (location == null) return null;
   final target = options.uri.resolveUri(location);
   final hops = (options.extra[_hopExtraKey] as int?) ?? 0;

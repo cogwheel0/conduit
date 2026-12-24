@@ -363,6 +363,58 @@ void main() {
         ]);
       });
 
+      test('takes the sign-in\'s cookie along once, however often it is '
+          'redirected', () async {
+        final workers = WorkerManager();
+        addTearDown(workers.dispose);
+        final api = ApiService(
+          serverConfig: const ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'https://chat.example',
+          ),
+          workerManager: workers,
+          authToken: 'the-token',
+        )..dio.httpClientAdapter = server;
+        // To another path, then to the same with a slash.
+        server.proxy = (uri) => switch (uri.path) {
+          final path when path.endsWith('/') => null,
+          final path when path.startsWith('/webui/') => moved(
+            '${uri.replace(path: '$path/')}',
+          ),
+          final path => moved('${uri.replace(path: '/webui$path')}'),
+        };
+        await api.finishToolSignIn(
+          'ferry',
+          query: 'code=c&state=s',
+          cookie: 'owui-session=synthetic-session',
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(server.requests).length.equals(3);
+        for (final request in server.requests) {
+          check(request.headers['Cookie'])
+              .equals('owui-session=synthetic-session');
+          check(request.uri.query).equals('code=c&state=s');
+        }
+      });
+
+      test('is not finished by an answer that names two places', () async {
+        server.proxy = (_) => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            HttpHeaders.locationHeader: [
+              'https://chat.example$endpoint',
+              'https://chat.example/webui$endpoint',
+            ],
+          },
+        );
+        check(
+          await failure(signIns().begin(_ferry)),
+        ).equals(ToolSignInFailure.notFinished);
+        check(server.requests).length.equals(1);
+      });
+
       test('gives up on one that goes round in circles', () async {
         server.proxy = (uri) => moved('$uri');
         check(
