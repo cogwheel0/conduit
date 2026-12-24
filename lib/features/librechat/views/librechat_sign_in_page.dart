@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter/widgets.dart';
@@ -37,7 +38,14 @@ class LibreChatSignInPage extends ConsumerWidget {
       initialServer: ended?.server.baseUrl,
       notice: ended == null
           ? null
-          : l10n.libreChatSessionEnded(ended.serverTitle ?? ended.host),
+          : l10n.libreChatSessionEnded(
+              libreChatServerName(
+                ended,
+                accounts:
+                    ref.watch(libreChatRegistryProvider).value?.accounts ??
+                    const [],
+              ),
+            ),
       autofocus: true,
       onSignedIn: (account) =>
           switchToLibreChatAccount(context, ref, account.id),

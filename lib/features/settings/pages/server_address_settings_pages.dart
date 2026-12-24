@@ -7,6 +7,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -22,7 +23,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart'
     show readNativePushAttention;
 import '../../../core/utils/account_display.dart'
-    show accountSubtitle, serverDisplayName;
+    show accountSubtitle;
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../auth/services/server_address_service.dart';
@@ -123,7 +124,7 @@ NativeSheetDetailConfig buildServerAddressesPage(
   final removable = serverAddressesRemovable(server);
   return NativeSheetDetailConfig(
     id: pageId,
-    title: serverDisplayName(server),
+    title: accounts.firstOrNull?.serverName ?? serverDisplayName(server),
     sections: [
       if (notice != null) NativeSheetSectionConfig(items: [problem(notice)]),
       NativeSheetSectionConfig(
