@@ -78,6 +78,50 @@ void main() {
     expect(find.text('Connection overview'), findsOneWidget);
   });
 
+  testWidgets('a new provider on HTTP gets no key before it is agreed to', (
+    tester,
+  ) async {
+    final controller = DirectTestOnboardingDirectProfiles(
+      const DirectConnectionProbe(reachable: true),
+    );
+    final router = directTestOnboardingRouter();
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directConnectionProfilesProvider.overrideWith(() => controller),
+        ],
+        child: MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('direct-base-url-field')),
+      'http://box.example/v1',
+    );
+    await directTestSubmitOnboarding(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Send credentials without encryption?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect((controller.probeCalls, controller.upsertCalls), (0, 0));
+    expect(router.routeInformationProvider.value.uri.path, '/editor/new');
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('direct-editor-save-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send Without Encryption'));
+    await tester.pumpAndSettle();
+    expect(controller.lastProbe?.apiKey, 'test-secret');
+    expect(controller.upsertCalls, 1);
+  });
+
   testWidgets('onboarding locks the form and saves the tested draft', (
     tester,
   ) async {

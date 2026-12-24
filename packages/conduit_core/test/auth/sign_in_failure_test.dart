@@ -12,6 +12,59 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only Open WebUI\'s own refusal ends a sign-in: JSON with its reason '
+      'and nothing else', () {
+    const own = {'detail': '401 Unauthorized'};
+    for (final (what, status, data, type, isOwn) in <(
+      String,
+      int,
+      Object?,
+      String?,
+      bool,
+    )>[
+      ('its own', 401, own, 'application/json', true),
+      ('its own 403', 403, {'detail': 'Not allowed'}, null, true),
+      ('no body', 401, null, null, false),
+      ('an empty object', 401, <String, dynamic>{}, 'application/json', false),
+      ('plain text', 401, '401 Unauthorized', 'text/plain', false),
+      ('no reason', 401, {'detail': null}, 'application/json', false),
+      ('an empty reason', 401, {'detail': ''}, 'application/json', false),
+      (
+        'a problem in the standard form',
+        401,
+        {'title': 'Unauthorized', 'status': 401, 'detail': 'Sign in first'},
+        'application/problem+json',
+        false,
+      ),
+      ('one of that type alone', 401, own, 'application/problem+json', false),
+      (
+        'words of its own beside it',
+        403,
+        {'detail': 'Sign in first', 'error': 'forbidden'},
+        'application/json',
+        false,
+      ),
+    ]) {
+      final request = RequestOptions(path: '/api/v1/auths/');
+      final error = DioException(
+        requestOptions: request,
+        response: Response<Object?>(
+          requestOptions: request,
+          statusCode: status,
+          data: data,
+          headers: Headers.fromMap({
+            if (type != null) Headers.contentTypeHeader: [type],
+          }),
+        ),
+      );
+      check(because: what, isOpenWebUiError(error.response)).equals(isOwn);
+      check(because: what, isConfirmedAuthFailure(error)).equals(isOwn);
+      check(because: what, loginValidationMessage(error).startsWith('$status'))
+          .equals(isOwn);
+    }
+    check(isOpenWebUiError(null)).isFalse();
+  });
+
   test('reads the manager\'s words for a server out of reach or too slow', () {
     // As the sign-in page gets them: thrown, or published and rethrown.
     check(classifySignInFailure('Exception: $signInUnreachableMessage'))

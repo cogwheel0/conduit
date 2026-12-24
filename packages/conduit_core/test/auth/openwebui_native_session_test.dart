@@ -47,7 +47,8 @@ void main() {
         .equals(OpenWebUiSessionEndReason.disabled);
     check(endedBy(403, detail: 'Use the browser session endpoints.'))
         .equals(OpenWebUiSessionEndReason.takenForBrowser);
-    check(endedBy(404)).equals(OpenWebUiSessionEndReason.unsupported);
+    check(endedBy(404, detail: 'Not Found'))
+        .equals(OpenWebUiSessionEndReason.unsupported);
     // A later try may be answered: nothing ends.
     check(endedBy(null)).isNull();
     check(endedBy(429, detail: 'Too many login attempts. Try again shortly.'))
@@ -55,6 +56,10 @@ void main() {
     check(endedBy(502)).isNull();
     // A sign-in proxy's page in front of the server is not its refusal.
     check(endedBy(401, contentType: 'text/html')).isNull();
+    // Nor is one without the words Open WebUI gives with each of its own.
+    for (final status in [401, 403, 404, 405]) {
+      check(because: '$status', endedBy(status)).isNull();
+    }
   });
 
   group('a refresh token\'s renewal', () {
