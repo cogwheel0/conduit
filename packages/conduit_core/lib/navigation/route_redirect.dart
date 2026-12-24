@@ -180,6 +180,7 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       !(prefersHermes && hermesConfig.enabled) &&
       !isLocalBackendSetup &&
       !isAuthLocation(location) &&
+      !isSavedAccountsLocation(location) &&
       authSnapshot?.error?.contains('apiKey') == true) {
     return Routes.authentication;
   }
@@ -373,8 +374,10 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
           .maybeWhen(data: (state) => state, orElse: () => null);
       final hasValidToken = authSnapshot?.hasValidToken ?? false;
       final isAuthFormRoute = isAuthLocation(location);
-      if (!hasValidToken && isAuthFormRoute) {
-        // Keep user on the login/authentication flow to show inline errors
+      if (!hasValidToken &&
+          (isAuthFormRoute || isSavedAccountsLocation(location))) {
+        // Keep user on the login/authentication flow to show inline errors,
+        // and on the accounts it leads to
         return null;
       }
       // Proxy re-authentication keeps the token and runs from the

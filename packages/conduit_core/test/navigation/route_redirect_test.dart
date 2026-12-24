@@ -397,6 +397,40 @@ void main() {
       }
     });
 
+    // The form shows then too, with the way to the other accounts under it.
+    for (final (what, auth, snapshot, chat) in [
+      (
+        'an API key the server no longer takes',
+        AuthNavigationState.needsLogin,
+        const AuthState(
+          status: AuthStatus.credentialError,
+          error: 'apiKeyNoLongerSupported',
+        ),
+        Routes.authentication,
+      ),
+      (
+        'a sign-in that failed on the way',
+        AuthNavigationState.error,
+        const AuthState(status: AuthStatus.error, error: 'Connection issue'),
+        Routes.connectionIssue,
+      ),
+    ]) {
+      test('$what: the saved accounts stay in reach', () {
+        final read = _reader(auth: auth, authSnapshot: snapshot);
+        for (final location in [
+          Routes.authentication,
+          Routes.accounts,
+          Routes.settingsPageLocation('server-addresses:s'),
+        ]) {
+          check(
+            because: location,
+            resolveRouteRedirect(location, read),
+          ).isNull();
+        }
+        check(resolveRouteRedirect(Routes.chat, read)).equals(chat);
+      });
+    }
+
     test('a loading session holds the splash', () {
       final read = _reader(auth: AuthNavigationState.loading);
 
