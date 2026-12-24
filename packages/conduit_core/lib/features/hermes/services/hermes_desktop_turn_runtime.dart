@@ -315,9 +315,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             );
           } else if (failed) {
             finish(
-              // Interrupted is that, whatever Hermes says beside it.
               error: interrupted
-                  ? kHermesRunInterrupted
+                  ? HermesRunError.interrupted(surface: surface)
                   : HermesRunError.said(
                       value('error').isEmpty && errorCopy
                           ? content

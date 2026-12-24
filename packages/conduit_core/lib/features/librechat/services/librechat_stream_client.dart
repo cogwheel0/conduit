@@ -508,7 +508,7 @@ final class LibreChatStreamClient {
 
   /// The refusal in a denyRequest stream: its reason, a violation's JSON or
   /// plain words (moderation and other refusals explain themselves).
-  static LibreChatApiException _denied(String body, Iterable<String> sent) {
+  static LibreChatApiException _denied(String body, List<String> sent) {
     final scanner = SseFrameScanner();
     String? text;
     for (final frame in scanner.addChunk('$body\n\n')) {

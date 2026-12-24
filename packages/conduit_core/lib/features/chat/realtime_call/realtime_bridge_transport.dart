@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerErrorCode, answerErrorCodeOf, answerErrorCodeOfException;
 import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
@@ -159,14 +161,15 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
   void _failed(Object error) {
     final cause = error is WebSocketChannelException ? error.inner : error;
     final status = cause is WebSocketException ? cause.httpStatusCode : null;
-    finish(
-      'Voice connection failed.',
-      cause is TimeoutException
-          ? ChatVoiceModeError.timeout
-          : status != null && status >= 400 && status < 500
-          ? refusedKind
-          : ChatVoiceModeError.callCutOff,
-    );
+    final code = status == null
+        ? answerErrorCodeOfException(cause ?? error)
+        : answerErrorCodeOf(status: status);
+    finish('Voice connection failed.', switch (code) {
+      AnswerErrorCode.timedOut => ChatVoiceModeError.timeout,
+      AnswerErrorCode.refused || AnswerErrorCode.noCredit => refusedKind,
+      // A server in trouble or asked too often: a new call can go through.
+      _ => ChatVoiceModeError.callCutOff,
+    });
   }
 
   /// Why a call that the server refused before its socket opened ended.

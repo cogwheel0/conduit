@@ -17,10 +17,8 @@ class LibreChatApiException implements Exception, KeepsCause {
   });
 
   /// What the request carried that [message] must not be shown or stored
-  /// with ([LibreChatHttpClient.sentSecrets]), gone through when it is read.
-  /// With the error rather than with who reads it: by then another session,
-  /// or none, can be in charge.
-  final Iterable<String> sent;
+  /// with. Another session, or none, can be in charge once it is read.
+  final List<String> sent;
 
   /// Why, where Conduit knows it without the server's words: there was no
   /// answer, or none it could use.
@@ -45,7 +43,7 @@ class LibreChatApiException implements Exception, KeepsCause {
   static LibreChatApiException fromResponse(
     Response<dynamic>? response, {
     String fallback = 'The LibreChat server refused the request.',
-    Iterable<String> sent = const [],
+    List<String> sent = const [],
   }) {
     final status = response?.statusCode;
     final body = _decode(response?.data);

@@ -271,6 +271,16 @@ void main() {
         adapter: fake,
       );
       addTearDown(client.close);
+      // More renewals than a session remembers, while the answer comes.
+      fake.on('POST', '/api/agents/chat/slow', (_, _) async {
+        for (var round = 0; round < 40; round++) {
+          await client.session!.absorbCookies([
+            'refreshToken=tide-new-$round; Path=/',
+          ]);
+        }
+        check(client.sentSecrets).not((it) => it.contains(cookie));
+        return FakeLibreChatResponse.json({'message': said}, statusCode: 403);
+      });
       final streams = LibreChatStreamClient(client);
       LibreChatTurnRequest to(String endpoint) => LibreChatTurnRequest(
         text: 'Hi',
@@ -282,6 +292,7 @@ void main() {
         ('later', () => streams.start(to('later'))),
         ('denied', () => streams.start(to('denied'))),
         ('resumed', () => streams.resumeAfterAction(const {})),
+        ('slow', () => streams.start(to('slow'))),
       ]) {
         final error = await ask().then<Object?>(
           (_) => null,
@@ -303,6 +314,16 @@ void main() {
       }
     },
   );
+
+  test('a renewal that a proxy refused keeps nothing it quotes', () {
+    const key = 'tide-table-9f3k2';
+    const refused = LibreChatApiException(
+      message: 'No entry for $key.',
+      sent: [key],
+    );
+    check(libreChatAnswerError(refused, _harbour).content)
+        .equals('No entry for [REDACTED].');
+  });
 
   test('no number of cookies pushes out what is sent now', () async {
     LibreChatCookie cookie(int n, String round) =>

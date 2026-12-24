@@ -281,14 +281,17 @@ void main() {
 
     test('a socket that does not open says why', () async {
       for (final (error, kind) in [
-        (
-          WebSocketException('no', HttpStatus.unauthorized),
-          ChatVoiceModeError.callRefused,
-        ),
-        (
-          WebSocketException('no', HttpStatus.badGateway),
-          ChatVoiceModeError.callCutOff,
-        ),
+        for (final (status, kind) in [
+          (400, ChatVoiceModeError.callRefused),
+          (401, ChatVoiceModeError.callRefused),
+          (402, ChatVoiceModeError.callRefused),
+          (404, ChatVoiceModeError.callRefused),
+          (408, ChatVoiceModeError.timeout),
+          (429, ChatVoiceModeError.callCutOff),
+          (502, ChatVoiceModeError.callCutOff),
+          (504, ChatVoiceModeError.timeout),
+        ])
+          (WebSocketException('no', status), kind),
         (TimeoutException('no'), ChatVoiceModeError.timeout),
         (const SocketException('no'), ChatVoiceModeError.callCutOff),
       ]) {
@@ -298,7 +301,7 @@ void main() {
         await check(transport.open()).throws<RealtimeBridgeException>(
           (it) => it.has((e) => e.kind, 'kind').equals(kind),
         );
-        check(transport.endKind).equals(kind);
+        check(because: '$error', transport.endKind).equals(kind);
       }
     });
 

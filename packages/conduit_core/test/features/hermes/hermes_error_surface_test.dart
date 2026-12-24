@@ -15,6 +15,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -813,13 +814,63 @@ void main() {
       });
 
       final error = events.whereType<HermesRunError>().single;
-      check(error.surface).isNull();
       check(hermesRunErrorFor(error, const AnswerSource('Hermes')))
           .has((it) => it.turnMayHaveRun, 'turnMayHaveRun')
           .isTrue();
       check(events.whereType<HermesFinalOutput>().single.text)
           .equals('Synthetic half answer');
     });
+
+    for (final partial in [false, true]) {
+      test(
+        'keeps ${partial ? 'a partial' : 'no error as its'} answer when it was '
+        'interrupted',
+        () async {
+          final gateway = _Gateway();
+          final service = _service(gateway);
+          var message = ChatMessage(
+            id: 'm',
+            role: 'assistant',
+            content: '',
+            timestamp: DateTime(2026),
+          );
+          final response = await service.streamDesktopResponse(
+            HermesChatInput.text('Plan a synthetic picnic'),
+            sessionId: 'stored-1',
+            options: const HermesDesktopSessionOptions(),
+          );
+          final done = dispatchHermesTurn(
+            startTurn: (_) async => response,
+            sensitiveValues: const [],
+            registry: HermesRunRegistry(),
+            assistantMessageId: 'm',
+            appendContent: (text) =>
+                message = message.copyWith(content: message.content + text),
+            replaceContent: (text) => message = message.copyWith(content: text),
+            appendStatus: (_) {},
+            updateMessage: (update) => message = update(message),
+            finishStreaming: () {},
+            completeStreamingUi: () {},
+          );
+          await _settle();
+          gateway
+            ..emit('message.start', const {})
+            ..emit('message.delta', const {'text': 'Synthetic words'})
+            ..emit('message.complete', {
+              ..._failed(
+                {'layer': 'provider', 'code': 'truncated', 'retryable': true},
+                partial: partial,
+                text: 'Synthetic words',
+              ),
+              'status': 'interrupted',
+            });
+          await done;
+          check(message.content).equals(partial ? 'Synthetic words' : '');
+          check(message.error!.turnMayHaveRun).isTrue();
+          check(hermesErrorSurfaceOf(message)).isNull();
+        },
+      );
+    }
 
     test('keeps a partial answer', () async {
       final events = await run(

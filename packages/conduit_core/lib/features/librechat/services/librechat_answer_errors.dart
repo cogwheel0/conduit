@@ -33,9 +33,10 @@ ChatMessageError libreChatAnswerError(
     _ => null,
   };
   if (code != null) return answerErrorFor(code, source);
-  // Conduit's own words, with nothing of the server's to go by.
+  // Conduit's own words, with nothing of the server's to go by, or a proxy's
+  // to a renewal.
   if (error.statusCode == null && error.code == null && !error.said) {
-    return ChatMessageError(content: error.message);
+    return ChatMessageError(content: libreChatRefusalText(error));
   }
   return libreChatReplyError(
     error.said ? error.message : null,

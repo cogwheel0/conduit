@@ -28,7 +28,7 @@ abstract final class LibreChatRequestExtra {
   static const String token = 'librechat.token';
 
   /// What the request is sent with that no error may show
-  /// (`Iterable<String>`), for [libreChatErrorOf].
+  /// (`List<String>`), for [libreChatErrorOf].
   static const String secrets = 'librechat.secrets';
 
   /// Marks the one retry after a renewal.
@@ -151,10 +151,11 @@ final class _LibreChatInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     final cookies = options.extra[LibreChatRequestExtra.cookies];
-    options.extra[LibreChatRequestExtra.secrets] = _client.sentSecrets
-        .followedBy([
-          if (cookies is LibreChatCookies) ...libreChatCookieSecrets(cookies),
-        ]);
+    // As it goes out: a session forgets old values while a slow answer comes.
+    void noteSent() => options.extra[LibreChatRequestExtra.secrets] = [
+      ..._client.sentSecrets,
+      if (cookies is LibreChatCookies) ...libreChatCookieSecrets(cookies),
+    ];
     if (!_client.server.owns(options.uri)) {
       return handler.reject(
         DioException(
@@ -171,6 +172,7 @@ final class _LibreChatInterceptor extends Interceptor {
         options,
         options.extra[LibreChatRequestExtra.cookies] as LibreChatCookies?,
       );
+      noteSent();
       return handler.next(options);
     }
     try {
@@ -178,6 +180,7 @@ final class _LibreChatInterceptor extends Interceptor {
       _client._prepare(options, session.cookies);
       options.headers['Authorization'] = 'Bearer ${session.accessToken}';
       options.extra[LibreChatRequestExtra.token] = session.accessToken;
+      noteSent();
       handler.next(options);
     } on LibreChatApiException catch (error) {
       handler.reject(
@@ -293,6 +296,5 @@ LibreChatApiException libreChatErrorOf(
 }
 
 /// What [request] carried that no error may show.
-Iterable<String> libreChatSentWith(RequestOptions request) =>
-    request.extra[LibreChatRequestExtra.secrets] as Iterable<String>? ??
-    const [];
+List<String> libreChatSentWith(RequestOptions request) =>
+    request.extra[LibreChatRequestExtra.secrets] as List<String>? ?? const [];
