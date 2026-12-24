@@ -99,6 +99,7 @@ impl ComposerStore {
             return false;
         };
         self.end_tool_sign_in(false, cx);
+        cx.emit(ComposerEvent::ToolSignInBegun);
         self.tool_ids.insert(tool.id.clone());
         let (page_open, mut stop) = oneshot::channel();
         let composer = cx.weak_entity();
@@ -180,8 +181,6 @@ impl ComposerStore {
         }
         match outcome {
             Outcome::SignedIn(tool) => {
-                // A list that couldn't be read meanwhile took it away.
-                self.tool_ids.insert(tool.id.clone());
                 if let Some(known) = self.options.tools.iter_mut().find(|t| t.id == tool.id) {
                     *known = tool;
                 }
@@ -203,6 +202,12 @@ impl ComposerStore {
             }
         }
         cx.notify();
+    }
+
+    /// The tool whose sign-in this composer waits for.
+    pub(super) fn signing_in_to(&self, cx: &Context<Self>) -> Option<String> {
+        let open = cx.try_global::<ToolSignIns>()?.open.as_ref()?;
+        (open.composer.entity_id() == cx.entity_id()).then(|| open.tool_id.clone())
     }
 
     /// Connected again: a new daemon knows nothing of the sign-in there is,
@@ -528,8 +533,9 @@ mod tests {
         // Its answer counts too, when it comes after the connection is back.
         let late = daemon.hold_one::<methods::ComposerCompleteToolSignIn>(0);
         end_page(caught(), cx);
-        store.update(cx, |s, _| s.tool_ids.clear());
         connected(7, cx);
+        store.update(cx, |s, _| s.options.tools = vec![ferry(true)]);
+        assert!(!is_on(&store, cx));
         late.release();
         cx.run_until_parked();
         assert!(is_on(&store, cx));
@@ -546,14 +552,42 @@ mod tests {
         assert_eq!(cancelled(&daemon), ["attempt-1"]);
     }
 
+    fn list(tools: Vec<ToolSummary>, store: &Entity<ComposerStore>, cx: &mut TestAppContext) {
+        let options = ComposerOptions {
+            tools,
+            ..Default::default()
+        };
+        store.update(cx, |s, cx| s.set_options(options, cx));
+    }
+
     /// `composer.options` offers no tools when they can't be read.
     #[gpui_kit::test]
     fn a_list_without_tools_meanwhile_does_not_cost_the_pick(cx: &mut TestAppContext) {
-        let (_daemon, store) = setup(cx);
+        for lost in [false, true] {
+            let (daemon, store) = setup(cx);
+            choose(&store, cx);
+            list(vec![], &store, cx);
+            if lost {
+                let error = RpcError::new(ErrorCode::ConnectionFailed);
+                daemon.once::<methods::ComposerCompleteToolSignIn>(Err(error));
+            }
+            end_page(caught(), cx);
+            list(vec![ferry(false)], &store, cx);
+            assert!(is_on(&store, cx), "{lost}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_tool_switched_off_before_the_answer_stays_off(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
         choose(&store, cx);
-        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
+        let late = daemon.hold_one::<methods::ComposerCompleteToolSignIn>(0);
         end_page(caught(), cx);
-        assert!(is_on(&store, cx));
+        list(vec![ferry(false)], &store, cx);
+        choose(&store, cx);
+        late.release();
+        cx.run_until_parked();
+        assert!(!picked(&store, cx));
     }
 
     #[gpui_kit::test]

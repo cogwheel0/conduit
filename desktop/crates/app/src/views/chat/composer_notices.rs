@@ -16,7 +16,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::AttachmentFailed { id: None, name } => {
             return format!("server-file:{store}:{name}");
         }
-        ComposerEvent::ToolSignInFailed(_) => "tool-sign-in",
+        ComposerEvent::ToolSignInFailed(_) | ComposerEvent::ToolSignInBegun => "tool-sign-in",
         ComposerEvent::VerdictUnavailable => "verdict",
         ComposerEvent::HermesFilesRefused => "hermes-files",
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
@@ -74,6 +74,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
         | ComposerEvent::FileGone { .. }
+        | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ContextBack => return None,
     })
 }

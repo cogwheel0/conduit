@@ -765,6 +765,8 @@ pub enum ComposerEvent {
     FileGone { id: u64 },
     /// A tool's sign-in did not finish (no error: no window to show it in).
     ToolSignInFailed(Option<RpcError>),
+    /// Another sign-in began: what was said about the last goes.
+    ToolSignInBegun,
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -1976,7 +1978,10 @@ impl ComposerStore {
             .map(|t| t.id.as_str())
             .chain(librechat.iter().map(|(id, _)| id.as_str()))
             .collect();
-        self.tool_ids.retain(|id| offered.contains(id.as_str()));
+        // The one signed in to now stays: a list that couldn't be read has none.
+        let waits = self.signing_in_to(cx);
+        self.tool_ids
+            .retain(|id| offered.contains(id.as_str()) || waits.as_ref() == Some(id));
         // Filters start from the model's own defaults, until the user picks.
         let filters: BTreeSet<&str> = options.filters.iter().map(|f| f.id.as_str()).collect();
         if self.filters_touched {
