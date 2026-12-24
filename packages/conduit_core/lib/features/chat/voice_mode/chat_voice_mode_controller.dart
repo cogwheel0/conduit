@@ -1017,7 +1017,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     ++_token;
     _facts.hangUp();
     _inBackground(_microphone?.close(), 'microphone-close');
-    _inBackground(_speech?.look(), 'speech');
+    _inBackground(_speech?.end(), 'speech');
   }
 
   /// Stops a start under way before it goes further. A realtime voice still
