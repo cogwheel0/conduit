@@ -181,10 +181,37 @@ void main() {
     container.invalidate(channelMessagesProvider);
     await settle(tester);
     expect(find.text('Low tide at six.'), findsNothing);
-    expect(
-      find.text("This channel or message isn't available to you."),
-      findsOneWidget,
-    );
+    final gone = find.text("This channel or message isn't available to you.");
+    expect(gone, findsOneWidget);
+
+    // Nor does it come back with the connection going, or a read failing.
+    connect(false);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    server.refusal = null;
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    connect(true);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsOneWidget);
+  });
+
+  testWidgets('a channel refused while its messages could not be read hides '
+      'them, and leaves the open channel of another page alone', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    const other = Channel(id: 'c2', name: 'marsh');
+    container.read(activeChannelProvider.notifier).set(other);
+    server
+      ..messagesDown = true
+      ..refusesDetails = true;
+    await open(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    expect(find.text(_why), findsOneWidget);
+    check(container.read(activeChannelProvider)).equals(other);
   });
 
   testWidgets('an empty channel says when it could not be read again', (
@@ -242,10 +269,13 @@ void main() {
     }
     expect(find.text('Low tide at six.'), findsWidgets);
     final before = server.reads;
+    final details = server.details;
     connect(true);
     await settle(tester);
     check(server.reads.channel).isGreaterThan(before.channel);
     check(server.reads.thread).isGreaterThan(before.thread);
+    // Reading the details counts the channel as read: they were there.
+    check(server.details).equals(details);
     check(before.channel).isGreaterThan(channel);
     check(before.thread).isGreaterThan(thread);
   });
@@ -327,6 +357,11 @@ final class _Server extends ApiService {
 
   bool down = false;
   bool threadDown = false;
+  bool messagesDown = false;
+  bool refusesDetails = false;
+
+  /// How often the channel's details were asked for.
+  int details = 0;
   List<Map<String, dynamic>> messages = [_message('root', 'Low tide at six.')];
 
   /// Holds back the first message of a thread while set.
@@ -355,7 +390,11 @@ final class _Server extends ApiService {
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
-  }) async => _answer(_channel);
+  }) async {
+    details += 1;
+    if (refusesDetails) throw _refusal(403);
+    return _answer(_channel);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
@@ -365,21 +404,9 @@ final class _Server extends ApiService {
   }) async {
     reads = (channel: reads.channel + 1, thread: reads.thread);
     if (refusal case (:final status, :final page)) {
-      throw DioException.badResponse(
-        statusCode: status,
-        requestOptions: RequestOptions(),
-        response: Response(
-          requestOptions: RequestOptions(),
-          statusCode: status,
-          headers: Headers.fromMap({
-            Headers.contentTypeHeader: [
-              page ? 'text/html' : Headers.jsonContentType,
-            ],
-          }),
-        ),
-      );
+      throw _refusal(status, page: page);
     }
-    return _answer(messages);
+    return _answer(messages, refused: messagesDown);
   }
 
   @override
@@ -418,3 +445,18 @@ final class _Server extends ApiService {
     return _answer(_message('m2', content));
   }
 }
+
+DioException _refusal(int status, {bool page = false}) =>
+    DioException.badResponse(
+      statusCode: status,
+      requestOptions: RequestOptions(),
+      response: Response(
+        requestOptions: RequestOptions(),
+        statusCode: status,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: [
+            page ? 'text/html' : Headers.jsonContentType,
+          ],
+        }),
+      ),
+    );

@@ -5,10 +5,10 @@ import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show answeredWithWebPage;
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
+
+import 'channel_refusal.dart';
 
 /// The channel or the message a link names is not there for this account:
 /// deleted, or not open to it.
@@ -17,20 +17,6 @@ final class ChannelLinkUnavailableException implements Exception {
 
   @override
   String toString() => 'The linked channel or message is not available';
-}
-
-/// Whether [error] is the server's own no to a read of a channel or a message
-/// in it: gone, or not open to this account.
-///
-/// 400: the message is another channel's. 401: no permission for channels,
-/// in the words of a token refused, so only the account's state tells a lost
-/// sign-in apart. A web page is a proxy's in front of the server, which was
-/// not asked.
-bool refusesChannel(Object? error) {
-  final response = error is DioException ? error.response : null;
-  return response != null &&
-      const {400, 401, 403, 404}.contains(response.statusCode) &&
-      !answeredWithWebPage(response.headers);
 }
 
 /// Every address saved for the server of account [accountId]: a link can name

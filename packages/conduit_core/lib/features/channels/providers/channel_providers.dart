@@ -10,6 +10,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 
 part 'channel_providers.g.dart';
 
@@ -362,11 +363,16 @@ class ChannelMessages extends _$ChannelMessages {
   int _requestGeneration = 0;
   Object? _readIn;
 
-  /// Whether the messages held were read in the session signed in now: a read
-  /// that fails later leaves them to be shown, and none of another account's.
+  /// Whether the messages held were read in the session signed in now, and not
+  /// refused since: a read that fails later leaves them to be shown, and none of
+  /// another account's.
   bool get holdsOwnMessages =>
       _readIn != null &&
       identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
+
+  /// The server refused the channel: what is held is not shown until a read
+  /// goes through again.
+  void refused() => _readIn = null;
 
   /// Whether no message is missing between those loaded, newest to oldest.
   bool _whole = false;
@@ -490,6 +496,12 @@ class ChannelMessages extends _$ChannelMessages {
       _liveOn = joined;
       _readIn = authSessionEpoch;
       return messages;
+    } catch (error) {
+      if (_ownsRequest(api, authSessionEpoch, generation) &&
+          channelRefused(ref.read, error)) {
+        _readIn = null;
+      }
+      rethrow;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);
@@ -767,6 +779,12 @@ class ThreadMessages extends _$ThreadMessages {
       }
       _readIn = authSessionEpoch;
       return messages;
+    } catch (error) {
+      if (_ownsRequest(api, authSessionEpoch, generation) &&
+          channelRefused(ref.read, error)) {
+        _readIn = null;
+      }
+      rethrow;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);

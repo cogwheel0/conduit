@@ -47,6 +47,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -331,9 +332,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       );
       if (mounted && generation == _channelLoadGeneration) {
         setState(() => _details = AsyncError(e, s));
-        if (channelRefusedHere(ref.read, e)) {
-          ref.read(activeChannelProvider.notifier).clear();
-        }
+        if (channelRefused(ref.read, e)) _hideRefusedChannel();
       }
     }
   }

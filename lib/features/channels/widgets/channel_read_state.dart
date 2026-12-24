@@ -1,16 +1,14 @@
 import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
-import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -43,20 +41,6 @@ Channel? watchKnownChannel(WidgetRef ref, String channelId) {
           : list.value?.where((channel) => channel.id == channelId).firstOrNull,
     ),
   );
-}
-
-/// Whether [error] says that this account may not read the channel or the
-/// message, or that it is gone. Open WebUI words a 401 for an account without
-/// channels as one for a token that ran out, so the account's own permissions
-/// tell the two apart.
-bool channelRefusedHere(
-  T Function<T>(ProviderListenable<T>) read,
-  Object? error,
-) {
-  if (!refusesChannel(error) || !read(isAuthenticatedProvider2)) return false;
-  if (error is! DioException || error.response?.statusCode != 401) return true;
-  final features = read(userPermissionsProvider).value?['features'];
-  return features is Map && features['channels'] == false;
 }
 
 extension LastRead on AsyncValue<Object?> {
@@ -99,8 +83,7 @@ class ChannelReadState<T> extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final online = ref.watch(isOnlineProvider);
-    final refused =
-        online && read.hasError && channelRefusedHere(ref.watch, read.error);
+    final refused = read.hasError && channelRefused(ref.watch, read.error);
     if (read.hasValue &&
         (read.isRead || own && !refused && !(read.hasError && empty))) {
       return data(read.requireValue);
@@ -116,14 +99,14 @@ class ChannelReadState<T> extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              channelFailureText(
-                l10n,
-                read.error,
-                online: online,
-                otherwise: refused
-                    ? l10n.channelLinkUnavailable
-                    : l10n.errorMessage,
-              ),
+              refused
+                  ? l10n.channelLinkUnavailable
+                  : channelFailureText(
+                      l10n,
+                      read.error,
+                      online: online,
+                      otherwise: l10n.errorMessage,
+                    ),
               textAlign: TextAlign.center,
               style: AppTypography.bodyMediumStyle.copyWith(
                 color: context.conduitTheme.textSecondary,
@@ -134,7 +117,12 @@ class ChannelReadState<T> extends ConsumerWidget {
               ConduitButton(
                 text: l10n.retry,
                 isCompact: true,
-                onPressed: onRetry,
+                onPressed: () {
+                  if (ref.read(userPermissionsProvider).hasError) {
+                    ref.invalidate(userPermissionsProvider);
+                  }
+                  onRetry();
+                },
               ),
             ],
           ],
