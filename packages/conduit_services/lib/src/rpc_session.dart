@@ -1174,7 +1174,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.mcpAppsClose, (r) async => _need(_mcpApps).close(r));
     _on(
       ConduitMethodSpecs.embedsDocument,
-      (r) async => _need(_mcpApps).embedDocument(r),
+      (r) => _need(_mcpApps).embedDocument(r),
     );
     // diagrams.*: pure, one layout service for every session in the process.
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
