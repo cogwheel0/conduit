@@ -168,7 +168,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final runtimeId = validateHermesOpaqueIdentifier(event.sessionId);
     final requestId = validateHermesOpaqueIdentifier(
       event.payload['request_id'] ?? event.payload['id'],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
     );
     if (runtimeId == null || requestId == null) return false;
     // A resume saves what the buffer holds: a closed request leaves it too.
@@ -1624,7 +1624,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         if (last != null) break;
       }
       if (last != lastRowId) {
-        throw StateError('The Hermes chat changed. Try again.');
+        throw HermesChatChanged();
       }
     }
     return (revision: revision, generation: generation);
@@ -1676,7 +1676,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       // [rowId] must still be that turn just before the undo is sent, and
       // gone after it: a turn stored in between was dropped instead.
       if (rowId != null && await _lastUserRowId(binding.storedId) != rowId) {
-        throw StateError('The Hermes chat changed. Try again.');
+        throw HermesChatChanged();
       }
       final result = _object(
         await _rpc.request<Object?>(
@@ -1735,7 +1735,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
           transcript
               .skip(index + 1)
               .any((row) => hermesTranscriptUserContent(row) != null)) {
-        throw StateError('The Hermes chat changed. Try again.');
+        throw HermesChatChanged();
       }
     } else {
       for (final row in transcript.reversed) {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/carplay_coordinator.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -449,6 +450,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     required bool startNewConversation,
     bool Function()? shouldStart,
     Model? admittedModel,
+    ChatAccounts? accounts,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

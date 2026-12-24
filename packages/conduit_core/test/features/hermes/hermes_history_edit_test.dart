@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         regenerateEditedHermesUserMessage,
         regenerateMessage,
         stopGenerationSettledProvider;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -27,6 +28,7 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
@@ -1307,7 +1309,8 @@ void main() {
         const Duration(seconds: 5),
       );
 
-      check(events.whereType<HermesRunError>().single.message)
+      final error = events.whereType<HermesRunError>().single;
+      check(hermesRunErrorFor(error, const AnswerSource('Hermes')).content)
           .equals('The Hermes chat changed. Try again.');
       check(gateway.calls('session.mutate')).isEmpty();
       check(gateway.calls('prompt.submit')).isEmpty();
@@ -1338,7 +1341,8 @@ void main() {
         const Duration(seconds: 5),
       );
 
-      check(events.whereType<HermesRunError>().single.message)
+      final error = events.whereType<HermesRunError>().single;
+      check(hermesRunErrorFor(error, const AnswerSource('Hermes')).content)
           .equals('The Hermes chat changed. Try again.');
       check(gateway.calls('session.mutate')).length.equals(1);
       check(gateway.calls('prompt.submit')).isEmpty();

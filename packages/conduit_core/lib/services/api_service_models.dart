@@ -15,11 +15,11 @@ mixin _ModelsApi on _ApiServiceBase {
     final rawModels = _rawModelList(response.data);
     // A sign-in proxy's page, say: not a server without models.
     if (rawModels == null) {
-      throw const ModelListUnreadable('The answer holds no model list.');
+      throw const AnswerUnreadable('The answer holds no model list.');
     }
     final models = _modelsFrom(rawModels, includeHidden: true);
     if (models.isEmpty && rawModels.isNotEmpty) {
-      throw const ModelListUnreadable('No model in the list can be read.');
+      throw const AnswerUnreadable('No model in the list can be read.');
     }
     return includeHidden
         ? models
@@ -37,7 +37,7 @@ mixin _ModelsApi on _ApiServiceBase {
     );
     final rawModels = _rawModelList(response.data);
     if (rawModels == null) {
-      throw const ModelListUnreadable('The answer holds no model list.');
+      throw const AnswerUnreadable('The answer holds no model list.');
     }
     return _modelsFrom(rawModels, includeHidden: true);
   }

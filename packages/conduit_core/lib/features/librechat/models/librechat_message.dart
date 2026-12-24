@@ -71,6 +71,32 @@ final class LibreChatMessage {
     ];
   }
 
+  /// This message with what it says as [change] gives it: its text, and its
+  /// parts' text, reasoning and error. Ids, types and the rest stay.
+  LibreChatMessage withWords(String Function(String words) change) {
+    Object? said(Object? value) => switch (value) {
+      final String words => change(words),
+      {'value': final String words} => {...value, 'value': change(words)},
+      _ => value,
+    };
+    return LibreChatMessage({
+      ...raw,
+      if (raw['text'] case final text?) 'text': said(text),
+      if (raw['content'] case final List<Object?> parts)
+        'content': [
+          for (final part in parts)
+            if (part is Map)
+              {
+                ...part,
+                for (final key in const ['text', 'think', 'error'])
+                  if (part[key] case final value?) key: said(value),
+              }
+            else
+              part,
+        ],
+    });
+  }
+
   String? get sender => _string('sender');
   String? get model => _string('model');
   String? get endpoint => _string('endpoint');

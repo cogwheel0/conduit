@@ -28,7 +28,7 @@ What a reply does depends on the user's words (see `Turn.script`):
 * "ask several" pauses on a batch of two questions, the second
   multi-select, whose options answer with values unlike their labels;
 * "long" streams slowly for about 15 seconds (to stop it);
-* "fail" ends the stream with an error;
+* "fail" ends the stream with an error, and saves the reply with it;
 * anything else gets a short answer that names the model and quotes it.
 
 Test hooks live under `/__fake/` (state, reset, expire sessions). Every user,
@@ -609,8 +609,7 @@ class Job:
             self.script()
         except Exception as error:  # pragma: no cover - logged for the test run
             log("job failed: %r" % (error,))
-            self.emit({"error": "The fake server failed: %s" % error}, event="error")
-            self.finish_failed()
+            self.fail("The fake server failed: %s" % error)
 
     def script(self):
         text = (self.user_message.get("text") or "").strip()
@@ -620,8 +619,9 @@ class Job:
         self.emit({"created": True, "message": self.user_message, "streamId": self.cid})
         if "fail" in lower.split():
             time.sleep(0.2)
-            self.emit({"error": "The harbour model is resting. Try again later."}, event="error")
-            self.finish_failed()
+            if self.aborted:
+                return self.finish(aborted=True)
+            self.fail("The harbour model is resting. Try again later.")
             return
         index = 0
         if tools.get("web_search"):
@@ -880,7 +880,29 @@ class Job:
             self.done = True
             self.cond.notify_all()
 
-    def finish_failed(self):
+    def fail(self, text):
+        """Ends the turn as LibreChat does (request.js, the failed turn): the
+        reply is saved with its error as the text, then the stream says so."""
+        state = self.state
+        with state.lock:
+            # Deleted, or the server was reset, since the turn began.
+            saved = state.messages.get(self.cid)
+            reply = (
+                state.message(
+                    self.cid,
+                    self.parent_for_reply,
+                    text,
+                    False,
+                    model=self.body.get("model") or "harbour-small",
+                    messageId=self.response_id,
+                    error=True,
+                    sender=self.label(),
+                )
+            )
+            if saved is not None:
+                saved.append(reply)
+                self.conversation["updatedAt"] = iso(now())
+        self.emit({"error": text}, event="error")
         with self.cond:
             self.done = True
             self.cond.notify_all()

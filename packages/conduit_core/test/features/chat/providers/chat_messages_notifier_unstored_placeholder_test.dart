@@ -1,10 +1,19 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageUnfinishedAnswersMetadataKey;
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -253,4 +262,83 @@ void main() {
     notifier.setMessages([question('q1')]);
     expect(notifier.debugAwaitsUnstoredPlaceholder(stored), isFalse);
   });
+
+  test('answers the server cut off show finished once a regeneration gives up '
+      'that began while the tasks were asked for', () async {
+    final api = _Tasks();
+    final c = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(c.dispose);
+    final messages = [
+      question('q1'),
+      placeholder('a1', content: 'So far').copyWith(
+        isStreaming: false,
+        metadata: const {
+          kMessageUnfinishedAnswersMetadataKey: ['a1', 'a2'],
+        },
+      ),
+      question('q2'),
+      placeholder('a3', content: 'Hello').copyWith(isStreaming: false),
+    ];
+    c
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: 'server-chat',
+              title: 'Chat',
+              createdAt: now,
+              updatedAt: now,
+              messages: messages,
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+    final notifier = c.read(chatMessagesProvider.notifier);
+    await api.asked.future;
+
+    await notifier.whileRegenerationPrepares(() async {
+      // A Direct model's answer, before its provider is reached.
+      notifier.setMessages([
+        ...messages,
+        placeholder('a4').copyWith(metadata: const {'transport': kDirectTransport}),
+      ]);
+      api.answer.complete(const []);
+      await pumpEventQueue();
+      notifier.setMessages(messages);
+    });
+    await pumpEventQueue();
+
+    expect(
+      c.read(chatMessagesProvider)[1].metadata,
+      isNot(contains(kMessageUnfinishedAnswersMetadataKey)),
+    );
+  });
+}
+
+/// A server that says once [answer] completes which tasks a chat runs.
+class _Tasks extends ApiService {
+  _Tasks()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://example.com',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final asked = Completer<void>();
+  final answer = Completer<List<String>>();
+
+  @override
+  Future<List<String>> getTaskIdsByChat(String chatId) {
+    if (!asked.isCompleted) asked.complete();
+    return answer.future;
+  }
 }
