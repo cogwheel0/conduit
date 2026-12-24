@@ -301,6 +301,42 @@ void main() {
     );
   }
 
+  test('a list the user pulls ends, though each answer is outdated by a new '
+      'post', () async {
+    server.whileListed = () => list().bumpUnread('c1');
+    var ended = false;
+    unawaited(list().refresh().whenComplete(() => ended = true));
+    await pumpEventQueue();
+    check(ended).isTrue();
+
+    server.whileListed = null;
+    await pumpEventQueue();
+    check(badge()).equals(server.unread);
+  });
+
+  for (final (name, opened) in [('an open', true), ('a closed', false)]) {
+    test('a reply in $name thread is read as it comes, but not over a message '
+        'that was missed', () async {
+      container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      await open();
+      if (opened) {
+        await container.read(threadMessagesProvider('c1', 'm1').future);
+      }
+      // Missed: posted before the connection was in the rooms.
+      server.post('m3');
+      server.socket.inRooms = true;
+      server.reply('r1', to: 'm1');
+      await pumpEventQueue();
+      check(shown()).deepEquals(['m3', 'm2', 'm1']);
+      check(server.unread).equals(4);
+
+      server.reply('r2', to: 'm1');
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+      check(badge()).equals(0);
+    });
+  }
+
   test('a post that comes late leaves the newer time of the row', () async {
     list().bumpUnread('c1', postedAt: 1);
     final row = container.read(channelsListProvider).value!.single;
@@ -345,6 +381,24 @@ class _Server implements ApiService {
   void post(String id) =>
       _posts.insert(0, {'id': id, 'channel_id': 'c1', 'created_at': ++_now});
 
+  /// Someone else answers [to] in its thread, over the live connection.
+  void reply(String id, {required String to}) {
+    final reply = {
+      'id': id,
+      'channel_id': 'c1',
+      'parent_id': to,
+      'created_at': ++_now,
+    };
+    _posts.insert(0, reply);
+    socket._handler?.call({
+      'channel_id': 'c1',
+      'data': {'type': 'message', 'data': reply},
+    }, null);
+  }
+
+  /// Runs while the list is read.
+  void Function()? whileListed;
+
   /// Holds the channel list, then fails it: with [damagesList] by a row that
   /// can't be decoded.
   Completer<void>? failsList;
@@ -359,6 +413,11 @@ class _Server implements ApiService {
         return ([<String, dynamic>{'id': 7}], true);
       }
       throw TimeoutException('the channel list');
+    }
+    if (whileListed case final meanwhile?) {
+      // A request takes its time: others get their turn before it answers.
+      await Future<void>.delayed(Duration.zero);
+      meanwhile();
     }
     return (
       [
@@ -380,10 +439,24 @@ class _Server implements ApiService {
     int limit = 50,
   }) async {
     requests += 1;
-    final posts = [..._posts];
+    final posts = [
+      for (final post in _posts)
+        if (post['parent_id'] == null) post,
+    ];
     await page?.future;
     return posts;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [
+    for (final post in _posts)
+      if (post['parent_id'] == messageId) post,
+  ];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -396,6 +469,19 @@ class _Socket implements SocketService {
   bool inRooms = false;
   bool _connected = true;
   int _held = 0;
+
+  SocketChannelEventHandler? _handler;
+
+  @override
+  SocketEventSubscription addChannelEventHandler({
+    String? conversationId,
+    String? sessionId,
+    bool requireFocus = true,
+    required SocketChannelEventHandler handler,
+  }) {
+    _handler = handler;
+    return SocketEventSubscription(() => _handler = null);
+  }
 
   @override
   bool get isConnected => _connected;

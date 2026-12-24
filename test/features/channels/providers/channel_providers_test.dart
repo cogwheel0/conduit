@@ -131,7 +131,7 @@ void main() {
             'unread_count': 0,
           },
         ]);
-        await pumpEventQueue();
+        await refresh;
 
         expect(
           container.read(channelsListProvider).requireValue.single.unreadCount,
@@ -149,7 +149,7 @@ void main() {
           },
           <String, dynamic>{'id': 'joined', 'name': 'Joined'},
         ]);
-        await refresh;
+        await pumpEventQueue();
         final refreshed = await container.read(channelsListProvider.future);
         expect(refreshed.map((channel) => channel.id), contains('joined'));
       },

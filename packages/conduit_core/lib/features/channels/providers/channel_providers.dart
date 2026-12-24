@@ -119,7 +119,11 @@ class ChannelsList extends _$ChannelsList {
     });
     if (!identical(asked, _asked) || request != asked.requests) return;
     if (_account() != asked.account) return _dropAsked();
-    if (asked.outdated) return _request(api, asked);
+    if (asked.outdated) {
+      // Not waited for: a busy channel can outdate each answer in turn.
+      unawaited(_request(api, asked));
+      return;
+    }
     _asked = null;
     final answer = result.whenData((read) {
       final (channels, enabled) = read;
@@ -160,7 +164,8 @@ class ChannelsList extends _$ChannelsList {
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
   /// list that is there when it fails, unless it joins one that was asked
-  /// for.
+  /// for. Ends as its own request is answered, though a change made here
+  /// meanwhile has the list requested once more.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -172,9 +177,7 @@ class ChannelsList extends _$ChannelsList {
     final showsFailure = !quiet || state.value == null;
     if (_asked case final asked? when asked.account == account) {
       asked.showsFailure |= showsFailure;
-      unawaited(_request(api, asked));
-      await asked.answer.future;
-      return;
+      return _request(api, asked);
     }
     _dropAsked();
     final asked = _asked = _AskedList(
@@ -184,8 +187,7 @@ class ChannelsList extends _$ChannelsList {
     );
     // The list there stays while it is read again, for changes to it.
     if (state.value == null) state = const AsyncValue.loading();
-    unawaited(_request(api, asked));
-    await asked.answer.future;
+    await _request(api, asked);
   }
 
   void addChannel(Channel channel) {
@@ -394,6 +396,11 @@ class ChannelMessages extends _$ChannelMessages {
     sendChannelRead(socket, channelId);
     ref.read(channelsListProvider.notifier).markRead(channelId);
   }
+
+  /// Takes a [reply] in one of the channel's threads as seen as it arrives,
+  /// as [_noteArrived] does: Open WebUI counts it as read with the channel on
+  /// screen, whether or not its thread is open.
+  void noteReply(ChannelMessage reply) => _noteArrived(reply);
 
   /// Whether [messages] are on screen and go further than what was shown.
   bool _raiseShown(List<ChannelMessage> messages) {
