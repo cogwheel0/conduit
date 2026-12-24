@@ -470,12 +470,16 @@ void main() {
               'filename': 'tides.txt',
               'meta': {'size': 2048},
             })
-          : info.completeError(StateError('gone'));
+          : null;
       await tester.pump();
       // Nor when it can't be opened, with room for why at large text.
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      if (!answers) await tester.tap(find.text('tides.txt'));
+      if (!answers) {
+        await tester.tap(find.text('tides.txt'));
+        await tester.pumpAndSettle();
+        info.completeError(StateError('gone'));
+      }
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       tester.platformDispatcher.clearTextScaleFactorTestValue();

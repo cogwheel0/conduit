@@ -128,7 +128,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _failed = _name == null;
+        // A tap can have failed before this did.
+        _failed = _failed || _name == null;
         _isLoading = false;
       });
     }
@@ -165,7 +166,11 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       final content = await api.getFileContent(widget.attachmentId);
       // Never a path: the name is a server's or another person's.
       final filename = (_name ?? '').split(RegExp(r'[/\\]')).last;
-      final dir = await getTemporaryDirectory();
+      // In a folder of its own: two files can have the same name.
+      final id = Uri.encodeComponent(widget.attachmentId);
+      final dir = await Directory(
+        '${(await getTemporaryDirectory()).path}/attachment-$id',
+      ).create(recursive: true);
       final filePath =
           '${dir.path}/${const {'', '.', '..'}.contains(filename) ? 'file' : filename}';
 

@@ -122,25 +122,29 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   final declared = '${type ?? ''}'.split(';').first.trim().toLowerCase();
   if (declared.startsWith('image/')) return true;
   if (declared.isNotEmpty && !_typesOfAnything.contains(declared)) return false;
-  final name = chatFileName(record) ?? '';
-  return name.contains('.') && isDrawableImageName(name);
+  return chatFileNames(record)
+      .any((name) => name.contains('.') && isDrawableImageName(name));
 }
 
-/// The name of [file], a message's or a server's own record of one, wherever it
-/// stands: its own, or that of the record a message carries under `file`. Null
+/// The name [file] shows by, a message's or a server's own record of one. Null
 /// when it has none.
-String? chatFileName(Object? file) {
-  if (file is! Map) return null;
+String? chatFileName(Object? file) => chatFileNames(file).firstOrNull;
+
+/// Every name [file] has, the ones a person gave first: a server can keep an
+/// upload under a `filename` of its own, with the person's in `meta.name`. Those
+/// of the record a message carries under `file` come last.
+Iterable<String> chatFileNames(Object? file) sync* {
+  if (file is! Map) return;
   final meta = file['meta'];
   for (final value in [
     file['name'],
-    file['filename'],
     if (meta is Map) meta['name'],
+    file['filename'],
   ]) {
     final name = value?.toString().trim() ?? '';
-    if (name.isNotEmpty) return name;
+    if (name.isNotEmpty) yield name;
   }
-  return chatFileName(file['file']);
+  yield* chatFileNames(file['file']);
 }
 
 /// A web page or a video a message refers to, as [webReferenceOf] reads it.
@@ -148,19 +152,21 @@ String? chatFileName(Object? file) {
 typedef WebReference = ({String? title, Uri? address});
 
 /// [file] as a web reference, null when it is a file. Its `url` is an address
-/// out on the web, which no server knows as a file's id. It is a remote text:
-/// only http and https are opened.
+/// out on the web, which no server knows as a file's id: a page that was
+/// attached (`type: text`), or any other that is not where Open WebUI keeps a
+/// file. That one is a file on whichever host, as a server can be reached by
+/// several addresses. It is a remote text: only http and https are opened.
 WebReference? webReferenceOf(Object? file) {
   final url = getFileUrl(file)?.trim();
-  if (file is! Map || url == null || url.contains('/api/v1/files/')) {
-    return null;
-  }
+  if (file is! Map || url == null) return null;
   final uri = Uri.tryParse(url);
+  final page = file['type'] == 'text' && (uri?.hasScheme ?? true);
+  if (!page && _openWebUiFileUrl.hasMatch(uri?.path ?? url)) return null;
   final web =
       uri != null &&
       const {'http', 'https'}.contains(uri.scheme) &&
       uri.host.isNotEmpty;
-  if (!web && !(file['type'] == 'text' && url.contains(':'))) return null;
+  if (!web && !page) return null;
   return (
     title: chatFileName(file['file']) ?? chatFileName(file),
     address: web ? uri : null,

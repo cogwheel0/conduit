@@ -34,6 +34,13 @@ void main() {
       ({'filename': 'b.pdf'}, 'b.pdf'),
       (
         {
+          'filename': 'upload-123.pdf',
+          'meta': {'name': 'Tide tables.pdf'},
+        },
+        'Tide tables.pdf',
+      ),
+      (
+        {
           'meta': {'name': 'c.pdf'},
         },
         'c.pdf',
@@ -70,6 +77,12 @@ void main() {
       address: Uri.parse('https://tides.example/low'),
     ));
     check(of('https://tides.example/a.pdf', 'file')?.address).isNotNull();
+    for (final url in [
+      'https://docs.example/guide?example=/api/v1/files/f1/content',
+      'https://docs.example/api/v1/files/f1/content',
+    ]) {
+      check(because: url, of(url)?.address).equals(Uri.parse(url));
+    }
     for (final url in ['intent://tides.example', 'javascript:alert(1)']) {
       check(because: url, of(url)).isNotNull();
       check(because: url, of(url)!.address).isNull();

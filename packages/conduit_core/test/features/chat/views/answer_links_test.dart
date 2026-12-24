@@ -148,6 +148,11 @@ void main() {
         },
         true,
       ),
+    (
+      'any of its names',
+      {'filename': 'chart.png', 'name': 'Chart'},
+      true,
+    ),
     ('nothing to go by', {'filename': 'png'}, false),
     ('a name the viewer may not draw', {'filename': 'chart.tiff'}, false),
     (
