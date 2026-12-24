@@ -7654,6 +7654,12 @@
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Strony",
   "notePagesDescription": "Wybierz stronę do czytania lub edycji. Strony dodasz, zmienisz ich nazwę lub przeniesiesz w Open WebUI w przeglądarce.",
   "notePageChipLabel": "Strona {page}. Pokazuje strony notatki.",

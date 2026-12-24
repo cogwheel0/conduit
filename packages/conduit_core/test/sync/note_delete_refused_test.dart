@@ -36,6 +36,25 @@ class _EndedSession extends FakeSyncApiClient {
       throw const SyncTerminalException(statusCode: 401, message: 'ended');
 }
 
+/// Answers for a note only once its entry in [held] is done; [reached] is
+/// when one was.
+class _HoldsReads extends FakeSyncApiClient {
+  _HoldsReads(super.server);
+
+  final held = <String, Completer<void>>{};
+  final reached = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    final raw = await super.getNoteRaw(id);
+    if (held[id] case final gate?) {
+      if (!reached.isCompleted) reached.complete();
+      await gate.future;
+    }
+    return raw;
+  }
+}
+
 /// The person moves on while the server is asked to delete.
 class _MovesOn extends FakeSyncApiClient {
   _MovesOn(super.server, this._signIn, {required this.leavesServer});
@@ -58,7 +77,7 @@ class _MovesOn extends FakeSyncApiClient {
 /// A note whose delete the server refuses.
 void main() {
   late FakeOpenWebUiServer server;
-  late FakeSyncApiClient client;
+  late _HoldsReads client;
   late AppDatabase db;
   late NoteLocks locks;
   late IdRemapper remapper;
@@ -69,7 +88,7 @@ void main() {
 
   setUp(() {
     server = FakeOpenWebUiServer();
-    client = FakeSyncApiClient(server);
+    client = _HoldsReads(server);
     db = AppDatabase(NativeDatabase.memory());
     locks = NoteLocks();
     remapper = IdRemapper(db);
@@ -162,28 +181,34 @@ void main() {
     await expectBackAsOnServer();
   });
 
-  test('a pull already running does not keep the next one from looking back '
-      'for it', () async {
-    final op = await deletedHere();
-    client.terminalNoteWriteIds.add('n1');
-    server.seedNote(
-      id: 'n3',
-      title: 'n3',
-      createdAt: _t1,
-      updatedAt: _t1 + 2 * _hour,
-    );
-    final listed = Completer<void>();
-    client.noteListGate = listed.future;
-    final running = pull();
-    await adapterFor(client).pushOp(op);
-    listed.complete();
-    await running;
-    expect(await db.notesDao.getNote('n1'), isNull);
+  // Older than the last pull's newest, or itself the newest.
+  for (final newest in [false, true]) {
+    test('a pull already running does not keep the next one from looking back '
+        'for ${newest ? 'the newest note' : 'it'}', () async {
+      final op = await deletedHere();
+      if (newest) await db.syncMetaDao.setNotesPullWatermark(_t1);
+      client.terminalNoteWriteIds.add('n1');
+      server.seedNote(
+        id: 'n3',
+        title: 'n3',
+        createdAt: _t1,
+        updatedAt: _t1 + 2 * _hour,
+      );
+      // It has gone past the note when that is let go, and still reads n3.
+      final held = client.held['n3'] = Completer<void>();
+      final running = pull();
+      await client.reached.future;
+      await pumpEventQueue();
+      await adapterFor(client).pushOp(op);
+      held.complete();
+      await running;
+      expect(await db.notesDao.getNote('n1'), isNull);
 
-    client.noteFetchStarts.clear();
-    await pull();
-    expect((await db.notesDao.getNote('n1'))!.title, 'Buoy list');
-  });
+      client.noteFetchStarts.clear();
+      await pull();
+      expect((await db.notesDao.getNote('n1'))!.title, 'Buoy list');
+    });
+  }
 
   for (final (what, askedBy, signsInAs, leaves) in [
     ('another account of the server asked for it', 'user-b', _me, false),

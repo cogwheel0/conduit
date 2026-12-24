@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
@@ -708,10 +709,9 @@ LIMIT 1
       final row = await getNote(id);
       await purgeReconciledNote(id);
       final meta = attachedDatabase.syncMetaDao;
-      final since = row?.serverUpdatedAt ?? 0;
-      if (since < await meta.getNotesPullWatermark()) {
-        await meta.setNotesPullWatermark(since);
-      }
+      // Always back, if by one only: a pull under way tells by that.
+      final now = await meta.getNotesPullWatermark();
+      await meta.setNotesPullWatermark(min(row?.serverUpdatedAt ?? 0, now) - 1);
       return row;
     });
   }
