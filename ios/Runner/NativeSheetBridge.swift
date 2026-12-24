@@ -5626,10 +5626,7 @@ private final class NativeSheetTextFieldTableViewCell: UITableViewCell {
         textField.rightViewMode = .always
         textField.addAction(UIAction { [weak self] _ in
             self?.onChange?(self?.textField.text ?? "")
-        }, for: .editingChanged)
-        textField.addAction(UIAction { [weak self] _ in
-            self?.onChange?(self?.textField.text ?? "")
-        }, for: .editingDidEnd)
+        }, for: [.editingChanged, .editingDidEnd])
         textField.addAction(UIAction { [weak self] _ in
             self?.onChange?(self?.textField.text ?? "")
             self?.textField.resignFirstResponder()

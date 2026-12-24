@@ -17,6 +17,9 @@
   final class SecretTextField: UITextField {
     private var kept: String?
 
+    /// What it holds, also while it is off the screen and `text` is empty.
+    var secret: String { kept ?? super.text ?? "" }
+
     override var text: String? {
       get { super.text }
       set {
