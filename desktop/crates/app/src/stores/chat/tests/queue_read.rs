@@ -56,7 +56,7 @@ fn running(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Entity<ChatStore> {
 #[gpui_kit::test]
 fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
     type Row = (&'static str, fn(&FakeDaemon, &mut TestAppContext) -> bool);
-    let rows: [Row; 8] = [
+    let rows: [Row; 9] = [
         ("a continuation that added nothing", |daemon, cx| {
             now(
                 daemon,
@@ -118,6 +118,25 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
                 let (store, _) = open(daemon, "c1", cx);
                 let waited = store.read_with(cx, |s, _| s.answer_waits());
                 now(daemon, answered("", true), facts(true, true));
+                hears(&store, chat_changed(), cx);
+                waited && store.read_with(cx, |s, _| offers_stop(s))
+            },
+        ),
+        (
+            "the first of two waiting answers that goes out",
+            |daemon, cx| {
+                let two = |first_waits: bool| {
+                    let mut messages = answered("", !first_waits);
+                    messages[1].queued = first_waits.then(QueuedCompletionDto::default);
+                    let mut second = message("a2", "assistant", "");
+                    second.queued = Some(QueuedCompletionDto::default());
+                    messages.extend([message("u2", "user", "and?"), second]);
+                    messages
+                };
+                now(daemon, two(true), facts(false, false));
+                let (store, _) = open(daemon, "c1", cx);
+                let waited = store.read_with(cx, |s, _| !s.is_streaming());
+                now(daemon, two(false), facts(true, true));
                 hears(&store, chat_changed(), cx);
                 waited && store.read_with(cx, |s, _| offers_stop(s))
             },
@@ -262,6 +281,55 @@ fn an_answer_heard_to_its_end_shows_one_steady_stop(cx: &mut TestAppContext) {
     steps.dedup();
     assert_eq!(steps, [true, false]);
     assert!(daemon.calls::<methods::QueueGet>().len() - asked <= 2);
+}
+
+/// With the newest of two waiting answers cancelled, its question is the
+/// last message: the answer before it still waits, or is being written.
+#[gpui_kit::test]
+fn an_answer_before_a_question_left_alone_still_counts(cx: &mut TestAppContext) {
+    for written in [false, true] {
+        let mut stored = queued_answer();
+        let messages = &mut stored.chat.as_mut().unwrap().messages;
+        messages.push(message("u10", "user", "one more"));
+        messages[3].streaming = written;
+        if written {
+            messages[3].queued = None;
+        }
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored);
+        let (store, _) = open(&daemon, "c1", cx);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.can_branch());
+            assert_eq!((s.is_streaming(), s.answer_queued()), (written, !written));
+        });
+    }
+}
+
+/// The daemon refuses to switch the chat to another version while a message
+/// waits: choosing one shows it here, and asks for nothing.
+#[gpui_kit::test]
+fn an_older_version_is_only_shown_while_an_answer_waits(cx: &mut TestAppContext) {
+    for waits in [true, false] {
+        let mut stored = queued_answer();
+        let detail = stored.chat.as_mut().unwrap();
+        detail.abilities.branch = true;
+        detail.messages[1].versions = vec![column_version("a0", 0, "m")];
+        if !waits {
+            detail.messages.truncate(2);
+        }
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored);
+        let (store, _) = open(&daemon, "c1", cx);
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.choose_version("a1", "a0", cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ChatsSetCurrent>().is_empty(),
+            waits,
+            "waits: {waits}"
+        );
+    }
 }
 
 /// A message queued just as the window asks: the answer from before it, which

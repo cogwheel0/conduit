@@ -197,7 +197,7 @@ Future<void> regenerateHistoricalMessageById(
   String assistantMessageId, {
   String? columnAnswerId,
 }) async {
-  if (ref.read(isChatStreamingProvider)) {
+  if (ref.read(isChatAnswerOwedProvider)) {
     DebugLogger.log(
       'historical regenerate blocked while another message streams',
       scope: 'chat/regeneration',
@@ -258,7 +258,7 @@ Future<void> regenerateHistoricalMessageById(
       // answer started meanwhile blocks it as one running before did.
       if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
           !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
-          ref.read(isChatStreamingProvider) == true) {
+          ref.read(isChatAnswerOwedProvider) == true) {
         return;
       }
     }
