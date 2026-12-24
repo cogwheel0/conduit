@@ -72,6 +72,7 @@ final class MicrophoneFacts {
 
   var _pausedByPerson = false;
   final _holds = <SystemHold>{};
+  var _realtime = false;
   var _takenBack = false;
   var _muted = false;
   var _awaitingReply = false;
@@ -147,11 +148,16 @@ final class MicrophoneFacts {
     _changed();
   }
 
-  /// The system gives the audio back. A call taken off hold is back whole,
-  /// whatever else was never said to be over; [alone], only [hold] is.
-  void giveBack(SystemHold hold, {bool alone = false}) {
+  /// The call is a Realtime one, from before it has its voice.
+  void startsRealtime() => _realtime = true;
+
+  /// The system gives the audio back. A Standard call taken off hold is back
+  /// whole, whatever else was never said to be over. Of a Realtime one only
+  /// [hold] is over: audio that does not open ends the call, so none is tried
+  /// while something else may still have it.
+  void giveBack(SystemHold hold) {
     final wasPaused = paused;
-    if (hold == SystemHold.call && !alone) {
+    if (hold == SystemHold.call && !_realtime) {
       _holds.clear();
     } else {
       _holds.remove(hold);
@@ -205,6 +211,7 @@ final class MicrophoneFacts {
     _doing = ChatVoiceModePhase.starting;
     _bargeInFailed = false;
     _over = false;
+    _realtime = false;
   }
 }
 

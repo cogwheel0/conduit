@@ -33,6 +33,19 @@ Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
   ]);
 }
 
+/// [raw] session rows as summaries, newest first. Rows without an id go.
+List<HermesSessionSummary> _hermesSessionSummaries(
+  Iterable<Map<String, dynamic>> raw,
+) => _newestFirst([
+  for (final item in raw) ?HermesSessionSummary.fromJson(item),
+]);
+
+List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
+  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+  return sessions
+    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
+}
+
 /// The changes the gateway confirmed since a list was read, by session: as it
 /// is now, or null once deleted. They go with the list: one read later has
 /// them itself.
