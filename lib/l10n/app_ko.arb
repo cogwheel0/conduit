@@ -5525,6 +5525,7 @@
   "fileRefusalTooMuchText": "파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요.",
   "fileRefusalTooMuchChatPdfText": "이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요.",
   "fileRefusalAttachedElsewhere": "Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.",
+  "fileRefusalAttachedForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.",
   "fileRefusalNotRegenerated": "재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.",
   "answerErrorUnreachable": "{name}에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "answerErrorTimedOut": "{name}의 응답이 너무 오래 걸렸습니다. 다시 시도하세요.",

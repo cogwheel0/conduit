@@ -21,6 +21,7 @@
     {"name": "too much text", "reason": "tooMuchText", "expected": "These files hold too much text. Remove one or attach shorter ones."},
     {"name": "too many or too long PDFs earlier in the chat", "reason": "tooMuchChatPdfText", "expected": "This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."},
     {"name": "files Hermes was not given here", "reason": "attachedElsewhere", "expected": "Hermes can't use these files. Remove them, then attach them again from this device."},
+    {"name": "one attached for another model", "reason": "attachedForAnotherModel", "file": "tides.txt", "expected": "tides.txt was attached for another model. Remove it, then attach it again."},
     {"name": "files that Regenerate cannot send", "reason": "notRegenerated", "expected": "Files can't be sent again with Regenerate. Send your message again with the files attached."}
   ]
 }

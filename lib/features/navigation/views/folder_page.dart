@@ -932,12 +932,9 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         );
       }
       return null;
-    } on HermesFilesRefusedException catch (error) {
-      // Refused before anything was written: a comparison never runs on
-      // Hermes, so files taken for Hermes stay out.
-      if (mounted) showHermesFilesRefused(context, error.reason);
-      return null;
     } catch (e, stackTrace) {
+      // Refused before anything was written: files of another model.
+      if (mounted && showFilesRefused(context, e)) return null;
       DebugLogger.error(
         'durable-compare-send-failed',
         scope: 'navigation/folder',

@@ -7890,6 +7890,7 @@
   "fileRefusalTooMuchText": "Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší.",
   "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.",
+  "fileRefusalAttachedForAnotherModel": "Soubor {name} byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.",
   "fileRefusalNotRegenerated": "Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.",
   "answerErrorUnreachable": "{name} není dostupný. Zkontrolujte připojení a zkuste to znovu.",
   "answerErrorTimedOut": "{name} odpovídal příliš dlouho. Zkuste to znovu.",

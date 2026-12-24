@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -442,6 +443,16 @@ Future<bool> resendEditedUserMessage(
       attachmentIds: resent,
       states: states,
     );
+    // Only a send to the Open WebUI server takes context. Refused here, as
+    // the send itself would refuse it only after the cut.
+    if (takesContext) {
+      refuseOtherModelFiles(
+        resent,
+        taken: (id) => !isDeviceDocumentId(id),
+        states: states,
+        files: original.files ?? const [],
+      );
+    }
     final keep = truncateMessagesAfterId(
       messages,
       messageId,

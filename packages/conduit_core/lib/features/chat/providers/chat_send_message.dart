@@ -71,6 +71,7 @@ Future<void> _sendMessageInternal(
       voice: voice,
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       temporary: asked.temporary,
+      states: attachmentStates ?? ref.read(attachedFilesProvider),
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
@@ -237,6 +238,9 @@ Future<void> _sendMessageInternal(
     );
   }
 
+  if (!usesHermes && directRoute == null) {
+    _refuseDeviceDocuments(attachments, sentStates);
+  }
   final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
   if (ownContext == null) onContextTaken?.call(contextAttachments);
   if (directRoute != null && contextAttachments.isNotEmpty) {

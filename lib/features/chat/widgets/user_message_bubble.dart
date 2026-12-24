@@ -6,6 +6,7 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -211,6 +212,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           context,
           message: l10n.chatDataControlsResponseRunning,
         );
+      case FileRefusalException(refusal: final file):
+        showSendFileRefused(context, file);
       case LibreChatApiException(:final message):
         AdaptiveSnackBar.show(context, message: message);
       default:

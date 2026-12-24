@@ -729,6 +729,7 @@ fileRefusalFileLocked
 fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
+fileRefusalAttachedForAnotherModel
 fileRefusalNotRegenerated
 
 # The core's own lines of an answer's status timeline
