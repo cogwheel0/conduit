@@ -15,7 +15,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
-import 'package:conduit_core/network/edited_headers.dart';
+import 'package:conduit_core/network/edited_secrets.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -1059,6 +1059,7 @@ final class _Editor {
   String headerName = '';
   String headerValue = '';
   String? headerNotice;
+  ({String name, String? problem})? refusedHeader;
 
   // The server's own sections, for the connection in use.
   List<HermesToolset>? toolsets;
@@ -1580,7 +1581,7 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesError: editor.profilesError,
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
-      headerCount: controller.accessHeaders.rows.length,
+      headerCount: controller.accessHeaders.length,
       apiKey: controller.apiKey.text,
       legacyToken: controller.desktopLegacyToken.text,
       attempt: controller.attempt,
@@ -1657,6 +1658,7 @@ class HermesSettingsPages extends SettingsPageModule {
       key: key,
       mode: controller.mode,
       headers: controller.accessHeaders,
+      refusedHeader: editor.refusedHeader,
       serverChanged: controller.serverChanged,
       sessionKey: controller.sessionKey.text,
       allowSelfSigned: controller.allowSelfSignedCertificates,
@@ -2034,7 +2036,7 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.accessHeaders.isEmpty &&
-        controller.accessHeaders.rows.isEmpty &&
+        controller.accessHeaders.isEmpty &&
         HermesConfig.connectionEndpoint(controller.url.text) == offeredFor &&
         HermesConfig.connectionEndpoint(saved.baseUrl) == offeredFor;
   }
@@ -2801,7 +2803,10 @@ class HermesSettingsPages extends SettingsPageModule {
         await _applyAdvanced(l10n, key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-answer' when extra != null && value is String:
-        controller.answerAccessHeader(extra, value);
+        final problem = controller.answerAccessHeader(extra, value);
+        // A refused value goes from its row, which says why.
+        editor.refusedHeader = (name: extra, problem: problem);
+        if (problem != null) await _applyAdvanced(l10n, key, editor);
         await _draftChanged(key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-name' when value is String:
@@ -2897,11 +2902,6 @@ class HermesSettingsPages extends SettingsPageModule {
         ),
       );
       return;
-    }
-    // Native sign-in cannot pass a gateway that wants headers.
-    if (controller.mode == HermesBackendMode.desktopGateway &&
-        controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce) {
-      controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
     }
     editor
       ..headerName = ''

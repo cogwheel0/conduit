@@ -803,6 +803,8 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         form.models.text = value;
       case 'header-answer' when row.extra != null && value is String:
         form.headers.answer(row.extra!, value);
+        // A refused value goes from its row, which says why.
+        if (form.headers.error != null) await _applyAdvanced(l10n, key, editor);
       case 'header-remove' when row.extra != null:
         form.removeCustomHeader(row.extra!);
         await _applyAdvanced(l10n, key, editor);

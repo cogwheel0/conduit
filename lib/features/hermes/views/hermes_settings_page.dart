@@ -708,7 +708,9 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               AccessibleFormField(
                 enabled: !controller.operation.isBusy,
                 label: l10n.hermesMemoryKeyFieldLabel,
-                hint: config.sessionKey == null || config.sessionKey!.isEmpty
+                hint:
+                    controller.serverChanged ||
+                        (config.sessionKey ?? '').isEmpty
                     ? l10n.hermesMemoryKeyPlaceholder
                     : l10n.hermesConfiguredReplacePlaceholder,
                 obscureText: true,

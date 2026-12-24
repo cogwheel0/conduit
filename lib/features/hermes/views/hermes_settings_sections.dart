@@ -30,7 +30,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   final _headerName = TextEditingController();
   final _headerValue = TextEditingController();
   String? _headerError;
-  late bool _expanded = widget.controller.accessHeaders.rows.isNotEmpty;
+  late bool _expanded = widget.controller.accessHeaders.isNotEmpty;
 
   HermesConnectionController get _controller => widget.controller;
 
@@ -50,11 +50,6 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
       if (error == null) {
         _headerName.clear();
         _headerValue.clear();
-        // Native PKCE cannot traverse a header-protected gateway.
-        if (_controller.mode == HermesBackendMode.desktopGateway &&
-            _controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce) {
-          _controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
-        }
       }
     });
   }
@@ -104,19 +99,19 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
             text: l10n.addHeader,
             isSecondary: true,
             onPressed:
-                _controller.accessHeaders.rows.length >=
+                _controller.accessHeaders.length >=
                     HermesConfig.maxAccessHeaders
                 ? null
                 : _addAccessHeader,
           ),
-          for (final entry in _controller.accessHeaders.rows.entries)
-            if (_controller.serverChanged && entry.value.saved != null)
+          for (final entry in _controller.accessHeaders.entries)
+            if (entry.value.asked)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.sm),
                 child: AskedHeaderRow(
                   key: ValueKey<String>('hermes-asked-header-${entry.key}'),
                   name: entry.key,
-                  typed: entry.value.typed ?? '',
+                  typed: entry.value.value,
                   onTyped: (value) =>
                       _controller.answerAccessHeader(entry.key, value),
                   remove: ConduitIconButton(

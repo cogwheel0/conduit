@@ -1035,10 +1035,10 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
           NativeSheetItemConfig(
             id: '$directConnectionAdvancedPagePrefix$editorKey',
             title: l10n.advancedSettings,
-            subtitle: form.headers.edited.rows.isEmpty
+            subtitle: form.headers.rows.isEmpty
                 ? null
                 : '${l10n.directCustomHeaders}: '
-                      '${form.headers.edited.rows.length}',
+                      '${form.headers.rows.length}',
             sfSymbol: 'gearshape',
             disabled: locked,
           ),

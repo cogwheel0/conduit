@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/network/edited_headers.dart';
+import 'package:conduit_core/network/edited_secrets.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
@@ -264,7 +264,7 @@ bool requiresDirectOriginCredentialConfirmation({
 }
 
 /// Whether nothing saved for another server would go along: the key was typed
-/// again, and no saved header asks for its value ([EditedHeaders.asking]).
+/// again, and no saved header asks for its value ([EditedSecrets.asking]).
 bool directOriginSecretsReviewed({
   required DirectConnectionProfile? saved,
   required bool originChanged,

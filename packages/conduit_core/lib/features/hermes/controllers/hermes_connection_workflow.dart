@@ -86,9 +86,6 @@ final class _HermesConnectionState {
     this.operation = HermesConnectionOperation.idle,
     this.attempt = const ConnectionAttemptState.idle(),
     this.validationIssue,
-    this.apiKeyDirty = false,
-    this.sessionKeyDirty = false,
-    this.desktopCredentialsDirty = false,
     this.nameDirty = false,
     this.showMemoryKey = false,
   });
@@ -98,9 +95,6 @@ final class _HermesConnectionState {
   final HermesConnectionOperation operation;
   final ConnectionAttemptState attempt;
   final HermesConnectionValidationIssue? validationIssue;
-  final bool apiKeyDirty;
-  final bool sessionKeyDirty;
-  final bool desktopCredentialsDirty;
   final bool nameDirty;
   final bool showMemoryKey;
 
@@ -108,9 +102,6 @@ final class _HermesConnectionState {
     HermesConnectionOperation? operation,
     ConnectionAttemptState? attempt,
     Object? validationIssue = _unchanged,
-    bool? apiKeyDirty,
-    bool? sessionKeyDirty,
-    bool? desktopCredentialsDirty,
     bool? nameDirty,
     bool? showMemoryKey,
   }) => _HermesConnectionState(
@@ -119,10 +110,6 @@ final class _HermesConnectionState {
     validationIssue: identical(validationIssue, _unchanged)
         ? this.validationIssue
         : validationIssue as HermesConnectionValidationIssue?,
-    apiKeyDirty: apiKeyDirty ?? this.apiKeyDirty,
-    sessionKeyDirty: sessionKeyDirty ?? this.sessionKeyDirty,
-    desktopCredentialsDirty:
-        desktopCredentialsDirty ?? this.desktopCredentialsDirty,
     nameDirty: nameDirty ?? this.nameDirty,
     showMemoryKey: showMemoryKey ?? this.showMemoryKey,
   );
@@ -142,6 +129,9 @@ abstract class HermesConnectionWorkflow {
   HermesConnectionForm get form;
   void useSuggestedName(String suggestion);
   void resetPersistedFields(HermesConfig config);
+
+  /// The draft is tried or saved: what was typed is for its server.
+  void draftUsed();
   void notifyListeners();
 
   _HermesConnectionState _state = const _HermesConnectionState();
@@ -152,9 +142,6 @@ abstract class HermesConnectionWorkflow {
   ConnectionAttemptState get attempt => _state.attempt;
   HermesConnectionValidationIssue? get validationIssue =>
       _state.validationIssue;
-  bool get apiKeyDirty => _state.apiKeyDirty;
-  bool get sessionKeyDirty => _state.sessionKeyDirty;
-  bool get desktopCredentialsDirty => _state.desktopCredentialsDirty;
   bool get nameDirty => _state.nameDirty;
   bool get showMemoryKey => _state.showMemoryKey;
 
@@ -414,6 +401,7 @@ abstract class HermesConnectionWorkflow {
       return null;
     }
     _state = _state.copyWith(validationIssue: null);
+    draftUsed();
     return buildDraft(saved);
   }
 
@@ -467,29 +455,18 @@ abstract class HermesConnectionWorkflow {
         operation: HermesConnectionOperation.idle,
         attempt: attempt,
         validationIssue: null,
-        apiKeyDirty: false,
-        sessionKeyDirty: false,
-        desktopCredentialsDirty: false,
         nameDirty: false,
       ),
     );
   }
 
-  void markDraftChanged({
-    bool? apiKeyDirty,
-    bool? sessionKeyDirty,
-    bool? desktopCredentialsDirty,
-    bool? nameDirty,
-  }) {
+  void markDraftChanged({bool? nameDirty}) {
     if (_state.operation.isBusy) _operationEpoch++;
     _publish(
       _state.copyWith(
         validationIssue: null,
         operation: HermesConnectionOperation.idle,
         attempt: const ConnectionAttemptState.idle(),
-        apiKeyDirty: apiKeyDirty,
-        sessionKeyDirty: sessionKeyDirty,
-        desktopCredentialsDirty: desktopCredentialsDirty,
         nameDirty: nameDirty,
       ),
     );

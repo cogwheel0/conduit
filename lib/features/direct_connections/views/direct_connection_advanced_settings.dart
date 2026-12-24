@@ -284,22 +284,24 @@ final class _NativeCompletionApiGroup extends StatelessWidget {
   }
 }
 
-/// Every header the form holds, with the value shown for it: none for one
-/// that asks for its value at another server.
-Map<String, String> _shownHeaders(DirectConnectionEditorForm form) => {
-  for (final name in form.headers.edited.rows.keys)
-    name: form.customHeaders[name] ?? '',
-};
-
-String? _answerHeader(
+/// The row of a header that asks for its value at another server.
+Widget _askedHeader(
   DirectConnectionEditorForm form,
   AppLocalizations l10n,
   String name,
-  String value,
-) {
-  form.headers.answer(name, value);
-  return directHeaderValidationMessage(l10n, form.headers.error);
-}
+  Widget remove, {
+  bool native = false,
+}) => AskedHeaderRow(
+  key: ValueKey<String>('direct-asked-header-$name'),
+  name: name,
+  typed: form.headers.rows[name]!.value,
+  onTyped: (value) {
+    form.headers.answer(name, value);
+    return directHeaderValidationMessage(l10n, form.headers.error);
+  },
+  remove: remove,
+  iosSettingsRow: native,
+);
 
 final class _NativeCustomHeadersGroup extends StatelessWidget {
   const _NativeCustomHeadersGroup({required this.form});
@@ -309,6 +311,14 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    Widget remove(String name) => ConduitIconButton(
+      icon: CupertinoIcons.minus_circle,
+      tooltip: l10n.removeHeader,
+      onPressed: () => form.removeCustomHeader(name),
+      backgroundColor: Colors.transparent,
+      iconColor: context.conduitTheme.error,
+      isCompact: true,
+    );
     return InsetGroupedList(
       title: l10n.directCustomHeaders,
       footer: l10n.customHeadersDescription,
@@ -324,37 +334,16 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
           enabled: form.canAddCustomHeader,
           onTap: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        for (final entry in _shownHeaders(form).entries)
-          if (form.asksHeader(entry.key))
-            AskedHeaderRow(
-              key: ValueKey<String>('direct-asked-header-${entry.key}'),
-              name: entry.key,
-              typed: form.headers.edited.rows[entry.key]?.typed ?? '',
-              onTyped: (value) => _answerHeader(form, l10n, entry.key, value),
-              remove: ConduitIconButton(
-                icon: CupertinoIcons.minus_circle,
-                tooltip: l10n.removeHeader,
-                onPressed: () => form.removeCustomHeader(entry.key),
-                backgroundColor: Colors.transparent,
-                iconColor: context.conduitTheme.error,
-                isCompact: true,
-              ),
-              iosSettingsRow: true,
-            )
+        for (final entry in form.headers.rows.entries)
+          if (entry.value.asked)
+            _askedHeader(form, l10n, entry.key, remove(entry.key), native: true)
           else
             UtilityRow(
               title: entry.key,
-              subtitle: entry.value,
+              subtitle: entry.value.value,
               titleFontWeight: FontWeight.w400,
               preserveTrailingSemantics: true,
-              trailing: ConduitIconButton(
-                icon: CupertinoIcons.minus_circle,
-                tooltip: l10n.removeHeader,
-                onPressed: () => form.removeCustomHeader(entry.key),
-                backgroundColor: Colors.transparent,
-                iconColor: context.conduitTheme.error,
-                isCompact: true,
-              ),
+              trailing: remove(entry.key),
             ),
       ],
     );
@@ -370,6 +359,14 @@ final class _AdvancedSettingsContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
+    Widget remove(String name) => ConduitIconButton(
+      icon: Icons.close_rounded,
+      tooltip: l10n.removeHeader,
+      onPressed: () => form.removeCustomHeader(name),
+      backgroundColor: Colors.transparent,
+      iconColor: theme.textTertiary,
+      isCompact: true,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -412,9 +409,9 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                 ],
               ),
             ),
-            if (form.headers.edited.rows.isNotEmpty)
+            if (form.headers.rows.isNotEmpty)
               Text(
-                '${form.headers.edited.rows.length}',
+                '${form.headers.rows.length}',
                 style: theme.bodySmall?.copyWith(color: theme.textTertiary),
               ),
           ],
@@ -431,27 +428,13 @@ final class _AdvancedSettingsContent extends StatelessWidget {
           isFullWidth: true,
           onPressed: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        if (form.headers.edited.rows.isNotEmpty) ...[
+        if (form.headers.rows.isNotEmpty) ...[
           const SizedBox(height: Spacing.md),
-          for (final entry in _shownHeaders(form).entries)
-            if (form.asksHeader(entry.key))
+          for (final entry in form.headers.rows.entries)
+            if (entry.value.asked)
               Padding(
                 padding: const EdgeInsets.only(bottom: Spacing.sm),
-                child: AskedHeaderRow(
-                  key: ValueKey<String>('direct-asked-header-${entry.key}'),
-                  name: entry.key,
-                  typed: form.headers.edited.rows[entry.key]?.typed ?? '',
-                  onTyped: (value) =>
-                      _answerHeader(form, l10n, entry.key, value),
-                  remove: ConduitIconButton(
-                    icon: Icons.close_rounded,
-                    tooltip: l10n.removeHeader,
-                    onPressed: () => form.removeCustomHeader(entry.key),
-                    backgroundColor: Colors.transparent,
-                    iconColor: theme.textTertiary,
-                    isCompact: true,
-                  ),
-                ),
+                child: _askedHeader(form, l10n, entry.key, remove(entry.key)),
               )
             else
               Padding(
@@ -483,7 +466,7 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                       const SizedBox(width: Spacing.sm),
                       Expanded(
                         child: Text(
-                          entry.value,
+                          entry.value.value,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.bodySmall?.copyWith(
@@ -492,14 +475,7 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                           ),
                         ),
                       ),
-                      ConduitIconButton(
-                        icon: Icons.close_rounded,
-                        tooltip: l10n.removeHeader,
-                        onPressed: () => form.removeCustomHeader(entry.key),
-                        backgroundColor: Colors.transparent,
-                        iconColor: theme.textTertiary,
-                        isCompact: true,
-                      ),
+                      remove(entry.key),
                     ],
                   ),
                 ),

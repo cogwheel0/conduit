@@ -216,7 +216,7 @@ void main() {
       'X-Replacement-Tenant': 'replacement',
     });
     editor.form.baseUrl.text = 'https://old.example/v1';
-    check(editor.form.customHeaders['X-Tenant']).equals('secret');
+    check(editor.form.customHeaders).deepEquals({'X-Tenant': 'secret'});
   });
 
   test(

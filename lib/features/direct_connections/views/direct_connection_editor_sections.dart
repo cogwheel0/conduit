@@ -524,9 +524,9 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
             title: l10n.advancedSettings,
             subtitle:
                 headerError ??
-                (form.headers.edited.rows.isEmpty
+                (form.headers.rows.isEmpty
                     ? null
-                    : '${l10n.directCustomHeaders}: ${form.headers.edited.rows.length}'),
+                    : '${l10n.directCustomHeaders}: ${form.headers.rows.length}'),
             titleFontWeight: FontWeight.w400,
             foregroundColor: headerError == null
                 ? null
@@ -541,9 +541,9 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
       key: const ValueKey<String>('direct-advanced-settings-toggle'),
       title: l10n.advancedSettings,
       flat: flat,
-      subtitle: form.headers.edited.rows.isEmpty
+      subtitle: form.headers.rows.isEmpty
           ? null
-          : '${l10n.directCustomHeaders}: ${form.headers.edited.rows.length}',
+          : '${l10n.directCustomHeaders}: ${form.headers.rows.length}',
       leading: Icon(
         usesCupertinoChrome ? CupertinoIcons.gear_alt : Icons.tune_rounded,
         color: theme.iconSecondary,

@@ -9,7 +9,8 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
   AppLocalizations l10n, {
   required String key,
   required HermesBackendMode mode,
-  required EditedHeaders headers,
+  required Map<String, EditedHeader> headers,
+  ({String name, String? problem})? refusedHeader,
   bool serverChanged = false,
   String sessionKey = '',
   required bool allowSelfSigned,
@@ -28,20 +29,22 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
         title: l10n.hermesGatewayAccessHeaders,
         footer: l10n.hermesGatewayAccessHeadersHelp,
         items: [
-          for (final MapEntry(key: name, value: header) in headers.rows.entries)
+          for (final MapEntry(key: name, value: header) in headers.entries)
             NativeSheetItemConfig(
-              id: serverChanged && header.saved != null
+              id: header.asked
                   ? row('header-answer', name)
                   : '$hermesConnectionAdvancedPagePrefix$key-header-$name',
               title: name,
-              subtitle: serverChanged && header.saved != null ? null : '••••••',
+              subtitle: !header.asked
+                  ? '••••••'
+                  : refusedHeader?.name == name
+                  ? refusedHeader?.problem
+                  : null,
               sfSymbol: 'list.bullet.rectangle',
-              kind: serverChanged && header.saved != null
+              kind: header.asked
                   ? NativeSheetItemKind.secureTextField
                   : NativeSheetItemKind.info,
-              value: serverChanged && header.saved != null
-                  ? header.typed ?? ''
-                  : null,
+              value: header.asked ? header.value : null,
               placeholder: l10n.headerValue,
               disabled: disabled,
               rowActions: [
@@ -59,8 +62,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
             sfSymbol: 'plus.circle',
             accent: true,
             disabled:
-                disabled ||
-                headers.rows.length >= HermesConfig.maxAccessHeaders,
+                disabled || headers.length >= HermesConfig.maxAccessHeaders,
           ),
         ],
       ),

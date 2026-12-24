@@ -1,7 +1,6 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
-import 'package:conduit_core/network/edited_headers.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -114,10 +113,11 @@ void main() {
         accessHeaders: {'X-Gate': 'saved', 'X-Tenant': 'saved-too'},
       ),
     );
-    HermesConnectionForm moved(
-      EditedHeaders headers, {
+    HermesConnectionForm moved({
       String url = 'https://other.example.test',
       String token = 'typed',
+      Map<String, String> headers = const {},
+      List<String> asked = const [],
     }) => HermesConnectionForm(
       connectionId: 'c1',
       url: url,
@@ -125,59 +125,46 @@ void main() {
       legacyToken: token,
       desktopCredentialsDirty: true,
       accessHeaders: headers,
+      askedHeaders: asked,
     );
+    const asks = HermesConnectionValidationIssue.savedSecretsLeftBehind;
 
-    test('a saved header asks for its value on another server, until it has '
-        'one or is removed', () {
-      const asks = HermesConnectionValidationIssue.savedSecretsLeftBehind;
-      var headers = EditedHeaders.saved(gateway.accessHeaders);
-      expect(validateHermesConnectionForm(gateway, moved(headers)), asks);
-
-      headers = headers.withValue('X-Gate', 'saved', another: true);
-      expect(validateHermesConnectionForm(gateway, moved(headers)), asks);
+    test('waits for each header that asks for its value on another server', () {
+      final form = moved(headers: {'X-Gate': 'typed'}, asked: ['X-Tenant']);
+      expect(validateHermesConnectionForm(gateway, form), asks);
+      final answered = moved(headers: {'X-Gate': 'typed'});
+      expect(validateHermesConnectionForm(gateway, answered), isNull);
       expect(
-        buildHermesConnectionDraft(
-          gateway,
-          moved(headers),
-        ).config.accessHeaders,
-        {'X-Gate': 'saved'},
-        reason: 'typed for this server, even if it is the same',
+        buildHermesConnectionDraft(gateway, answered).config.accessHeaders,
+        {'X-Gate': 'typed'},
       );
-
-      headers = headers.without('X-Tenant');
-      expect(validateHermesConnectionForm(gateway, moved(headers)), isNull);
     });
 
     test('a path is not another server', () {
       final form = moved(
-        EditedHeaders.saved(gateway.accessHeaders),
         url: 'https://agent.example.test/hermes',
+        token: '',
+        headers: gateway.accessHeaders,
       );
       expect(validateHermesConnectionForm(gateway, form), isNull);
-      expect(
-        buildHermesConnectionDraft(gateway, form).config.accessHeaders,
-        gateway.accessHeaders,
-      );
+      final sent = buildHermesConnectionDraft(gateway, form).config;
+      expect(sent.accessHeaders, gateway.accessHeaders);
+      expect(sent.desktopCredentials?.legacyToken, 'saved-token');
     });
 
     test('a saved session token is asked for on another server', () {
-      final headers = EditedHeaders.saved(const {});
-      expect(
-        validateHermesConnectionForm(gateway, moved(headers, token: '')),
-        HermesConnectionValidationIssue.savedSecretsLeftBehind,
-      );
-      expect(validateHermesConnectionForm(gateway, moved(headers)), isNull);
+      expect(validateHermesConnectionForm(gateway, moved(token: '')), asks);
+      expect(validateHermesConnectionForm(gateway, moved()), isNull);
     });
 
     test('what has to be typed again is said at once, and an address half '
         'typed says nothing', () {
-      final headers = EditedHeaders.saved(gateway.accessHeaders);
+      expect(hermesSecretsToReenter(gateway, moved(asked: ['X-Gate'])), asks);
       expect(
-        hermesSecretsToReenter(gateway, moved(headers)),
-        HermesConnectionValidationIssue.savedSecretsLeftBehind,
-      );
-      expect(
-        hermesSecretsToReenter(gateway, moved(headers, url: 'https://')),
+        hermesSecretsToReenter(
+          gateway,
+          moved(url: 'https://', asked: ['X-Gate']),
+        ),
         isNull,
       );
       expect(

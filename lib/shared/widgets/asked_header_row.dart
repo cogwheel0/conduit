@@ -34,6 +34,16 @@ class _AskedHeaderRowState extends State<AskedHeaderRow> {
   String? _error;
 
   @override
+  void didUpdateWidget(AskedHeaderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Given elsewhere on the page, or another server's now.
+    if (widget.typed != oldWidget.typed && widget.typed != _value.text) {
+      _value.text = widget.typed;
+      _error = null;
+    }
+  }
+
+  @override
   void dispose() {
     _value.dispose();
     super.dispose();

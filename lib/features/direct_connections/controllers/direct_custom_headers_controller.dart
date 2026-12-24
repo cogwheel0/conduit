@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
-import 'package:conduit_core/network/edited_headers.dart';
+import 'package:conduit_core/network/edited_secrets.dart';
 
 export 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 
@@ -14,7 +14,7 @@ final class DirectCustomHeadersController {
   DirectCustomHeadersController({
     required this.onChanged,
     required this.apiKeyHeader,
-    required this.serverChanged,
+    required this.secrets,
   }) {
     name.addListener(_handleInputChanged);
     value.addListener(_handleInputChanged);
@@ -23,31 +23,22 @@ final class DirectCustomHeadersController {
   final ValueChanged<DirectCustomHeadersChange> onChanged;
   final bool Function() apiKeyHeader;
 
-  /// Whether the address typed is another server's than the saved one's.
-  final bool Function() serverChanged;
+  /// The secrets of the form these headers are in.
+  final EditedSecrets Function() secrets;
   final name = TextEditingController();
   final value = TextEditingController();
   final valueFocusNode = FocusNode();
-  EditedHeaders _edited = const EditedHeaders();
 
   DirectHeaderValidationError? _error;
   bool _updatingInput = false;
 
-  EditedHeaders get edited => _edited;
+  /// The headers as the form lists them for the address typed.
+  Map<String, EditedHeader> get rows => secrets().headers;
 
-  /// The headers to send to the address typed.
-  Map<String, String> get headers =>
-      UnmodifiableMapView(_edited.toSend(another: serverChanged()));
-
-  /// The saved headers that ask for a value of their own for it.
-  List<String> get asking => _edited.asking(another: serverChanged());
+  /// The headers to send there.
+  Map<String, String> get headers => UnmodifiableMapView(secrets().toSend);
   DirectHeaderValidationError? get error => _error;
   bool get canAdd => name.text.trim().isNotEmpty;
-
-  void hydrate(Map<String, String> headers) {
-    _edited = EditedHeaders.saved(headers);
-    _error = null;
-  }
 
   void _handleInputChanged() {
     if (_updatingInput) return;
@@ -76,10 +67,8 @@ final class DirectCustomHeadersController {
   bool add() {
     if (!canAdd) return false;
     final normalizedName = name.text.trim();
-    // One that asks for its value takes this one.
-    final asked = asking;
     final validationError = validateDirectCustomHeader(
-      _edited.rows.keys.where((listed) => !asked.contains(listed)),
+      rows.keys,
       name: normalizedName,
       apiKeyHeader: apiKeyHeader(),
       value: value.text,
@@ -89,11 +78,7 @@ final class DirectCustomHeadersController {
       onChanged(DirectCustomHeadersChange.input);
       return false;
     }
-    _edited = _edited.withValue(
-      normalizedName,
-      value.text,
-      another: serverChanged(),
-    );
+    secrets().type(normalizedName, value.text);
     _updatingInput = true;
     try {
       name.clear();
@@ -106,26 +91,29 @@ final class DirectCustomHeadersController {
   }
 
   void remove(String name) {
-    if (_edited.nameOf(name) == null) return;
-    _edited = _edited.without(name);
+    if (!rows.containsKey(name)) return;
+    secrets().type(name, null);
     _markChanged();
   }
 
-  /// Gives the saved header [name] a value for another server; an empty one
-  /// lets it ask again.
+  /// Gives the header [name] its value for this server. One that a header
+  /// cannot carry is not kept: the header asks again.
   void answer(String name, String value) {
-    if (!serverChanged() || _edited.rows[name]?.saved == null) return;
-    _edited = _edited.withValue(name, value, another: serverChanged());
-    _error = value.isEmpty || isValidDirectHeaderValue(value)
-        ? null
-        : const DirectHeaderValidationError(
-            DirectHeaderValidationIssue.invalidValue,
-          );
-    onChanged(DirectCustomHeadersChange.collection);
+    if (rows[name]?.asked != true) return;
+    final valid = isValidDirectHeaderValue(value);
+    secrets().type(name, valid ? value : '');
+    _markChanged(
+      valid
+          ? null
+          : DirectHeaderValidationError(
+              DirectHeaderValidationIssue.invalidValue,
+              headerName: name,
+            ),
+    );
   }
 
-  void _markChanged() {
-    _error = null;
+  void _markChanged([DirectHeaderValidationError? error]) {
+    _error = error;
     onChanged(DirectCustomHeadersChange.collection);
   }
 

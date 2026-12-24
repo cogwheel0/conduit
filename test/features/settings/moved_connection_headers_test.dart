@@ -109,7 +109,14 @@ Future<void> _moves(
   );
 
   await change(row(secret.$1), secret.$2);
-  await change(row('header-answer', 'X-Gate'), 'new-gate');
+  final gate = row('header-answer', 'X-Gate');
+  await change(gate, 'dash\u2013ed');
+  final refused = rows(advanced).singleWhere((item) => item.id == gate);
+  expect(refused.value, '', reason: 'a refused value goes from its row');
+  expect(refused.subtitle, isNotNull, reason: 'which says why');
+  await change(row('test'));
+  expect(saysReenter(), isTrue);
+  await change(gate, 'new-gate');
   expect(saysReenter(), isTrue, reason: 'one still asks');
   await change(row('header-remove', 'X-Tenant'));
   expect(saysReenter(), isFalse);
@@ -120,6 +127,11 @@ Future<void> _moves(
   Object? key() =>
       rows(editor).singleWhere((item) => item.id == row(secret.$1)).value;
   expect(key(), '', reason: 'the new key is not the old server\'s');
+
+  await change(row('url'), 'https://third.example');
+  expect(key(), '', reason: 'nor another one\'s');
+  await open(advanced);
+  expect(asking(), ['X-Gate', 'X-Tenant']);
 
   await change(row('url'), 'https://new.example');
   expect(key(), secret.$2);

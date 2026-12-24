@@ -7848,8 +7848,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         pendingTextValues.removeAll()
 
         // In the page's order: a key belongs to the address above it.
-        for item in detail.allItems {
-            guard let value = changes[item.id] else { continue }
+        for case let (item, value?) in detail.allItems.map({ ($0, changes[$0.id]) }) {
             committedTextValues[item.id] = value
             onControlChanged(item, value)
         }

@@ -1,4 +1,3 @@
-import 'package:conduit_core/network/edited_headers.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
@@ -41,7 +40,8 @@ final class HermesConnectionForm {
     this.sessionKeyDirty = false,
     this.legacyToken = '',
     this.desktopCredentialsDirty = false,
-    this.accessHeaders = const EditedHeaders(),
+    this.accessHeaders = const {},
+    this.askedHeaders = const [],
   });
 
   /// The saved connection being edited; null for a new one.
@@ -71,13 +71,20 @@ final class HermesConnectionForm {
   /// The Desktop Gateway's credentials (its legacy token, its access
   /// headers) were edited.
   final bool desktopCredentialsDirty;
-  final EditedHeaders accessHeaders;
+  final Map<String, String> accessHeaders;
+
+  /// The headers known from another server that have no value for this one.
+  final List<String> askedHeaders;
 }
 
-/// Whether [url], as typed, is another server than the one at [savedUrl].
+/// The server [url] names, as typed over [savedUrl]; null when it can't be
+/// read.
+String? hermesServer(String url, {String? savedUrl}) =>
+    HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl));
+
 bool hermesServerChanged(String savedUrl, String url) =>
     HermesConfig.connectionOrigin(savedUrl) !=
-    HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl));
+    hermesServer(url, savedUrl: savedUrl);
 
 /// The draft [form] makes of [saved], the connection as stored: what a test
 /// probes and a save persists.
@@ -91,11 +98,10 @@ HermesConnectionDraft buildHermesConnectionDraft(
   final trimmedSessionKey = form.sessionKey.trim();
   final trimmedLegacyToken = form.legacyToken.trim();
   final previousDesktop = saved.desktopCredentials;
-  final accessHeaders = form.accessHeaders.toSend(another: originChanged);
   final nextDesktop = originChanged
       ? HermesDesktopCredentials(
           legacyToken: trimmedLegacyToken.isEmpty ? null : trimmedLegacyToken,
-          accessHeaders: accessHeaders,
+          accessHeaders: form.accessHeaders,
         )
       : form.desktopCredentialsDirty
       ? HermesDesktopCredentials(
@@ -103,7 +109,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
               ? previousDesktop?.legacyToken
               : trimmedLegacyToken,
           nativeTokens: previousDesktop?.nativeTokens,
-          accessHeaders: accessHeaders,
+          accessHeaders: form.accessHeaders,
         )
       : previousDesktop;
   return HermesConnectionDraft(
@@ -169,8 +175,7 @@ HermesConnectionValidationIssue? validateHermesConnectionForm(
       draft.desktopAuthKind == HermesDesktopAuthKind.legacyToken &&
       (saved.desktopCredentials?.legacyToken?.isNotEmpty ?? false) &&
       draft.desktopCredentials?.legacyToken == null;
-  return tokenLeftBehind ||
-          form.accessHeaders.asking(another: another).isNotEmpty
+  return tokenLeftBehind || form.askedHeaders.isNotEmpty
       ? HermesConnectionValidationIssue.savedSecretsLeftBehind
       : null;
 }
