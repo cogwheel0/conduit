@@ -60,7 +60,12 @@ final class _Api extends ApiService {
   void Function()? whileDeleting;
 
   @override
-  Future<void> markAllConversationsRead() async => sent.add('mark all read');
+  Future<void> markAllConversationsRead() async {
+    sent.add('mark all read');
+    await markAllHeld?.future;
+  }
+
+  Completer<void>? markAllHeld;
 
   @override
   Future<void> markConversationUnread(String id) async {
@@ -245,8 +250,10 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    // The list on screen.
-    container.listen(foldersProvider, (_, _) {});
+    // The list on screen, and the account's id, which the app holds.
+    container
+      ..listen(foldersProvider, (_, _) {})
+      ..listen(settledActiveAccountIdProvider, (_, _) {});
     await container.read(activeServerProvider.future);
     await container.read(foldersProvider.future);
   });
@@ -266,6 +273,7 @@ void main() {
   for (final (sent, change) in <(String, Future<Object?> Function())>[
     ('archive chat', () => archiveConversation(container, 'chat', true)),
     ('delete chat', () => deleteConversation(container, 'chat')),
+    ('unread chat', () => markConversationUnread(container, 'chat')),
     ('new folder Seeds', () => folders().createFolder('Seeds')),
     ('rename folder work', () => folders().renameFolder('work', 'Beds')),
     ('move folder q3', () => folders().moveFolder('q3', null)),
@@ -798,6 +806,69 @@ void main() {
 
       check(rebuilt.sent).deepEquals(['mark all read', 'unread chat']);
       check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+    });
+
+    test('pressed without a connection keeps its place before a Mark as Unread '
+        'pressed once the account signed in anew', () async {
+      loseClient();
+      final marking = markAllConversationsRead(container);
+      await pumpEventQueue();
+      final held = rebuilt.markAllHeld = Completer<void>();
+      setClient(rebuilt);
+      configRead.complete(_server);
+      await pumpEventQueue();
+      check(rebuilt.sent).deepEquals(['mark all read']);
+
+      changeAccount();
+      final unread = markConversationUnread(container, 'chat');
+      await pumpEventQueue();
+      check(rebuilt.sent).deepEquals(['mark all read']);
+      held.complete();
+      await marking;
+      await unread;
+
+      check(rebuilt.sent).deepEquals(['mark all read', 'unread chat']);
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+    });
+
+    test('still out while the account signs in anew keeps its place before a '
+        'Mark as Unread pressed without a connection', () async {
+      final held = asked.markAllHeld = Completer<void>();
+      final marking = markAllConversationsRead(container);
+      await pumpEventQueue();
+      check(asked.sent).deepEquals(['mark all read']);
+
+      loseClient();
+      changeAccount();
+      final unread = markConversationUnread(container, 'chat');
+      setClient(rebuilt);
+      configRead.complete(_server);
+      await pumpEventQueue();
+      check(rebuilt.sent).isEmpty();
+      held.complete();
+      await marking;
+      await unread;
+
+      check(rebuilt.sent).deepEquals(['unread chat']);
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+    });
+
+    test('a Mark as Unread behind it is not sent once the account signed in '
+        'anew, and the dot goes', () async {
+      final held = asked.markAllHeld = Completer<void>();
+      final marking = markAllConversationsRead(container);
+      final unread = check(markConversationUnread(container, 'chat'))
+          .throws<OpenWebUiAccountChangedException>();
+      await pumpEventQueue();
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+
+      changeAccount();
+      held.complete();
+      await marking;
+      await unread;
+
+      check(asked.sent).deepEquals(['mark all read']);
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).isNull();
     });
 
     test('that fails before its turn does not let a later Mark as Unread past '
