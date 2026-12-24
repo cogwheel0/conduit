@@ -1122,7 +1122,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   RealtimeCallAudio _realtimeCallAudio(RealtimeCallEngine engine, int token) =>
       RealtimeCallAudio(
         engine: engine,
-        wanted: () => _facts.audioWanted,
+        // One without its audio that the person muted or paused stays so until
+        // they bring it back: the phone would show its microphone in use.
+        wanted: () =>
+            _facts.audioWanted &&
+            (_facts.takenBack || !engine.state.held || !engine.state.muted),
         prepare: () async {
           try {
             // A phone call leaves the session in a mode of its own.
@@ -1141,6 +1145,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         },
         // A phone call still under way may keep the microphone.
         withdraw: _facts.leaveToSystem,
+        systemHolds: () => _facts.systemHolds,
         failed: () => _inBackground(
           _fail(
             'Could not start the microphone.',

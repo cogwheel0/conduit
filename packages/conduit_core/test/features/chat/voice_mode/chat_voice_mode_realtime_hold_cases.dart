@@ -132,7 +132,19 @@ void _realtimeHoldCases() {
         if (during) await call.controller.toggleMute();
         await call.hold(false);
         check(call.phase).equals(ChatVoiceModePhase.muted);
-        check(call.audio.captureEnabled).equals(false);
+        // The phone would show it in use.
+        check(call.audio.open).isFalse();
+
+        await call.controller.toggleMute();
+        await pumpEventQueue();
+        check(call.phase).equals(ChatVoiceModePhase.listening);
+        check(call.audio.open).isTrue();
+
+        // Without a hold, a mute leaves the microphone to the call.
+        await call.controller.toggleMute();
+        await pumpEventQueue();
+        check(call.phase).equals(ChatVoiceModePhase.muted);
+        check(call.audio.open).isTrue();
         await call.controller.stop();
       },
     );
@@ -152,7 +164,12 @@ void _realtimeHoldCases() {
       if (!during) await call.hold(true);
       await call.hold(false);
       check(call.phase).equals(ChatVoiceModePhase.muted);
-      check(call.audio.captureEnabled).equals(false);
+      check(call.audio.open).isFalse();
+
+      await call.controller.resume();
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.listening);
+      check(call.audio.open).isTrue();
       await call.controller.stop();
     });
   }
@@ -174,7 +191,7 @@ void _realtimeHoldCases() {
 
       call.audio.startError = null;
       await call.hold(false);
-      check(call.audio.open).isTrue();
+      check(call.audio.open).equals(!muted);
       check(
         call.phase,
       ).equals(muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.listening);
@@ -242,6 +259,45 @@ void _realtimeHoldCases() {
     check(call.audio.open).isTrue();
     await call.controller.stop();
   });
+
+  test('muted while it is given back, it opens no microphone', () async {
+    final call = _HeldCall();
+    await call.start();
+    await call.hold(true);
+    final gate = call.audio.startGate = Completer<void>();
+    await call.hold(false);
+    await call.controller.toggleMute();
+    await pumpEventQueue();
+    gate.complete();
+    await pumpEventQueue();
+    check(call.phase).equals(ChatVoiceModePhase.muted);
+    check(call.audio.open).isFalse();
+    await call.controller.stop();
+  });
+
+  for (final again in [true, false]) {
+    test('Resume that gets no microphone as the phone call ends is tried once '
+        'more, and ${again ? 'goes on' : 'then ends the call'}', () async {
+      final call = _HeldCall();
+      await call.start();
+      await call.hold(true);
+      final gate = call.audio.startGate = Completer<void>();
+      call.audio.startError = StateError('in use');
+      await call.controller.resume();
+      await pumpEventQueue();
+      final starts = call.audio.starts;
+      await call.hold(false);
+      if (again) call.audio.failsOnce = true;
+      gate.complete();
+      await pumpEventQueue();
+      check(call.audio.starts).equals(starts + 1);
+      check(call.phase).equals(
+        again ? ChatVoiceModePhase.listening : ChatVoiceModePhase.error,
+      );
+      check(call.audio.open).equals(again);
+      await call.controller.stop();
+    });
+  }
 
   // The audio session, or the microphone, is slow to come back.
   for (final slow in ['session', 'microphone']) {
@@ -422,9 +478,13 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
 
   @override
   Future<void> start() async {
+    ++starts;
     final release = _releases;
     await startGate?.future;
-    if (startError case final error?) throw error;
+    if (startError case final error?) {
+      if (failsOnce) startError = null;
+      throw error;
+    }
     started = true;
     open = release == _releases;
     if (!startedEvent.isCompleted) startedEvent.complete();
@@ -437,6 +497,10 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
   var open = false;
 
   Object? startError;
+
+  /// Whether [startError] is gone once it was met.
+  var failsOnce = false;
+  var starts = 0;
 
   @override
   Future<List<RealtimeRenderedItem>> release() async {
