@@ -314,6 +314,7 @@
   "advancedSettings": "Расширенные настройки",
   "customHeaders": "Пользовательские заголовки",
   "customHeadersDescription": "Добавьте пользовательские HTTP-заголовки для аутентификации, API-ключей или особых требований сервера.",
+  "savedHeadersNotSent": "Не отправляется на этот сервер и удаляется при сохранении: {names}. Добавьте снова, если это ему нужно.",
   "allowSelfSignedCertificates": "Доверять самоподписанным сертификатам",
   "@allowSelfSignedCertificates": {
     "description": "Переключатель, позволяющий доверять самоподписанным TLS-сертификатам для настроенного сервера."
@@ -3380,9 +3381,6 @@
   "directConnectionCredentialsReentryRequired": "Введите учетные данные заново при смене сервера.",
   "directConnectionApiKeyRequired": "Введите ключ API или выберите подключение без аутентификации.",
   "directConnectionHeaderNameRequired": "Введите имя заголовка, затем добавьте его.",
-  "directConnectionCredentialTransferTitle": "Использовать учетные данные с новым сервером?",
-  "directConnectionCredentialTransferMessage": "Ключ API и все пользовательские заголовки будут отправлены на новый сервер. Продолжайте, только если вы ему доверяете.",
-  "directConnectionCredentialTransferConfirm": "Использовать данные",
   "directConnectionSaveFailed": "Не удалось сохранить подключение.",
   "directConnectionSaveConflict": "Это подключение было изменено в другом месте. Перед сохранением откройте его заново.",
   "directConnectionReachFailed": "Не удалось связаться с провайдером.",
