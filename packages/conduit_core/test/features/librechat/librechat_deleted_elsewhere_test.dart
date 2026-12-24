@@ -156,4 +156,39 @@ void main() {
     check(answers).isEmpty();
     check(await db.chatsDao.getChat('c1')).isNotNull();
   });
+
+  test('a conversation listed again while a reply is written in it is not given '
+      'up at the next miss', () async {
+    final generating = <String>{'c1'};
+    final (fake, db, engine) = await start(isGenerating: generating.contains);
+    fake
+      ..addConversation('c1', updatedAt: now.subtract(const Duration(hours: 1)))
+      ..addConversation('c2', updatedAt: now);
+    await engine.pull();
+
+    var missing = true;
+    fake.beforeAnswer = (request) async {
+      if (missing && request.uri.path == '/api/convos/c1') {
+        final options = RequestOptions(path: request.uri.path);
+        throw DioException.badResponse(
+          statusCode: 404,
+          requestOptions: options,
+          response: Response(requestOptions: options, statusCode: 404),
+        );
+      }
+    };
+    generating.clear();
+    await engine.pull();
+    generating.add('c1');
+    fake.conversations['c1']!['updatedAt'] = now.toIso8601String();
+    await engine.pull();
+    // Behind the watermark again, which the newer chat moves.
+    fake.addConversation('c3', updatedAt: now.add(const Duration(hours: 1)));
+    await engine.pull();
+    generating.clear();
+    await engine.pull();
+    missing = false;
+    await engine.pull();
+    check(await db.chatsDao.getChat('c1')).isNotNull();
+  });
 }

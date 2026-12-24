@@ -202,14 +202,10 @@ Map<String, dynamic> withStoredTetherRecord(
       : payload;
 
   final error = incoming['error'];
-  final unread =
-      error is Map &&
-      error[kTetherRelayErrorKey] == null &&
-      error[kAnswerFailureKey] == null;
   // Most rows record neither; those are not decoded.
   if (stored == null ||
       !(stored.contains('"$kCompletionViaTetherKey"') ||
-          (unread &&
+          (error is Map &&
               (stored.contains('"$kTetherRelayErrorKey"') ||
                   stored.contains('"$kAnswerFailureKey"'))))) {
     return recorded(incoming, false);
@@ -222,14 +218,17 @@ Map<String, dynamic> withStoredTetherRecord(
   }
   if (earlier is! Map) return recorded(incoming, false);
   var kept = incoming;
-  if (unread) {
+  if (error is Map) {
     final read = savedAnswerError(error)!;
     final known = keptAnswerError(read, savedAnswerError(earlier['error']));
     if (!identical(known, read)) {
       kept = <String, dynamic>{
         ...incoming,
         'error': <String, dynamic>{
-          for (final entry in error.entries) entry.key.toString(): entry.value,
+          for (final entry in error.entries)
+            if (entry.key != kTetherRelayErrorKey &&
+                entry.key != kAnswerFailureKey)
+              entry.key.toString(): entry.value,
           kTetherRelayErrorKey: ?known.relay?.name,
           kAnswerFailureKey: ?known.failure?.toJson(),
         },
