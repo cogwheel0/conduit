@@ -170,6 +170,9 @@ void main() {
         '/srv/report\u202Egnp.exe': 'report_gnp.exe',
         '/srv/tides\n.html?x=1#y': 'tides_.html?x=1#y',
         '/srv/\u2066a\u2069\u200Fb.txt': '_a__b.txt',
+        // A name of blanks is still that file's, not its folder's.
+        '/home/demo/   ': '___',
+        '/home/demo/   /a.txt': 'a.txt',
         '/srv/\u05D2\u05D0\u05D5\u05EA.txt': '\u05D2\u05D0\u05D5\u05EA.txt',
       };
       for (final MapEntry(key: path, value: name) in cases.entries) {

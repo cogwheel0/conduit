@@ -5,6 +5,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -21,6 +22,7 @@ import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/direct_connections/views/direct_connection_editor_page.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit/features/direct_connections/services/apple_pcc_adapter.dart';
 import 'package:conduit/features/direct_connections/views/direct_connections_page.dart';
 import 'package:conduit/features/hermes/views/hermes_settings_page.dart';
@@ -199,6 +201,10 @@ class AdaptiveAuthHarness {
   /// When set, reading the account in use waits for it.
   Completer<void>? activeServerHeld;
 
+  /// When set, whether an added account can be dropped is known only once it
+  /// ends, as while something else holds storage's lock.
+  Future<void>? abandonableHeld;
+
   /// The device storage, for a test to see what was saved.
   OptimizedStorageService get storage => _storage;
   final _MockOptimizedStorageService _storage = _MockOptimizedStorageService();
@@ -212,6 +218,29 @@ class AdaptiveAuthHarness {
 
   late GoRouter router;
   bool _disposed = false;
+
+
+  /// Whether what [signOutUnfinished] left was cleared since.
+  bool cleared = false;
+
+  /// An earlier sign-out is unfinished on the device, and the start could
+  /// not finish it; whether it [clears] when asked again, once [answers].
+  void signOutUnfinished({required bool clears, Future<void>? answers}) {
+    var asked = 0;
+    registerFallbackValue(() => true);
+    when(
+      () => _storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+    ).thenAnswer((call) async {
+      final first = asked++ == 0;
+      if (!first) await answers;
+      if (first || !clears) throw StateError('refused');
+      return cleared = (call.namedArguments[#canClear] as bool Function())();
+    });
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({PreferenceKeys.incompleteLogoutFence: true}),
+    );
+    addTearDown(PreferencesStore.debugReset);
+  }
 
   Widget build({required String initialLocation}) {
     PlatformUiCapabilities.debugPlatformOverride = platform;
@@ -308,7 +337,10 @@ class AdaptiveAuthHarness {
         // Answered here, not read from the mocked storage: a read that fails
         // keeps the connection page from leaving an addition.
         pendingSignInAbandonableProvider.overrideWith(
-          (_) async => abandonablePendingSignIn,
+          (_) async {
+            await abandonableHeld;
+            return abandonablePendingSignIn;
+          },
         ),
         if (replyBeingWritten) ...[
           accountChangeReplyGuardProvider.overrideWithValue(() => true),

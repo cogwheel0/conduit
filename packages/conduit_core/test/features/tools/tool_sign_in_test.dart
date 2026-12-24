@@ -408,18 +408,24 @@ void main() {
       });
     }
 
-    test('is not taken for unfinished when the answer is no list of tools', () async {
-      final asked = server.lists = <Completer<ResponseBody>>[];
-      await signIns().begin(_ferry);
-      final signedIn = failure(signIns().complete(answer()));
-      final refused = check(signedIn).throws<Object>(
-        (it) => it.not((it) => it.isA<ToolSignInException>()),
-      );
-      await pumpEventQueue();
-      asked.single.complete(_Server.json(200, {'detail': 'Please sign in'}));
-      await refused;
-      check(container.read(toolsListProvider).value).isNotNull().length.equals(1);
-    });
+    for (final (what, body) in [
+      ('no list', {'detail': 'Please sign in'}),
+      ('a list of something else', ['Please sign in']),
+      ('a list of objects that are no tools', [{'detail': 'Please sign in'}]),
+    ]) {
+      test('is not taken for unfinished when the answer is $what', () async {
+        final asked = server.lists = <Completer<ResponseBody>>[];
+        await signIns().begin(_ferry);
+        final signedIn = failure(signIns().complete(answer()));
+        final refused = check(signedIn).throws<ApiError>(
+          (it) => it.has((e) => e.type, 'type').equals(ApiErrorType.network),
+        );
+        await pumpEventQueue();
+        asked.single.complete(_Server.json(200, body));
+        await refused;
+        check(container.read(toolsListProvider).value).isNotNull().length.equals(1);
+      });
+    }
 
     test('is given up ten minutes later', () async {
       await signIns().begin(_ferry);

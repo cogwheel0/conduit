@@ -26,7 +26,7 @@ fn upload_types_follow_the_extension() {
     assert_eq!(mime_for("archive"), None);
 }
 
-mod bench {
+pub(crate) mod bench {
     use conduit_protocol::{NoteList, NoteRecordings, NoteResult, NoteSection, NoteSummary};
     use gpui_kit::{TestAppContext, VisualTestContext};
 
