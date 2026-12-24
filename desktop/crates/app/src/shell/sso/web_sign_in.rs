@@ -301,11 +301,11 @@ fn kept(outcome: &WebSignInOutcome) -> bool {
 /// being exchanged ends the request before the late answer is awaited, so it
 /// signs in only what the daemon kept already; one cut short closes first.
 /// Every exit closes it.
-pub async fn follow<F>(
-    mut callbacks: impl FusedStream<Item = String> + Unpin,
+pub async fn follow<C, F>(
+    mut callbacks: impl FusedStream<Item = C> + Unpin,
     closed: impl Future<Output = ()>,
     cut_short: impl Future<Output = WebSignInOutcome>,
-    complete: impl FnOnce(String) -> F,
+    complete: impl FnOnce(C) -> F,
     end: &EndRequest,
     mut close_window: impl FnMut(),
 ) -> WebSignInOutcome
@@ -315,7 +315,7 @@ where
     let closed = closed.fuse();
     let cut_short = cut_short.fuse();
     futures::pin_mut!(closed, cut_short);
-    let callback_url = futures::select_biased! {
+    let callback = futures::select_biased! {
         _ = closed => return WebSignInOutcome::Cancelled,
         outcome = cut_short => {
             close_window();
@@ -326,9 +326,18 @@ where
             None => return WebSignInOutcome::Cancelled,
         },
     };
+    // Taking it may have read the window, which can close it meanwhile.
+    futures::select_biased! {
+        _ = closed => return WebSignInOutcome::Cancelled,
+        outcome = cut_short => {
+            close_window();
+            return outcome;
+        }
+        default => {}
+    }
     log::info!("web sign-in: the server's page answered; asking the daemon");
     end.asking();
-    let call = complete(callback_url).fuse();
+    let call = complete(callback).fuse();
     futures::pin_mut!(call);
     let ended = futures::select_biased! {
         answer = call => Ok(answer),

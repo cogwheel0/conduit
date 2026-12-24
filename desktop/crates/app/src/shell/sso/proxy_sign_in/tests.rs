@@ -17,10 +17,15 @@ struct Window {
     cookies: RefCell<Cookies>,
     loaded: RefCell<Vec<(String, String)>>,
     closes: Cell<usize>,
+    /// What happens to it while its cookies are read, once.
+    meanwhile: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 impl ProxyWindow for Rc<Window> {
     fn cookies(&self) -> Result<Cookies, String> {
+        if let Some(meanwhile) = self.meanwhile.take() {
+            meanwhile();
+        }
         Ok(self.cookies.borrow().clone())
     }
 
@@ -342,6 +347,37 @@ fn a_window_gone_past_the_proxy_ends_at_once_and_keeps_nothing() {
             assert_eq!(run.cancels(), 1);
             assert!(run.completed().is_empty());
         }
+    }
+}
+
+/// The run loop turns while the cookies are read for the exchange: a window
+/// that goes then signs nobody in.
+#[test]
+fn a_window_gone_while_its_cookies_are_read_exchanges_nothing() {
+    for said in ["cancelled", "failed"] {
+        let mut run = Run::start();
+        run.daemon
+            .once::<methods::AuthBeginWebSignIn>(Ok(started()))
+            .returns::<methods::AuthCompleteWebSignIn>(snapshot(true));
+        run.page(GATE);
+        run.page(GATE);
+        let (close, timer) = (run.close.take(), run.timer.clone());
+        *run.window.meanwhile.borrow_mut() = Some(Box::new(move || {
+            if said == "cancelled" {
+                return drop(close);
+            }
+            // Kept open: only its Tailscale rule is refused.
+            std::mem::forget(close);
+            let ring = timer.borrow_mut().take().unwrap();
+            let _ = ring.send(WebSignInOutcome::Failed("no rule".into()));
+        }));
+        run.callbacks
+            .unbounded_send("http://127.0.0.1:50123/?code=c&state=s".into())
+            .unwrap();
+        run.settle();
+        assert_eq!(run.ended(), said);
+        assert!(run.completed().is_empty(), "{said}: the code went out");
+        assert_eq!(run.cancels(), 1);
     }
 }
 
