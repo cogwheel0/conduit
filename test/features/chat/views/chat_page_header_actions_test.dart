@@ -324,6 +324,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     named('Save Chat');
     named('New Chat');
+
+    container.read(activeConversationProvider.notifier).set(_conversation);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    named('More');
     semantics.dispose();
     await _tearDown(tester);
   });
