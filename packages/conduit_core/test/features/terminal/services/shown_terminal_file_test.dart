@@ -65,8 +65,18 @@ void main() {
           }
           final real = file.endsWith('.pdf') && !file.contains('saved-as');
           request.response.add(
-            utf8.encode('${real ? '%PDF-1.7 ' : ''}bytes of $file'),
+            file.contains('saved-as-binary')
+                ? [0x00, 0xff, 0xfe]
+                : file.contains('saved-as-zeros')
+                // Valid UTF-8, and no text.
+                ? List.filled(64, 0)
+                : utf8.encode('${real ? '%PDF-1.7 ' : ''}bytes of $file'),
           );
+          return request.response.close();
+        }
+        if (file.contains('saved-as')) {
+          // Its PDF reader fails on what is no PDF.
+          request.response.statusCode = HttpStatus.internalServerError;
           return request.response.close();
         }
         if (kind != null && !file.endsWith('.pdf')) {
@@ -226,12 +236,21 @@ void main() {
       expect(await read(path), (null, type, '${head}bytes of $path'));
       expect([for (final r in reads) r.uri.pathSegments.last], routes);
     }
-    // A text saved under a PDF's name is a text.
+    // A text saved under a PDF's name is a text, and what is neither is not
+    // shown: its bytes say so, with no other read that could fail.
+    reads.clear();
     expect(await read('/a/saved-as.pdf'), (
-      'High water 06:12',
+      'bytes of /a/saved-as.pdf',
       'text/plain',
       null,
     ));
+    for (final path in ['/a/saved-as-binary.pdf', '/a/saved-as-zeros.pdf']) {
+      expect(await read(path), (null, 'application/octet-stream', null));
+    }
+    expect(
+      [for (final r in reads) r.uri.pathSegments.last],
+      ['view', 'view', 'view'],
+    );
   });
 
   test('a preview loads no file no viewer shows, and none over its limit',
@@ -285,6 +304,20 @@ void main() {
         {'c1'},
       );
     }
+
+    // A folder's name may end in a space.
+    cwd = '/home/demo/tides ';
+    reads.clear();
+    final spaced = await service.readFile(box, 'notes.txt', sessionScopeId: 'c1');
+    expect(spaced.path, '/home/demo/tides /notes.txt');
+    await service.downloadFile(box, 'notes.txt', sessionScopeId: 'c1');
+    expect(
+      {
+        for (final r in reads)
+          if (!r.uri.path.endsWith('/cwd')) r.uri.queryParameters['path'],
+      },
+      {'/home/demo/tides /notes.txt'},
+    );
 
     // On Windows a leading `\` is the drive's root.
     cwd = r'C:\Users\demo';

@@ -14,6 +14,7 @@ abstract final class PlatformUiCapabilities {
   static Future<void>? _initialization;
   static bool _isIOSAppOnMac = false;
   static double? _displayCornerRadius;
+  static int? _androidSdkInt;
 
   @visibleForTesting
   static TargetPlatform? debugPlatformOverride;
@@ -30,6 +31,9 @@ abstract final class PlatformUiCapabilities {
   @visibleForTesting
   static double? debugDisplayCornerRadiusOverride;
 
+  @visibleForTesting
+  static int? debugAndroidSdkIntOverride;
+
   static TargetPlatform get platform =>
       debugPlatformOverride ?? defaultTargetPlatform;
 
@@ -43,6 +47,12 @@ abstract final class PlatformUiCapabilities {
   /// square screen, and null when the system does not say.
   static double? get displayCornerRadius =>
       debugDisplayCornerRadiusOverride ?? _displayCornerRadius;
+
+  /// Whether a text field's own label reaches TalkBack: Flutter hands it over
+  /// as the field's hint, which Android has from version 9 on (API 28). True
+  /// everywhere else, and when the system does not say.
+  static bool get namesTextFields =>
+      !isAndroid || (debugAndroidSdkIntOverride ?? _androidSdkInt ?? 28) >= 28;
 
   static Future<void> initialize() =>
       _initialization ??= _initializePlatformEnvironment();
@@ -72,12 +82,23 @@ abstract final class PlatformUiCapabilities {
       }
     }
 
-    final (iosAppOnMac, cornerRadius) = await (
+    Future<int?> readAndroidSdkInt() async {
+      if (!isAndroid) return null;
+      try {
+        return await _platformEnvironmentChannel.invokeMethod<int>('sdkInt');
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final (iosAppOnMac, cornerRadius, sdkInt) = await (
       readIsIOSAppOnMac(),
       readDisplayCornerRadius(),
+      readAndroidSdkInt(),
     ).wait;
     _isIOSAppOnMac = iosAppOnMac;
     _displayCornerRadius = cornerRadius;
+    _androidSdkInt = sdkInt;
   }
 
   static int get iOSMajorVersion {
@@ -122,8 +143,10 @@ abstract final class PlatformUiCapabilities {
     debugNativeIOS26Override = null;
     debugIOSAppOnMacOverride = null;
     debugDisplayCornerRadiusOverride = null;
+    debugAndroidSdkIntOverride = null;
     _isIOSAppOnMac = false;
     _displayCornerRadius = null;
+    _androidSdkInt = null;
     _initialization = null;
   }
 }

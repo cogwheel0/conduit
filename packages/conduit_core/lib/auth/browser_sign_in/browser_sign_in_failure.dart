@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_exception.dart';
@@ -287,8 +288,8 @@ BrowserSignInFailure browserSignInFailureForExchange(
   final response = error.response;
   final status = response?.statusCode;
   final data = response?.data;
-  // A refusal from Open WebUI is JSON. A page is something in front of it.
-  if (data is! Map) {
+  // Open WebUI's own? Else it is something in front of it.
+  if (data is! Map || !isOpenWebUiError(response)) {
     if (status == 401 || status == 403) {
       return BrowserSignInFailure.proxySignInRequired;
     }
