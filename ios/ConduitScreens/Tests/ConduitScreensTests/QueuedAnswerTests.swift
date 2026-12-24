@@ -245,4 +245,40 @@ final class QueuedAnswerTests: XCTestCase {
     await settle()
     XCTAssertEqual(model.rows.map(\.id), ["q1"])
   }
+
+  /// #2244: a message behind the reply being written is cancelled. It goes at
+  /// once, not with that reply's end, whose text so far stays.
+  func testAMessageCancelledBehindARunningReplyLeavesAtOnce() async {
+    let chat = "chat-pond"
+    let before = [
+      TranscriptModelTests.question("q1", "And frogs?"), TranscriptModelTests.answer("a1", "", streaming: true, blocks: []),
+      TranscriptModelTests.question("q2", "And newts?"),
+    ]
+    var waiting = TranscriptModelTests.answer("a2", "", streaming: true, blocks: [])
+    waiting.queued = QueuedCompletionDto(offline: false)
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: chat))
+    host.answer(Methods.ChatsGet.self, TranscriptModelTests.chat(chat, before + [waiting]))
+    let model = TranscriptModel(client: host, sleep: { _ in })
+    await model.start()
+    await settle()
+    host.send(.turnStarted(TurnStarted(chatId: chat, messageId: "a1", model: "tide-model")), named: "turn.started")
+    host.send(
+      .turnDelta(TurnDelta(chatId: chat, messageId: "a1", text: "", append: TextAppend(offset: 0, text: "Frogs croak"))), named: "turn.delta")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "q2", "a2"])
+
+    host.answer(Methods.ChatsGet.self, TranscriptModelTests.chat(chat, before))
+    host.send(.chatsChanged(ChatsChanged(chatId: chat)), named: "chats.changed")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1", "q2"])
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Frogs croak")])
+    XCTAssertTrue(model.answering)
+
+    // The reply goes on where it was.
+    host.send(
+      .turnDelta(TurnDelta(chatId: chat, messageId: "a1", text: "", append: TextAppend(offset: 11, text: " at dusk"))), named: "turn.delta")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Frogs croak at dusk")])
+  }
 }

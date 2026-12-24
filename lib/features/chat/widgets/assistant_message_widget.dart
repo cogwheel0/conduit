@@ -2801,7 +2801,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ),
       ),
     );
-    final answerOwed = ref.read(isChatAnswerOwedProvider);
+    final answerOwed = ref.watch(isChatAnswerOwedProvider);
     final activeUsage = _resolveActiveUsage();
     final messageId = _messageId;
     final activeError = _getActiveError();

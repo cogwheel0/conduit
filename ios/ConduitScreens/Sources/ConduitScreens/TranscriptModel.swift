@@ -833,11 +833,14 @@ public final class TranscriptModel {
   /// whatever else asks meanwhile folds into it; one read is out at a time,
   /// and asks while it is out fold into one more. A change while an answer
   /// streams waits for that answer's end, which reads anyway: the live
-  /// answer is drawn from its frames.
+  /// answer is drawn from its frames. Not while another waits in the offline
+  /// queue: the change can be that one's, cancelled or sent.
   private func read(_ reason: ReadReason) {
     guard chatId != nil, !stopped else { return }
     if !pendingReasons.contains(reason) { pendingReasons.append(reason) }
-    if reason == .changed, live.values.contains(where: { !$0.ended }) { return }
+    if reason == .changed, live.values.contains(where: { !$0.ended }), !stored.contains(where: { $0.queued != nil }) {
+      return
+    }
     // No read goes out while the chat's subscription is out (`chats.changed`
     // is unscoped, and can come first): the subscribe's end reads.
     if subscriptionPending { return }
