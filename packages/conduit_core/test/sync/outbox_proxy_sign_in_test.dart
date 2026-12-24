@@ -104,6 +104,9 @@ final class _Server implements HttpClientAdapter {
   /// What it sends on to https when asked over http.
   String? httpsOnly;
 
+  /// Open WebUI's own, when it says.
+  String? version;
+
   /// Who is signed in gets no answer.
   bool silent = false;
 
@@ -122,6 +125,9 @@ final class _Server implements HttpClientAdapter {
   /// Every request, and those Open WebUI answered itself.
   final requests = <String>[];
   final arrived = <String>[];
+
+  /// Whether each request for an answer that arrived asks to be queued.
+  final asksToQueue = <bool>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -157,6 +163,9 @@ final class _Server implements HttpClientAdapter {
     if (path == refused || '${options.method} $path' == refused) {
       return _answer(refusal, 403);
     }
+    if (path == _completions) {
+      asksToQueue.add((options.data as Map)['queue'] == true);
+    }
     if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
     arrived.add('${options.method} $path');
     return switch (path) {
@@ -169,6 +178,7 @@ final class _Server implements HttpClientAdapter {
         }),
       ),
       '/api/v1/users/user/settings' => _answer('{"ui":{}}'),
+      '/api/config' when version != null => _answer('{"version":"$version"}'),
       '/api/v1/chats/$_chatId' || '/api/v1/chats/$_chatId/pin' => _answer(
         options.method == 'DELETE'
             ? 'true'
@@ -239,7 +249,7 @@ final class _FakeClock implements SyncClock {
 final _client = NotifierProvider<_Client, ApiService?>(_Client.new);
 
 final class _Socket extends SocketService {
-  _Socket()
+  _Socket(this.sessionId)
     : super(
         serverConfig: const ServerConfig(
           id: 'a',
@@ -251,7 +261,7 @@ final class _Socket extends SocketService {
   @override
   bool get isConnected => true;
   @override
-  String? get sessionId => 'socket-1';
+  final String? sessionId;
   @override
   Future<bool> ensureConnected({
     Duration timeout = const Duration(seconds: 2),
@@ -346,9 +356,10 @@ const _slots = [
   ),
 ];
 
-Map<String, dynamic> _message({bool compared = false}) =>
+Map<String, dynamic> _message({bool compared = false, bool queue = false}) =>
     RequestCompletionPayload(
       assistantMessageId: 'a1',
+      queue: queue,
       model: 'model-0',
       comparison: compared
           ? const ComparisonGroupSnapshot(userMessageId: 'q1', slots: _slots)
@@ -410,6 +421,7 @@ void main() {
     bool libreChat = false,
     bool open = false,
     String url = 'https://a.example',
+    String? socketSession = 'socket-1',
     Future<void> Function(AppDatabase db)? queue,
   }) {
     test(what, () {
@@ -480,7 +492,7 @@ void main() {
                 role: 'user',
               ),
             ),
-            socketServiceProvider.overrideWithValue(_Socket()),
+            socketServiceProvider.overrideWithValue(_Socket(socketSession)),
             proxySignInShownInPlaceProvider.overrideWithValue(shownInPlace),
             apiServiceProvider.overrideWith((ref) => ref.watch(_client)),
             isOnlineProvider.overrideWith((ref) => true),
@@ -651,6 +663,83 @@ void main() {
         check(await op()).isNull();
         check(server.arrived.where((it) => it == 'POST $_completions')).length
             .equals(1);
+      },
+    );
+  }
+
+  // The request a redirect turned away was never made: the next one does not
+  // look for its answer, and asks for what it asked for.
+  for (final open in [false, true]) {
+    final where = open ? ' in the open chat' : '';
+    queued(
+      'a message$where sent on to https by a server that does not say what it '
+      'took goes at its https address',
+      url: 'http://a.example',
+      payload: _message(),
+      proxyCookie: false,
+      open: open,
+      socketSession: null,
+      given: (server) => server.httpsOnly = _completions,
+      (server, op, drain, useAnotherClient) async {
+        check((await op())!.lastError).equals(kHttpsOnlyError);
+        server.url = 'https://a.example';
+        await useAnotherClient();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.asksToQueue).length.equals(1);
+      },
+    );
+    queued(
+      'a message$where sent on to https by a proxy that asks for its sign-in '
+      'waits for that first',
+      url: 'http://a.example',
+      payload: _message(),
+      open: open,
+      given: (server) => server
+        ..httpsOnly = _completions
+        ..asksFrom = _whoIsSignedIn
+        ..asksWith = 200,
+      (server, op, drain, _) async {
+        check(server.requests).contains(_completions);
+        check((await op())!.lastError).equals('offline');
+      },
+    );
+    final asked = {'queued': false, 'listed': false, 'retried': true};
+    queued(
+      'what an earlier try of a message$where came to is still looked for '
+      'after one sent on to https',
+      url: 'http://a.example',
+      payload: {..._message(), 'tried': asked},
+      proxyCookie: false,
+      open: open,
+      socketSession: null,
+      given: (server) => server.httpsOnly = _completions,
+      (server, op, drain, _) async {
+        final waiting = (await op())!;
+        check(server.requests).contains(_completions);
+        check(waiting.lastError).equals(kHttpsOnlyError);
+        check((jsonDecode(waiting.payload) as Map)['tried'])
+            .isA<Map<String, dynamic>>()
+            .deepEquals(asked);
+      },
+    );
+    queued(
+      'a message$where sent on to https still asks to be queued at its https '
+      'address',
+      url: 'http://a.example',
+      payload: _message(queue: true),
+      proxyCookie: false,
+      open: open,
+      given: (server) => server
+        ..httpsOnly = _completions
+        ..version = '0.13.5',
+      (server, op, drain, useAnotherClient) async {
+        check((await op())!.lastError).equals(kHttpsOnlyError);
+        server.url = 'https://a.example';
+        await useAnotherClient();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.asksToQueue).deepEquals([true]);
       },
     );
   }

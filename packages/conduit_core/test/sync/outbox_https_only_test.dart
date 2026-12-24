@@ -84,6 +84,22 @@ void main() {
     }
   }
 
+  for (final underWay in [false, true]) {
+    test('a connection that returns ${underWay ? 'during' : 'after'} the try '
+        'sends nothing more over http', () async {
+      final outbox = await _Outbox.withMessage();
+      final server = _Server(308, null);
+      final drainer = outbox.drainer(api('http://chat.example', server));
+      if (underWay) server.onHttp = drainer.resetBackoff;
+      await drainer.drain();
+      if (!underWay) await drainer.onConnectivityRegained();
+      await drainer.drain();
+
+      check(server.sentOverHttp).equals(1);
+      check(await outbox.waiting()).isTrue();
+    });
+  }
+
   List<String> same(Uri from) => ['${from.replace(scheme: 'https')}'];
   for (final (code, what, to, httpsOnly)
       in <(int, String, List<String> Function(Uri), bool)>[
@@ -271,6 +287,10 @@ final class _Server implements HttpClientAdapter {
   /// Each time it was asked who is signed in.
   final asked = <String>[];
 
+  /// The saves asked for over http; [onHttp] runs during the first.
+  int sentOverHttp = 0;
+  Future<void> Function()? onHttp;
+
   /// The saves that arrived.
   int saves = 0;
 
@@ -283,6 +303,7 @@ final class _Server implements HttpClientAdapter {
     final who = options.uri.path == '/api/v1/auths/';
     if (who) asked.add('${options.uri}');
     if (options.uri.isScheme('http')) {
+      if (options.method == 'POST' && sentOverHttp++ == 0) await onHttp?.call();
       return ResponseBody.fromString(
         '<html><h1>Moved</h1></html>',
         code,

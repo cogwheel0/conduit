@@ -272,6 +272,19 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// The request [before], as it was taken up, was made and never arrived: its
+  /// op says of tries, and asks for the queue, as [before] did. What else was
+  /// noted on it since stays.
+  Future<void> takeBackTry(OutboxOp before) => transaction(() async {
+    final op = await opBySeq(before.seq);
+    if (op == null) return;
+    final was = jsonDecode(before.payload) as Map<String, dynamic>;
+    await _write(op, jsonDecode(op.payload) as Map<String, dynamic>, {
+      'tried': was['tried'],
+      if (was['queue'] == true) 'queue': true,
+    });
+  });
+
   /// Marks the requests of chat [chatId] still to be made: the person has named
   /// the chat, and none of them asks the server for a title. In the rename's
   /// own transaction, and kept with the request over a restart.
@@ -387,7 +400,7 @@ extension OutboxCompletionTries on OutboxDao {
   Future<void> _write(
     OutboxOp op,
     Map<String, dynamic> payload,
-    Map<String, Object> change,
+    Map<String, Object?> change,
   ) => (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
     OutboxOpsCompanion(payload: Value(jsonEncode({...payload, ...change}))),
   );

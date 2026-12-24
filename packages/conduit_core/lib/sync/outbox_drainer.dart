@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart' show Provider;
 import 'package:collection/collection.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
@@ -807,10 +808,11 @@ class OutboxDrainer {
         scope: 'outbox/drain',
         data: {'seq': op.seq, 'kind': kind.name},
       );
-      final at = _retryAt(
-        op,
-        _clock.nowEpochSeconds() + _httpsOnlyRetrySeconds,
-      );
+      if (error is ChatCompletionHttpException) {
+        await _db.outboxDao.takeBackTry(op);
+      }
+      // Nor does a connection that returned meanwhile change it.
+      final at = _clock.nowEpochSeconds() + _httpsOnlyRetrySeconds;
       await _db.outboxDao.markDeferred(
         op.seq,
         error: kHttpsOnlyError,
