@@ -1718,6 +1718,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardLine.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
       QueuedCardLine.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
       QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
+      QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
       QueuedCardLine.settingsUnread => l10n.settingsUnread,
       QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
       QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,

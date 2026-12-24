@@ -355,6 +355,7 @@ class RpcSession {
         questions: _uiRequests,
         handoffs: _handoff,
         notifications: _notifications,
+        notes: _notes,
       );
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
@@ -1427,6 +1428,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.channelsOpen,
       (ref) => _requireChannels().open(ref.id),
+    );
+    _on(
+      ConduitMethodSpecs.channelsResolveLink,
+      (link) => _requireChannels().resolveLink(link.url),
     );
     _on(ConduitMethodSpecs.channelsFocus, (p) async {
       await _requireChannels().focus(p.id, window: sessionId);

@@ -42,6 +42,10 @@ pub const TOAST_MIN_WIDTH: f32 = 240.;
 /// much wider, so its message wraps no sooner than one without.
 pub const TOAST_ACTION_ROOM: f32 = 100.;
 
+/// How tall the words of a toast that stays get before they scroll: about
+/// five lines. More are added while it stands ([`ToastStore::add_line`]).
+const TOAST_LINES: f32 = 91.;
+
 /// How far a toast travels into place: down from the toolbar when it
 /// floats there, up from the bottom of the page otherwise.
 const TRAVEL: f32 = 8.;
@@ -62,8 +66,8 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// Takes in the store's toasts: gone ones stay in their place, leaving,
-    /// and new ones join at the end. A new one about the same thing as one
+    /// Takes in the store's toasts, each as it is now: gone ones stay in their
+    /// place, leaving, and new ones join at the end. A new one about the same thing as one
     /// that is leaving replaced it: it takes its slot, with no fade between,
     /// unless that one only made room ([`ToastStore::pushed_out`]).
     fn sync(&mut self, live: &[Toast], pushed_out: &[u64]) {
@@ -71,7 +75,8 @@ impl Drawn {
             drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
         }
         for toast in live {
-            if self.toasts.iter().any(|d| d.toast.id == toast.id) {
+            if let Some(drawn) = self.toasts.iter_mut().find(|d| d.toast.id == toast.id) {
+                drawn.toast = toast.clone();
                 continue;
             }
             let replaced = self.toasts.iter_mut().find(|d| {
@@ -222,6 +227,11 @@ fn toast_column(
                         // press. Only the press: a drag from the terminal
                         // that ends here still has to end there.
                         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                        // One that stays scrolls its words, before this
+                        // hears of it.
+                        .when(toast.stays, |d| {
+                            d.on_scroll(|_, _, cx| cx.stop_propagation())
+                        })
                         .role(if toast.level == NoticeLevel::Error {
                             Role::Alert
                         } else {
@@ -256,9 +266,13 @@ fn toast_column(
                             // hugs a short message; min_w_0: a long one wraps
                             // inside the toast instead of running past its edge.
                             div()
+                                .id(ElementId::NamedInteger("toast-words".into(), id))
                                 .flex_grow(1.)
                                 .flex_shrink_1()
                                 .min_w_0()
+                                .when(toast.stays, |d| {
+                                    d.max_h(px(TOAST_LINES)).overflow_y_scroll()
+                                })
                                 .text_size(px(13.))
                                 .line_height(relative(1.4))
                                 .text_color(r.text)
@@ -335,6 +349,7 @@ mod tests {
             retry: None,
             action_label: None,
             about: about.map(Into::into),
+            stays: false,
         }
     }
 
@@ -365,6 +380,109 @@ mod tests {
         // Two about one thing at once (two notifications of one chat) are two.
         drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], &[]);
         assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));
+    }
+
+    /// A line more is the same toast: drawn in its place under its id, so
+    /// what is scrolled in it stays scrolled.
+    #[gpui_kit::test]
+    fn a_line_more_keeps_the_toast(cx: &mut gpui_kit::TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let mut drawn = Drawn::default();
+        store.update(cx, |t, cx| {
+            t.add_line(NoticeLevel::Warning, "garden", "First", cx);
+            t.show(NoticeLevel::Info, "Copied", cx);
+            drawn.sync(&t.toasts, &t.pushed_out);
+            t.add_line(NoticeLevel::Warning, "garden", "Second", cx);
+            drawn.sync(&t.toasts, &t.pushed_out);
+        });
+        let now: Vec<_> = (drawn.toasts.iter())
+            .map(|d| (d.toast.id, d.toast.message.as_str(), d.leaving))
+            .collect();
+        assert_eq!(now, [(1, "Second\nFirst", false), (2, "Copied", false)]);
+    }
+
+    /// The notices over something that scrolls, as over a terminal.
+    struct Over {
+        store: Entity<ToastStore>,
+        scrolled_under: Rc<std::cell::Cell<u32>>,
+        renders: u32,
+    }
+
+    impl Render for Over {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            self.renders += 1;
+            let under = self.scrolled_under.clone();
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    div()
+                        .id("under")
+                        .size_full()
+                        .on_scroll(move |_, _, _| under.set(under.get() + 1)),
+                )
+                .child(div().absolute().bottom_0().w_full().children(toast_dock(
+                    &self.store,
+                    0.,
+                    window,
+                    cx,
+                )))
+        }
+    }
+
+    /// Scrolling a notice that stays scrolls its words, and nothing under it.
+    /// One that goes by itself has nothing to scroll and lets it through.
+    #[gpui_kit::test]
+    fn a_scroll_on_a_notice_that_stays_is_its_own(cx: &mut gpui_kit::TestAppContext) {
+        for stays in [false, true] {
+            cx.update(crate::views::test_globals);
+            let store = cx.new(|_| ToastStore::new());
+            let scrolled_under = Rc::new(std::cell::Cell::new(0));
+            let (shown, under) = (store.clone(), scrolled_under.clone());
+            let (view, vcx) = cx.add_window_view(move |_, _| Over {
+                store: shown,
+                scrolled_under: under,
+                renders: 0,
+            });
+            store.update(vcx, |t, cx| {
+                if stays {
+                    for i in 0..12 {
+                        t.add_line(NoticeLevel::Warning, "garden", &format!("Line {i}"), cx);
+                    }
+                } else {
+                    t.show(NoticeLevel::Info, "Copied", cx);
+                }
+            });
+            for _ in 0..30 {
+                view.update(vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                vcx.executor()
+                    .advance_clock(std::time::Duration::from_millis(20));
+            }
+            vcx.run_until_parked();
+            let card = vcx.debug_bounds("toast").expect("the notice");
+            // On its words, and on its edge beside them.
+            let edge = gpui_kit::point(card.left() + px(4.), card.center().y);
+            for (at, on_words) in [(card.center(), true), (edge, false)] {
+                let before = view.read_with(vcx, |v, _| v.renders);
+                scrolled_under.set(0);
+                vcx.simulate_event(gpui_kit::ScrollEvent {
+                    position: at,
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-30.))),
+                    ..Default::default()
+                });
+                vcx.run_until_parked();
+                let case = format!("stays {stays}, on the words {on_words}");
+                assert_eq!(scrolled_under.get(), u32::from(!stays), "{case}");
+                // Words that move are drawn again.
+                let drawn = view.read_with(vcx, |v, _| v.renders) > before;
+                assert_eq!(drawn, stays && on_words, "{case}");
+            }
+        }
     }
 
     /// One that only made room is not replaced: the new one joins at the

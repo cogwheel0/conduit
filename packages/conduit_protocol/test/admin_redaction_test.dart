@@ -53,4 +53,27 @@ void main() {
       contains('@redactedOutsideDart\nabstract class WebSignInCallback '),
     );
   });
+
+  // A proxy's session, captured in a sign-in window.
+  test('what a sign-in window captured prints no cookie and no token', () {
+    const cookies = {'_gate': 'made-up-cookie'};
+    expect(
+      '${const WebSignInStart(account: 'a', proxyCookies: cookies)}',
+      'WebSignInStart(<redacted>)',
+    );
+    const captured = ExternalAuthCompletion(
+      origin: 'https://chat.example.com',
+      cookies: cookies,
+      token: 'made-up-token',
+    );
+    expect('$captured', 'ExternalAuthCompletion(<redacted>)');
+    expect(
+      '${const ServerAddressSaveRequest(checkId: 'c', proxy: captured)}',
+      isNot(contains('made-up')),
+    );
+    final source = File('lib/src/auth.dart').readAsStringSync();
+    for (final type in ['WebSignInStart', 'ExternalAuthCompletion']) {
+      expect(source, contains('@redactedOutsideDart\nabstract class $type '));
+    }
+  });
 }

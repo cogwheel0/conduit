@@ -11,6 +11,7 @@ import '../../../services/chat_completion_transport.dart'
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
         isSettingsUnreadError,
+        isSavedServersUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNoRouteError,
         isTailscaleNotInBuildError,
@@ -517,6 +518,8 @@ enum AssistantErrorWording {
   /// Its server is set to Always use Tailscale, which has no route to its
   /// address.
   tailscaleAlwaysNoRoute,
+  /// A list of saved servers could not be read: nothing went to the server.
+  savedServersUnread,
 
   /// A file or an image of the message was not taken: said by its
   /// [FileRefusal] (`fileRefusalOfStoredText`), one of the `fileRefusal…`
@@ -561,6 +564,9 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isTailscaleNoRouteError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNoRoute;
+  }
+  if (isSavedServersUnreadError(content)) {
+    return AssistantErrorWording.savedServersUnread;
   }
   if (fileRefusalOfStoredText(content) != null) {
     return AssistantErrorWording.fileRefused;

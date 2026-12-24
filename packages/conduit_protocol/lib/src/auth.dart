@@ -125,8 +125,13 @@ abstract class ApiKeyLogin with _$ApiKeyLogin {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
+///
+/// Its cookies and token are secret: no description of it prints them.
 @freezed
+@redactedOutsideDart
 abstract class ExternalAuthCompletion with _$ExternalAuthCompletion {
+  const ExternalAuthCompletion._();
+
   const factory ExternalAuthCompletion({
     /// Origin the cookies belong to, so they cannot be attached to a
     /// different server than the one that issued them.
@@ -149,18 +154,52 @@ abstract class ExternalAuthCompletion with _$ExternalAuthCompletion {
 
   factory ExternalAuthCompletion.fromJson(Map<String, dynamic> json) =>
       _$ExternalAuthCompletionFromJson(json);
+
+  @override
+  String toString() => 'ExternalAuthCompletion(<redacted>)';
 }
 
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
+///
+/// Its cookies are secret: no description of it prints them.
 @freezed
+@redactedOutsideDart
 abstract class WebSignInStart with _$WebSignInStart {
-  const factory WebSignInStart({String? account, String? provider}) =
-      _WebSignInStart;
+  const WebSignInStart._();
+
+  const factory WebSignInStart({
+    String? account,
+    String? provider,
+
+    /// The cookies the window would itself send to the account's address,
+    /// by name. They take the place of the proxy session the account kept,
+    /// for this sign-in, and are kept only once it is signed in.
+    Map<String, String>? proxyCookies,
+
+    /// The origin [proxyCookies] belong to, required with them: refused
+    /// when it is not the address of [proxyRefusal].
+    String? proxyOrigin,
+
+    /// The refusal the window opened with, required with [proxyCookies].
+    String? proxyRefusal,
+  }) = _WebSignInStart;
 
   factory WebSignInStart.fromJson(Map<String, dynamic> json) =>
       _$WebSignInStartFromJson(json);
+
+  @override
+  String toString() => 'WebSignInStart(<redacted>)';
 }
 
 /// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in

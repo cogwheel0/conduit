@@ -363,18 +363,31 @@ void main() {
       await tester.pumpAndSettle();
       check(identical(rig.page('password'), said)).isTrue();
 
-      // Left with its form in the old one, as after typing, and opened again.
-      final app = tester.state<NavigatorState>(find.byType(Navigator).first);
-      rig.pages.register([password]);
-      unawaited(
-        app.pushReplacement(
-          PageRouteBuilder<void>(
-            pageBuilder: (_, _, _) =>
-                const SettingsDetailPage(detailId: 'password'),
+      Future<void> openAgain() async {
+        final app = tester.state<NavigatorState>(find.byType(Navigator).first);
+        unawaited(
+          app.pushReplacement(
+            PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) =>
+                  const SettingsDetailPage(detailId: 'password'),
+            ),
           ),
-        ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Until the server has said that a change is allowed.
+      final shown = <NativeSheetDetailConfig?>[];
+      rig.container.listen(
+        settingsPagesProvider.select((pages) => pages['password']),
+        (_, page) => shown.add(page),
       );
-      await tester.pumpAndSettle();
+      await openAgain();
+      check(shown.first!.items.single.title).equals(german.passwordUpdated);
+
+      // Left with its form in the old one, as after typing.
+      rig.pages.register([password]);
+      await openAgain();
       check(rig.page('password')!.title).equals(german.changePasswordTitle);
       check(rig.page('password')!.confirmActionId).isNotNull();
       // Worded as Settings first hands it over.

@@ -138,6 +138,23 @@ void main() {
     expect(find.textContaining('\u202E'), findsNothing);
   });
 
+  testWidgets('Download takes the file that was previewed', (tester) async {
+    terminals.read = const TerminalFileReadResult(
+      fileName: 'tides.txt',
+      contentType: 'text/plain',
+      path: '/srv/harbour/tides.txt',
+      text: 'High water',
+    );
+    await pump(tester, {'tides.txt': 'box'});
+    await tester.tap(find.text('tides.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download'));
+    await tester.pumpAndSettle();
+
+    expect(terminals.asked.last, 'download /srv/harbour/tides.txt');
+    await tester.pumpAndSettle(const Duration(seconds: 6));
+  });
+
   testWidgets("a terminal made per model is the reply's model's", (
     tester,
   ) async {
@@ -368,6 +385,17 @@ class _Terminals extends TerminalService {
           requiresModelContext: id == 'per-model',
         ),
     ];
+  }
+
+  /// Refused: saving a file asks the platform.
+  @override
+  Future<TerminalDownloadedFile> downloadFile(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+  }) async {
+    asked.add('download $path');
+    throw StateError('refused');
   }
 
   @override

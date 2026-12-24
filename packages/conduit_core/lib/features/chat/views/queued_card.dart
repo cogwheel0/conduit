@@ -11,6 +11,7 @@ enum QueuedCardLine {
   tailscaleNotInBuild,
   tailscaleNoRoute,
   tailscaleNotConnected,
+  savedServersUnread,
   settingsUnread,
   failed,
   offline,
@@ -43,6 +44,8 @@ enum QueuedCardLine {
     line: switch (alwaysRefused) {
       TailscaleRefusalReason.notInBuild => QueuedCardLine.tailscaleNotInBuild,
       TailscaleRefusalReason.noRoute => QueuedCardLine.tailscaleNoRoute,
+      TailscaleRefusalReason.savedServersUnread =>
+        QueuedCardLine.savedServersUnread,
       _? => QueuedCardLine.tailscaleNotConnected,
       null when offline => QueuedCardLine.offline,
       null when settingsUnread => QueuedCardLine.settingsUnread,

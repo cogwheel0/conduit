@@ -82,6 +82,7 @@ final class QueuedAnswerTests: XCTestCase {
       "tailscaleNotInBuild": strings.tailscaleAlwaysNotInBuild,
       "tailscaleNoRoute": strings.tailscaleAlwaysNoRoute,
       "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
+      "savedServersUnread": strings.savedServersUnread,
       "settingsUnread": strings.settingsUnread, "failed": strings.chatQueuedFailedMessage,
       "offline": strings.chatQueuedOfflineMessage, "pending": strings.chatQueuedPendingMessage,
     ]

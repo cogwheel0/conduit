@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -11,288 +9,25 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
-import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
-import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
-import 'package:conduit_core/models/model.dart';
-import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
-import 'package:conduit_core/sync/outbox_drainer.dart';
-import 'package:conduit_core/sync/pull_sync.dart';
-import 'package:conduit_core/sync/request_completion_runner_provider.dart';
-import 'package:conduit_core/sync/sync_api_client.dart';
-import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-
+import '../../../support/chat_app.dart';
 import '../../../support/on_fake_time.dart';
-
-const _model = Model(id: 'model-1', name: 'Model 1');
-const _other = Model(id: 'model-2', name: 'Model 2');
-const _third = Model(id: 'model-3', name: 'Model 3');
-
-class _Models extends Models {
-  @override
-  Future<List<Model>> build() async => const [_model, _other, _third];
-}
-
-/// Every request made outside the sync client. It reaches nothing, or only the
-/// account's settings with [settings], or, with a [server], one that answers
-/// every question at once.
-class _NoConnection implements HttpClientAdapter {
-  final asked = <String>[];
-  FakeOpenWebUiServer? server;
-  bool settings = false;
-
-  /// Holds back the account's settings, which a request is made with, while
-  /// set; [settingsAsked] says they were asked for.
-  Completer<void>? holdSettings;
-  final settingsAsked = Completer<void>();
-
-  /// The chat each answer was asked for in.
-  final answersAskedIn = <Object?>[];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    asked.add(options.path);
-    if (holdSettings case final hold?
-        when options.path == '/api/v1/users/user/settings') {
-      if (!settingsAsked.isCompleted) settingsAsked.complete();
-      await hold.future;
-    }
-    if (server case final server?) return _answer(server, options);
-    if (settings && options.path == '/api/v1/users/user/settings') {
-      return _json(const <String, Object?>{});
-    }
-    if (options.path == '/api/chat/completions') {
-      answersAskedIn.add((options.data as Map)['chat_id']);
-    }
-    throw DioException.connectionError(
-      requestOptions: options,
-      reason: 'offline',
-    );
-  }
-
-  ResponseBody _answer(FakeOpenWebUiServer server, RequestOptions options) {
-    Object? body = const <String, Object?>{};
-    if (options.path == '/api/chat/completions') {
-      final {'chat_id': String chatId, 'id': String answerId} =
-          options.data as Map;
-      answersAskedIn.add(chatId);
-      final chat = server.getChatById(chatId)!['chat'] as Map;
-      final history = Map<String, dynamic>.from(chat['history'] as Map);
-      final messages = Map<String, dynamic>.from(history['messages'] as Map);
-      messages[answerId] = {
-        ...messages[answerId] as Map,
-        'content': 'Two.',
-        'done': true,
-      };
-      server.saveFromTask(chatId, {
-        'history': {...history, 'messages': messages},
-      });
-      body = const {
-        'choices': [
-          {
-            'message': {'content': 'Two.'},
-          },
-        ],
-      };
-    } else if (options.path.split('/') case [
-      ...,
-      final chatId,
-      'messages',
-      final messageId,
-    ] when options.method == 'DELETE') {
-      server.deleteChatMessage(chatId, messageId);
-    } else if (options.method == 'DELETE') {
-      body = server.deleteChat(options.path.split('/').last);
-    } else if (options.path.startsWith('/api/v1/chats/')) {
-      body = server.getChatById(options.path.split('/').last) ?? body;
-    }
-    return _json(body);
-  }
-
-  ResponseBody _json(Object? body) => ResponseBody.fromString(
-    jsonEncode(body),
-    200,
-    headers: {
-      'content-type': ['application/json'],
-    },
-  );
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// Notes the answers the outbox asks for, and the chat it asks them in.
-class _Runner implements RequestCompletionRunner {
-  final asked = <({String chat, String answer})>[];
-
-  @override
-  Future<void> run({
-    required String chatId,
-    required Map<String, dynamic> payload,
-  }) async => asked.add((
-    chat: chatId,
-    answer: RequestCompletionPayload.fromJson(payload).assistantMessageId,
-  ));
-}
-
-class _Client extends FakeSyncApiClient {
-  _Client(super.server);
-
-  /// Holds back a chat's creation while set; [creating] says it was asked.
-  Completer<void>? holdCreate;
-  final creating = Completer<void>();
-
-  /// Whether the server makes the chat and its reply does not arrive.
-  bool loseReply = false;
-
-  /// Holds back the reply to a creation the server has made; [made] says so.
-  Completer<void>? holdReply;
-  final made = Completer<void>();
-
-  @override
-  Future<Map<String, dynamic>> createChat(
-    Map<String, dynamic> chatBlob, {
-    String? folderId,
-  }) async {
-    if (!creating.isCompleted) creating.complete();
-    await holdCreate?.future;
-    final chat = await super.createChat(chatBlob, folderId: folderId);
-    if (loseReply) throw StateError('the reply was lost');
-    if (holdReply case final hold?) {
-      made.complete();
-      await hold.future;
-    }
-    return chat;
-  }
-
-  /// Why the server does not delete messages, while it does not.
-  Object? deleteError;
-
-  /// Told as messages are deleted on the server.
-  void Function()? onDelete;
-
-  @override
-  Future<void> deleteChatMessages(
-    String chatId,
-    List<String> messageIds,
-  ) async {
-    if (deleteError case final error?) throw error;
-    onDelete?.call();
-    await super.deleteChatMessages(chatId, messageIds);
-  }
-}
-
-class _App {
-  _App(
-    this.db,
-    AppDatabase device,
-    _Client client, {
-    required this.online,
-    FakeOpenWebUiServer? answering,
-  }) {
-    web.server = answering;
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'heron',
-        name: 'Heron',
-        url: 'https://heron.example.test',
-      ),
-      workerManager: WorkerManager(),
-    );
-    api.dio.httpClientAdapter = web;
-    api.dio.interceptors.clear();
-    final session = Object();
-    container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
-        directLocalDatabaseProvider.overrideWithValue(device),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: FakeOpenWebUiServer.userId,
-            username: 'ada',
-            email: 'ada@example.test',
-            role: 'user',
-          ),
-        ),
-        reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWithValue(_model),
-        modelsProvider.overrideWith(_Models.new),
-        syncApiClientProvider.overrideWithValue(client),
-        isOnlineProvider.overrideWith((ref) => online),
-        // A failed try goes again only when a test asks for a drain.
-        backoffProvider.overrideWithValue(
-          Backoff(baseMs: 3600000, capMs: 3600000, jitter: () => 0.9),
-        ),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(session),
-        if (answering == null)
-          requestCompletionRunnerProvider.overrideWithValue(runner)
-        else
-          requestCompletionRunnerProvider.overrideWith(
-            ChatRequestCompletionRunner.new,
-          ),
-      ],
-    );
-    container
-      ..listen(syncEngineProvider, (_, _) {})
-      ..listen(chatMessagesProvider, (_, _) {})
-      ..listen(activeConversationProvider, (_, _) {});
-    // As the app does: the open chat takes its server id in place.
-    engine.remapEvents.listen(
-      (event) => applyChatRemapToActiveConversation(container, event),
-    );
-  }
-
-  bool online;
-
-  void goOnline() {
-    online = true;
-    container.invalidate(isOnlineProvider);
-  }
-
-  final AppDatabase db;
-  final web = _NoConnection();
-  final runner = _Runner();
-  late final ProviderContainer container;
-
-  /// One pull, beside whatever the outbox does, without the engine's debounce.
-  Future<PullResult> pull() => PullSync(
-    client: container.read(syncApiClientProvider)!,
-    db: db,
-    locks: container.read(chatLocksProvider),
-    remapper: IdRemapper(db),
-  ).run();
-
-  SyncEngine get engine => container.read(syncEngineProvider.notifier);
-}
 
 void main() {
   late bool previousWarning;
@@ -307,14 +42,14 @@ void main() {
   late AppDatabase db;
   late AppDatabase device;
   late FakeOpenWebUiServer server;
-  late _Client client;
+  late ChatSyncClient client;
 
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     db = AppDatabase(NativeDatabase.memory());
     device = AppDatabase(NativeDatabase.memory());
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-    client = _Client(server);
+    client = ChatSyncClient(server);
   });
   tearDown(() async {
     PreferencesStore.debugReset();
@@ -322,8 +57,8 @@ void main() {
     await device.close();
   });
 
-  _App start({required bool online, FakeOpenWebUiServer? answering}) {
-    final app = _App(db, device, client, online: online, answering: answering);
+  ChatApp start({required bool online, FakeOpenWebUiServer? answering}) {
+    final app = ChatApp(db, device, client, online: online, answering: answering);
     addTearDown(app.container.dispose);
     return app;
   }
@@ -391,7 +126,7 @@ void main() {
         app.container,
         'Any herons?',
         null,
-        models: const [_model, _other],
+        models: const [model1, model2],
       );
       final localId = app.container.read(activeConversationProvider)!.id;
 
@@ -404,7 +139,7 @@ void main() {
     const localId = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 
     /// A chat with an answer, as a Direct connection leaves it offline.
-    Future<_App> opened({required bool online}) async {
+    Future<ChatApp> opened({required bool online}) async {
       final rows = ChatBlobMapper.blobToRows(
         chatId: localId,
         title: 'Herons',
@@ -564,7 +299,7 @@ void main() {
                 app.container,
                 'Any herons?',
                 null,
-                models: const [_model, _other],
+                models: const [model1, model2],
               )
             : durableSend(app.container, 'Any herons?', null),
       ).throws();
@@ -577,7 +312,7 @@ void main() {
   group('a chat written in a folder made here', () {
     const folderId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
 
-    Future<String> written(_App app) async {
+    Future<String> written(ChatApp app) async {
       app.container.read(pendingFolderIdProvider.notifier).set(folderId);
       await durableSend(app.container, 'Any herons?', null);
       await app.engine.drainNow();
@@ -721,7 +456,7 @@ void main() {
     check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
   });
 
-  group('in a chat its server has not made yet', () {
+  group('what is deleted', () {
     /// Everything of the server's chats, as text.
     String held() => jsonEncode([
       for (final chat in server.getChatList(includeFolders: true))
@@ -732,14 +467,14 @@ void main() {
       for (final op in await db.select(db.outboxOps).get()) op.kind,
     ];
 
-    Future<String> written(_App app, List<String> questions) async {
+    Future<String> written(ChatApp app, List<String> questions) async {
       for (final question in questions) {
         await durableSend(app.container, question, null);
       }
       return app.container.read(activeConversationProvider)!.id;
     }
 
-    Future<ChatMessageDeleteOutcome> deleteQuestion(_App app, String text) {
+    Future<ChatMessageDeleteOutcome> deleteQuestion(ChatApp app, String text) {
       final question = app.container
           .read(chatMessagesProvider)
           .firstWhere((message) => message.content == text);
@@ -825,7 +560,7 @@ void main() {
     });
 
     /// A chat of [questions] the server made in a try that lost its reply.
-    Future<(_App, String)> triedAndLost(List<String> questions) async {
+    Future<(ChatApp, String)> triedAndLost(List<String> questions) async {
       final app = start(online: false);
       final localId = await written(app, questions);
       client.loseReply = true;
@@ -920,7 +655,7 @@ void main() {
           app.container,
           'Any herons?',
           null,
-          models: const [_model, _other, _third].take(count).toList(),
+          models: const [model1, model2, model3].take(count).toList(),
         );
         final localId = app.container.read(activeConversationProvider)!.id;
         Future<OutboxOp> request() async =>
@@ -938,7 +673,7 @@ void main() {
             .read(chatLocksProvider)
             .runExclusive(
               localId,
-              () => db.chatsDao.deleteUnsentMessages(
+              () => db.chatsDao.deleteMessagesHere(
                 localId,
                 [gone],
                 shown: {gone},
@@ -1007,7 +742,7 @@ void main() {
     /// 'Any herons?' deleted, of two questions, while the server makes the
     /// chat of both. Gives the chat's server id.
     Future<String> deletedWhileMade(
-      _App app, {
+      ChatApp app, {
       ChatMessageDeleteOutcome outcome = ChatMessageDeleteOutcome.deleted,
     }) async {
       await written(app, ['Any herons?', 'And egrets?']);
@@ -1061,19 +796,19 @@ void main() {
     test('what is left is not asked for while the delete is refused, and is '
         'once it lands', () async {
       final app = start(online: false, answering: server);
-      client.deleteError = const SyncTerminalException(
+      client.deleteError = DioException.badResponse(
         statusCode: 401,
-        message: 'refused',
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 401),
       );
       final chatId = await deletedWhileMade(app);
       final [delete, request] = await db.select(db.outboxOps).get();
       check((delete.kind, delete.status))
-          .equals(('deleteMessages', OutboxStatus.failed));
+          .equals(('deleteMessages', OutboxStatus.pending));
       check(request.kind).equals('requestCompletion');
       check(app.web.answersAskedIn).isEmpty();
 
       client.deleteError = null;
-      await db.outboxDao.requeueParked(delete.seq, nowEpochSeconds: 0);
       await app.engine.drainNow();
       check(onServer(chatId)).deepEquals(['And egrets?']);
       check(app.web.answersAskedIn).deepEquals([chatId]);
@@ -1134,7 +869,7 @@ void main() {
         await app.web.settingsAsked.future;
         await app.container.read(chatLocksProvider).runExclusive(
           chatId,
-          () => db.chatsDao.deleteUnsentMessages(
+          () => db.chatsDao.deleteMessagesHere(
             chatId,
             [question],
             shown: {question},
@@ -1165,7 +900,7 @@ void main() {
       app.container.read(chatMessagesProvider.notifier).setMessages(const []);
       await app.container.read(chatLocksProvider).runExclusive(
         chatId,
-        () => db.chatsDao.deleteUnsentMessages(
+        () => db.chatsDao.deleteMessagesHere(
           chatId,
           [shown.first.id],
           shown: {for (final message in shown) message.id},
@@ -1261,7 +996,7 @@ void main() {
   const localId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
 
   /// The id the server gives folder [localId], made here with its draft open.
-  Future<String> made(_App app) async {
+  Future<String> made(ChatApp app) async {
     await db.foldersDao.upsertFolderWithOutbox(
       id: localId,
       name: 'Marsh',
@@ -1293,7 +1028,7 @@ void main() {
           app.container,
           'Any herons?',
           null,
-          models: const [_model, _other],
+          models: const [model1, model2],
         );
       } else {
         await durableSend(app.container, 'Any herons?', null);

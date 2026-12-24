@@ -178,12 +178,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
       _captureActiveOpenWebUiContext();
-      ref.listen(appDatabaseProvider, (_, _) => _onOpenWebUiContextChanged());
-      ref.listen(apiServiceProvider, (_, _) => _onOpenWebUiContextChanged());
-      ref.listen(socketServiceProvider, (_, _) => _onOpenWebUiContextChanged());
       ref.listen(
-        openWebUiAuthSessionEpochProvider,
-        (_, _) => _onOpenWebUiContextChanged(),
+        _openWebUiContextProvider,
+        (_, next) => _onOpenWebUiContextChanged(next),
       );
       ref.listen<HermesBackendService?>(hermesApiServiceProvider, (_, next) {
         // A cold recovery is authorized and routed by the concrete Hermes
@@ -478,11 +475,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  void _onOpenWebUiContextChanged() {
-    final database = _readAppDatabaseOrNull(ref);
-    final api = _readApiServiceOrNull(ref);
-    final socket = _readOpenWebUiSocketForApi(ref, api);
-    final authSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
+  void _onOpenWebUiContextChanged(_OpenWebUiContext now) {
+    final (:database, :api, socket: _, :authSessionEpoch) = now;
+    final socket = _openWebUiSocketForApi(now.socket, api);
     final coherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: database,
@@ -497,7 +492,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
     _openWebUiContextChangedSinceConversation = true;
-    _captureActiveOpenWebUiContext();
+    _activeOpenWebUiDatabase = database;
+    _activeOpenWebUiApi = api;
+    _activeOpenWebUiSocket = socket;
+    _activeOpenWebUiAuthSessionEpoch = authSessionEpoch;
+    _activeOpenWebUiContextCoherent = coherent;
     // Which answers ran no task was the earlier account's finding; the next
     // one may see its own still running.
     _answersFinishedWithoutTask.clear();

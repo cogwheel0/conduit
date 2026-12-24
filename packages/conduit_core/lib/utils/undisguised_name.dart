@@ -8,5 +8,12 @@ final _disguising = RegExp(
 /// [name], a file's name or path from a server or a tool, as it is shown:
 /// each character that could disguise it is a `_`. For showing and saving
 /// only; what is asked for goes by the exact name. Letters of every script
-/// stay, so two names stay two.
+/// stay.
 String undisguisedName(String name) => name.replaceAll(_disguising, '_');
+
+/// [name] with each such character spelled out (`[U+202E]`), for a question
+/// that must not leave open which of two alike names it means.
+String spelledOutName(String name) => name.replaceAllMapped(_disguising, (m) {
+  final code = m[0]!.codeUnitAt(0).toRadixString(16).toUpperCase();
+  return '[U+${code.padLeft(4, '0')}]';
+});

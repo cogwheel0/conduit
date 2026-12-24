@@ -440,6 +440,7 @@ void main() {
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(api),
         settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
         currentUserProvider2.overrideWithValue(
           const User(
@@ -487,6 +488,35 @@ void main() {
     await expectLater(opening, expired);
     expect(container.read(activeChannelProvider), isNull);
     expect(socket.emitted, isEmpty);
+
+    // A clicked link: its channel goes to the window, or the refusal does.
+    Future<ChannelLinkTarget> clicked(String url) => channels.resolveLink(url);
+    expect(
+      await clicked('https://home.invalid/channels/c9?thread=m7'),
+      const ChannelLinkTarget(channelId: 'c9', threadId: 'm7'),
+    );
+    expect(
+      await clicked('https://example.com/channels/c9'),
+      const ChannelLinkTarget(),
+    );
+    api.channel = Completer<Map<String, dynamic>>();
+    final following = clicked('/channels/c9');
+    await Future<void>.delayed(Duration.zero);
+    anotherAccount();
+    api.channel.complete(seedSwap);
+    await expectLater(following, expired);
+    api.refusal = 403;
+    await expectLater(
+      clicked('/channels/c9'),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    api.refusal = null;
 
     // An app's answer for the asker alone comes after the switch.
     final pressing = channels.appAction(
@@ -643,13 +673,26 @@ final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
 
   var channel = Completer<Map<String, dynamic>>();
+
+  /// The status every channel read is refused with, when set.
+  int? refusal;
   final interaction = Completer<Map<String, dynamic>>();
 
   @override
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
-  }) => channel.future;
+  }) async {
+    if (refusal case final status?) {
+      final request = RequestOptions(path: '/api/v1/channels/$channelId');
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status),
+      );
+    }
+    return channel.future;
+  }
 
   @override
   Future<Map<String, dynamic>?> getChannelMessage(

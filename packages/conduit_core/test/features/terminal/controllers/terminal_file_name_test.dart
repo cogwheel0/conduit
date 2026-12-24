@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -30,4 +31,18 @@ void main() {
       check(sanitize(name)).startsWith('terminal_file_');
     }
   });
+
+  test(
+    'a listed name cannot pass for another, and what is opened is exact',
+    () {
+      const entry = TerminalFileEntry(
+        name: 'report\u202Egnp.exe',
+        path: '/srv/report\u202Egnp.exe',
+        isDirectory: false,
+      );
+      check(entry.displayName).equals('report_gnp.exe');
+      check(entry.name).equals('report\u202Egnp.exe');
+      check(entry.path).equals('/srv/report\u202Egnp.exe');
+    },
+  );
 }

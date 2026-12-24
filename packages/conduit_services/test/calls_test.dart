@@ -787,6 +787,8 @@ void main() {
         'type': 'session.close',
       });
       expect((await sentType('mic'))['enabled'], isFalse);
+      await peer.releaseMicrophone();
+      expect(await sentType('release'), {'type': 'release'});
 
       // A closed connection is the call's failure.
       final failed = peer.states.first;

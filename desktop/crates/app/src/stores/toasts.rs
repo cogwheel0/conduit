@@ -28,6 +28,9 @@ pub struct Toast {
     /// What it is about ([`ToastStore::show_about`]): a newer notice about
     /// the same thing replaces it.
     pub about: Option<String>,
+    /// It is there until the user dismisses it: for news that comes while no
+    /// window may show it, and is told once.
+    pub stays: bool,
 }
 
 /// Sends a failed change again (the toast's "Try Again").
@@ -74,7 +77,7 @@ pub fn priority(level: NoticeLevel) -> Priority {
     }
 }
 
-/// At most this many show; the oldest goes first.
+/// At most this many show; the oldest goes first, one that stays last.
 pub const MAX_TOASTS: usize = 3;
 
 #[derive(Default)]
@@ -105,7 +108,8 @@ impl ToastStore {
         retry: Option<Retry>,
         cx: &mut Context<Self>,
     ) {
-        self.push(level, message.into(), retry, None, None, cx);
+        let action = retry.map(|run| (run, None));
+        self.push(level, message.into(), action, None, cx);
     }
 
     /// A notice about `about` (one file, say): it replaces an earlier one
@@ -120,7 +124,7 @@ impl ToastStore {
         let about = about.into();
         self.toasts
             .retain(|t| t.about.as_deref() != Some(about.as_str()));
-        self.push(level, message.into(), None, None, Some(about), cx);
+        self.push(level, message.into(), None, Some(about), cx);
     }
 
     /// What was said about `about` no longer holds (its file left): its
@@ -148,19 +152,39 @@ impl ToastStore {
         self.push(
             level,
             message.into(),
-            Some(run),
-            Some(label.into()),
+            Some((run, Some(label.into()))),
             Some(about.into()),
             cx,
         );
     }
 
+    /// Adds `line` on top of the one notice about `about`, which stays until
+    /// it is dismissed ([`Toast::stays`]). VoiceOver hears the line alone,
+    /// and each after the first in its turn. The notice keeps its id.
+    pub fn add_line(
+        &mut self,
+        level: NoticeLevel,
+        about: &str,
+        line: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let held = (self.toasts.iter_mut()).find(|t| t.about.as_deref() == Some(about));
+        if let Some(toast) = held {
+            toast.message = format!("{line}\n{}", toast.message);
+            announce(line.to_string(), Priority::Medium, cx);
+            cx.notify();
+            return;
+        }
+        announce(line.to_string(), priority(level), cx);
+        self.put(level, line.into(), None, Some(about.into()), true, cx);
+    }
+
+    /// Shows a notice for its time, and says it.
     fn push(
         &mut self,
         level: NoticeLevel,
         message: String,
-        retry: Option<Retry>,
-        action_label: Option<String>,
+        action: Option<(Retry, Option<String>)>,
         about: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -168,6 +192,21 @@ impl ToastStore {
             return;
         }
         announce(message.clone(), priority(level), cx);
+        self.put(level, message, action, about, false, cx);
+    }
+
+    /// `action`: what the notice's button does, and its label if that is not
+    /// "Try Again".
+    fn put(
+        &mut self,
+        level: NoticeLevel,
+        message: String,
+        action: Option<(Retry, Option<String>)>,
+        about: Option<String>,
+        stays: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (retry, action_label) = action.map_or((None, None), |(run, label)| (Some(run), label));
         // The same notice twice in a row is one, unless it carries an action
         // (Open, Try Again): each one's action stays reachable. A notice
         // about something is the same only as one about the same thing:
@@ -190,11 +229,16 @@ impl ToastStore {
             retry,
             action_label,
             about,
+            stays,
         });
         while self.toasts.len() > MAX_TOASTS {
-            self.pushed_out.push(self.toasts.remove(0).id);
+            let oldest = self.toasts.iter().position(|t| !t.stays).unwrap_or(0);
+            self.pushed_out.push(self.toasts.remove(oldest).id);
         }
         cx.notify();
+        if stays {
+            return;
+        }
         let after = if has_action {
             lifetime(level).max(ACTION_LIFETIME)
         } else {

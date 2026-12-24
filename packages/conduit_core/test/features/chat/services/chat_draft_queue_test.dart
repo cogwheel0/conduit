@@ -327,11 +327,12 @@ Future<void> _seedChat(AppDatabase db, String chatId) => db
         title: chatId,
         createdAt: 1,
         updatedAt: 1,
+        userId: const Value('someone-else'),
         bodySynced: const Value(true),
       ),
     );
 
-/// One signed-in session viewing a chat whose response is still running.
+/// A session viewing a running chat, another's: the server deletes there first.
 class _Session {
   _Session._(this.container, this.db, this.api, this.engine, this._wires);
 
@@ -346,7 +347,6 @@ class _Session {
   _wires;
 
   static const chatId = 'chat-1';
-
   static Future<_Session> start({
     bool advanced = true,
     bool online = true,

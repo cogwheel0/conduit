@@ -366,7 +366,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
         'SSO callback reported an OAuth error',
         scope: 'auth/sso',
       );
-      return stop((_) => error);
+      return stop((_) => serverReasonText(error));
     }
 
     // Check if this is a page on our server where a token might be present
