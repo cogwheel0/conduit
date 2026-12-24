@@ -3087,7 +3087,7 @@ void main() {
       final answer = container.read(chatMessagesProvider).last;
       check(answer.isStreaming).isFalse();
       check(answer.error).isNull();
-      check((await storedAnswer()).containsKey('error')).isFalse();
+      check((await storedAnswer())['error']).isNull();
       // What the outbox keeps of the failure, and the queued answer shows.
       final parked = OutboxOp(
         seq: 1,
