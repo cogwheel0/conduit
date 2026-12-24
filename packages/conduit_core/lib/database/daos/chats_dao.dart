@@ -2108,7 +2108,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       final row = await getChat(chatId);
       if (row == null || row.deleted) return;
       final edits = <String, dynamic>{
-        if (title.present && title.value != row.title) 'titleEdit': true,
+        // The name made up for a chat, confirmed, is chosen too.
+        if (title.present &&
+            (title.value != row.title || chatId.startsWith('local:')))
+          'titleEdit': true,
         if (folderId.present && folderId.value != row.folderId)
           'folderEdit': true,
         if (pinned.present && pinned.value != row.pinned) 'pinEdit': true,
@@ -3062,7 +3065,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         await _outboxDao.enqueue(
           kind: OutboxKind.requestCompletion,
           chatId: chatId,
-          payload: completion.toJson(),
+          payload: await _outboxDao.marked(chatId, completion.toJson()),
         );
       }
     });

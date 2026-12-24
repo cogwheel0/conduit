@@ -455,9 +455,10 @@ final class _TurnUserSettings {
   /// Whether the last [backgroundTasks] asked for any.
   bool asksForTasks = false;
 
-  /// The tasks to ask for.
+  /// The tasks to ask for. [titleGiven] says the person named the chat already.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
+    bool titleGiven = false,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
   }) {
@@ -467,6 +468,7 @@ final class _TurnUserSettings {
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
     );
+    if (titleGiven) tasks.remove('title_generation');
     asksForTasks = tasks.isNotEmpty;
     return tasks;
   }

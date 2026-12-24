@@ -750,7 +750,7 @@ public final class ToolSettingsModel {
         ])
       default:
         cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        let input = UITextField()
+        let input: UITextField = field.password ? SecretTextField() : UITextField()
         input.text = text
         input.placeholder = field.title
         input.font = .preferredFont(forTextStyle: .body)
@@ -760,8 +760,7 @@ public final class ToolSettingsModel {
         input.spellCheckingType = .no
         input.autocapitalizationType = .none
         input.isSecureTextEntry = field.password
-        // A tool's key is not the account's password: nothing offers to
-        // save it.
+        // A tool's key is not the account's password: none is offered for it.
         input.textContentType = field.password ? .oneTimeCode : nil
         // Digits with a minus sign: a number valve may be negative, and the
         // field carries no minimum to say otherwise.

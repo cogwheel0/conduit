@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_title_generation.dart';
@@ -81,7 +83,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
   // another's that holds a chat under the same id. Leased, as a rename is: an
   // account switch to another server keeps the database open for the title,
   // and one closing already is not asked to.
-  final database = ref.read(appDatabaseProvider);
+  final AppDatabase? database = ref.read(appDatabaseProvider);
   final ChatLocks titleLocks = ref.read(chatTitleLocksProvider);
   final ChatLocks chatLocks = ref.read(chatLocksProvider);
   final DatabaseManager databases = ref.read(databaseManagerProvider);
@@ -156,6 +158,11 @@ Future<GeneratedConversationTitle> generateConversationTitle(
       );
     }
     if (title == titleAsked) {
+      // Asked for by the person, as a saved one is.
+      await chatLocks.runExclusive(
+        rawConversationId,
+        () async => database?.outboxDao.nameCompletions(rawConversationId),
+      );
       return (
         outcome: ConversationTitleOutcome.unchanged,
         title: title,
@@ -193,6 +200,8 @@ Future<GeneratedConversationTitle> generateConversationTitle(
         // waited for it or a pull of another device's title, shows its own.
         final storedTitle = await database?.chatsDao
             .updateServerGeneratedTitle(rawConversationId, title);
+        // Asked for by the person: a waiting request makes up no other.
+        await database?.outboxDao.nameCompletions(rawConversationId);
         if (current()) {
           chats.showTitle(rawConversationId, storedTitle ?? title);
         }
