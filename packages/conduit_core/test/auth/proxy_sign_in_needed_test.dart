@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -231,6 +232,41 @@ void main() {
           'a clone',
           'a page in place of the answer',
           (api) => api.cloneChatRaw('c'),
+        ),
+        (
+          'a copy of a shared chat',
+          'a page in place of the answer',
+          (api) => api.cloneSharedChatRaw('s'),
+        ),
+        (
+          'an open chat',
+          'a page in place of the answer',
+          (api) => api.getConversation('c'),
+        ),
+        (
+          'a new chat',
+          'a page in place of the answer',
+          (api) => api.createConversation(title: 'Reeds', messages: const []),
+        ),
+        (
+          'a cloned chat',
+          'a page in place of the answer',
+          (api) => api.cloneConversation('c'),
+        ),
+        (
+          'a search',
+          'a page in place of the answer',
+          (api) => api.searchChats(query: 'reeds'),
+        ),
+        (
+          'an import',
+          'a page in place of the answer',
+          (api) => api.importChatsRaw(Uint8List(0)),
+        ),
+        (
+          'a chat',
+          "a refusal in plain text with Open WebUI's words",
+          (api) => api.getChatRaw('c'),
         ),
         // Nothing fails: the list reads as empty.
         ('a list', 'a page in place of the answer', (api) => api.getModels()),

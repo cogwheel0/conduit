@@ -29,7 +29,10 @@ void _noteWhoAnswered(
   final byOpenWebUi =
       refusal &&
       isOpenWebUiError(
-        jsonInBytes
+        jsonInBytes &&
+                Transformer.isJsonMimeType(
+                  response.headers.value(Headers.contentTypeHeader),
+                )
             ? Response(
                 requestOptions: options,
                 headers: response.headers,

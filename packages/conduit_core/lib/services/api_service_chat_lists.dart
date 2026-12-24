@@ -55,7 +55,7 @@ mixin _ChatListsApi on _ApiServiceBase {
     final response = await _dio.get(
       '/api/v1/chats/search',
       queryParameters: queryParams,
-      options: Options(responseType: ResponseType.bytes),
+      options: _jsonInBytesOptions(),
     );
     return _parseConversationSummaryPayload(
       regular: response.data,

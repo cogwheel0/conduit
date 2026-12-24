@@ -52,6 +52,12 @@ const proxyAnswers = <String, ProxyAnswer>{
     location: null,
     body: '401 Unauthorized',
   ),
+  "a refusal in plain text with Open WebUI's words": (
+    status: 403,
+    type: 'text/plain',
+    location: null,
+    body: '{"detail":"Forbidden"}',
+  ),
   'a 404 of its own': (
     status: 404,
     type: 'text/plain',

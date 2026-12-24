@@ -76,6 +76,7 @@ mixin _ChatDataControlsApi on _ApiServiceBase {
         Options(
           contentType: Headers.jsonContentType,
           responseType: ResponseType.bytes,
+          extra: const {_jsonInBytesKey: true},
           headers: const <String, dynamic>{'Accept': 'application/json'},
           receiveTimeout: _bulkReceiveTimeout,
         ),
