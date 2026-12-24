@@ -15,10 +15,11 @@ import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 import 'support/window.dart';
 
-/// A chat a Direct connection keeps on the device, with a signed-in server's
-/// model asked for in it.
+/// A chat a Direct connection keeps on the device, with a server's model asked
+/// for in it.
 void main() {
-  test('Send, Edit and Regenerate say why, and change nothing', () async {
+  test('Send, Edit and Regenerate say why, and change nothing, signed out of '
+      'the server too', () async {
     final temporary = Directory.systemTemp.createTempSync('device-chat');
     addTearDown(() => temporary.deleteSync(recursive: true));
     final runtime = await startTestCore(temporary);
@@ -92,7 +93,7 @@ void main() {
     check(before).length.equals(2);
     final asked = provider.requests.length;
 
-    for (final (what, turn) in <(String, Future<Object?> Function())>[
+    final turnsOnTheServer = <(String, Future<Object?> Function())>[
       (
         'Send',
         () => turns.send(
@@ -124,7 +125,8 @@ void main() {
           ),
         ),
       ),
-    ]) {
+    ];
+    Future<void> refused(String what, Future<Object?> Function() turn) async {
       await check(because: what, turn()).throws<RpcError>(
         (it) => it
           ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
@@ -133,6 +135,29 @@ void main() {
       );
       check(because: what, await stored()).deepEquals(before);
     }
+
+    for (final (what, turn) in turnsOnTheServer) {
+      await refused(what, turn);
+    }
+
+    final account = (await accounts.list()).activeAccountId!;
+    check(await auth.endSessionToSignInAgain(account)).isTrue();
+    for (final (what, turn) in turnsOnTheServer) {
+      await refused('$what, signed out', turn);
+    }
+    await refused(
+      'a call, signed out',
+      () => turns.holdForCall(chatId: first.chatId, model: 'harbor-model'),
+    );
+    // A chat of the server's still asks for the sign-in.
+    await check(
+      turns.send(const SendTurn(model: 'harbor-model', text: 'Hello?')),
+    ).throws<RpcError>(
+      (it) => it.has((e) => e.args, 'args').deepEquals({
+        'backend': 'openWebUi',
+        'reason': 'openWebUiSignedOut',
+      }),
+    );
     check(provider.requests).length.equals(asked);
   });
 }

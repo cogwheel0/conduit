@@ -1,6 +1,6 @@
 part of 'turns_service.dart';
 
-/// Which model a turn runs with.
+/// Which model a turn runs with, and whether its backend can take it.
 extension _TurnModels on TurnsService {
   /// The model a turn runs with.
   ///
@@ -84,6 +84,35 @@ extension _TurnModels on TurnsService {
       code: ConduitErrorCodes.unsupported,
       debugMessage: 'this server offers no models',
     );
+  }
+
+  /// Refuses a turn its backend cannot take, saying why, before the core
+  /// starts one ([chatBackendNotReady]): signed out of Open WebUI or
+  /// LibreChat, Hermes not set up or waiting for its sign-in. A chat
+  /// [chatId] kept on this device may have a reason of its own, which signing
+  /// in would not help: it is asked only then, as it is read for it.
+  Future<void> _requireBackendFor(Model model, String? chatId) async {
+    if (isHermesModel(model)) {
+      final config = _container.read(hermesConfigProvider.notifier);
+      // Before anything reads the connection: on a cold start the saved
+      // tokens are still loading, and loading them rebuilds the service.
+      await config.waitForSecretsHydration();
+      if (_container.read(hermesConfigProvider).mode ==
+          HermesBackendMode.responsesApi) {
+        // The long-term memory key, made before the first turn as mobile
+        // does; made later it would rebuild the service underneath.
+        await config.ensureSessionKey();
+      }
+    }
+    if (chatBackendNotReady(_container, model) case final reason?) {
+      final chat = chatId != null && chatId.startsWith('direct-local:')
+          ? await readChat(chatId)
+          : null;
+      throw backendRefusal(
+        chatBackendNotReady(_container, model, conversation: chat) ?? reason,
+        model: model.id,
+      );
+    }
   }
 
   Future<Model?> _discoveredDirectModel(String id) async {
