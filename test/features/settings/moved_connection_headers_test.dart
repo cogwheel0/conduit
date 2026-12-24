@@ -140,6 +140,17 @@ Future<void> _moves({
   expect(shown(advanced), contains(row('header-remove', 'X-Tenant')));
 
   if (saves != null) {
+    await change('url', 'http://new.example');
+    _Surface.asked.clear();
+    _Surface.answer = 'cancel';
+    await change('test');
+    await change('save');
+    expect(_Surface.asked, [
+      _l10n.hermesInsecureCredentialsMessage,
+      _l10n.hermesInsecureCredentialsMessage,
+    ]);
+    expect((saves.probed, saves.kept), (null, null));
+
     // One question before all that is saved, and it says what is.
     await change('url', 'https://new.example');
     _Surface.asked.clear();

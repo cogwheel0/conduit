@@ -202,6 +202,49 @@ void main() {
     check(draft()!.customHeaders).deepEquals({'X-Tenant': 'secret'});
   });
 
+  test('asks once for each server that gets a key unencrypted', () async {
+    final editor = _EditorHarness(isNew: false);
+    addTearDown(editor.dispose);
+    final form = editor.form;
+    form.hydrate(
+      DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'http://192.168.1.5:8080/v1',
+        apiKey: 'old-key',
+      ),
+    );
+    var asked = 0;
+    Future<bool> may({bool agree = true}) =>
+        editor.workflow.mayUsePlainHttp(messages: _messages, () async {
+          asked++;
+          return agree;
+        });
+
+    check(await may()).isTrue();
+    check(asked, because: 'it is saved for this server').equals(0);
+
+    form.baseUrl.text = 'http://box.example/v1';
+    check(await may()).isTrue();
+    check(asked, because: 'without its key the draft is refused').equals(0);
+    form.apiKey.text = 'new-key';
+    check(await may(agree: false)).isFalse();
+    check(await may()).isTrue();
+    form.baseUrl.text = 'http://box.example/other';
+    check(await may()).isTrue();
+    check(asked, because: 'agreed for this server').equals(2);
+
+    for (final url in ['https://box.example', 'http://localhost:1234/v1']) {
+      form.baseUrl.text = url;
+      check(await may()).isTrue();
+    }
+    form.baseUrl.text = 'http://10.0.0.7/v1';
+    form.setAuthentication(DirectAuthenticationMode.none);
+    check(await may()).isTrue();
+    check(asked, because: 'nothing secret goes there').equals(2);
+  });
+
   test('a saved address that cannot be read keeps its headers from others', () {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);

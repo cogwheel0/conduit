@@ -433,6 +433,31 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         _gateway.ownerIsCurrent(state.owner);
   }
 
+  String? _plainHttpAgreed;
+
+  /// Whether the draft may be tested or saved: [ask]s before its credentials
+  /// go unencrypted to a server they are not saved for yet, once for each.
+  Future<bool> mayUsePlainHttp(
+    Future<bool> Function() ask, {
+    required DirectEditorMessages messages,
+  }) async {
+    final origin = form
+        .buildDraft(
+          validateFields: true,
+          openWebUiFallbackName: messages.openWebUiFallbackName,
+        )
+        .profile
+        ?.plainHttpOrigin;
+    if (origin == null ||
+        origin == _plainHttpAgreed ||
+        origin == form.savedProfile?.plainHttpOrigin) {
+      return true;
+    }
+    if (!await ask()) return false;
+    _plainHttpAgreed = origin;
+    return true;
+  }
+
   Future<DirectEditorActionResult> save({
     required DirectEditorMessages messages,
     DirectConnectionProfile? testedDraft,

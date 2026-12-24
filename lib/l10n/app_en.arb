@@ -10000,7 +10000,7 @@
   },
   "hermesInsecureCredentialsMessage": "This server uses unencrypted HTTP. Your API key, sign-in tokens, and access headers could be read or changed on the network.",
   "@hermesInsecureCredentialsMessage": {
-    "description": "Message of the dialog asking before a Hermes connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
+    "description": "Message of the dialog asking before a Hermes or Direct connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
   },
   "hermesNotEncrypted": "Not encrypted",
   "@hermesNotEncrypted": {

@@ -206,6 +206,26 @@ class SettingsSurface {
     await NativeSheetBridge.instance.closeDetail(detailId);
   }
 
+  /// Asks before a connection's credentials go unencrypted to its server.
+  Future<bool> confirmPlainHttp(AppLocalizations l10n) async =>
+      await ask(
+        title: l10n.directMcpInsecureCredentialsTitle,
+        message: l10n.hermesInsecureCredentialsMessage,
+        actions: [
+          NativeSheetAlertAction(
+            'cancel',
+            l10n.cancel,
+            style: NativeSheetAlertStyle.cancel,
+          ),
+          NativeSheetAlertAction(
+            'send',
+            l10n.directMcpInsecureCredentialsConfirm,
+            style: NativeSheetAlertStyle.destructive,
+          ),
+        ],
+      ) ==
+      'send';
+
   /// Asks before a connection is saved for another server without its saved
   /// headers and token [names]: Done hands over the address and saves at once,
   /// so the page had no time to say it.

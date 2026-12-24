@@ -127,9 +127,15 @@ class _DirectConnectionEditorPageState
 
   Future<void> _connectAndSave() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final result = await _workflow.connectAndSave(
-      messages: _editorMessages(),
-    );
+    final messages = _editorMessages();
+    if (!await _workflow.mayUsePlainHttp(
+          () => ThemedDialogs.confirmPlainHttp(context),
+          messages: messages,
+        ) ||
+        !mounted) {
+      return;
+    }
+    final result = await _workflow.connectAndSave(messages: messages);
     if (mounted &&
         PlatformInfo.isIOS &&
         result.outcome == DirectEditorActionOutcome.invalidDraft &&

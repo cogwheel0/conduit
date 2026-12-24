@@ -868,10 +868,14 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
   ) async {
     editor.running = DirectEditorOperation.testing;
     await _applyEditor(l10n, key, editor);
+    final messages = directEditorMessages(l10n);
     try {
-      await editor.workflow.testConnection(
-        messages: directEditorMessages(l10n),
-      );
+      if (await editor.workflow.mayUsePlainHttp(
+        () => _surface.confirmPlainHttp(l10n),
+        messages: messages,
+      )) {
+        await editor.workflow.testConnection(messages: messages);
+      }
     } finally {
       editor.running = DirectEditorOperation.idle;
     }
@@ -896,18 +900,20 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         validateFields: true,
         openWebUiFallbackName: messages.openWebUiFallbackName,
       );
-      if (draft.profile != null &&
-          !await _surface.confirmHeadersNotSent(
-            l10n,
-            editor.form.headers.notSent,
-          )) {
+      if (!await editor.workflow.mayUsePlainHttp(
+            () => _surface.confirmPlainHttp(l10n),
+            messages: messages,
+          ) ||
+          draft.profile != null &&
+              !await _surface.confirmHeadersNotSent(
+                l10n,
+                editor.form.headers.notSent,
+              )) {
         result = const DirectEditorActionResult(
           DirectEditorActionOutcome.cancelled,
         );
       } else {
-        result = await editor.workflow.save(
-          messages: messages,
-        );
+        result = await editor.workflow.save(messages: messages);
       }
     } finally {
       editor.running = DirectEditorOperation.idle;

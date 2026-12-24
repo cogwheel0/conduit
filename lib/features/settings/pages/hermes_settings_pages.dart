@@ -1708,23 +1708,10 @@ class HermesSettingsPages extends SettingsPageModule {
   Future<bool> _confirmPlainHttp(AppLocalizations l10n, _Editor editor) async {
     final controller = editor.controller!;
     if (!controller.needsPlainHttpConsent(_saved(editor))) return true;
-    final answer = await _surface.ask(
-      title: l10n.directMcpInsecureCredentialsTitle,
-      message: l10n.hermesInsecureCredentialsMessage,
-      actions: [
-        NativeSheetAlertAction(
-          'cancel',
-          l10n.cancel,
-          style: NativeSheetAlertStyle.cancel,
-        ),
-        NativeSheetAlertAction(
-          'send',
-          l10n.directMcpInsecureCredentialsConfirm,
-          style: NativeSheetAlertStyle.destructive,
-        ),
-      ],
-    );
-    if (answer != 'send' || editor.controller != controller) return false;
+    if (!await _surface.confirmPlainHttp(l10n) ||
+        editor.controller != controller) {
+      return false;
+    }
     controller.grantPlainHttpConsent();
     return true;
   }
