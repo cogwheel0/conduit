@@ -243,12 +243,13 @@ Map<String, dynamic> withGoneFieldsNamed(
   };
 }
 
-/// Whether the output of [stored] shows the words [incoming] has as its text,
-/// and no less in its reasoning and tool blocks.
+/// Whether [stored], an answer with an output, shows the words [incoming] has
+/// as its text, and no less in its reasoning and tool blocks.
 bool _showsWordsOf(Map<dynamic, dynamic> stored, Map<String, dynamic> incoming) {
   final (output, text) = (stored['output'], incoming['content']);
   if (output is! List || output.isEmpty || text is! String) return false;
-  final shown = storedAnswerShows('', [
+  final content = stored['content'];
+  final shown = storedAnswerShows(content is String ? content : '', [
     for (final item in output)
       if (item is Map) Map<String, dynamic>.from(item),
   ]);

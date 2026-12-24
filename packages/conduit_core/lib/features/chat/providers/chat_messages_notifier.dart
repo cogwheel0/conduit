@@ -4434,7 +4434,7 @@ ChatMessage _withOutputAsShown(ChatMessage answer) {
   }
   final extended = _outputContinuedWith(output, shown.substring(stored.length));
   return extended != null &&
-          _words(comparableAssistantBody(storedAnswerShows('', extended))) ==
+          _words(comparableAssistantBody(outputShows(extended) ?? '')) ==
               _words(shown)
       ? answer.copyWith(output: extended)
       : answer.copyWith(output: null);

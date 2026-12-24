@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/services/direct_replay_output.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -78,7 +79,10 @@ void main() {
       jsonDecode((await db.messagesDao.getMessage('c1', 'a1'))!.payload)
           as Map<String, dynamic>;
 
-  Future<void> start({required bool older}) async {
+  Future<void> start({
+    required bool older,
+    Map<String, Object> old = old,
+  }) async {
     now = 100;
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -189,21 +193,37 @@ void main() {
     }
   });
 
-  test('the output of an answer stored again with the same words stays on the '
-      'server, and comes back with the next sync', () async {
-    await start(older: false);
-    await db.chatsDao.appendMessagesWithUpdateOp(
-      chatId: 'c1',
-      enqueueCompletion: false,
-      messages: [row(answer('The old answer.'))],
-    );
-    now += 100;
-    await push.pushUpdateChat('c1');
-    await syncAgain();
-    for (final message in [onServer(), await here()]) {
-      check(message['output'] as List).deepEquals(old['output']! as List);
+  // The words an output shows are its own, but for a Direct answer's, which
+  // mirrors the provider's text for the next turn and shows none.
+  for (final (kind, output) in [
+    ('an answer', old['output']! as List),
+    (
+      'a Direct answer',
+      buildConduitDirectReplayOutput(
+        assistantMessageId: 'a1',
+        rawContent: 'The old answer.',
+      )!,
+    ),
+  ]) {
+    for (final (content, stays) in [('The old answer.', true), ('', false)]) {
+      test('the output of $kind stored again as "$content" '
+          '${stays ? 'stays on' : 'leaves'} the server', () async {
+        await start(older: false, old: {'output': output});
+        await db.chatsDao.appendMessagesWithUpdateOp(
+          chatId: 'c1',
+          enqueueCompletion: false,
+          messages: [row(answer(content))],
+        );
+        now += 100;
+        await push.pushUpdateChat('c1');
+        await syncAgain();
+        for (final message in [onServer(), await here()]) {
+          check(message['content']).equals(content);
+          check(message['output'] as List).deepEquals(stays ? output : const []);
+        }
+      });
     }
-  });
+  }
 
   test('what an answer still has goes as it is, and what it never had is not '
       'named', () async {
