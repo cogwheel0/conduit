@@ -3132,7 +3132,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.scope.isDisposed) return false;
       rethrow;
     }
-    if (!session.scope.isDisposed) _project(session);
+    if (!session.scope.isDisposed) {
+      final turn = session.turn;
+      if (outcome == ComparisonAnswerStop.stopped &&
+          turn?.messageId == messageId) {
+        turn!.ownStopped = true;
+      }
+      _project(session);
+    }
     return switch (outcome) {
       ComparisonAnswerStop.stopped => true,
       ComparisonAnswerStop.ignored => false,
@@ -7164,6 +7171,9 @@ final class _Turn {
   bool announced = false;
   bool finished = false;
   bool stopped = false;
+
+  /// Its own answer was stopped by itself, the others running on.
+  bool ownStopped = false;
 
   /// What the windows were told last of its own answer's end, with the turn
   /// or before it ([_TurnColumns]). Never what decides that it is over.

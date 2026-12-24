@@ -17,15 +17,23 @@ extension _TurnColumns on TurnsService {
       // the stored row while the request goes out.
       (turn.clientOwned || (turn.pending?.sendSettled ?? true));
 
-  /// Whether [answer] ends before [turn] does. The first column with a tool
-  /// call in it ends with the turn: one that waits for the user, or was just
-  /// answered, is written on by the server though it does not look so.
+  /// Whether [answer] ends before [turn] does. The first column whose tools
+  /// may still be written on ([_goesOn]) ends with the turn.
   bool _endsAlone(_Turn turn, ChatMessage answer) =>
       _isOver(turn, answer) &&
-      (answer.id != turn.messageId ||
-          !(answer.output ?? const []).any(
-            (item) => item['type'] == 'function_call',
-          ));
+      (answer.id != turn.messageId || turn.ownStopped || !_goesOn(answer));
+
+  /// Whether the server may write on in [answer] though it does not look so: a
+  /// tool call in it waits for the user, or was just answered. Open WebUI puts
+  /// an `in_progress` message behind the last call as it goes on
+  /// (`tool_approval.py`), and completes it with the answer.
+  static bool _goesOn(ChatMessage answer) {
+    final output = answer.output ?? const <Map<String, dynamic>>[];
+    if (!output.any((item) => item['type'] == 'function_call')) return false;
+    final last = output.last;
+    return answer.metadata?['tasksCancelled'] != true &&
+        !(last['type'] == 'message' && last['status'] == 'completed');
+  }
 
   /// [turn]'s start, for the windows there now or one that comes later, with
   /// the answers that are over: a window did not wait for those.

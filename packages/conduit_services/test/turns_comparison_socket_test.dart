@@ -1,0 +1,242 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show defaultModelProvider, modelsProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// Comparisons as an Open WebUI server answers them on its socket, and what a
+/// window hears of each answer's end.
+void main() {
+  /// A comparison of two models, asked and not answered yet.
+  Future<_Comparison> compare() async {
+    final folder = Directory.systemTemp.createTempSync('comparison-socket');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final runtime = await startTestCore(folder);
+    addTearDown(runtime.dispose);
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui
+      ..role = 'admin'
+      ..models = const ['heron', 'egret'];
+    owui.chats.comparesByHand = true;
+    final events = EventBus();
+    final turns = TurnsService(runtime.container, events);
+    addTearDown(turns.dispose);
+    final accounts = AccountsService(
+      runtime.container,
+      events: events,
+      turns: turns,
+    );
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final account = (await accounts.list()).activeAccountId;
+    final open = Completer<void>();
+    runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, server) {
+        if (server == account && !open.isCompleted) open.complete();
+      },
+      fireImmediately: true,
+    );
+    await open.future;
+    await runtime.container.read(modelsProvider.future);
+    // As a window's `models.current` does.
+    await runtime.container.read(defaultModelProvider.future);
+
+    final comparison = _Comparison(owui.chats, turns);
+    events.attach('window', comparison.hear);
+    final first = await turns.send(
+      const SendTurn(model: 'heron', text: 'Good morning'),
+    );
+    subscribeWindow(events, turns, 'window', [first.chatId]);
+    await comparison.heard(ConduitEvents.turnFinished);
+    await turns.settled(first.chatId);
+    comparison.events.clear();
+    owui.chats.taskStarted = Completer<void>();
+    final chatId = comparison.chatId = owui.chats.stored.keys.single;
+    await turns.send(
+      SendTurn(
+        chatId: chatId,
+        text: 'Which bird?',
+        compareModels: const ['heron', 'egret'],
+      ),
+    );
+    subscribeWindow(events, turns, 'window', [chatId]);
+    await owui.chats.taskStarted.future;
+    // Both are listened to once the words of each have come.
+    for (final slot in [0, 1]) {
+      await comparison.writes(slot);
+    }
+    return comparison;
+  }
+
+  for (final (what, output) in [
+    ('without a tool', null),
+    ('that used one', [_call('completed'), _result, _message('completed')]),
+  ]) {
+    test('a first answer $what ends by itself', () async {
+      final c = await compare();
+      c.say(0, {'done': true, 'content': 'A heron.', 'output': ?output});
+      await c.heard(ConduitEvents.turnCompleted, slot: 0);
+      expect(c.ended, [0]);
+      c.say(1, {'done': true, 'content': 'An egret.'});
+      await c.heard(ConduitEvents.turnFinished);
+      expect(c.ended, [0, 1]);
+    });
+  }
+
+  test('a first answer whose tool waits for the user ends once the server has '
+      'gone on after it', () async {
+    final c = await compare();
+    for (final output in [
+      [_call('pending')],
+      [_call('completed'), _result],
+      [_call('completed'), _result, _message('in_progress')],
+    ]) {
+      c.say(0, {'done': false, 'output': output});
+      await c.writes(1);
+      expect(c.ended, isEmpty, reason: '$output');
+    }
+    c.say(0, {
+      'done': true,
+      'output': [_call('completed'), _result, _message('completed')],
+    });
+    await c.heard(ConduitEvents.turnCompleted, slot: 0);
+    expect(c.ended, [0]);
+  });
+
+  for (final byServer in [false, true]) {
+    test('a first answer stopped in the middle of a tool ends at once'
+        '${byServer ? ', stopped elsewhere' : ''}', () async {
+      final c = await compare();
+      c.say(0, {
+        'done': false,
+        'output': [_call('in_progress')],
+      });
+      await c.writes(1);
+      if (byServer) {
+        c.server.cancel(c.chatId, c.server.compared[0], [_call('incomplete')]);
+      } else {
+        expect(
+          await c.turns.stopAnswer(c.chatId, c.server.compared[0]),
+          isTrue,
+        );
+      }
+      await c.heard(ConduitEvents.turnCompleted, slot: 0);
+      expect(c.ended, [0]);
+      expect(c.turns.isRunning(c.chatId), isTrue);
+    });
+  }
+}
+
+Map<String, Object?> _call(String status) => {
+  'type': 'function_call',
+  'id': 'call-1',
+  'call_id': 'call-1',
+  'name': 'look_up',
+  'arguments': '{}',
+  'status': status,
+};
+
+const _result = <String, Object?>{
+  'type': 'function_call_output',
+  'id': 'result-1',
+  'call_id': 'call-1',
+  'status': 'completed',
+  'output': [
+    {'type': 'input_text', 'text': 'Grey, with a long neck'},
+  ],
+};
+
+Map<String, Object?> _message(String status) => {
+  'type': 'message',
+  'id': 'message-1',
+  'role': 'assistant',
+  'status': status,
+  'content': [
+    {'type': 'output_text', 'text': status == 'completed' ? 'A heron.' : ''},
+  ],
+};
+
+final class _Comparison {
+  _Comparison(this.server, this.turns);
+
+  final FakeOwuiChats server;
+  final TurnsService turns;
+  late String chatId;
+  final events = <EventEnvelope>[];
+  final _waiting = <(bool Function(EventEnvelope), Completer<void>)>[];
+  var _words = 0;
+
+  void hear(EventEnvelope event) {
+    events.add(event);
+    _waiting.removeWhere((wait) {
+      if (!wait.$1(event)) return false;
+      wait.$2.complete();
+      return true;
+    });
+  }
+
+  Future<void> _until(bool Function(EventEnvelope) wanted) {
+    if (events.any(wanted)) return Future.value();
+    final heard = Completer<void>();
+    _waiting.add((wanted, heard));
+    return heard.future;
+  }
+
+  Future<void> heard(String event, {int? slot}) => _until(
+    (e) =>
+        e.event == event &&
+        (slot == null || e.payload['messageId'] == server.compared[slot]),
+  );
+
+  void say(int slot, Map<String, dynamic> data) =>
+      server.say(chatId, server.compared[slot], data);
+
+  /// Answer [slot] writes on, and the window has it: so has it what came
+  /// before.
+  Future<void> writes(int slot) {
+    final text = 'Word ${++_words}';
+    say(slot, {'content': text});
+    return _until(
+      (e) =>
+          e.event == ConduitEvents.turnDelta &&
+          e.payload['messageId'] == server.compared[slot] &&
+          e.payload['text'] == text,
+    );
+  }
+
+  /// The answers whose end the window was told, by slot.
+  List<int> get ended => [
+    for (final e in events)
+      if (e.event == ConduitEvents.turnCompleted ||
+          e.event == ConduitEvents.turnFailed)
+        server.compared.indexOf('${e.payload['messageId']}'),
+  ];
+}
