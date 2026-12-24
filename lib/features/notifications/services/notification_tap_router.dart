@@ -308,12 +308,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         );
     if (!_ref.mounted) return;
     await _finishSelection(
-      notificationSelectionAction(
-        result.disposition,
-        direct: true,
-        alreadyOpen:
-            _ref.read(activeConversationProvider)?.id == conversationId,
-      ),
+      notificationSelectionAction(result.disposition, direct: true),
     );
   }
 

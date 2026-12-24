@@ -560,6 +560,27 @@ void main() {
       check(navigator.stillLatest!()).isFalse();
     });
 
+    fakeTimeTest('a channel whose account is still settling does not open '
+        'over a notification tapped since', () async {
+      final router = build(
+        activeAccountId: 'acct-2',
+        results: [
+          OpenWebUiAccountChangeResult.alreadyActive,
+          OpenWebUiAccountChangeResult.alreadyActive,
+        ],
+      );
+      final older = router.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      settled.settle('acct-1');
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
+      );
+      await older;
+      check(navigator.calls).deepEquals(['chat:c1']);
+    });
+
     test('another account is switched to, then the chat opens', () async {
       final router = build(results: [OpenWebUiAccountChangeResult.done]);
       await router.openTap(

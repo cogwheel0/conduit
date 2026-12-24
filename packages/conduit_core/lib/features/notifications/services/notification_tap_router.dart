@@ -36,14 +36,12 @@ enum NotificationSelectionAction { navigate, ignore, unavailable, error }
 NotificationSelectionAction notificationSelectionAction(
   ConversationSelectionDisposition disposition, {
   required bool direct,
-  bool alreadyOpen = false,
 }) => switch (disposition) {
   ConversationSelectionDisposition.committed =>
     NotificationSelectionAction.navigate,
+  // Something else was opened, or the account changed: the chat is not gone.
   ConversationSelectionDisposition.canceled =>
-    direct && !alreadyOpen
-        ? NotificationSelectionAction.unavailable
-        : NotificationSelectionAction.ignore,
+    NotificationSelectionAction.ignore,
   ConversationSelectionDisposition.failed =>
     direct
         ? NotificationSelectionAction.unavailable
@@ -285,7 +283,8 @@ class NotificationTapRouter {
         case DirectNotificationScope() || null:
           break;
       }
-      if (!_ref.mounted) return;
+      // Another notification may have been tapped while the account settled.
+      if (!_ref.mounted || tapped != _taps) return;
       switch (target.destination) {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId, threadId: threadId);
