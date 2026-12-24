@@ -134,6 +134,9 @@ final class FakeOwuiChats {
   /// (`/api/tasks/chat/{id}/stop`).
   final List<String> stopped = <String>[];
 
+  /// While set, a stop of one task ([stopped]) is answered once it completes.
+  Completer<void>? holdStop;
+
   /// The running tasks, by id, and the chat each answers in.
   final Map<String, String> _running = <String, String>{};
 
@@ -1157,7 +1160,7 @@ final class FakeOwuiChats {
             id: answerId,
             question: question,
             model: answer['model_id'] as String?,
-            modelIdx: answer['model_idx'] as int? ?? tasks.length,
+            modelIdx: answer['modelIdx'] as int,
           );
           final task = 'task-${++_tasks}';
           _running[task] = chat;
@@ -1203,7 +1206,7 @@ final class FakeOwuiChats {
       resolutions.add('$chat/${resolve[2]}');
       final task = 'task-${++_tasks}';
       _running[task] = chat;
-      unawaited(_run(task, chat, resolve[2]!, null));
+      if (!comparesByHand) unawaited(_run(task, chat, resolve[2]!, null));
       return json(<String, dynamic>{
         'task_ids': <String>[task],
       });
@@ -1227,6 +1230,7 @@ final class FakeOwuiChats {
       _running.remove(task);
       final open = _holds.remove(task);
       if (open != null && !open.isCompleted) open.complete();
+      await holdStop?.future;
       return json(<String, dynamic>{'status': true});
     }
     final stopChat = RegExp(r'^/api/tasks/chat/([^/]+)/stop$')

@@ -21,17 +21,23 @@ extension _TurnColumns on TurnsService {
   /// may still be written on ([_goesOn]) ends with the turn.
   bool _endsAlone(_Turn turn, ChatMessage answer) =>
       _isOver(turn, answer) &&
-      (answer.id != turn.messageId || turn.ownStopped || !_goesOn(answer));
+      (answer.id != turn.messageId ||
+          (turn.stoppedTask != null &&
+              turn.stoppedTask == answer.metadata?['taskId']) ||
+          !_goesOn(answer));
 
   /// Whether the server may write on in [answer] though it does not look so: a
-  /// tool call in it waits for the user, or was just answered. Open WebUI puts
-  /// an `in_progress` message behind the last call as it goes on
-  /// (`tool_approval.py`), and completes it with the answer.
+  /// tool call in it waits for the user, or was just answered. Open WebUI says
+  /// `done` only at the end of an answer, never as one waits, and the core
+  /// takes that back when the call is answered. A copy read from the server
+  /// comes without that word: there the end is a completed message behind the
+  /// last call (`tool_approval.py` puts an `in_progress` one as it goes on).
   static bool _goesOn(ChatMessage answer) {
     final output = answer.output ?? const <Map<String, dynamic>>[];
     if (!output.any((item) => item['type'] == 'function_call')) return false;
     final last = output.last;
-    return answer.metadata?['tasksCancelled'] != true &&
+    return answer.metadata?['responseDone'] != true &&
+        answer.metadata?['tasksCancelled'] != true &&
         !(last['type'] == 'message' && last['status'] == 'completed');
   }
 

@@ -1481,13 +1481,15 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
       current == null) {
     return ComparisonAnswerStop.ignored;
   }
+  // Also when it does not show as running: one whose tool was approved while
+  // the stop was out goes on under another task.
+  if (current.metadata?['taskId']?.toString() != taskId) {
+    return ComparisonAnswerStop.ignored;
+  }
   if (!current.isStreaming) {
     // The answer ended while the stop was out (the end the stop caused, its
     // reply lost or not): what the user asked for happened.
     return ComparisonAnswerStop.stopped;
-  }
-  if (current.metadata?['taskId']?.toString() != taskId) {
-    return ComparisonAnswerStop.ignored;
   }
   if (!acknowledged) return ComparisonAnswerStop.refused;
   // The server keeps the stopped answer as its last running checkpoint, so it

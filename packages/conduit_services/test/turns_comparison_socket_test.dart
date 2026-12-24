@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -99,6 +100,7 @@ void main() {
   for (final (what, output) in [
     ('without a tool', null),
     ('that used one', [_call('completed'), _result, _message('completed')]),
+    ('whose last word is a tool\'s', [_call('completed'), _result]),
   ]) {
     test('a first answer $what ends by itself', () async {
       final c = await compare();
@@ -114,8 +116,15 @@ void main() {
   test('a first answer whose tool waits for the user ends once the server has '
       'gone on after it', () async {
     final c = await compare();
+    c.say(0, {
+      'done': false,
+      'output': [_call('pending')],
+    });
+    await c.writes(1);
+    expect(c.ended, isEmpty);
+    await c.approve(0);
     for (final output in [
-      [_call('pending')],
+      [_call('in_progress')],
       [_call('completed'), _result],
       [_call('completed'), _result, _message('in_progress')],
     ]) {
@@ -129,6 +138,27 @@ void main() {
     });
     await c.heard(ConduitEvents.turnCompleted, slot: 0);
     expect(c.ended, [0]);
+  });
+
+  test('a first answer goes on when its tool was approved while a stop of it '
+      'was on its way', () async {
+    final c = await compare();
+    c.say(0, {
+      'done': false,
+      'output': [_call('pending')],
+    });
+    await c.writes(1);
+    final held = c.server.holdStop = Completer<void>();
+    final stop = c.turns.stopAnswer(c.chatId, c.server.compared[0]);
+    await c.approve(0);
+    held.complete();
+    expect(await stop, isFalse);
+    c.say(0, {
+      'done': false,
+      'output': [_call('completed'), _result],
+    });
+    await c.writes(1);
+    expect(c.ended, isEmpty);
   });
 
   for (final byServer in [false, true]) {
@@ -218,6 +248,22 @@ final class _Comparison {
 
   void say(int slot, Map<String, dynamic> data) =>
       server.say(chatId, server.compared[slot], data);
+
+  /// The user lets the tool that answer [slot] waits with run.
+  Future<void> approve(int slot) => turns.resolveStoredPrompt(
+    chatId,
+    OpenWebUiPendingToolPrompt(
+      messageId: server.compared[slot],
+      callId: 'call-1',
+      toolName: 'look_up',
+      prompt: const OpenWebUiComposerPrompt(
+        identity: 'call-1',
+        kind: OpenWebUiComposerPromptKind.toolApproval,
+      ),
+    ),
+    OpenWebUiToolCallAction.approve,
+    null,
+  );
 
   /// Answer [slot] writes on, and the window has it: so has it what came
   /// before.

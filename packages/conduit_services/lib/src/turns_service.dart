@@ -3136,7 +3136,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final turn = session.turn;
       if (outcome == ComparisonAnswerStop.stopped &&
           turn?.messageId == messageId) {
-        turn!.ownStopped = true;
+        turn!.stoppedTask = _answerOf(session, turn)?.metadata?['taskId'];
       }
       _project(session);
     }
@@ -7172,8 +7172,9 @@ final class _Turn {
   bool finished = false;
   bool stopped = false;
 
-  /// Its own answer was stopped by itself, the others running on.
-  bool ownStopped = false;
+  /// The task of its own answer that was stopped by itself, the others
+  /// running on. The answer goes on under another once its tool is approved.
+  Object? stoppedTask;
 
   /// What the windows were told last of its own answer's end, with the turn
   /// or before it ([_TurnColumns]). Never what decides that it is over.
