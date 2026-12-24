@@ -1792,31 +1792,28 @@ class _ConduitToolbarActionClusterState
         ),
       ),
     );
-    if (action.hasMenu) {
-      return Semantics(
+    // Merged: the button inside tells its press and its focus.
+    return MergeSemantics(
+      child: Semantics(
         label: action.accessibilityLabel,
         button: true,
         enabled: action.enabled,
-        excludeSemantics: true,
-        child: IgnorePointer(
-          ignoring: !action.enabled,
-          child: AdaptivePopupMenuButton.widget<Object?>(
-            items: _toolbarMenuEntries(action),
-            onSelected: (index, entry) => _onToolbarMenuSelected(action, entry),
-            child: glyph,
-          ),
-        ),
-      );
-    }
-    return Semantics(
-      label: action.accessibilityLabel,
-      button: true,
-      enabled: action.enabled,
-      excludeSemantics: true,
-      child: _toolbarPressable(
-        onPressed: action.enabled ? action.onPressed : null,
-        minimumSize: Size.square(extent),
-        child: glyph,
+        excludeSemantics: !action.enabled,
+        child: action.hasMenu
+            ? IgnorePointer(
+                ignoring: !action.enabled,
+                child: AdaptivePopupMenuButton.widget<Object?>(
+                  items: _toolbarMenuEntries(action),
+                  onSelected: (index, entry) =>
+                      _onToolbarMenuSelected(action, entry),
+                  child: glyph,
+                ),
+              )
+            : _toolbarPressable(
+                onPressed: action.enabled ? action.onPressed : null,
+                minimumSize: Size.square(extent),
+                child: glyph,
+              ),
       ),
     );
   }

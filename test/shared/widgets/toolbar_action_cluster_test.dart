@@ -5,19 +5,24 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sidebar_ios26_scaffold.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-ConduitToolbarClusterItem _item(String id, {String symbol = 'circle'}) =>
-    ConduitToolbarClusterItem(
-      id: id,
-      fallbackIcon: Icons.circle_outlined,
-      action: ConduitNativeToolbarAction(
-        iosSymbol: symbol,
-        accessibilityLabel: id,
-        onPressed: () {},
-      ),
-    );
+ConduitToolbarClusterItem _item(
+  String id, {
+  String symbol = 'circle',
+  bool enabled = true,
+}) => ConduitToolbarClusterItem(
+  id: id,
+  fallbackIcon: Icons.circle_outlined,
+  action: ConduitNativeToolbarAction(
+    iosSymbol: symbol,
+    accessibilityLabel: id,
+    enabled: enabled,
+    onPressed: () {},
+  ),
+);
 
 ConduitToolbarClusterItem _menu(String id) => ConduitToolbarClusterItem(
   id: id,
@@ -213,6 +218,39 @@ void main() {
       closeTo(201, 0.01),
     );
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('actions that are not native tell their press and focus on '
+        '${platform.name}', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      await tester.pumpWidget(
+        _host([_item('new-chat'), _item('off', enabled: false), _menu('more')]),
+      );
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        find.semantics.byLabel('new-chat'),
+        isSemantics(
+          label: 'new-chat',
+          isButton: true,
+          isEnabled: true,
+          isFocusable: true,
+          isFocused: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        find.semantics.byLabel('more'),
+        isSemantics(isButton: true, isEnabled: true, hasTapAction: true),
+      );
+      expect(
+        find.semantics.byLabel('off'),
+        isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
+      );
+    });
+  }
 
   testWidgets(
     'on iOS 26 the actions sit on one glass surface as plain glyphs',

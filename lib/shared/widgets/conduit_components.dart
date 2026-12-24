@@ -266,11 +266,10 @@ class FloatingAppBarButton extends StatelessWidget {
       return pill;
     }
 
-    return Semantics(
+    final button = Semantics(
       button: true,
       enabled: true,
       label: semanticLabel,
-      excludeSemantics: semanticLabel != null,
       child: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -290,12 +289,18 @@ class FloatingAppBarButton extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onTap,
-              child: pill,
+              // Its name stands for what it shows.
+              child: ExcludeSemantics(
+                excluding: semanticLabel != null,
+                child: pill,
+              ),
             ),
           ),
         ),
       ),
     );
+    // One node, which has the press and the keyboard focus too.
+    return semanticLabel == null ? button : MergeSemantics(child: button);
   }
 }
 
