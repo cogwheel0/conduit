@@ -132,11 +132,19 @@ pub fn run(account: Account, title: String, rpc: Rpc, cx: &mut App) -> Task<WebS
     }
 }
 
-/// Runs the whole sign-in in `window`. `pages` says that a page finished
-/// loading at the server's address, and once the approval page is asked for
-/// that one began to show; `callbacks` brings its callback, `closed` that the
-/// window went, and `cut_short` what ends a part that takes longer than its
-/// time, or whose window is refused its rule.
+/// What the window reports to the sign-in.
+pub struct Reports<P, C, E> {
+    /// A page finished loading at the server's address; once the approval
+    /// page is asked for, that one began to show.
+    pub pages: P,
+    /// The approval page's callback.
+    pub callbacks: C,
+    /// The window went.
+    pub closed: E,
+}
+
+/// Runs the whole sign-in in `window`. `cut_short` is what ends a part that
+/// takes longer than its time, or whose window is refused its rule.
 ///
 /// It ends once. What the daemon has still to call off then goes to `later`,
 /// so that nobody waits for it, unless the callback went to the daemon
@@ -144,13 +152,20 @@ pub fn run(account: Account, title: String, rpc: Rpc, cx: &mut App) -> Task<WebS
 pub async fn sign_in<T: Future<Output = WebSignInOutcome>>(
     window: &impl ProxyWindow,
     account: Account,
-    mut pages: impl FusedStream<Item = ()> + Unpin,
-    callbacks: impl FusedStream<Item = String> + Unpin,
-    closed: impl Future<Output = ()>,
+    reports: Reports<
+        impl FusedStream<Item = ()> + Unpin,
+        impl FusedStream<Item = String> + Unpin,
+        impl Future<Output = ()>,
+    >,
     cut_short: impl Fn(Duration) -> T,
     later: impl Fn(LocalBoxFuture<'static, ()>),
     rpc: Rpc,
 ) -> WebSignInOutcome {
+    let Reports {
+        mut pages,
+        callbacks,
+        closed,
+    } = reports;
     let closed = closed.shared();
     let passed = pass_proxy(
         window,

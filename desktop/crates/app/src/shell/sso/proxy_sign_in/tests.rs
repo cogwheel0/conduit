@@ -109,9 +109,11 @@ impl Run {
                             address: SERVER.into(),
                         },
                     },
-                    page,
-                    callback,
-                    closed.map(|_| ()),
+                    Reports {
+                        pages: page,
+                        callbacks: callback,
+                        closed: closed.map(|_| ()),
+                    },
                     |_| {
                         let (ring, rung) = oneshot::channel();
                         *waits.borrow_mut() = Some(ring);

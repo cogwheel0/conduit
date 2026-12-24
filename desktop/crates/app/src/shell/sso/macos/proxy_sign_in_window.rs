@@ -14,7 +14,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
-use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, sign_in};
+use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, Reports, sign_in};
 use crate::shell::sso::web_sign_in::{Nav, WebSignInOutcome, nav, proxy_nav};
 use crate::shell::sso::{origin_of, start_url};
 use crate::stores::rpc::Rpc;
@@ -179,9 +179,11 @@ fn run_with_rule(
         sign_in(
             &window,
             account,
-            pages,
-            callbacks,
-            closed.map(|_| ()),
+            Reports {
+                pages,
+                callbacks,
+                closed: closed.map(|_| ()),
+            },
             |wait| {
                 tailscale_proxy::cut_short(
                     clock.timer(wait),
