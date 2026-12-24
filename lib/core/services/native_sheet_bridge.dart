@@ -153,12 +153,13 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   );
   final StreamController<NativeSheetEvent> _events =
       StreamController<NativeSheetEvent>.broadcast();
+
+  /// The model selector on screen, by its presentation ID: the handlers below
+  /// are its own, and an update for any other one changes nothing.
+  String? _shownModelSelector;
   Future<void> Function(String modelId)? _modelPinToggleHandler;
-  Object? _modelPinToggleHandlerOwner;
   Future<void> Function(String value)? _reasoningEffortChangedHandler;
-  Object? _reasoningEffortChangedHandlerOwner;
   Future<void> Function(String key, String value)? _modelControlChangedHandler;
-  Object? _modelControlChangedHandlerOwner;
   Object? _reasoningEffortUpdateOwner;
   Future<void> _reasoningEffortUpdateQueue = Future<void>.value();
   NativeSheetThemeConfig? _lastTheme;
@@ -311,31 +312,26 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
     // One selector at a time: its picks go to its handler until it closes;
     // one the platform refuses leaves the open one's handler in place.
+    final previousSelector = _shownModelSelector;
+    final previousPinToggleHandler = _modelPinToggleHandler;
+    final previousEffortHandler = _reasoningEffortChangedHandler;
+    final previousEffortUpdateOwner = _reasoningEffortUpdateOwner;
     final previousControlHandler = _modelControlChangedHandler;
-    final previousControlHandlerOwner = _modelControlChangedHandlerOwner;
-    final controlHandlerOwner = Object();
+    _shownModelSelector = normalizedPresentationId;
+    _modelPinToggleHandler = onTogglePinned;
+    _reasoningEffortChangedHandler = onReasoningEffortChanged;
+    _reasoningEffortUpdateOwner = null;
     _modelControlChangedHandler = onModelControlChanged;
-    _modelControlChangedHandlerOwner = controlHandlerOwner;
-    void restorePreviousControlHandler() {
-      if (!identical(_modelControlChangedHandlerOwner, controlHandlerOwner)) {
-        return;
-      }
+    void restorePrevious() {
+      if (_shownModelSelector != normalizedPresentationId) return;
+      _shownModelSelector = previousSelector;
+      _modelPinToggleHandler = previousPinToggleHandler;
+      _reasoningEffortChangedHandler = previousEffortHandler;
+      _reasoningEffortUpdateOwner = previousEffortUpdateOwner;
       _modelControlChangedHandler = previousControlHandler;
-      _modelControlChangedHandlerOwner = previousControlHandlerOwner;
     }
 
-    final previousPinToggleHandler = _modelPinToggleHandler;
-    final previousPinToggleHandlerOwner = _modelPinToggleHandlerOwner;
-    final previousEffortHandler = _reasoningEffortChangedHandler;
-    final previousEffortHandlerOwner = _reasoningEffortChangedHandlerOwner;
-    final previousEffortUpdateOwner = _reasoningEffortUpdateOwner;
-    final pinToggleHandlerOwner = Object();
-    var shouldClearPinToggleHandler = false;
-    _modelPinToggleHandler = onTogglePinned;
-    _modelPinToggleHandlerOwner = pinToggleHandlerOwner;
-    _reasoningEffortChangedHandler = onReasoningEffortChanged;
-    _reasoningEffortChangedHandlerOwner = pinToggleHandlerOwner;
-    _reasoningEffortUpdateOwner = null;
+    var closed = false;
     try {
       final result = await _api.presentModelSelector(
         PlatformNativeSheetModelSelectorRequest(
@@ -361,26 +357,13 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
           modelControlDefaultTitle: modelControlDefaultTitle,
         ),
       );
-      shouldClearPinToggleHandler = true;
+      closed = true;
       if (result != null) {
         return result;
       }
       return null;
     } on PlatformException catch (error, stackTrace) {
-      if (!shouldClearPinToggleHandler) {
-        restorePreviousControlHandler();
-        _restorePreviousModelPinToggleHandler(
-          owner: pinToggleHandlerOwner,
-          previousHandler: previousPinToggleHandler,
-          previousOwner: previousPinToggleHandlerOwner,
-        );
-        _restorePreviousReasoningEffortHandler(
-          owner: pinToggleHandlerOwner,
-          previousHandler: previousEffortHandler,
-          previousOwner: previousEffortHandlerOwner,
-          previousUpdateOwner: previousEffortUpdateOwner,
-        );
-      }
+      if (!closed) restorePrevious();
       _logNativeSheetBridgeError(
         'presentModelSelector',
         error,
@@ -390,20 +373,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       if (rethrowErrors) rethrow;
       return null;
     } catch (error, stackTrace) {
-      if (!shouldClearPinToggleHandler) {
-        restorePreviousControlHandler();
-        _restorePreviousModelPinToggleHandler(
-          owner: pinToggleHandlerOwner,
-          previousHandler: previousPinToggleHandler,
-          previousOwner: previousPinToggleHandlerOwner,
-        );
-        _restorePreviousReasoningEffortHandler(
-          owner: pinToggleHandlerOwner,
-          previousHandler: previousEffortHandler,
-          previousOwner: previousEffortHandlerOwner,
-          previousUpdateOwner: previousEffortUpdateOwner,
-        );
-      }
+      if (!closed) restorePrevious();
       _logNativeSheetBridgeError(
         'presentModelSelector',
         error,
@@ -413,23 +383,12 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       if (rethrowErrors) rethrow;
       return null;
     } finally {
-      if (shouldClearPinToggleHandler &&
-          identical(_modelControlChangedHandlerOwner, controlHandlerOwner)) {
-        _modelControlChangedHandler = null;
-        _modelControlChangedHandlerOwner = null;
-      }
-      if (shouldClearPinToggleHandler &&
-          identical(_modelPinToggleHandlerOwner, pinToggleHandlerOwner)) {
+      if (closed && _shownModelSelector == normalizedPresentationId) {
+        _shownModelSelector = null;
         _modelPinToggleHandler = null;
-        _modelPinToggleHandlerOwner = null;
-        if (identical(
-          _reasoningEffortChangedHandlerOwner,
-          pinToggleHandlerOwner,
-        )) {
-          _reasoningEffortChangedHandler = null;
-          _reasoningEffortChangedHandlerOwner = null;
-          _reasoningEffortUpdateOwner = null;
-        }
+        _reasoningEffortChangedHandler = null;
+        _reasoningEffortUpdateOwner = null;
+        _modelControlChangedHandler = null;
       }
     }
   }
@@ -439,7 +398,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     required String presentationId,
   }) async {
     final normalizedPresentationId = presentationId.trim();
-    if (!_isIOS || models.isEmpty || normalizedPresentationId.isEmpty) return;
+    if (models.isEmpty || normalizedPresentationId != _shownModelSelector) {
+      return;
+    }
     try {
       await _api.updateModelSelectorModels(
         normalizedPresentationId,
@@ -463,12 +424,12 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     Future<void> Function(String value)? onReasoningEffortChanged,
   }) async {
     final normalizedPresentationId = presentationId.trim();
-    if (!_isIOS || normalizedPresentationId.isEmpty) return;
     final previousUpdate = _reasoningEffortUpdateQueue;
     final updateComplete = Completer<void>();
     _reasoningEffortUpdateQueue = updateComplete.future;
     await previousUpdate;
     try {
+      if (normalizedPresentationId != _shownModelSelector) return;
       final previousHandler = _reasoningEffortChangedHandler;
       final previousUpdateOwner = _reasoningEffortUpdateOwner;
       final updateOwner = Object();
@@ -505,7 +466,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     required List<PlatformNativeSheetModelControl> controls,
   }) async {
     final normalizedPresentationId = presentationId.trim();
-    if (!_isIOS || normalizedPresentationId.isEmpty) return;
+    if (normalizedPresentationId != _shownModelSelector) return;
     try {
       await _api.updateModelSelectorModelControls(
         normalizedPresentationId,
@@ -519,30 +480,6 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
         data: {'controlCount': controls.length},
       );
     }
-  }
-
-  void _restorePreviousModelPinToggleHandler({
-    required Object owner,
-    required Future<void> Function(String modelId)? previousHandler,
-    required Object? previousOwner,
-  }) {
-    if (!identical(_modelPinToggleHandlerOwner, owner)) {
-      return;
-    }
-    _modelPinToggleHandler = previousHandler;
-    _modelPinToggleHandlerOwner = previousOwner;
-  }
-
-  void _restorePreviousReasoningEffortHandler({
-    required Object owner,
-    required Future<void> Function(String value)? previousHandler,
-    required Object? previousOwner,
-    required Object? previousUpdateOwner,
-  }) {
-    if (!identical(_reasoningEffortChangedHandlerOwner, owner)) return;
-    _reasoningEffortChangedHandler = previousHandler;
-    _reasoningEffortChangedHandlerOwner = previousOwner;
-    _reasoningEffortUpdateOwner = previousUpdateOwner;
   }
 
   /// Returns the selected ID, or null on dismissal, unsupported input, or suppressed errors.

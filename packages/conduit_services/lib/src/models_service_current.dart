@@ -47,6 +47,25 @@ Future<core.Model?> _accountDefault(ProviderContainer container) async {
   }
 }
 
+/// What a turn that names no model takes where [currentModel] has none, such
+/// as when the default could not be worked out in time: the one of [listed]
+/// the windows show then. LibreChat's catalog is waited for first.
+Future<core.Model?> fallbackModel(
+  ProviderContainer container,
+  List<core.Model> listed,
+) async {
+  if (container.read(primaryAccountKindProvider) ==
+      PrimaryAccountKind.libreChat) {
+    try {
+      await container.read(libreChatModelCatalogProvider.future);
+      listed = await readSettled(container, modelsProvider.future);
+    } on Object {
+      // A refresh that failed keeps the models it last listed.
+    }
+  }
+  return automaticModel(container.read, listed);
+}
+
 bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.pick, b.pick) &&
     identical(a.selected, b.selected) &&
@@ -143,6 +162,38 @@ extension on ModelsService {
       runs: reason == null ? id : null,
       refusal: reason == null ? null : backendRefusal(reason, model: id),
     );
+  }
+
+  /// A coding agent selected in another chat is never a fallback.
+  Future<core.Model?> _regularDefault(
+    List<core.Model> models,
+    bool waitForLibreChat,
+  ) async {
+    final id = _defaultIdOrNull();
+    final primary = _container.read(primaryAccountKindProvider);
+    core.Model? among(List<core.Model> models) {
+      final regular = models.where((m) => !isTerminalAgentModel(m));
+      return regular.where((m) => m.id == id).firstOrNull ??
+          automaticModel(_container.read, regular);
+    }
+
+    final now = among(models);
+    if (!waitForLibreChat ||
+        now != null ||
+        primary != PrimaryAccountKind.libreChat) {
+      return now;
+    }
+    // Sends reconsider the default once the catalog arrives.
+    try {
+      await _container.read(libreChatModelCatalogProvider.future);
+    } on Object {
+      // A refresh that failed keeps the models it last listed.
+    }
+    try {
+      return among(await _models());
+    } on Object {
+      return null;
+    }
   }
 
   /// What [chat] answers on: [pick]'s service, when one was made in it.

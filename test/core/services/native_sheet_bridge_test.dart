@@ -1160,30 +1160,89 @@ void main() {
       },
     );
 
-    test('hydration update carries its selector presentation ID', () async {
-      NativeSheetBridge.instance.debugIsIOSOverride = true;
+    test('updates change the selector on screen, and only it', () async {
+      final bridge = NativeSheetBridge.instance..debugIsIOSOverride = true;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final open = {'a': Completer<dynamic>(), 'b': Completer<dynamic>()};
+      messenger.setMockDecodedMessageHandler<Object?>(
+        _presentModelSelectorChannel,
+        (message) {
+          final request =
+              (message! as List<Object?>).single!
+                  as PlatformNativeSheetModelSelectorRequest;
+          return open[request.presentationId]!.future;
+        },
+      );
+      final hydrated = <List<Object?>>[];
       messenger.setMockDecodedMessageHandler<Object?>(
         _updateModelSelectorChannel,
         (message) async {
-          final args = message! as List<Object?>;
-          check(args[0]).equals('presentation-current');
-          final models = args[1]! as List<Object?>;
-          final model = models.single as PlatformNativeSheetModelOption;
-          check(model.id).equals('model-a');
-          check(model.avatarBytes!.toList()).deepEquals([4, 5, 6]);
+          hydrated.add(message! as List<Object?>);
           return wrapResponse(empty: true);
         },
       );
-
-      await NativeSheetBridge.instance.updateModelSelectorModels([
+      final efforts = <Object?>[];
+      final sending = Completer<void>();
+      final answer = Completer<dynamic>();
+      messenger.setMockDecodedMessageHandler<Object?>(
+        _updateModelSelectorReasoningChannel,
+        (message) {
+          efforts.add((message! as List<Object?>).first);
+          sending.complete();
+          return answer.future;
+        },
+      );
+      final picks = <String>[];
+      Future<String?> present(String id) => bridge.presentModelSelector(
+        presentationId: id,
+        title: 'Models',
+        models: const [NativeSheetModelOption(id: 'model-a', name: 'A')],
+        onReasoningEffortChanged: (value) async => picks.add('$id=$value'),
+      );
+      Future<void> models(String id) => bridge.updateModelSelectorModels([
         NativeSheetModelOption(
           id: 'model-a',
           name: 'A',
           avatarBytes: Uint8List.fromList([4, 5, 6]),
         ),
-      ], presentationId: 'presentation-current');
+      ], presentationId: id);
+      Future<void> effort(String id) =>
+          bridge.updateModelSelectorReasoningEffort(
+            presentationId: id,
+            value: 'low',
+            options: const ['low'],
+            allowsCustom: true,
+            onReasoningEffortChanged: (value) async => picks.add('old=$value'),
+          );
+
+      final first = present('a');
+      await models('a');
+      check(hydrated.single.first).equals('a');
+      final model =
+          (hydrated.single[1]! as List<Object?>).single!
+              as PlatformNativeSheetModelOption;
+      check(model.avatarBytes!.toList()).deepEquals([4, 5, 6]);
+
+      // One is on its way and one waits behind it as the selector closes and
+      // the next one opens.
+      final sent = effort('a');
+      final waiting = effort('a');
+      await sending.future;
+      open['a']!.complete(wrapResponse(result: null));
+      await first;
+      final second = present('b');
+      answer.complete(wrapResponse(empty: true));
+      await Future.wait([sent, waiting, effort('a'), models('a')]);
+      check(efforts).deepEquals(['a']);
+      check(hydrated).length.equals(1);
+
+      bridge.onReasoningEffortChanged(
+        PlatformNativeSheetReasoningEffortChangedEvent(value: 'high'),
+      );
+      check(picks).deepEquals(['b=high']);
+      open['b']!.complete(wrapResponse(result: null));
+      await second;
     });
 
     test('effort hydration updates controls and installs callback', () async {
