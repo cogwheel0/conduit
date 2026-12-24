@@ -52,6 +52,7 @@ void main() {
     NativeChatPageLink? nativePage,
     bool notesOn = false,
     VoiceInputService? service,
+    Map<String, dynamic>? chatPermissions,
   }) async {
     sends = [];
     voice = _DictatingVoiceInput();
@@ -65,7 +66,12 @@ void main() {
         ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
-        voiceInputAvailableProvider.overrideWith((ref) async => true),
+        if (chatPermissions == null)
+          voiceInputAvailableProvider.overrideWith((ref) async => true)
+        else
+          userPermissionsProvider.overrideWith(
+            (ref) async => {'chat': chatPermissions},
+          ),
         selectedModelProvider.overrideWith(() => _Selected(model)),
         activeConversationProvider.overrideWith(() => _Active('chat-a')),
         modelsProvider.overrideWith(() => _Models(const [model])),
@@ -103,6 +109,7 @@ void main() {
           home: Scaffold(
             body: ModernChatInput(
               onSendMessage: sends.add,
+              onVoiceCall: chatPermissions == null ? null : () {},
               // As the chat page names it, so text given back reaches it.
               composerTextInsertionTargetId: chatComposerTextInsertionTargetId,
               nativePage: nativePage,
@@ -121,6 +128,19 @@ void main() {
     await tester.tap(find.byIcon(Icons.mic));
     await tester.pumpAndSettle();
     expect(voice.listening, isTrue);
+  }
+
+  const callButton = ValueKey('primary-btn-voice-call');
+  for (final (permissions, microphone, call) in [
+    (const {'stt': false, 'call': true}, false, true),
+    (const {'stt': true, 'call': false}, true, false),
+    (const {'stt': true, 'call': true}, true, true),
+  ]) {
+    testWidgets('an account with $permissions', (tester) async {
+      await pump(tester, chatPermissions: permissions);
+      expect(find.byIcon(Icons.mic).evaluate().isNotEmpty, microphone);
+      expect(find.byKey(callButton).evaluate().isNotEmpty, call);
+    });
   }
 
   // A message given back to the composer (a send Hermes did not take) went

@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'api_service.dart';
 
@@ -51,6 +52,11 @@ final class RatingNotStored extends StateError {
     : super('the server kept its copy of message $messageId');
 }
 
+/// The answer was deleted as its rating was written.
+final class _AnswerDeleted extends StateError {
+  _AnswerDeleted(String messageId) : super('message $messageId was deleted');
+}
+
 /// The scores a thumb allows: a thumb up is 6 to 10, a thumb down 1 to 5.
 bool scoreFitsRating(int score, int rating) =>
     rating == 1 ? score >= 6 && score <= 10 : score >= 1 && score <= 5;
@@ -71,8 +77,8 @@ class MessageRating {
   final ApiService _api;
 
   /// Each account's rating changes (one [ApiService] per account), run one
-  /// at a time per chat, in the order they were asked: every write posts
-  /// the whole chat, so a change of one answer never writes over another's,
+  /// at a time per chat, in the order they were asked: a write can post the
+  /// whole chat, so a change of one answer never writes over another's,
   /// and a removal never overtakes the rating before it.
   static final Expando<Map<String, Future<void>>> _queues = Expando();
 
@@ -183,20 +189,24 @@ class MessageRating {
     // lose it. The failure is still reported afterwards.
     Object? failure;
     StackTrace? failureTrace;
+    String? filed;
     try {
       Map<String, dynamic>? saved;
       final existing = message['feedbackId'];
       if (existing is String && existing.isNotEmpty) {
         saved = await _api.updateFeedback(existing, feedback);
       }
-      saved ??= await _api.createFeedback(feedback);
+      if (saved == null) {
+        saved = await _api.createFeedback(feedback);
+        if (saved['id'] case final String id) filed = id;
+      }
       if (saved['id'] case final String id) message['feedbackId'] = id;
     } on Object catch (error, trace) {
       failure = error;
       failureTrace = trace;
     }
 
-    await _setRating(
+    final left = await _setRating(
       chatId,
       messageId,
       annotation: annotation,
@@ -204,7 +214,13 @@ class MessageRating {
     );
     // The server keeps an unfinished answer as it stored it: a rating, or
     // what was said with it, that it kept out is not reported as saved.
-    final stored = (await _open(chatId, messageId)).message;
+    final Map<String, dynamic> stored;
+    try {
+      stored = await _readBack(chatId, messageId, left);
+    } on _AnswerDeleted {
+      if (filed != null) await _api.deleteFeedback(filed);
+      rethrow;
+    }
     if (!const DeepCollectionEquality().equals(
           stored['annotation'],
           annotation,
@@ -239,14 +255,19 @@ class MessageRating {
     final cleared =
         rated.containsKey('annotation') || rated.containsKey('feedbackId');
     if (!cleared) return;
-    await _setRating(chatId, messageId, annotation: null, feedbackId: null);
+    final left = await _setRating(
+      chatId,
+      messageId,
+      annotation: null,
+      feedbackId: null,
+    );
     if (feedbackId == null) {
       // A thumb with no evaluation: removed only if the clear landed.
-      await _requireCleared(chatId, messageId);
+      await _requireCleared(chatId, messageId, left);
       return;
     }
     try {
-      await _requireCleared(chatId, messageId);
+      await _requireCleared(chatId, messageId, left);
       // Already gone is as good as deleted.
       await _api.deleteFeedback(feedbackId);
     } on RatingNotStored {
@@ -282,8 +303,12 @@ class MessageRating {
 
   /// Reads [messageId] back: [RatingNotStored] if the server kept its
   /// rating.
-  Future<void> _requireCleared(String chatId, String messageId) async {
-    final message = (await _open(chatId, messageId)).message;
+  Future<void> _requireCleared(
+    String chatId,
+    String messageId,
+    bool left,
+  ) async {
+    final message = await _readBack(chatId, messageId, left);
     if (message.containsKey('feedbackId') ||
         message.containsKey('annotation')) {
       throw RatingNotStored(messageId);
@@ -298,6 +323,7 @@ class MessageRating {
     required Object? annotation,
     required String feedbackId,
   }) async {
+    final alone = await _mergesFields();
     final (raw: _, :chat, :history, :messages, :message) = await _open(
       chatId,
       messageId,
@@ -308,19 +334,26 @@ class MessageRating {
     }
     if (annotation != null) message['annotation'] = annotation;
     message['feedbackId'] = feedbackId;
-    await _save(chatId, chat, history, messages, messageId, message);
+    if (alone) {
+      await _saveAlone(chatId, messageId, message);
+      await _readBack(chatId, messageId, _leavesOut(message));
+    } else {
+      await _save(chatId, chat, history, messages, messageId, message);
+    }
     return true;
   }
 
   /// Sets [messageId]'s `annotation` and `feedbackId` (null takes one off)
   /// on the chat as the server holds it now, read just before: never on a
   /// copy read before another wait, which would undo what changed since.
-  Future<void> _setRating(
+  /// Answers what [_readBack] needs to know.
+  Future<bool> _setRating(
     String chatId,
     String messageId, {
     required Object? annotation,
     required Object? feedbackId,
   }) async {
+    final alone = await _mergesFields();
     final (raw: _, :chat, :history, :messages, :message) = await _open(
       chatId,
       messageId,
@@ -335,8 +368,88 @@ class MessageRating {
     } else {
       message['feedbackId'] = feedbackId;
     }
+    if (alone) {
+      await _saveAlone(chatId, messageId, message);
+      return _leavesOut(message);
+    }
     await _save(chatId, chat, history, messages, messageId, message);
+    return false;
   }
+
+  /// Whether [_saveAlone] leaves out something of [message] that tells
+  /// [_readBack] whether it was still there.
+  static bool _leavesOut(Map<String, dynamic> message) =>
+      message['model'] != null || _hasText(message);
+
+  static bool _hasText(Map<String, dynamic> message) =>
+      '${message['content'] ?? ''}'.isNotEmpty;
+
+  /// [messageId] as the server has it after it was written. [left]: it was
+  /// written without its model or text ([_leavesOut]). With neither of them
+  /// now, nor a place, it was deleted at that moment and made anew, and goes
+  /// again.
+  Future<Map<String, dynamic>> _readBack(
+    String chatId,
+    String messageId,
+    bool left,
+  ) async {
+    final (raw: _, chat: _, :history, messages: _, :message) = await _open(
+      chatId,
+      messageId,
+    );
+    if (left && message['parentId'] == null && !_leavesOut(message)) {
+      await _api.deleteConversationMessage(chatId, messageId);
+      // Without a place it had the server choose another branch to show.
+      if (history['currentId'] case final String end when end != messageId) {
+        await _api.updateChatRaw(chatId, {
+          'history': {'currentId': end},
+        });
+      }
+      throw _AnswerDeleted(messageId);
+    }
+    return message;
+  }
+
+  /// Whether the server says that it takes a message without all its fields.
+  /// Asked each time: one that went back to an older version would lose the
+  /// rest of the chat.
+  Future<bool> _mergesFields() async {
+    try {
+      final config = await _api
+          .getBackendConfig(withAudio: false)
+          .timeout(const Duration(seconds: 5));
+      return ServerVersionCompat.mergesMessageFields(config?.version);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Writes [message] back and nothing else, so that a message deleted since
+  /// the chat was read is not sent again. Without its place, its text and its
+  /// model, which stay as the server has them by now. The rest has to go too:
+  /// the server replaces as one what has no column of its own, and passes
+  /// over a message without a role as it looks for the end of the chat.
+  Future<void> _saveAlone(
+    String chatId,
+    String messageId,
+    Map<String, dynamic> message,
+  ) => _api.updateChatRaw(chatId, {
+    'history': {
+      'messages': {
+        messageId: {
+          for (final MapEntry(:key, :value) in message.entries)
+            if (!const {
+              'parentId',
+              'childrenIds',
+              'content',
+              'output',
+              'model',
+            }.contains(key))
+              key: value,
+        },
+      },
+    },
+  });
 
   Future<
     ({

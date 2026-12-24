@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Deine Verbindungen wurden an anderer Stelle geändert. Versuche es erneut.",
   "desktopAccountChangeFailed": "Das Konto konnte nicht geändert werden. Versuche es erneut.",
   "desktopAccountNothingToCancel": "Diese Anmeldung war bereits abgeschlossen, es gab also nichts abzubrechen.",
   "desktopAccountSignedOut": "Von {name} abgemeldet.",

@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 
@@ -541,7 +542,10 @@ final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
   }
 
   static bool _isAuthError(DioException error) {
-    if (error.response?.statusCode != 401) return false;
+    // A proxy's refusal is no reason to sign in to the account again.
+    if (!isOpenWebUiError(error.response) || error.response?.statusCode != 401) {
+      return false;
+    }
     final detail = _detail(error);
     return detail != _notFoundDetail && detail != _accessProhibitedDetail;
   }

@@ -308,6 +308,7 @@
   "advancedSettings": "高级设置",
   "customHeaders": "自定义标头",
   "customHeadersDescription": "为身份验证、API 密钥或特殊服务器要求添加自定义 HTTP 标头。",
+  "savedHeadersNotSent": "不会发送到此服务器，并会在保存时移除：{names}。如果需要，请重新添加。",
   "allowSelfSignedCertificates": "信任自签名证书",
   "@allowSelfSignedCertificates": {
     "description": "允许信任配置服务器的自签名 TLS 证书的切换标签。"
@@ -3354,9 +3355,6 @@
   "directConnectionCredentialsReentryRequired": "更换服务器时请重新输入凭据。",
   "directConnectionApiKeyRequired": "请输入 API 密钥，或选择“无身份验证”。",
   "directConnectionHeaderNameRequired": "请输入标头名称，然后添加该标头。",
-  "directConnectionCredentialTransferTitle": "要在新服务器上使用凭据吗？",
-  "directConnectionCredentialTransferMessage": "这会将 API 密钥和全部自定义标头发送到新服务器。请仅在您信任该服务器时继续。",
-  "directConnectionCredentialTransferConfirm": "使用凭据",
   "directConnectionSaveFailed": "无法保存此连接。",
   "directConnectionSaveConflict": "此连接已在其他位置更改。请重新打开后再保存。",
   "directConnectionReachFailed": "无法连接到提供商。",
@@ -5476,6 +5474,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "所选的直接连接不可用。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "你的账号无法在此服务器上进行语音通话。",
   "voiceCallSignInRequired": "登录后即可开始语音通话。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "问 {modelName}",

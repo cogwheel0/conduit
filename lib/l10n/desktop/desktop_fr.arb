@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Vos connexions ont été modifiées ailleurs. Réessayez.",
   "desktopAccountChangeFailed": "Le compte n'a pas pu être modifié. Réessayez.",
   "desktopAccountNothingToCancel": "Cette connexion était déjà terminée : il n'y avait rien à annuler.",
   "desktopAccountSignedOut": "Déconnecté de {name}.",

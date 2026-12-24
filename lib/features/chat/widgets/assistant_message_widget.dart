@@ -2801,7 +2801,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ),
       ),
     );
-    final answerOwed = ref.read(isChatAnswerOwedProvider);
+    final answerOwed = ref.watch(isChatAnswerOwedProvider);
     final activeUsage = _resolveActiveUsage();
     final messageId = _messageId;
     final activeError = _getActiveError();
@@ -2861,7 +2861,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       (
         responseCompleted: _responseCompleted,
         uiStreaming: _uiTreatsAsStreaming,
-        rowStreaming: widget.isStreaming,
         chatStreaming: answerOwed,
         readOnly: widget.readOnly,
         voiceReply: _isVoiceReply,

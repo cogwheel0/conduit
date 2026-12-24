@@ -8,6 +8,20 @@ extension TranscriptModel {
     live.values.contains { !$0.ended } || stored.contains { $0.streaming }
   }
 
+  /// The core's `isChatAnswerOwedProvider`: an answer runs, or waits to be
+  /// sent, a comparison's columns among them (`answer_owed.json`). `writing`
+  /// is what the app says of a reply being written in this chat, by the same
+  /// rule as `answering`. Without it, the stored flags stand in, less those
+  /// of an answer seen to end here: a chat cut short can keep one for ever.
+  static func owed(_ stored: [ChatMessageDto], live: [String: Live], writing: Bool?) -> Bool {
+    if live.values.contains(where: { !$0.ended }) || stored.contains(where: { $0.queued != nil }) { return true }
+    if let writing { return writing }
+    func runs(_ id: String, _ streaming: Bool) -> Bool { streaming && live[id]?.ended != true }
+    return stored.contains { answer in
+      runs(answer.id, answer.streaming) || answer.versions.contains { runs($0.id, $0.streaming) }
+    }
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

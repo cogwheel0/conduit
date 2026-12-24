@@ -12,7 +12,8 @@ import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
-import 'outbox_completion_answers.dart' show kindsLetPast;
+import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
+import 'outbox_sent_creates.dart' show creationWasTried;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -347,8 +348,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// `status='pending'`, due (`nextAttemptAt IS NULL OR <= now`), its queue
   /// domain is not [busyChatIds], AND it is the per-domain head (no smaller-seq
   /// op for the same domain+id is still live — strict FIFO for chat, folder, and
-  /// note domains). On hit, flips the row to `inFlight` and returns it; null
-  /// when nothing is runnable.
+  /// note domains, but for the [kindsWaitingLetPast]). On hit, flips the row to
+  /// `inFlight` and returns it; null when nothing is runnable.
   ///
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
@@ -402,26 +403,25 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
   /// must block a dependent op (a requestCompletion behind a parked createChat,
   /// say; §7.2), but for one of the [kindsLetPast]. [requeueParked] re-arms it.
+  /// A waiting one of the [kindsWaitingLetPast] does not either.
   Future<bool> _isChatHead(OutboxOp op) async {
-    final live = [OutboxStatus.pending, OutboxStatus.inFlight];
-    final predecessor =
-        await (select(outboxOps)
-              ..where(
-                (t) =>
-                    t.kind.isIn(_domainKindNamesForName(op.kind)) &
-                    (op.chatId == null
-                        ? t.chatId.isNull()
-                        : t.chatId.equals(op.chatId!)) &
-                    t.seq.isSmallerThanValue(op.seq) &
-                    (_failedPredecessorsBlock(op)
-                        ? t.status.isIn(live) |
-                              (t.status.equals(OutboxStatus.failed) &
-                                  t.kind.isNotIn(kindsLetPast(op.kind)))
-                        : t.status.isIn(live)),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return predecessor == null;
+    final earlier = select(outboxOps)
+      ..where(
+        (t) =>
+            t.kind.isIn(_domainKindNamesForName(op.kind)) &
+            (op.chatId == null
+                ? t.chatId.isNull()
+                : t.chatId.equals(op.chatId!)) &
+            t.seq.isSmallerThanValue(op.seq) &
+            (t.status.equals(OutboxStatus.inFlight) |
+                (t.status.equals(OutboxStatus.pending) &
+                    t.kind.isNotIn(kindsWaitingLetPast(op.kind))) |
+                (Constant(_failedPredecessorsBlock(op)) &
+                    t.status.equals(OutboxStatus.failed) &
+                    t.kind.isNotIn(kindsLetPast(op.kind)))),
+      )
+      ..limit(1);
+    return await earlier.getSingleOrNull() == null;
   }
 
   /// Whether [op], parked, holds up the later ops of its chat. The delete of a
@@ -785,11 +785,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
         .watch()
         .asyncMap((live) async {
-          // Only the first live op of a queue can head it.
+          // Only the first live op of a queue can head it, or one let past it.
           final queues = <(String, String?)>{};
           for (final op in live) {
             final queue = (_domainKindNamesForName(op.kind).first, op.chatId);
-            if (!queues.add(queue)) continue;
+            final first = queues.add(queue);
+            if (!first && kindsWaitingLetPast(op.kind).isEmpty) continue;
             if (await _isChatHead(op)) return true;
           }
           return false;
@@ -1110,16 +1111,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create that was tried, or whose chat has its server id: it may
-        // have reached the server, so its fingerprint must stay the snapshot
-        // it sent, and the edit needs an update of its own.
+        // Not a create that may have reached the server, or whose chat has its
+        // server id: the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
-            create.attempts == 0 &&
+            !creationWasTried(create) &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&

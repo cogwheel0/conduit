@@ -9,9 +9,11 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
   required String key,
   required HermesBackendMode mode,
   required Map<String, String> headers,
+  List<String> notSent = const [],
   required bool allowSelfSigned,
   ServerTailscaleRouting tailscaleRouting = ServerTailscaleRouting.auto,
   bool tailscaleInBuild = true,
+  String sessionKey = '',
   required bool sessionKeyConfigured,
   bool disabled = false,
 }) {
@@ -23,7 +25,11 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
     sections: [
       NativeSheetSectionConfig(
         title: l10n.hermesGatewayAccessHeaders,
-        footer: l10n.hermesGatewayAccessHeadersHelp,
+        footer: headersNotSent(
+          l10n,
+          notSent,
+          l10n.hermesGatewayAccessHeadersHelp,
+        ),
         items: [
           for (final name in headers.keys)
             NativeSheetItemConfig(
@@ -91,6 +97,7 @@ NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
               title: l10n.hermesMemoryKeyFieldLabel,
               sfSymbol: 'brain',
               kind: NativeSheetItemKind.secureTextField,
+              value: sessionKey,
               placeholder: sessionKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesMemoryKeyPlaceholder,

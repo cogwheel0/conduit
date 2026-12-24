@@ -18,29 +18,3 @@ OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
     _ => null,
   };
 }
-
-/// Whether [error] is a sign-in proxy turning a request away, not Open
-/// WebUI: a redirect to somewhere else, a web page in place of the answer, or
-/// a refusal without the `detail` Open WebUI gives with each of its own. A
-/// page that says the server is broken or the address is wrong (404, 5xx) is
-/// not, nor is a redirect to the same path, a trailing slash aside: that
-/// address is written another way (http to https).
-bool _turnedAwayByProxy(Object error) {
-  final response = error is DioException ? error.response : null;
-  final status = response?.statusCode;
-  if (response == null || status == null) return false;
-  if (status >= 300 && status < 400) return _redirectsElsewhere(response);
-  final page = answeredWithWebPage(response.headers);
-  if (status == 200) return page;
-  final data = response.data;
-  return (status == 401 || status == 403) &&
-      (page || !(data is Map && data.containsKey('detail')));
-}
-
-bool _redirectsElsewhere(Response<dynamic> redirect) {
-  final asked = redirect.requestOptions.uri;
-  final location = Uri.tryParse(redirect.headers.value('location') ?? '');
-  return location != null &&
-      location.toString().isNotEmpty &&
-      !sameUrlPath(asked, asked.resolveUri(location));
-}

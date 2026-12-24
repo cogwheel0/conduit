@@ -83,6 +83,36 @@ void main() {
       check(calls).equals(2);
     });
 
+    test('knows which Android tells TalkBack a field\'s name', () async {
+      const channel = MethodChannel(
+        'app.cogwheel.conduit/platform_environment',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (final (platform, sdkInt, names) in [
+        (TargetPlatform.android, 24, false),
+        (TargetPlatform.android, 27, false),
+        (TargetPlatform.android, 28, true),
+        // Not said: as on most devices.
+        (TargetPlatform.android, null, true),
+        (TargetPlatform.iOS, 24, true),
+      ]) {
+        PlatformUiCapabilities.resetDebugOverrides();
+        PlatformUiCapabilities.debugPlatformOverride = platform;
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method == 'sdkInt' ? sdkInt : null,
+        );
+        await PlatformUiCapabilities.initialize();
+        expect(
+          PlatformUiCapabilities.namesTextFields,
+          names,
+          reason: '$platform, $sdkInt',
+        );
+      }
+    });
+
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       test('reads the screen corner radius on ${platform.name}', () async {
         PlatformUiCapabilities.debugPlatformOverride = platform;
@@ -94,6 +124,7 @@ void main() {
         Object? reply = 55.0;
         messenger.setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'isIOSAppOnMac') return false;
+          if (call.method == 'sdkInt') return 34;
           expect(call.method, 'displayCornerRadius');
           return reply;
         });

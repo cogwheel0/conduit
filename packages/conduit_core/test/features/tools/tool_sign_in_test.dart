@@ -18,6 +18,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -39,6 +40,9 @@ final class _Server implements HttpClientAdapter {
   final arrived = Completer<void>();
   ResponseBody Function() authorize = () => redirect(signIn());
   ResponseBody Function()? callback;
+
+  /// What a proxy in front answers a sign-in's request with, if anything.
+  ResponseBody? Function(Uri uri)? proxy;
   bool listFails = false;
   int signOutStatus = 200;
 
@@ -100,6 +104,9 @@ final class _Server implements HttpClientAdapter {
       await hold;
     }
     final path = options.uri.path;
+    if (path.contains('/oauth/clients/')) {
+      if (proxy?.call(options.uri) case final answer?) return answer;
+    }
     if (path.endsWith('/authorize')) return authorize();
     if (options.method == 'DELETE') {
       if (signOutWorks) signedIn = false;
@@ -284,6 +291,149 @@ void main() {
       ).equals('proxy=the-proxy');
     });
 
+    group('behind a proxy that redirects the server\'s address', () {
+      const endpoint = '/oauth/clients/mcp:ferry/authorize';
+      ResponseBody moved(String to) => _Server.redirect(to, cookies: const []);
+
+      test('goes where the proxy keeps the same endpoint, with the account\'s '
+          'credentials', () async {
+        server.proxy = (uri) => uri.path.startsWith('/webui/')
+            ? null
+            : moved('${uri.replace(path: '/webui${uri.path}')}');
+        await signIns().begin(_ferry);
+        check(await failure(signIns().complete(answer()))).isNull();
+
+        for (final (end, cookie) in [
+          ('/authorize', 'proxy=the-proxy'),
+          ('/callback', 'proxy=the-proxy; owui-session=synthetic-session'),
+        ]) {
+          final asked = server.asked(end);
+          check(asked.map((r) => r.uri.path.startsWith('/webui/')))
+              .deepEquals([false, true]);
+          check(asked.last.uri.query).equals(asked.first.uri.query);
+          for (final request in asked) {
+            check(request.headers['Authorization']).equals('Bearer the-token');
+            check(request.headers['X-Key']).equals('the-key');
+            check(request.headers['Cookie']).equals(cookie);
+          }
+        }
+      });
+
+      for (final (what, to) in [
+        ('another host', 'https://elsewhere.example$endpoint'),
+        ('no encryption', 'http://chat.example$endpoint'),
+        ('another port', 'https://chat.example:8443$endpoint'),
+        ('a page of its own', 'https://chat.example/login?next=$endpoint'),
+      ]) {
+        test('does not follow it to $what', () async {
+          server.proxy = (_) => moved(to);
+          check(
+            await failure(signIns().begin(_ferry)),
+          ).equals(ToolSignInFailure.notFinished);
+          check(server.requests).length.equals(1);
+        });
+      }
+
+      test('follows it from http to https', () async {
+        final workers = WorkerManager();
+        addTearDown(workers.dispose);
+        final api = ApiService(
+          serverConfig: const ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'http://chat.example',
+          ),
+          workerManager: workers,
+          authToken: 'the-token',
+        )..dio.httpClientAdapter = server;
+        server.proxy = (uri) => uri.isScheme('https')
+            ? null
+            : moved('${uri.replace(scheme: 'https', port: 443)}');
+        final started = await api.beginToolSignIn(
+          'ferry',
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(started?.signInUrl.host).equals('login.example');
+        check([
+          for (final request in server.requests)
+            (request.uri.scheme, request.headers['Authorization']),
+        ]).deepEquals([
+          ('http', 'Bearer the-token'),
+          ('https', 'Bearer the-token'),
+        ]);
+      });
+
+      test('takes the sign-in\'s cookie along once, however often it is '
+          'redirected', () async {
+        final workers = WorkerManager();
+        addTearDown(workers.dispose);
+        final api = ApiService(
+          serverConfig: const ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'https://chat.example',
+          ),
+          workerManager: workers,
+          authToken: 'the-token',
+        )..dio.httpClientAdapter = server;
+        // To another path, then to the same with a slash.
+        server.proxy = (uri) => switch (uri.path) {
+          final path when path.endsWith('/') => null,
+          final path when path.startsWith('/webui/') => moved(
+            '${uri.replace(path: '$path/')}',
+          ),
+          final path => moved('${uri.replace(path: '/webui$path')}'),
+        };
+        await api.finishToolSignIn(
+          'ferry',
+          query: 'code=c&state=s',
+          cookie: 'owui-session=synthetic-session',
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(server.requests).length.equals(3);
+        for (final request in server.requests) {
+          check(request.headers['Cookie'])
+              .equals('owui-session=synthetic-session');
+          check(request.uri.query).equals('code=c&state=s');
+        }
+      });
+
+      test('is not finished by an answer that names two places', () async {
+        server.proxy = (_) => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            HttpHeaders.locationHeader: [
+              'https://chat.example$endpoint',
+              'https://chat.example/webui$endpoint',
+            ],
+          },
+        );
+        check(
+          await failure(signIns().begin(_ferry)),
+        ).equals(ToolSignInFailure.notFinished);
+        check(server.requests).length.equals(1);
+      });
+
+      test('gives up on one that goes round in circles', () async {
+        server.proxy = (uri) => moved('$uri');
+        check(
+          await failure(signIns().begin(_ferry)),
+        ).equals(ToolSignInFailure.notFinished);
+        check(server.requests).length.equals(6);
+      });
+
+      test('leaves a sign-in site on the server\'s own host to the page',
+          () async {
+        server.authorize = () => _Server.redirect(
+          _Server.signIn(site: 'https://chat.example/sso/authorize'),
+        );
+        final started = await signIns().begin(_ferry);
+        check(started.signInUrl.path).equals('/sso/authorize');
+        check(server.requests).length.equals(1);
+      });
+    });
+
     test('takes its callback once', () async {
       await signIns().begin(_ferry);
       final first = signIns().complete(answer());
@@ -359,6 +509,71 @@ void main() {
       };
       await signIns().begin(_ferry);
       check(await failure(signIns().complete(answer()))).isNull();
+    });
+
+    group('whose outcome could not be read', () {
+      tearDown(ConnectivityService.debugResetTrafficSignals);
+      final address = Uri.parse('https://chat.example');
+      bool needsSignIn() =>
+          container.read(toolsListProvider).requireValue.single.needsSignIn;
+
+      Future<void> loseTheAnswer() async {
+        server
+          ..listFails = true
+          ..callback = () {
+            server.signedIn = true;
+            throw const SocketException('connection lost');
+          };
+        await signIns().begin(_ferry);
+        await check(signIns().complete(answer())).throws<ApiError>();
+        server.requests.clear();
+      }
+
+      test('shows once the server answers anything again, read once', () async {
+        await loseTheAnswer();
+        await pumpEventQueue();
+        check(server.requests).isEmpty();
+        check(needsSignIn()).isTrue();
+
+        server.listFails = false;
+        for (final other in [
+          'https://other.example',
+          'https://chat.example/other',
+        ]) {
+          ConnectivityService.noteSuccessfulTraffic(Uri.parse(other));
+          await pumpEventQueue();
+          check(server.requests).isEmpty();
+        }
+
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(needsSignIn()).isFalse();
+        // Not the callback again, and the list only once.
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(server.requests).length.equals(1);
+        check(server.asked('/callback')).isEmpty();
+      });
+
+      test('is not read again and again when that fails too', () async {
+        await loseTheAnswer();
+        for (var i = 0; i < 3; i++) {
+          ConnectivityService.noteSuccessfulTraffic(address);
+          await pumpEventQueue();
+        }
+        check(server.requests).length.equals(1);
+        check(needsSignIn()).isTrue();
+      });
+
+      test('is no longer read for once another session took over', () async {
+        await loseTheAnswer();
+        container.read(_epoch.notifier).change();
+        await pumpEventQueue();
+        server.requests.clear();
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(server.requests).isEmpty();
+      });
     });
 
     for (final (startsFirst, endsFirst, otherFails, ownFails) in [

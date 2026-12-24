@@ -1303,6 +1303,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Na tento server se neodesílá a při uložení se odstraní: {names}. Pokud to server potřebuje, přidejte to znovu.",
   "allowSelfSignedCertificates": "Důvěřovat certifikátům podepsaným vlastním podpisem",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -5491,9 +5492,6 @@
   "directConnectionCredentialsReentryRequired": "Při změně serveru zadejte přihlašovací údaje znovu.",
   "directConnectionApiKeyRequired": "Zadejte klíč API nebo zvolte Bez ověření.",
   "directConnectionHeaderNameRequired": "Zadejte název hlavičky a pak hlavičku přidejte.",
-  "directConnectionCredentialTransferTitle": "Použít přihlašovací údaje s novým serverem?",
-  "directConnectionCredentialTransferMessage": "Klíč API a všechny vlastní hlavičky budou odeslány na nový server. Pokračujte, jen pokud mu důvěřujete.",
-  "directConnectionCredentialTransferConfirm": "Použít přihlašovací údaje",
   "directConnectionSaveFailed": "Toto připojení se nepodařilo uložit.",
   "directConnectionSaveConflict": "Toto připojení bylo změněno jinde. Před uložením ho znovu otevřete.",
   "directConnectionReachFailed": "Poskytovatel není dostupný.",
@@ -7613,6 +7611,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané přímé připojení není k dispozici.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Váš účet nemůže na tomto serveru zahajovat hlasové hovory.",
   "voiceCallSignInRequired": "Pro zahájení hlasového hovoru se přihlaste.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Zeptat se modelu {modelName}",
