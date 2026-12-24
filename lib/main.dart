@@ -622,10 +622,6 @@ void main() {
                   modelName,
                 ),
           ),
-          chatHandoffOpenerProvider.overrideWith(
-            (ref) =>
-                (model, prompt) => openChatHandoffInApp(ref, model, prompt),
-          ),
           composerTrayCaptureProvider.overrideWith(
             (ref) =>
                 () => captureComposerTray(ref),
