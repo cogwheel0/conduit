@@ -146,7 +146,7 @@ final class CapabilitiesService {
   BackendConfig? _activeServersConfig() {
     if (!_container.read(openWebUiAccountAvailableProvider)) return null;
     final active = _container.read(activeServerProvider).asData?.value?.id;
-    final config = _container.read(backendConfigProvider).asData?.value;
+    final config = settledServerAnswer(_container.read(backendConfigProvider));
     if (active == null || config == null || config.serverId != active) {
       return null;
     }

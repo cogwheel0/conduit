@@ -143,9 +143,9 @@ final automationsAvailableProvider = Provider<bool>((ref) {
   final api = ref.watch(apiServiceProvider);
   ref.watch(openWebUiAuthSessionEpochProvider);
   final user = ref.watch(currentUserProvider2);
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   final permissions =
-      ref.watch(userPermissionsProvider).asData?.value ??
+      ref.watch(accountPermissionsProvider) ??
       (user?.role == 'admin' ? const <String, dynamic>{} : null);
   if (api == null || permissions == null) return false;
   return automationsPermitted(

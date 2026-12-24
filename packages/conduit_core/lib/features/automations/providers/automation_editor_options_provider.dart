@@ -151,8 +151,7 @@ final automationEditorOptionsProvider =
       final channelList = ref.watch(channelsListProvider).asData?.value;
       final user = ref.watch(currentUserProvider2);
       final permissions =
-          ref.watch(userPermissionsProvider).asData?.value ??
-          const <String, dynamic>{};
+          ref.watch(accountPermissionsProvider) ?? const <String, dynamic>{};
       final enabled = ref.watch(channelsFeatureEnabledProvider);
       final access = {
         for (final channel in channelList ?? const <Channel>[])
