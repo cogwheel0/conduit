@@ -954,6 +954,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       },
       transcript: realtime.userCaption,
       assistantPreview: realtime.assistantCaption,
+      answeredByVoice: realtime.answeredByVoice,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,

@@ -368,11 +368,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           _send(BridgeCommands.cancelResponse(id));
         }
         final metadata = response['metadata'];
-        _responses[id] = _Response(
+        final reply = _responses[id] = _Response(
           id,
           metadata is Map ? Map<String, Object?>.from(metadata) : const {},
           statusCallId: _pending?.callId,
         );
+        if (reply.status == null) _calls[reply.callId]?.told = true;
+        _update(_state.copyWith(ownReply: false));
       case 'response.output_audio.delta':
         final responseId = _string(event['response_id']);
         if (_interrupted.contains(responseId)) return;
@@ -445,8 +447,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _flush();
       return;
     }
-    _inputs[itemId] = _Input(itemId, text, spokenAt);
-    _update(_state.copyWith(userCaption: text));
+    _inputs[itemId] = _Input(
+      itemId,
+      text,
+      spokenAt,
+      whileChatOwes: _calls.values.any((turn) => !turn.told),
+    );
+    _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
 
@@ -504,9 +511,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       );
       return;
     }
+    // A newer delegation replaces any older result still waiting to be said.
+    for (final older in _calls.values) {
+      older.told = true;
+    }
     final turn = _Turn(callId, input.itemId);
     _calls[callId] = turn;
-    // A newer delegation replaces any older result still waiting to be said.
     _commands.removeWhere((command) => command.containsKey('call_id'));
     _delegation = _delegation
         .then((_) => _runTurn(turn, input))
@@ -535,7 +545,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     await _writes;
     if (_ended) return;
     _pending = turn;
-    _update(_state.copyWith(working: true, approval: false));
+    _update(
+      _state.copyWith(working: true, approval: false, ownReply: false),
+    );
     final handle = await _host.delegate(
       input.text,
       userVoice: _userVoice(input),
@@ -643,6 +655,15 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (response != null) {
       response.done = true;
       _saveSpeech(response);
+      final input = _inputs[response.inputId];
+      if (status == 'completed' &&
+          input != null &&
+          !input.whileChatOwes &&
+          !response.delegated &&
+          response.speech.isNotEmpty &&
+          !_interrupted.contains(id)) {
+        _update(_state.copyWith(ownReply: true));
+      }
       // A gesture that could not play leaves the reply to be given in words.
       if (response.animationFailed &&
           !response.delegated &&
@@ -803,7 +824,14 @@ final class BridgeCallEngine implements RealtimeCallEngine {
               !(_state.held && _isApproval(command)) ||
           command['type'] == 'bridge.animation.respond',
     );
-    _update(_state.copyWith(assistantSpeaking: false, outputLevel: 0));
+    _update(
+      _state.copyWith(
+        assistantSpeaking: false,
+        outputLevel: 0,
+        // A reply cut off is no answer.
+        ownReply: responses.isEmpty && _state.ownReply,
+      ),
+    );
   }
 
   static bool _isApproval(Map<String, Object?> command) =>
@@ -1004,10 +1032,18 @@ final class _Response {
 
 /// The user's transcribed words.
 final class _Input {
-  _Input(this.itemId, String text, int spokenAt)
-    : _segments = [(spokenAt: spokenAt, text: text)];
+  _Input(
+    this.itemId,
+    String text,
+    int spokenAt, {
+    required this.whileChatOwes,
+  }) : _segments = [(spokenAt: spokenAt, text: text)];
 
   final String itemId;
+
+  /// Whether the chat still owed an answer as these words came. No reply to
+  /// them counts as the voice's own.
+  final bool whileChatOwes;
 
   /// Each segment's words with when it began (see
   /// [BridgeCallEngine._spokenAt]), in that order: this input's own, and
@@ -1040,6 +1076,9 @@ final class _Turn {
   StreamSubscription<DelegatedTurnState>? subscription;
   var finished = false;
   var approval = false;
+
+  /// Whether the voice has begun to say its result, or never will.
+  var told = false;
 
   /// What the voice said about this turn, by item.
   final speech = <String, Map<String, Object?>>{};
