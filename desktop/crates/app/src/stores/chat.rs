@@ -162,6 +162,11 @@ pub struct LiveTurn {
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
+    /// It is over by what the daemon said of the chat: its own end was not
+    /// heard.
+    missed: bool,
+    /// The finished words that stood under its id as its turn started.
+    before: Option<String>,
 }
 
 impl LiveTurn {
@@ -180,6 +185,8 @@ impl LiveTurn {
             continued: None,
             heard: false,
             since: 0,
+            missed: false,
+            before: None,
         }
     }
 
@@ -926,9 +933,12 @@ pub struct ChatStore {
     /// True while a `chats.loadOlder` RPC is in flight.
     loading_older: bool,
     generation: u64,
-    /// What [`Self::queue`] was last asked about (`stored_reply`); `None`
-    /// after a read that failed.
-    queue_about: Option<Option<(String, bool)>>,
+    /// What [`Self::queue`] was last asked about (`stored_reply`).
+    queue_about: Option<(String, bool)>,
+    /// `queue.get` answered that no reply runs, a stored one included, which
+    /// goes before what an older copy of the chat shows. An event does not
+    /// say as much: it knows only of a chat the daemon has open.
+    queue_idle: bool,
     /// How often [`Self::queue`] was told: a read that fails takes back
     /// nothing told since it was asked.
     queue_told: u64,
@@ -1079,6 +1089,7 @@ impl ChatStore {
             loading_older: false,
             generation: 0,
             queue_about: None,
+            queue_idle: false,
             queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -1397,29 +1408,6 @@ impl ChatStore {
             .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
     }
 
-    /// The newest answer is streaming still, and is known to be none to stop:
-    /// it only waits to be sent (it shows as queued), or the daemon follows a
-    /// reply here that is not this account's (`queue.stop`). Where nothing is
-    /// known, a reply keeps its Stop, the only way out of one a crash left
-    /// streaming.
-    pub fn answer_waits(&self) -> bool {
-        self.is_streaming()
-            && !self.writes()
-            && !self.queue.stop
-            && (self.queue.answering || self.answer_queued())
-    }
-
-    fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
-        if queue.chat_id != self.chat_id {
-            return;
-        }
-        self.queue_told += 1;
-        if queue != self.queue {
-            self.queue = queue;
-            cx.notify();
-        }
-    }
-
     /// Runs a `queue.*` call and shows the queue it answers with; a refusal
     /// is reported (the task says whether it went through).
     fn queue_call<M>(&mut self, params: M::Params, cx: &mut Context<Self>) -> Task<bool>
@@ -1609,10 +1597,11 @@ impl ChatStore {
                     self.detail = Some(detail);
                     self.shown_read = generation;
                     self.missing = false;
+                    let ends = self.missed_ends();
                     if self.settle() {
                         self.fetch_again(cx);
                     }
-                    self.tell_missed_ends(cx);
+                    self.tell_missed(ends, cx);
                     self.follow_stored_reply(cx);
                 }
                 // A temporary chat is not stored until the daemon has it in
@@ -2014,9 +2003,14 @@ impl ChatStore {
                     self.expected.insert(e.message_id.clone());
                 }
                 let generation = self.generation;
+                let before = (self.messages().iter())
+                    .find(|m| m.id == e.message_id && !m.streaming)
+                    .map(|m| m.content.clone());
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
+                live.before = before;
                 live.heard = true;
+                live.missed = false;
                 live.model = Some(e.model.clone());
                 live.phase = LivePhase::Streaming;
                 // Under the keys the answers now go by ([`Self::live_for`]
@@ -3106,7 +3100,9 @@ impl ChatStore {
     /// An answer is being written, or one is on its way (Stop shows
     /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
-        self.writes() || self.messages().last().is_some_and(|m| m.streaming)
+        self.writes()
+            || (self.messages().last())
+                .is_some_and(|m| m.streaming && (m.queued.is_some() || !self.known_over()))
     }
 
     /// A turn followed here is on its way or being written.

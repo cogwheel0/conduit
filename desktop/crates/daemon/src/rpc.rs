@@ -735,27 +735,9 @@ impl Connection {
         }
 
         let mut inflight: HashMap<u64, Inflight> = HashMap::new();
-        if let Some(sub) = self.subscription.clone() {
-            let id = self.id();
-            if bounded(
-                self.config.ping_timeout,
-                sink.send(Self::request_frame(id, "events.subscribe", &sub)),
-            )
-            .await
-            .is_err()
-            {
-                return End::Lost {
-                    error: "closed while subscribing".into(),
-                    connected: false,
-                };
-            }
-            inflight.insert(id, Inflight::Subscribe);
-        }
-        self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
-        self.gap_before_subscription = false;
         if let Err(error) = self
-            .take_early(&mut sink, &mut inflight, &mut last_seq, early)
+            .begin(&mut sink, &mut inflight, &mut last_seq, handshake, early)
             .await
         {
             return self.lost(inflight, error);
@@ -961,25 +943,34 @@ impl Connection {
         self.flush_queue(sink, inflight).await
     }
 
-    /// Handles the frames that came before the handshake's reply, all of them
-    /// before anything is sent back: a socket that breaks then loses none.
-    async fn take_early<S>(
+    /// Starts a session: the frames that came before the handshake's reply
+    /// are handled before anything is written, so a socket that breaks loses
+    /// none of them.
+    async fn begin<S>(
         &mut self,
         sink: &mut S,
         inflight: &mut HashMap<u64, Inflight>,
         last_seq: &mut i64,
+        handshake: Handshake,
         early: Vec<Value>,
     ) -> Result<(), String>
     where
         S: Sink<Message> + Unpin,
         S::Error: std::fmt::Display,
     {
-        let replies: Vec<_> = early
+        self.set_state(ConnectionState::Connected(handshake));
+        self.gap_before_subscription = false;
+        let mut frames: Vec<Message> = early
             .into_iter()
             .filter_map(|v| self.on_message(v, inflight, last_seq, &mut None))
             .collect();
-        for reply in replies {
-            bounded(self.config.ping_timeout, sink.send(reply)).await?;
+        if let Some(sub) = self.subscription.clone() {
+            let id = self.id();
+            inflight.insert(id, Inflight::Subscribe);
+            frames.insert(0, Self::request_frame(id, "events.subscribe", &sub));
+        }
+        for frame in frames {
+            bounded(self.config.ping_timeout, sink.send(frame)).await?;
         }
         Ok(())
     }
@@ -1221,14 +1212,15 @@ mod tests {
                 "event": name, "seq": seq, "payload": {}
             }})
         };
-        // The first is missing, and subscribing again for it fails.
+        // The first write, the subscription, fails.
         let early = vec![event(2, "auth.changed"), event(3, "shell.openUrl")];
         let mut sink = FakeSink {
             fail_flush_at: Some(0),
             ..Default::default()
         };
         let (mut inflight, mut last_seq) = (HashMap::new(), 0);
-        let sent = conn.take_early(&mut sink, &mut inflight, &mut last_seq, early);
+        let handshake = Handshake::from_value(json!({}));
+        let sent = conn.begin(&mut sink, &mut inflight, &mut last_seq, handshake, early);
         assert!(sent.await.is_err());
         let seqs: Vec<i64> = std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|e| match e {
