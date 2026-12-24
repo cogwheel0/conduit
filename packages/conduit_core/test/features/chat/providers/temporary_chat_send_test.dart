@@ -19,6 +19,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -544,6 +545,79 @@ void main() {
     check(server.created).isEmpty();
     check(container.read(pendingFolderIdProvider)).isNull();
   });
+
+  const localFolder = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
+
+  /// Folder [localFolder], made here, gets the id 'folder-1' from the server.
+  Future<void> makeFolder(ProviderContainer container) => container
+      .read(syncEngineProvider.notifier)
+      .remapperForTesting!
+      .remapFolder(
+        localId: localFolder,
+        serverId: 'folder-1',
+        serverUpdatedAt: 7000,
+      );
+
+  test('a temporary chat begun in a folder before the server made it names it '
+      'from then on', () async {
+    final server = _Server();
+    final container = signedInTo(server);
+    await container.read(apiServiceProvider)!.getBackendConfig();
+    await store.foldersDao.upsertFolderWithOutbox(
+      id: localFolder,
+      name: 'Work',
+      createIfAbsent: true,
+    );
+    container.read(pendingFolderIdProvider.notifier).set(localFolder);
+    await sendMessageWithContainer(container, 'Any herons?', null);
+
+    await makeFolder(container);
+    await sendMessageWithContainer(container, 'And egrets?', null);
+    check(server.completions.last['folder_id']).equals('folder-1');
+  });
+
+  // The draft's folder takes the server's id as soon as there is one.
+  for (final sent in ['message', 'comparison', 'temporary message']) {
+    test('a $sent opens its chat when the server makes its folder while it '
+        'waits for its file', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container
+          .read(temporaryChatEnabledProvider.notifier)
+          .set(sent == 'temporary message');
+      await container.read(modelsProvider.future);
+      await container.read(apiServiceProvider)!.getBackendConfig();
+      await store.foldersDao.upsertFolderWithOutbox(
+        id: localFolder,
+        name: 'Work',
+        createIfAbsent: true,
+      );
+      final folder = container.read(pendingFolderIdProvider.notifier)
+        ..set(localFolder);
+      final ended = sent == 'comparison'
+          ? durableCompareSend(
+              container,
+              'Any egrets?',
+              ['file-1'],
+              models: const [_model, _model],
+            )
+          : durableSend(container, 'Any egrets?', ['file-1']);
+      await server.asked.future;
+
+      await makeFolder(container);
+      folder.set('folder-1');
+      server.answer.complete();
+      await ended;
+
+      final open = container.read(activeConversationProvider);
+      check(open).isNotNull();
+      check(container.read(pendingFolderIdProvider)).isNull();
+      if (sent == 'temporary message') {
+        check(open!.folderId).equals('folder-1');
+        check(server.completions.single['folder_id']).equals('folder-1');
+      }
+    });
+  }
 
   test('a stored chat is found in its folder by the server itself', () async {
     final server = _Server();

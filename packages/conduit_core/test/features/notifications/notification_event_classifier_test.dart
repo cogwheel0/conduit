@@ -193,19 +193,43 @@ void main() {
       check(result.sharesPushDedupKey).isFalse();
     });
 
-    test('the preview is plain text', () {
-      final result = classifier.classifyChatEvent(
-        chatEvent(
-          inner: const {
-            'done': true,
+    test('the preview is the reply as plain text', () {
+      for (final (reply, preview) in const [
+        // Older servers send the text; current ones only the output items.
+        (
+          {
             'content':
                 '<details type="reasoning">\nplan\n</details>\n**Done.**',
           },
+          'Done.',
         ),
-        currentUserId: currentUserId,
-        scope: scope,
-      );
-      check(result!.body).equals('Done.');
+        (
+          {
+            'output': [
+              {
+                'type': 'reasoning',
+                'content': [
+                  {'type': 'output_text', 'text': 'plan'},
+                ],
+              },
+              {
+                'type': 'message',
+                'content': [
+                  {'type': 'output_text', 'text': '**High tide** at six.'},
+                ],
+              },
+            ],
+          },
+          'High tide at six.',
+        ),
+      ]) {
+        final result = classifier.classifyChatEvent(
+          chatEvent(inner: {'done': true, 'title': '', ...reply}),
+          currentUserId: currentUserId,
+          scope: scope,
+        );
+        check(result!.body).equals(preview);
+      }
     });
 
     test('dedupKey is stable for identical terminal frames', () {

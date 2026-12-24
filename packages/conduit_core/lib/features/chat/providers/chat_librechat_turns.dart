@@ -727,6 +727,7 @@ Future<void> _sendLibreChatMessage(
     model: model,
     sendHandle: handle,
   );
+  handle.accepted = true;
   // Spent once the server has the turn. A refused one keeps them, for the
   // draft that is sent again. Read through the registry: the page that sent
   // may be gone.
@@ -813,6 +814,7 @@ Future<void> _runLibreChatTurn(
     streams,
     sleep: sleep,
     cancelToken: run._requests,
+    lifecycle: runRef.read(appLifecycleProvider),
   );
   run._endWait = runner.endWait;
   registry._add(run);
@@ -1176,11 +1178,7 @@ Future<void> _runLibreChatTurn(
         runRef.read(activeLibreChatAccountProvider)?.id == run.accountId) {
       unawaited(_pullLibreChatConversation(runRef, conversationId));
     }
-    refuseAdmission(
-      LibreChatApiException(
-        message: error ?? 'The LibreChat server did not take the message.',
-      ),
-    );
+    if (error != null) refuseAdmission(LibreChatApiException(message: error));
   }
 
   run._settleLocally = () => settle();
