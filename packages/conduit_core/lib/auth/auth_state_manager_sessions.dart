@@ -145,7 +145,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       // The refresh answered by a sign-in proxy: as below. Shown only while
       // this renewal still owns what the user sees.
       if (!turnedAwayByProxy(error)) rethrow;
-      if (_canCommitAuth(canCommit)) _noteProxyRefusal();
+      if (_canCommitAuth(canCommit)) _noteProxyRefusal(ownership.serverConfig);
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
       );
@@ -169,7 +169,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } on BrowserSignInException catch (error) {
         if (error.failure == BrowserSignInFailure.proxySignInRequired &&
             _canCommitAuth(canCommit)) {
-          _noteProxyRefusal();
+          _noteProxyRefusal(ownership.serverConfig);
         }
         rethrow;
       }
@@ -1402,8 +1402,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   }
 
   /// A proxy seems to have turned the account in use away: asked about, where
-  /// the host says so without the connection issue.
-  void _noteProxyRefusal() {
+  /// the host says so without the connection issue. One met [through] an
+  /// address no longer in use says nothing.
+  void _noteProxyRefusal([ServerConfig? through]) {
+    final now = _ref.read(apiServiceProvider)?.serverConfig.url;
+    if (through != null && now != null && now != through.url) return;
     // Through the container: it follows what this notifier publishes.
     final needed = _ref.container.read(proxySignInNeededProvider.notifier);
     if (!needed.ask()) _publishAuthIssue();
@@ -1417,6 +1420,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       (current) => current.copyWith(
         status: AuthStatus.error,
         error: 'Connection issue - please check your connection',
+        isLoading: false,
         clearError: false,
       ),
     );

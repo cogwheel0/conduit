@@ -33,7 +33,7 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     device = AppDatabase(NativeDatabase.memory());
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-    client = ChatSyncClient(server)..addsAuthors = true;
+    client = ChatSyncClient(server);
   });
   tearDown(() async {
     PreferencesStore.debugReset();
@@ -461,27 +461,37 @@ void main() {
     await isOne(localId);
   });
 
-  for (final (age, createdAt, waits) in [
-    ('made about then', 7000, true),
-    ('from long before', 7000 - 2 * 24 * 60 * 60, false),
+  // In days: the last sync, this chat by the clock here, and the other chat.
+  for (final (what, seen, written, made, waits) in [
+    ('made about then', 10, 10, 10, true),
+    ('from long before', 10, 10, 8, false),
+    ('from long before, no sync having run yet', 0, 10, 2, false),
+    ('from long before, no sync yet and nothing newer', 0, 30, 2, true),
+    ('from days before, no sync yet', 0, 10, 8, true),
+    ('from after the last sync, this clock far ahead', 5, 30, 8, true),
   ]) {
     test('a chat whose creation was tried ${waits ? 'waits' : 'does not wait'} '
-        'for a chat $age that the server cannot give', () async {
-      final (app, _) = await replyLost();
+        'for a chat that the server cannot give, $what', () async {
+      final (app, localId) = await replyLost();
+      const day = 24 * 60 * 60;
       server
         ..deleteChat(server.getChatList().single['id'] as String)
         ..seedChat(
           id: 'broken',
           blob: const {'title': 'Broken'},
-          createdAt: createdAt,
-          updatedAt: 7000,
+          createdAt: made * day,
+          updatedAt: 10 * day,
         );
       client.failChatIds.add('broken');
-      // By the server's clock, which is this test's.
       await db.customStatement(
-        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.after', 7000) "
+        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.after', ?) "
         "WHERE kind = 'createChat'",
+        [seen * day],
       );
+      await db.customStatement('UPDATE chats SET created_at = ? WHERE id = ?', [
+        written * day,
+        localId,
+      ]);
 
       await app.engine.drainOutbox();
 

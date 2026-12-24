@@ -3087,7 +3087,7 @@ void main() {
       final answer = container.read(chatMessagesProvider).last;
       check(answer.isStreaming).isFalse();
       check(answer.error).isNull();
-      check((await storedAnswer()).containsKey('error')).isFalse();
+      check((await storedAnswer())['error']).isNull();
       // What the outbox keeps of the failure, and the queued answer shows.
       final parked = OutboxOp(
         seq: 1,
@@ -12337,7 +12337,9 @@ void main() {
       check(payload['error']).isNull();
       check(payload['content']).equals(content);
       check(payload['modelIdx']).equals(slot);
-      check(row.parentId).equals((await userTurns(chatId)).first.id);
+      final question = (await userTurns(chatId))
+          .singleWhere((turn) => turn.parentId == null);
+      check(row.parentId).equals(question.id);
       // What the server kept of the answer is kept with it.
       final metadata = payload['metadata'] as Map<String, dynamic>;
       check(metadata['completionSubmitted']).equals(true);

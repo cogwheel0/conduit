@@ -90,6 +90,70 @@ void main() {
     },
   );
 
+  group('a new channel asked for without a client, by a signed-in account,',
+      () {
+    late _NewChannels api;
+    late Completer<ServerConfig?> configRead;
+    late ProviderContainer container;
+    late ChannelsService channels;
+    var back = false;
+
+    setUp(() {
+      api = _NewChannels();
+      back = false;
+      configRead = Completer<ServerConfig?>();
+      final session = Object();
+      container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          socketServiceProvider.overrideWithValue(_Socket()),
+          apiServiceProvider.overrideWith((ref) => back ? api : null),
+          activeServerProvider.overrideWith((ref) => configRead.future),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(session),
+          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          currentUserProvider2.overrideWithValue(null),
+          channelsListProvider.overrideWith(_Listed.new),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const <String, dynamic>{},
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      channels = ChannelsService(container, events: EventBus());
+    });
+
+    Future<ChannelList> make() => channels.save(
+      const ChannelEdit(name: 'Seed swap', private: false),
+    );
+
+    test('waits for the one on its way', () async {
+      final making = make();
+      await pumpEventQueue();
+      back = true;
+      container.invalidate(apiServiceProvider);
+      configRead.complete(null);
+
+      expect((await making).channels.first.name, 'Seed swap');
+      expect(api.created, ['Seed swap']);
+    });
+
+    test('is refused for want of a connection when none comes', () async {
+      final refused = expectLater(
+        make(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.connectionFailed,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      configRead.completeError(StateError('the settings could not be read'));
+      await refused;
+    });
+  });
+
   List<ChannelPosted> posted() => <ChannelPosted>[
     for (final envelope in heard)
       if (envelope.event == ConduitEvents.channelsPosted)
@@ -713,6 +777,36 @@ final class _Api extends ApiService {
     required String messageId,
     required String actionId,
   }) => interaction.future;
+}
+
+class _NewChannels extends ApiService {
+  _NewChannels()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'garden',
+          name: 'Garden',
+          url: 'https://garden.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final created = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> createChannel({
+    required String name,
+    String? type,
+    String? description,
+    bool? isPrivate,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    List<Map<String, dynamic>>? accessGrants,
+    List<String>? groupIds,
+    List<String>? userIds,
+  }) async {
+    created.add(name);
+    return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
+  }
 }
 
 class _Listed extends ChannelsList {

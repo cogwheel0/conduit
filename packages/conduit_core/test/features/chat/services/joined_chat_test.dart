@@ -49,7 +49,7 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     device = AppDatabase(NativeDatabase.memory());
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-    client = ChatSyncClient(server)..addsAuthors = true;
+    client = ChatSyncClient(server);
   });
   tearDown(() async {
     PreferencesStore.debugReset();

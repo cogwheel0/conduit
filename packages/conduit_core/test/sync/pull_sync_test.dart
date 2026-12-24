@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
     show ComposerDraftsDao;
 import 'package:conduit_core/database/daos/outbox_dao.dart'
@@ -837,13 +838,7 @@ void main() {
       final blob = blobFor('chat-1', messageCount: 4);
       server.seedChat(id: 'chat-1', blob: blob, createdAt: 100, updatedAt: 150);
       await pull.pullChat('chat-1');
-      final changed = {
-        ...blob,
-        'history': {
-          'messages': (blob['history'] as Map)['messages'],
-          'currentId': 'chat-1-m2',
-        },
-      };
+      final changed = {...blob, 'title': 'Read again'};
       server.seedChat(
         id: 'chat-1',
         blob: changed,
@@ -853,7 +848,8 @@ void main() {
 
       await pull.pullChat('chat-1');
 
-      check(const DeepCollectionEquality().equals(await storedBlob(), changed))
+      final onServer = server.getChatById('chat-1')!['chat'];
+      check(const DeepCollectionEquality().equals(await storedBlob(), onServer))
           .isTrue();
     });
 
@@ -919,6 +915,7 @@ void main() {
           .not((it) => it.contains(OutboxKind.requestCompletion.name));
     });
 
+    // Only a server before 0.13.5 gives such copies.
     for (final (shape, history) in <(String, Object?)>[
       ('no history', null),
       ('a history without messages', <String, dynamic>{'currentId': null}),
@@ -929,6 +926,7 @@ void main() {
     ]) {
       test('a copy with $shape keeps no turn: its request leaves the outbox, '
           'and its words go to the chat\'s draft', () async {
+        server.messagesInChat = true;
         Map<String, dynamic> blob() => {
           'title': 'Title chat-1',
           'models': ['llama3'],
@@ -981,6 +979,7 @@ void main() {
 
       test('a copy with $shape read while the turn is being sent keeps that '
           'turn; refused, the next pull keeps its words', () async {
+        server.messagesInChat = true;
         Map<String, dynamic> blob() => {
           'title': 'Title chat-1',
           'models': ['llama3'],
@@ -2231,6 +2230,17 @@ void main() {
         messages: rows.messages,
         blobRows: rows,
         contentHash: contentHash,
+      );
+
+      await db.outboxDao.noteCreationSent(
+        (await db.outboxDao.pendingForChat(localId)).single.seq,
+        (
+          messages: {
+            for (final message in rows.messages)
+              message.id: sentMessageHash(message.payload),
+          },
+          after: 0,
+        ),
       );
 
       // 2. Crash window: the server-create POST succeeded (server mints a real
