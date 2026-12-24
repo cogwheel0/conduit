@@ -275,25 +275,16 @@ class FloatingAppBarButton extends StatelessWidget {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
         },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                onTap!();
-                return null;
-              },
-            ),
-          },
-          child: FocusableActionDetector(
-            mouseCursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
-              // Its name stands for what it shows.
-              child: ExcludeSemantics(
-                excluding: semanticLabel != null,
-                child: pill,
-              ),
+        child: AdaptiveFocusTarget(
+          onActivate: onTap!,
+          mouseCursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            // Its name stands for what it shows.
+            child: ExcludeSemantics(
+              excluding: semanticLabel != null,
+              child: pill,
             ),
           ),
         ),
