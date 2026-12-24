@@ -1322,7 +1322,9 @@ class PullSync {
           localId: localId,
           serverId: serverId,
           serverCreatedAt: serverCreatedAt,
-          serverUpdatedAt: serverUpdatedAt,
+          serverUpdatedAt: local == null
+              ? serverUpdatedAt
+              : joinedAt(rows, serverUpdatedAt, local: local),
         );
         if (result == ChatRemapResult.sourceMissing) {
           // The fingerprint matched an orphaned create op, but absence of the

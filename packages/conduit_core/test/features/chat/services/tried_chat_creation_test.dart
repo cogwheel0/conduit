@@ -104,6 +104,7 @@ void main() {
     'a chat whose creation was tried is looked for before it is created again',
     () async {
       final (app, localId) = await replyLost();
+      final archived = client.archivedListPageRequests;
       final (lists, bodies) = (
         client.chatListPageRequests,
         client.chatFetchStarts.length,
@@ -113,6 +114,7 @@ void main() {
 
       check(client.createChatCalls).equals(1);
       check(client.chatListPageRequests - lists).equals(1);
+      check(client.archivedListPageRequests).equals(archived);
       // Once to know it, and once as it is by the time it is joined.
       check(client.chatFetchStarts.length - bodies).equals(2);
       await isOne(localId);
@@ -221,10 +223,8 @@ void main() {
     });
   }
 
-  test('a chat whose creation was tried is found though it went on elsewhere, '
-      'and comes with that', () async {
-    final (app, localId) = await replyLost();
-    final id = server.getChatList().single['id'] as String;
+  /// Another device writes a message in chat [id] on the server.
+  void goesOnElsewhere(String id) {
     final chat = server.getChatById(id)!['chat'] as Map;
     final history = chat['history'] as Map;
     server.saveFromTask(id, {
@@ -243,13 +243,77 @@ void main() {
         'currentId': 'elsewhere',
       },
     });
+  }
 
-    await app.engine.drainOutbox();
+  // The joined chat must not count as read up to a date whose copy holds more.
+  for (final (how, change, pulls) in [
+    ('the next try', false, false),
+    ('the next try, with a change of it waiting here', true, false),
+    ('a pull', false, true),
+    ('a pull, with a change of it waiting here', true, true),
+  ]) {
+    test('a chat whose creation was tried and that went on elsewhere comes '
+        'with that by $how', () async {
+      final (app, localId) = await replyLost();
+      final id = server.getChatList().single['id'] as String;
+      goesOnElsewhere(id);
+      if (change) {
+        await renameOpenWebUiConversation(app.container, localId, 'Waders');
+      }
+
+      if (pulls) {
+        await app.pull();
+        check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
+      }
+      await due();
+      await app.engine.drainOutbox();
+
+      check(client.createChatCalls).equals(1);
+      await isOne(localId);
+      check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
+      check(onServer(id)).unorderedEquals(['Any herons?', 'And storks?']);
+      if (change) check(server.getChatById(id)!['title']).equals('Waders');
+    });
+  }
+
+  test('a chat a pull stored, with a message from elsewhere, keeps it when the '
+      'reply to its creation arrives', () async {
+    final app = start(online: false);
+    final localId = await written(app, ['Any herons?']);
+    client.holdReply = Completer<void>();
+    app.goOnline();
+    await due();
+    final draining = app.engine.drainOutbox();
+    await client.made.future;
+    final id = server.getChatList().single['id'] as String;
+    goesOnElsewhere(id);
+    await app.pull();
+    final reply = client.holdReply!;
+    client.holdReply = null;
+    reply.complete();
+    await draining;
 
     check(client.createChatCalls).equals(1);
     await isOne(localId);
     check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
+    check((await db.chatsDao.getChat(id))!.currentMessageId)
+        .equals('elsewhere');
   });
+
+  test(
+    'a chat whose creation was tried is found among the archived ones',
+    () async {
+      final (app, localId) = await replyLost();
+      final id = server.getChatList().single['id'] as String;
+      server.toggleArchive(id);
+
+      await app.engine.drainOutbox();
+
+      check(client.createChatCalls).equals(1);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
+      check((await db.chatsDao.getChat(id))!.archived).isTrue();
+    },
+  );
 
   test(
     'a clone of a chat whose creation was tried is not taken for it',

@@ -30,7 +30,18 @@ bool isSentChat(
       {for (final message in server.messages) message.id}.containsAll(sent);
 }
 
-/// A chat the server has made, as it reads it, and its messages.
+/// The date a chat here joins [server], the server's copy of it read at
+/// [updatedAt], under. With a message in that copy which [local] does not have,
+/// it is the moment before: the copy does not count as read, so the next merge
+/// takes what is new in it.
+int joinedAt(ChatRows server, int updatedAt, {required ChatRows local}) {
+  final here = {for (final message in local.messages) message.id};
+  return server.messages.every((message) => here.contains(message.id))
+      ? updatedAt
+      : updatedAt - 1;
+}
+
+/// A chat the server has made, as this device is to join it, and its messages.
 typedef FoundChat = ({Map<String, dynamic> raw, Set<String> messageIds});
 
 /// For createChat op [seq], about to be sent as [local]: when an earlier try
@@ -71,8 +82,11 @@ Future<FoundChat?> _find(
   final messageId = sent?.messageIds.firstOrNull ?? local.messages.first.id;
   final seen = <String>{};
   (Object, StackTrace)? unread;
+  var archived = false;
   for (var page = 1; ; page++) {
-    final items = await client.getChatListPage(page);
+    final items = archived
+        ? await client.getArchivedChatListPage(page)
+        : await client.getChatListPage(page);
     var goesOn = false;
     for (final item in items) {
       final id = item['id'];
@@ -112,12 +126,22 @@ Future<FoundChat?> _find(
       );
       if (isSentChat(rows, create: create, local: local)) {
         return (
-          raw: raw,
+          raw: {
+            ...raw,
+            if (raw['updated_at'] case final int updatedAt)
+              'updated_at': joinedAt(rows, updatedAt, local: local),
+          },
           messageIds: {for (final message in rows.messages) message.id},
         );
       }
     }
     if (goesOn && items.length >= kOpenWebUiChatListPageSize) continue;
+    // Another device may have archived it since. Only then a second list.
+    if (!archived) {
+      archived = true;
+      page = 0;
+      continue;
+    }
     if (unread case (final error, final stackTrace)?) {
       Error.throwWithStackTrace(error, stackTrace);
     }

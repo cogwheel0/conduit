@@ -217,6 +217,8 @@ class IdRemapper {
       }
 
       ChatRow? replaced;
+      var onlyThere = const <MessageRow>[];
+      var endsThere = false;
       final serverRow = await _getChat(serverId);
       if (serverRow != null) {
         // Crash-heal collision: a pull already inserted the server chat.
@@ -238,9 +240,9 @@ class IdRemapper {
         final same =
             createChatContentHash(localRows) ==
             createChatContentHashAsSent(serverRows, local: localRows);
-        // The same chat, gone on here since the server made it, and as the
-        // server has it there: nothing is lost with that copy but its pin and
-        // the like, which are kept.
+        // The same chat, gone on here since the server made it, or elsewhere:
+        // the rows here win, and what only the other copy has is kept, its
+        // messages, its pin and the like.
         final ids = {for (final message in localMessages) message.id};
         if (!same &&
             serverMessages.any((message) => ids.contains(message.id)) &&
@@ -251,6 +253,13 @@ class IdRemapper {
             !serverMessages.any((message) => message.dirty) &&
             !await _hasAnyOutboxForChat(serverId)) {
           replaced = serverRow;
+          onlyThere = [
+            for (final message in serverMessages)
+              if (!ids.contains(message.id)) message,
+          ];
+          // Unless something was added here too.
+          endsThere =
+              onlyThere.length + ids.length == serverMessages.length;
           await _deleteMessagesForChat(serverId);
         }
         if (disposableEnvelopeStub || replaced != null) {
@@ -331,7 +340,17 @@ class IdRemapper {
       // (e) Repoint live and parked outbox ops (the running createChat op is
       // inFlight; after remap the drainer markDone()s it — harmless).
       await _rewriteOutboxChatId(localId, serverId);
+      for (final message in onlyThere) {
+        await _db.into(_db.messages).insert(message);
+      }
       if (replaced != null) {
+        if (endsThere) {
+          await (_db.update(
+            _db.chats,
+          )..where((t) => t.id.equals(serverId))).write(
+            ChatsCompanion(currentMessageId: Value(replaced.currentMessageId)),
+          );
+        }
         final edits = (await _db.outboxDao.pendingChatEdits(serverId)).flags;
         await _db.chatsDao.updateEnvelopeWithOutbox(
           serverId,
