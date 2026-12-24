@@ -420,6 +420,8 @@ void main() {
       var gone = true;
       var chatsGone = false;
       var none = false;
+      final search = TextEditingController();
+      addTearDown(search.dispose);
       Future<T> read<T extends Object>(T rows) async =>
           gone ? throw Exception('gone') : hermesReadFrom(service, rows);
       final container = ProviderContainer(
@@ -435,7 +437,7 @@ void main() {
           hermesArchivedSessionsProvider.overrideWith((ref) async => const []),
           hermesBotsProvider.overrideWith((ref) => read(none ? [] : [..._bots])),
           hermesRoomCapabilitiesProvider.overrideWith(
-            (ref) async => none && !gone
+            (ref) async => service.lacksRooms && !gone
                 ? null
                 : await read(HermesRoomCapabilities.fromJson(const {})),
           ),
@@ -449,7 +451,10 @@ void main() {
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const HermesSessionsTab(showBottomNavigationBar: false),
+            home: HermesSessionsTab(
+              showBottomNavigationBar: false,
+              searchController: search,
+            ),
           ),
         ),
       );
@@ -490,9 +495,29 @@ void main() {
       await readAgain();
       expectShown(rows: true, failed: false);
 
-      // A gateway known to have none shows nothing, away or not.
-      gone = chatsGone = false;
+      // Back from a search, they are read again.
+      chatsGone = false;
+      await readAgain();
+      expectShown(rows: true, failed: true);
+      search.text = 'harbour';
+      await tester.pump(const Duration(milliseconds: 400));
+      gone = false;
+      search.clear();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expectShown(rows: true, failed: false);
+
+      // With none to list yet, a failure is still one.
       none = true;
+      await readAgain();
+      expectShown(rows: false, failed: false);
+      gone = true;
+      await readAgain();
+      expectShown(rows: false, failed: true);
+
+      // A gateway that said it has none shows nothing, away or not.
+      gone = false;
+      service.lacksBots = service.lacksRooms = true;
       await readAgain();
       expectShown(rows: false, failed: false);
       gone = true;
@@ -500,6 +525,11 @@ void main() {
       expectShown(rows: false, failed: false);
       expect(find.text('Bots'), findsNothing);
       expect(find.text('Rooms'), findsNothing);
+
+      // What the last connection answered says nothing of this one.
+      service.lacksBots = service.lacksRooms = false;
+      await readAgain();
+      expectShown(rows: false, failed: true);
       await tester.pumpWidget(const SizedBox());
     });
 

@@ -1371,8 +1371,9 @@ void main() {
       check(unsupported.value).isNull();
     });
 
-    for (final (:name, :method, :provider, :answer) in [
+    for (final (:name, :method, :provider, :answer, :lacks) in [
       (
+        lacks: hermesLacksBots,
         name: 'bots',
         method: 'profiles.list',
         provider: hermesBotsProvider as ProviderListenable<AsyncValue<Object?>>,
@@ -1389,12 +1390,14 @@ void main() {
         },
       ),
       (
+        lacks: hermesLacksRooms,
         name: 'room capabilities',
         method: 'groups.capabilities',
         provider: hermesRoomCapabilitiesProvider,
         answer: {'driver': true},
       ),
       (
+        lacks: null,
         name: 'rooms',
         method: 'groups.list',
         provider: hermesRoomsProvider,
@@ -1416,7 +1419,6 @@ void main() {
           bool none(Object? value) =>
               value == null || value is List && value.isEmpty;
           void look() {
-            // On screen for a moment: one more event to ask on.
             final onScreen = container.listen(
               hermesFailedListReadsProvider,
               (_, _) {},
@@ -1425,7 +1427,6 @@ void main() {
             onScreen.close();
           }
 
-          // Only followed, as behind a closed sidebar.
           container.listen(provider, (_, _) {});
           async.elapse(const Duration(seconds: 1));
           check(container.read(provider).hasError).isTrue();
@@ -1451,8 +1452,7 @@ void main() {
           check(container.read(provider).hasError).isTrue();
           check(none(shown())).isFalse();
           // They are not another connection's.
-          final other = _service(_Gateway());
-          check(hermesStillRead(other, container.read(provider))).isNull();
+          check(hermesStillRead(_service(_Gateway()), container.read(provider))).isNull();
 
           now = {
             'error': {'code': -32601, 'message': 'unknown method: $method'},
@@ -1463,6 +1463,15 @@ void main() {
           final settled = asked();
           look();
           check(asked()).equals(settled);
+
+          // Its own answer lasts while it is away; an empty list is none.
+          const empty = {'bot_mode_protocol': true, 'profiles': <Object?>[]};
+          for (final (next, none) in [(failure, true), (empty, false), (failure, false)]) {
+            now = next;
+            container.invalidate(provider as ProviderOrFamily);
+            async.elapse(const Duration(seconds: 1));
+            if (lacks != null) check(lacks(service)).equals(none);
+          }
           container.dispose();
           async.elapse(const Duration(minutes: 1));
         });

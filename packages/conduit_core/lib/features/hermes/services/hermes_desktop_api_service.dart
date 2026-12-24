@@ -653,6 +653,7 @@ Uri? parseHermesOAuthUrl(Object? value) {
 /// Hermes Dashboard REST + Desktop Gateway implementation.
 ///
 final class HermesDesktopApiService
+    with _HermesGatewayLacks
     implements HermesBackendService, HermesDesktopTurnService {
   HermesDesktopApiService({
     required this.config,

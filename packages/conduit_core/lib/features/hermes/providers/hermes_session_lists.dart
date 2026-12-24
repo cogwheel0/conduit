@@ -35,8 +35,7 @@ Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
 
 /// The changes the gateway confirmed since a list was read, by session: as it
 /// is now, or null once deleted. They go with the list: one read later has
-/// them itself. Under the connection's client they stand for a list it never
-/// gave.
+/// them itself.
 final Expando<Map<String, HermesSessionSummary?>> _hermesConfirmedChanges =
     Expando('hermes-confirmed-session-changes');
 
@@ -47,16 +46,50 @@ List<HermesSessionSummary> hermesSessionRowsOf(
   AsyncValue<List<HermesSessionSummary>> list, {
   bool archived = false,
 }) {
-  if (service == null) return const [];
   final rows = hermesStillRead(service, list);
-  final changes = _hermesConfirmedChanges[rows ?? service];
-  if (changes == null) return rows ?? const [];
+  if (rows == null) return const [];
+  final changes = _hermesConfirmedChanges[rows];
+  if (changes == null) return rows;
   return _newestFirst([
-    for (final row in rows ?? const <HermesSessionSummary>[])
+    for (final row in rows)
       if (!changes.containsKey(row.id)) row,
     for (final now in changes.values)
       if (now != null && !now.hidden && now.archived == archived) now,
   ]);
+}
+
+/// Notes [change], confirmed by the gateway of session [id], on each of the
+/// two lists read, for as long as no newer read replaces it. [change] says
+/// only that, over what was confirmed before; it answers null for a deleted
+/// one. A session neither lists is added only where [session], its row, is
+/// given.
+void _noteConfirmedChange(
+  HermesBackendService service,
+  String id,
+  HermesSessionSummary? Function(HermesSessionSummary row) change, {
+  required AsyncValue<List<HermesSessionSummary>> sessions,
+  required AsyncValue<List<HermesSessionSummary>> archived,
+  HermesSessionSummary? session,
+}) {
+  final listed = hermesListedSession(
+    id,
+    service,
+    sessions: sessions,
+    archived: archived,
+  );
+  for (final list in [
+    ?hermesStillRead(service, sessions),
+    ?hermesStillRead(service, archived),
+  ]) {
+    final changes = _hermesConfirmedChanges[list] ??= {};
+    if (changes.containsKey(id) && changes[id] == null) continue;
+    final row =
+        changes[id] ??
+        list.where((row) => row.id == id).firstOrNull ??
+        listed ??
+        session;
+    if (row != null) changes[id] = change(row);
+  }
 }
 
 /// Session [id] as either list still has it for [service], with the changes

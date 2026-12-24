@@ -104,6 +104,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // Cleared, the list comes back at once.
     if (text.isEmpty) {
       setState(() => _query = '');
+      // Bots and rooms come on screen again with it.
+      ref.invalidate(hermesFailedListReadsProvider);
       return;
     }
     _searchDebounce = Timer(_kSearchDebounce, () {
@@ -196,13 +198,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
   /// without Bot Mode, which report no bots.
   List<Widget> _botSlivers(BuildContext context, {required bool tellFailure}) {
     final botsAsync = ref.watch(hermesBotsProvider);
-    final listed = hermesStillRead(
-      ref.watch(hermesApiServiceProvider),
-      botsAsync,
-    );
-    final failed = tellFailure && botsAsync.hasError;
+    final service = ref.watch(hermesApiServiceProvider);
+    final listed = hermesStillRead(service, botsAsync);
+    final failed =
+        tellFailure && botsAsync.hasError && !hermesLacksBots(service);
     final bots = listed ?? const <HermesBot>[];
-    if (bots.isEmpty && (listed != null || !failed)) return const [];
+    if (bots.isEmpty && !failed) return const [];
     final expanded = ref.watch(hermesShowBotsProvider);
     return [
       SliverToBoxAdapter(

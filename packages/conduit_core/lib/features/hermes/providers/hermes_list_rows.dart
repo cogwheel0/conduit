@@ -1,6 +1,7 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 
 final Expando<HermesBackendService> _readFrom = Expando(
   'hermes-list-read-from',
@@ -26,3 +27,13 @@ T? hermesStillRead<T extends Object>(
       ? value
       : null;
 }
+
+/// Whether the gateway of [service] said itself that it has no Bot Mode, so
+/// that a read that fails now leaves nothing out. An empty roster doesn't
+/// say so.
+bool hermesLacksBots(HermesBackendService? service) =>
+    service is HermesDesktopApiService && service.lacksBots;
+
+/// [hermesLacksBots], of Group Chats.
+bool hermesLacksRooms(HermesBackendService? service) =>
+    service is HermesDesktopApiService && service.lacksRooms;

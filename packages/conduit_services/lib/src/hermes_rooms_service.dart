@@ -143,7 +143,14 @@ final class HermesRoomsService implements HermesBotChats {
 
   Future<HermesBots> bots() => _guard(() async {
     final began = connection.current;
-    final roster = await _roster(fresh: true);
+    List<core.HermesBot> roster;
+    try {
+      roster = await _roster(fresh: true);
+    } on Object {
+      // A gateway that said it has none has nothing that could be missing.
+      if (!hermesLacksBots(_desktop)) rethrow;
+      roster = const <core.HermesBot>[];
+    }
     connection.stillCurrent(began);
     return HermesBots(
       available: roster.isNotEmpty,
@@ -344,11 +351,20 @@ final class HermesRoomsService implements HermesBotChats {
       );
     } on Object {
       // The rooms last read stay, unless the connection changed meanwhile. A
-      // gateway known to have none has nothing that could be missing.
+      // gateway that said it has none has nothing that could be missing.
       final last = connection.current == key ? _lastList : null;
-      if (last != null && !last.available) return last;
-      return last?.copyWith(failed: true) ??
-          HermesRooms(failed: true, connection: key);
+      if (last == null || hermesLacksRooms(_desktop)) {
+        return HermesRooms(
+          failed: !hermesLacksRooms(_desktop),
+          connection: key,
+        );
+      }
+      final rooms = _keptRooms();
+      return last.copyWith(
+        available: rooms.isNotEmpty || last.canCreate,
+        rooms: <HermesRoomDto>[for (final room in rooms) _roomDto(room)],
+        failed: true,
+      );
     }
     if (capabilities == null) return HermesRooms(connection: key);
     final bots = await _roster().catchError((Object _) => <core.HermesBot>[]);
@@ -360,10 +376,7 @@ final class HermesRoomsService implements HermesBotChats {
       rooms = await readSettled(_container, core.hermesRoomsProvider.future);
     } on Object {
       failed = true;
-      rooms = <core.HermesRoom>[
-        for (final room in _lastList?.rooms ?? const <HermesRoomDto>[])
-          ?_rooms[room.id],
-      ];
+      rooms = _keptRooms();
     }
     // Read across a connection edit: the next connection keeps none of it.
     if (connection.current != key) {
@@ -382,6 +395,12 @@ final class HermesRoomsService implements HermesBotChats {
       connection: key,
     );
   }
+
+  /// The rooms last listed that are still there.
+  List<core.HermesRoom> _keptRooms() => <core.HermesRoom>[
+    for (final room in _lastList?.rooms ?? const <HermesRoomDto>[])
+      ?_rooms[room.id],
+  ];
 
   /// The rooms as last read, by id.
   final Map<String, core.HermesRoom> _rooms = <String, core.HermesRoom>{};
