@@ -870,14 +870,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (turn.hasParsedBlocks &&
         turn.parsedText == turn.text &&
         (answer == null || turn.parsedBlockInputs == inputs)) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        openWebUiLinks: _openWebUiLinks(session, turn),
-        blocks: turn.lastBlocks,
-        artifacts: turn.lastArtifacts,
-        tasks: _tasksOf(session),
-      );
+      return _lastBlocks(session, turn);
     }
     return _blocksSync(session, turn);
   }
@@ -4059,13 +4052,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.parsedText == companion.text &&
         (answer == null || companion.parsedBlockInputs == inputs) &&
         companion.parsedFinished == finished) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: id,
-        openWebUiLinks: _openWebUiLinks(session, turn, id),
-        blocks: companion.lastBlocks,
-        artifacts: companion.lastArtifacts,
-      );
+      return _lastCompanionBlocks(session, turn, id);
     }
     return _companionBlocksSync(session, turn, id, finished: finished);
   }
@@ -4103,13 +4090,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.parsedFinished = finished;
       companion.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: id,
-      openWebUiLinks: _openWebUiLinks(session, turn, id),
-      blocks: companion.lastBlocks,
-      artifacts: companion.lastArtifacts,
-    );
+    return _lastCompanionBlocks(session, turn, id);
   }
 
   /// Ends companion [id] of [turn]: its whole answer, then its own
@@ -4558,14 +4539,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: turn.messageId,
-          openWebUiLinks: _openWebUiLinks(session, turn),
-          blocks: turn.lastBlocks,
-          artifacts: turn.lastArtifacts,
-          tasks: _tasksOf(session),
-        ),
+        _lastBlocks(session, turn),
         scope: turn.chatId,
       );
       return;
@@ -4688,13 +4662,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: id,
-          openWebUiLinks: _openWebUiLinks(session, turn, id),
-          blocks: companion.lastBlocks,
-          artifacts: companion.lastArtifacts,
-        ),
+        _lastCompanionBlocks(session, turn, id),
         scope: turn.chatId,
       );
       return;
@@ -4834,14 +4802,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.parsedBlockInputs = messageBlockInputsHash(answer);
       turn.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: turn.messageId,
-      openWebUiLinks: _openWebUiLinks(session, turn),
-      blocks: turn.lastBlocks,
-      artifacts: turn.lastArtifacts,
-      tasks: _tasksOf(session),
-    );
+    return _lastBlocks(session, turn);
   }
 
   void _finish(
