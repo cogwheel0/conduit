@@ -1325,8 +1325,14 @@ final class _NodeWaitingHttpClient implements HttpClient {
   }
 
   @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) =>
-      _afterWait(url, () => _inner.openUrl(method, url));
+  Future<HttpClientRequest> openUrl(String method, Uri url) {
+    // A WebSocket's URL without a port comes with port 0, which the inner
+    // client puts right only where it connects by itself.
+    final at = url.port == 0
+        ? url.replace(port: url.isScheme('https') ? 443 : 80)
+        : url;
+    return _afterWait(at, () => _inner.openUrl(method, at));
+  }
 
   @override
   Future<HttpClientRequest> open(
