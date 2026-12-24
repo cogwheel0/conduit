@@ -164,7 +164,7 @@ final class CarPlayCoordinator {
     }
 
     if (!eligibility.canStart) {
-      return _failure(eligibility.errorMessage!);
+      return _failure(eligibility.refusal!.name);
     }
 
     final startResult = await _ref

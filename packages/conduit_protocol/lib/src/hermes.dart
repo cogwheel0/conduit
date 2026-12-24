@@ -567,9 +567,8 @@ enum HermesCadenceKind {
   monthly,
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// [HermesJobDto.scheduleText] says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 @freezed
 abstract class HermesCadenceDto with _$HermesCadenceDto {
   const factory HermesCadenceDto({
@@ -607,11 +606,8 @@ abstract class HermesJobDto with _$HermesJobDto {
     /// Cron, or Hermes's own words for it (`every 1h`).
     @Default('') String schedule,
 
-    /// The schedule in words, when it could be read.
-    String? scheduleText,
-
-    /// [scheduleText] as data, when core read the schedule: the window
-    /// words it in its own language (the English is the fallback).
+    /// [schedule] as data, when core could read it; else it is shown as
+    /// written.
     HermesCadenceDto? cadence,
     @Default(true) bool enabled,
     String? lastStatus,
