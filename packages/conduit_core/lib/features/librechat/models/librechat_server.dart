@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 
@@ -44,7 +45,7 @@ final class LibreChatServer {
     var text = input.trim();
     if (text.isEmpty) return null;
     if (!text.contains('://')) text = 'https://$text';
-    final parsed = Uri.tryParse(text);
+    final parsed = Uri.tryParse(networkAddress(text));
     if (parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty ||
