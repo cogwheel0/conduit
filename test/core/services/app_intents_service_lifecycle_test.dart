@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -788,6 +789,8 @@ void main() {
       check(container.read(prefilledInputTextProvider)).equals(
         'Summarize this note',
       );
+      // The sidebar would otherwise still cover the new chat on a phone.
+      check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
     },
   );
 }

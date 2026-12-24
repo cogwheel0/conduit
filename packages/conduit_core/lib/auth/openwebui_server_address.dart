@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show HandshakeException, HttpException, SocketException;
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -726,8 +727,9 @@ final _typedPort = RegExp(r'^https?://[^/\\?#]*:(\d+)(?=[/\\?#]|$)');
 
 /// [input] as a server address: with a scheme (http when none was typed)
 /// and no trailing slash. Throws a [ServerAddressInputException] saying what
-/// is wrong with it.
-String formatServerAddressInput(String input) {
+/// is wrong with it. [saved] is the address the form was filled with
+/// ([networkAddress]).
+String formatServerAddressInput(String input, {String? saved}) {
   Never refuse(ServerAddressProblem problem) =>
       throw ServerAddressInputException(problem);
   var url = input.trim();
@@ -758,7 +760,7 @@ String formatServerAddressInput(String input) {
       })) {
     refuse(ServerAddressProblem.invalidIpAddress);
   }
-  return url;
+  return networkAddress(url, saved: saved);
 }
 
 /// [input] as the address to check: [formatServerAddressInput], then what its
@@ -767,8 +769,9 @@ String formatServerAddressInput(String input) {
 Future<String> resolveServerAddressInput(
   String input, {
   required AddressCheckRoute Function(String url) routeAt,
+  String? saved,
 }) async {
-  final url = formatServerAddressInput(input);
+  final url = formatServerAddressInput(input, saved: saved);
   if (hasExplicitHttpScheme(input)) return url;
   final route = routeAt(url);
   return upgradeSchemeLessServerUrl(
@@ -1057,7 +1060,11 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       editedFrom: draft.from,
       routing: draft.tailscaleRouting,
     );
-    final url = await resolveServerAddressInput(draft.url, routeAt: routeAt);
+    final url = await resolveServerAddressInput(
+      draft.url,
+      routeAt: routeAt,
+      saved: draft.from?.url,
+    );
     final config = ServerConfig(
       id: const Uuid().v4(),
       name: serverNameFromUrl(url),

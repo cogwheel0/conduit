@@ -596,6 +596,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final url = await resolveServerAddressInput(
         _urlController.text.trim(),
         routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+        saved: _editedFrom?.url ?? _filledFrom?.url,
       );
       if (!mounted) return;
 

@@ -1087,7 +1087,10 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
 
     // The card is a neutral tint of the label colour so it sits in the
     // monochrome page; syntax colours stay muted inside it.
-    final highlightTheme = CodeSyntaxTheme.highlightTheme(isDark: isDark);
+    final highlightTheme = CodeSyntaxTheme.highlightTheme(
+      isDark: isDark,
+      boldText: markdownStyle.boldText,
+    );
     final ink = markdownStyle.textPrimary;
     final codeBackground = ink.withValues(alpha: isDark ? 0.09 : 0.04);
     final borderColor = ink.withValues(alpha: isDark ? 0.10 : 0.07);
@@ -1123,7 +1126,6 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
             highlightLanguage: highlightLanguage,
             highlightTheme: highlightTheme,
             codeStyle: markdownStyle.codeBlock,
-            isDark: isDark,
             dividerColor: borderColor,
             softWrap: softWrap,
             scrollIndicatorColor: markdownStyle.scrollIndicatorColor,
@@ -1147,24 +1149,27 @@ class _HighlightCacheKey {
   _HighlightCacheKey({
     required this.language,
     required this.code,
-    required this.isDark,
+    required this.theme,
   }) : codeHash = Object.hash(code, code.length);
 
   final String language;
   final String code;
-  final bool isDark;
+
+  /// The styles the spans carry, by identity: one map for each brightness
+  /// and Bold Text setting.
+  final Map<String, TextStyle> theme;
   final int codeHash;
 
   @override
   bool operator ==(Object other) {
     return other is _HighlightCacheKey &&
         other.language == language &&
-        other.isDark == isDark &&
+        identical(other.theme, theme) &&
         other.code == code;
   }
 
   @override
-  int get hashCode => Object.hash(language, codeHash, isDark);
+  int get hashCode => Object.hash(language, codeHash, identityHashCode(theme));
 }
 
 class _HighlightSpanCache {
@@ -1312,7 +1317,6 @@ class _HighlightedCodeText extends StatefulWidget {
     required this.language,
     required this.theme,
     required this.textStyle,
-    required this.isDark,
     this.plainText = false,
     this.softWrap = false,
     this.onWrapsChanged,
@@ -1330,7 +1334,6 @@ class _HighlightedCodeText extends StatefulWidget {
   final String language;
   final Map<String, TextStyle> theme;
   final TextStyle textStyle;
-  final bool isDark;
   final bool plainText;
 
   /// Wraps long lines, each continuation hanging under its line's
@@ -1352,7 +1355,7 @@ class _HighlightedCodeTextState extends State<_HighlightedCodeText> {
   _HighlightCacheKey get _cacheKey => _HighlightCacheKey(
     language: widget.language,
     code: widget.source,
-    isDark: widget.isDark,
+    theme: widget.theme,
   );
 
   /// Highlighted spans if available now, otherwise null after arranging for
@@ -1875,7 +1878,6 @@ class _CodeBlockBody extends StatefulWidget {
     required this.highlightLanguage,
     required this.highlightTheme,
     required this.codeStyle,
-    required this.isDark,
     required this.dividerColor,
     required this.softWrap,
     required this.scrollIndicatorColor,
@@ -1887,7 +1889,6 @@ class _CodeBlockBody extends StatefulWidget {
   final String highlightLanguage;
   final Map<String, TextStyle> highlightTheme;
   final TextStyle codeStyle;
-  final bool isDark;
   final Color dividerColor;
 
   /// Wraps long lines inside the card instead of scrolling sideways.
@@ -1976,7 +1977,6 @@ class _CodeBlockBodyState extends State<_CodeBlockBody> {
       language: widget.highlightLanguage,
       theme: widget.highlightTheme,
       textStyle: widget.codeStyle,
-      isDark: widget.isDark,
       plainText: renderPlainPreview,
       softWrap: widget.softWrap,
       // A line that wraps is one that would run past the card unwrapped.
@@ -2535,11 +2535,24 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
     }
 
     if (_refused) {
-      return Text(
-        AppLocalizations.of(context)!.embedLoadFailed,
-        style: AppTypography.bodySmallStyle.copyWith(
-          color: context.conduitTheme.textSecondary,
-        ),
+      final l10n = AppLocalizations.of(context)!;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            l10n.embedLoadFailed,
+            style: AppTypography.bodySmallStyle.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: Spacing.sm),
+          AdaptiveButton(
+            onPressed: () => setState(() => _refused = false),
+            label: l10n.retry,
+            style: AdaptiveButtonStyle.plain,
+          ),
+        ],
       );
     }
 
