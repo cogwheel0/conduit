@@ -2,13 +2,13 @@
 //! opens, and the tool is on once the user is signed in, in the chat it was
 //! switched on in.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{ErrorCode, ToolSignInStart, WebSignInCallback, methods};
+use conduit_protocol::{ComposerOptions, ErrorCode, ToolSignInStart, WebSignInCallback, methods};
 use conduit_protocol::{ToolSignInCancel, ToolSignInStarted, ToolSummary};
 use futures::channel::oneshot;
-use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Global, Task, WeakEntity};
 
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
@@ -23,6 +23,27 @@ pub(super) struct ToolSignIn {
     open: Option<oneshot::Sender<()>>,
 }
 
+/// The tools the user signed out of in Settings: every window's composer
+/// switches them off.
+#[derive(Default)]
+pub(crate) struct SignedOutHere(HashSet<String>);
+
+impl Global for SignedOutHere {}
+
+impl SignedOutHere {
+    pub(crate) fn add(id: &str, cx: &mut App) {
+        cx.default_global::<Self>().0.insert(id.into());
+    }
+
+    pub(crate) fn remove(id: &str, cx: &mut App) {
+        cx.default_global::<Self>().0.remove(id);
+    }
+
+    pub(crate) fn has(id: &str, cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|s| s.0.contains(id))
+    }
+}
+
 impl Default for ToolSignIn {
     fn default() -> Self {
         Self {
@@ -34,8 +55,9 @@ impl Default for ToolSignIn {
 
 impl ToolSignIn {
     /// Another account is in charge: the window is not theirs.
-    pub(super) fn drop_page(&mut self) {
+    pub(super) fn account_changed(&mut self, cx: &mut App) {
         self.open = None;
+        cx.default_global::<SignedOutHere>().0.clear();
     }
 }
 
@@ -140,6 +162,7 @@ impl ComposerStore {
                 }
                 match answer {
                     Ok(Answer::SignedIn(tool)) => {
+                        SignedOutHere::remove(&tool.id, cx);
                         if s.options_key().0 == chat {
                             s.tool_ids.insert(tool.id.clone());
                         }
@@ -157,6 +180,16 @@ impl ComposerStore {
         })
         .detach();
         true
+    }
+
+    /// Switches off the tools `options` says were signed out of in Settings.
+    /// One whose sign-in ended by itself stays picked ([`Self::tools_on`]).
+    pub(super) fn drop_signed_out(&mut self, options: &ComposerOptions, cx: &App) {
+        for tool in options.tools.iter().filter(|t| t.needs_sign_in) {
+            if SignedOutHere::has(&tool.id, cx) {
+                self.tool_ids.remove(&tool.id);
+            }
+        }
     }
 
     /// The tools that read as on: picked, and not waiting for a sign-in. A
@@ -317,6 +350,39 @@ mod tests {
                 .calls::<methods::ComposerCancelToolSignIn>()
                 .is_empty()
         );
+    }
+
+    #[gpui_kit::test]
+    fn a_tool_signed_out_of_in_settings_is_off_until_it_is_signed_in_to(cx: &mut TestAppContext) {
+        let (_daemon, store) = setup(cx);
+        let listed = |cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.tool_ids.insert("server:mcp:ferry".into());
+                let options = ComposerOptions {
+                    tools: vec![ferry(true)],
+                    ..Default::default()
+                };
+                s.set_options(options, cx);
+            });
+            cx.run_until_parked();
+        };
+        // Its sign-in ran out: the server says so in the answer.
+        listed(cx);
+        assert!(is_on(&store, cx));
+
+        cx.update(|cx| SignedOutHere::add("server:mcp:ferry", cx));
+        listed(cx);
+        assert!(!is_on(&store, cx));
+
+        END.with(|e| {
+            *e.borrow_mut() = Some(PageEnd::Caught(
+                "https://chat.example/callback?code=c".into(),
+            ))
+        });
+        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
+        cx.run_until_parked();
+        listed(cx);
+        assert!(is_on(&store, cx));
     }
 
     #[gpui_kit::test]

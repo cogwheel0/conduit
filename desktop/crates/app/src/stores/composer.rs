@@ -1976,6 +1976,7 @@ impl ComposerStore {
             .chain(librechat.iter().map(|(id, _)| id.as_str()))
             .collect();
         self.tool_ids.retain(|id| offered.contains(id.as_str()));
+        self.drop_signed_out(&options, cx);
         // Filters start from the model's own defaults, until the user picks.
         let filters: BTreeSet<&str> = options.filters.iter().map(|f| f.id.as_str()).collect();
         if self.filters_touched {
@@ -5088,7 +5089,7 @@ impl ComposerStore {
         self.context.clear();
         self.say_context_left_out(cx);
         self.tool_ids.clear();
-        self.tool_sign_in.drop_page();
+        self.tool_sign_in.account_changed(cx);
         self.filter_ids.clear();
         self.filters_touched = false;
         self.web_search = false;
