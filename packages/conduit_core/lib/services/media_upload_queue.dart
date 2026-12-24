@@ -142,12 +142,12 @@ extension _UploadExecution on MediaUploadCoordinator {
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
     // The model decides where the file goes: that of the chat it was added in.
+    // Handed on without one, none was chosen yet: asked for now, as a default
+    // that settled meanwhile may keep files on this device.
     final chat = attachedFor == null
         ? _ref.read(activeConversationProvider)
         : attachedFor.chat;
-    final asked = attachedFor == null
-        ? chatTurnModel(_ref, chat)
-        : attachedFor.model;
+    final asked = attachedFor?.model ?? chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&

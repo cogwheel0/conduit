@@ -522,7 +522,8 @@ class MediaUploadCoordinator {
   /// status, and `userFilesProvider` sync on completion.
   ///
   /// [attachedFor] is given by a caller that waited since the file was
-  /// attached; null reads the chat and its model now.
+  /// attached; null reads the chat and its model now, and so does one without
+  /// a model for the model.
   Future<void> upload({
     required String filePath,
     required String fileName,

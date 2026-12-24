@@ -13,6 +13,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_import.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:drift/native.dart';
@@ -150,6 +151,23 @@ void main() {
       attached.fileName: attached.fileId,
   };
 
+  /// A share does not wait for its files, which are read from the disk.
+  Future<void> filesSettled(ProviderContainer container) {
+    final settled = Completer<void>();
+    container.listen(attachedFilesProvider, (_, files) {
+      if (!settled.isCompleted &&
+          files.isNotEmpty &&
+          files.every(
+            (file) =>
+                file.status == FileUploadStatus.completed ||
+                file.status == FileUploadStatus.failed,
+          )) {
+        settled.complete();
+      }
+    }, fireImmediately: true);
+    return settled.future;
+  }
+
   // The document waited behind a picture still being read; the model chosen
   // meanwhile took it to its server, with no press of the user's.
   for (final (name, next) in [
@@ -267,11 +285,59 @@ void main() {
           return container.read(mediaUploadControllerProvider);
         },
       );
-      await pumpEventQueue();
+      await filesSettled(container);
 
       expect(result, SharedPayloadProcessResult.processed);
       expect(uploaded, isEmpty);
       expect(ids(container)['tides.txt'], startsWith(kept));
+    });
+  }
+
+  // The default had not settled when the share was taken: no model is not an
+  // answer to where the file goes.
+  for (final id in [null, 'share-1']) {
+    test('a file shared before any model is chosen goes where the default has '
+        'it, ${id == null ? 'handed over by the plugin' : 'taken natively'}',
+        () async {
+      final container = await start(null);
+      final shared = file('tides.txt');
+      container
+          .read(sharedAttachmentImportStatusProvider.notifier)
+          .set(
+            SharedAttachmentImportStatus(
+              id: id,
+              expectedFileCount: 1,
+              isInProgress: false,
+              preparedComposer: true,
+            ),
+          );
+      final payload = IncomingShare(id: id, filePaths: [shared.path]);
+      Future<SharedPayloadProcessResult> process() =>
+          container.read(shareImportProvider).process(
+            payload,
+            attachmentsAvailable: () => true,
+            nativeStagingRootResolver: () async => null,
+            incomingFileStager: (path) async => (file: File(path), copied: true),
+            stagedFileRollback: (_) async =>
+                ShareStagingFileCleanupResult.removed,
+            uploads: () {
+              container.read(selectedModelProvider.notifier).set(onDevice);
+              return container.read(mediaUploadControllerProvider);
+            },
+          );
+
+      var result = await process();
+      if (id != null) {
+        // The queue takes nothing for a model of this device; asked again, the
+        // share knows its model.
+        expect(result, SharedPayloadProcessResult.retry);
+        result = await process();
+      }
+      await filesSettled(container);
+
+      expect(result, SharedPayloadProcessResult.processed);
+      expect(uploaded, isEmpty);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
     });
   }
 
