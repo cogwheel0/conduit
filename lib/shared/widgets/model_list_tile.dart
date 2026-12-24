@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show modelIsMarkedMultimodal;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 
@@ -208,8 +210,9 @@ class ModelListTile extends StatelessWidget {
       leading = ModelAvatar(size: 32, imageUrl: iconUrl, label: displayName);
     }
 
+    final isMultimodal = modelIsMarkedMultimodal(model);
     final hasCapabilities =
-        !isAutoSelect && (model.isMultimodal || modelSupportsReasoning(model));
+        !isAutoSelect && (isMultimodal || modelSupportsReasoning(model));
     final directSource = isAutoSelect ? null : directModelSourceLabel(model);
     final modelTagsByLowercase = <String, String>{};
     if (!isAutoSelect) {
@@ -299,7 +302,7 @@ class ModelListTile extends StatelessWidget {
                                   if (isLoaded) const ModelLoadedChip(),
                                   for (final tag in modelTags)
                                     ModelTagChip(label: tag),
-                                  if (model.isMultimodal)
+                                  if (isMultimodal)
                                     ModelCapabilityChip(
                                       icon: Platform.isIOS
                                           ? CupertinoIcons.photo

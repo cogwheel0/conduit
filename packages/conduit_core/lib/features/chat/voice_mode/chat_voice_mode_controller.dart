@@ -46,6 +46,7 @@ import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dar
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
+import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
@@ -282,6 +283,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// its latest result had words.
   String _currentTranscript = '';
   bool _heardWords = false;
+
+  /// Whether it has heard a cough or the like: no words, and no silence.
+  bool _heardFiller = false;
   String? _backgroundLeaseId;
   String? _activeCallId;
   String? _activeAssistantMessageId;
@@ -1034,12 +1038,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   );
 
   Future<void> pause() {
+    // The system may take the audio, or give it back, while the press waits
+    // its turn.
+    final allowed = state.canPause;
     return _enqueueThenMicrophone(() async {
+      if (!allowed && !state.canPause) return;
       final realtime = _realtime;
-      // The system may have paused the call while this waited its turn; the
-      // person's pause still counts, and outlasts that one.
-      final held = state.isActive && realtime == null && _paused;
-      if (!state.canPause && !held) return;
       if (realtime != null) {
         // Stops talking and listening, and holds its answers until resume.
         realtime
@@ -1048,7 +1052,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      _hold();
+      if (state.isActive) _hold();
     });
   }
 
@@ -1066,9 +1070,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   /// The system took the call's audio, or gave it back. That counts at once,
-  /// also while the call starts: only the way back waits its turn.
+  /// also while the call starts.
   void _systemHolding(SystemHold hold, {required bool began}) {
-    if (_realtime != null || !state.isActive) return;
+    if (_realtime != null || !state.isActive || _facts.over) return;
     final wasPaused = _paused;
     if (began) {
       _facts.hold(hold);
@@ -1076,14 +1080,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     _facts.giveBack(hold);
-    if (!wasPaused || _paused) return;
-    _inBackground(
-      _enqueue(() async {
-        // A Realtime call that was only starting then has a voice of its own.
-        if (state.isActive && !_paused && _realtime == null) _goOn();
-      }),
-      'system-hold-over',
-    );
+    if (wasPaused && !_paused) _goOn();
   }
 
   /// Queues [work], which sets facts and moves the speech. Only the caller
@@ -1521,6 +1518,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _listening() {
     _currentTranscript = '';
     _heardWords = false;
+    // One that goes on has heard what it heard.
+    if (!(_microphone?.isListening ?? false)) _heardFiller = false;
     // Under a reply, that stays shown.
     if (!_replying) {
       _doing = ChatVoiceModePhase.listening;
@@ -1589,9 +1588,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || state.isMuted) return;
 
     _currentTranscript = event.text;
+    final filler = isOnlyFillerSounds(event.text);
+    // A cough is no silence, whether or not the recognizer finishes it.
+    if (filler) _heardFiller = true;
     if (event.isFinal) _heardWords = event.text.trim().isNotEmpty;
+    final ignored = event.isFinal && filler;
     if (state.isActive && !_paused) {
-      state = state.copyWith(transcript: event.text);
+      state = state.copyWith(transcript: ignored ? '' : event.text);
+    }
+    if (ignored) {
+      DebugLogger.info('filler-sounds-ignored', scope: 'chat/voice_mode');
+      return;
     }
 
     if (event.isFinal) {
@@ -1632,7 +1639,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final transcript = _voiceInput!.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty) return _heardWords;
+    if (transcript.isEmpty || isOnlyFillerSounds(transcript)) {
+      return _heardWords || _heardFiller;
+    }
     _inBackground(
       _handleFinalTranscript((text: transcript, stillCaption: false), token),
       'listening-done',
@@ -2316,16 +2325,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _usesOpenWebUiTransport = false;
     _currentTranscript = '';
     _heardWords = false;
+    _heardFiller = false;
     _activeCallId = null;
     _activeAssistantMessageId = null;
     _assistantMessageIdsBeforeTurn = <String>{};
     _assistantFinalized = false;
     _iosAudioSessionManagedExternally = false;
     _markedCallConnected = false;
+    _speech?.drop();
+    _speech = null;
     _facts.reset();
     _firstListenFailure = null;
     _awaitingFirstListen = false;
-    _speech = null;
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;

@@ -78,16 +78,21 @@ void main() {
         return null;
       }
 
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          SystemChannels.platform_views,
+          null,
+        ),
+      );
       messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
         call,
       ) async {
         if (call.method == 'create') {
-          messenger.setMockMethodCallHandler(
-            MethodChannel(
-              'CupertinoNativeButton_${(call.arguments as Map)['id']}',
-            ),
-            native,
+          final button = MethodChannel(
+            'CupertinoNativeButton_${(call.arguments as Map)['id']}',
           );
+          addTearDown(() => messenger.setMockMethodCallHandler(button, null));
+          messenger.setMockMethodCallHandler(button, native);
         }
         return null;
       });

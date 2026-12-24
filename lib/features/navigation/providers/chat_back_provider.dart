@@ -10,7 +10,7 @@ import '../../../shared/services/navigation_service.dart';
 /// A chat the user switched to, from the list, a folder, the calendar, a
 /// scheduled task, a Hermes session or a notification, sits under the list.
 /// The chat the app opened into is the top screen, and a new chat becomes it
-/// again, so back there asks to close the app.
+/// again, so back there leaves the app.
 final chatBackOpensListProvider = NotifierProvider<ChatBackOpensList, bool>(
   ChatBackOpensList.new,
 );
