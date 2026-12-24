@@ -165,6 +165,10 @@ void main() {
     });
   });
 
+  test('an address that can\'t be read stays as it is', () {
+    check(serverAddressInFull('http://[nas')).equals('http://[nas');
+  });
+
   test('a server is known only by its address when its name is a host', () {
     check([
       for (final server in saved([

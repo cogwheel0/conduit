@@ -82,11 +82,13 @@ String? _titleOf(LibreChatAccount account) {
 
 String _hostOf(String url) => Uri.tryParse(url)?.host ?? '';
 
-/// [url] without its scheme, as in an address: an IPv6 host in brackets. The scheme's own port is said
-/// too, as another server may differ in nothing else, and a path, which
-/// several can share one port by.
+/// [url] without its scheme, as in an address: an IPv6 host in brackets. The
+/// scheme's own port is said too, as another server may differ in nothing else,
+/// and a path, which several can share one port by. One that can't be read stays
+/// as it is.
 String serverAddressInFull(String url) {
-  final uri = Uri.parse(url);
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url;
   final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
   return '$host:${uri.port}${uri.path.replaceFirst(RegExp(r'/+$'), '')}';
 }
