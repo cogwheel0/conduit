@@ -2732,8 +2732,8 @@ void main() {
                     scopedChatId: 'chat-1',
                     assistantMessageId: 'pending-partial-assistant',
                     phase: QueuedCompletionPhase.pending,
-                    isOffline: true,
-                    lastError: 'offline',
+                    isOffline: false,
+                    lastError: kSettingsUnreadMessage,
                   ),
                 ),
               ),
@@ -2760,7 +2760,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('Partial pending answer'), findsOneWidget);
-    expect(find.text('Queued Offline'), findsOneWidget);
+    expect(find.text('Queued for Sending'), findsOneWidget);
+    expect(find.text(kSettingsUnreadMessage), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
     expect(find.byIcon(Icons.content_copy_outlined), findsNothing);

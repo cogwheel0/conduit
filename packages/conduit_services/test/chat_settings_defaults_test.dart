@@ -6,6 +6,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        keepOpenWebUiUserSettings,
         openWebUiChatSettingsAccessProvider,
         openWebUiSettingsOwnerKey,
         openWebUiUserSettingsCacheProvider;
@@ -71,6 +72,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    keepOpenWebUiUserSettings(container, api);
   });
 
   test('an unavailable model record is distinct from a missing one', () async {
@@ -207,16 +209,12 @@ void main() {
         });
   });
 
-  test('a save whose read back fails still updates the copy offline turns '
-      'carry, with only what it changed', () async {
+  test('a save whose read back fails leaves offline turns no copy made up from '
+      'it', () async {
     final cache = container.read(openWebUiUserSettingsCacheProvider);
     final owner = openWebUiSettingsOwnerKey(container, api)!;
-    cache.remember(owner, <String, dynamic>{
-      'ui': <String, dynamic>{
-        'system': 'Answer briefly.',
-        'params': <String, dynamic>{'temperature': 0.3, 'seed': 11, 'top_k': 5},
-      },
-    });
+    (server.settings['ui'] as Map<String, dynamic>)['system'] =
+        'Answer briefly.';
     server.failGetsAfterPost = true;
 
     final state = await ChatSettingsService(container).save(
@@ -234,41 +232,6 @@ void main() {
     );
 
     check(state.saved).isTrue();
-    final cached = cache.recall(owner)!;
-    check(cached.params)
-        .deepEquals(<String, dynamic>{'temperature': 0.8, 'top_k': 5});
-    check(cached.systemPrompt).equals('Answer briefly.');
-  });
-
-  test('a save whose read back fails, with no copy kept yet, keeps the '
-      "account's other defaults and its prompt for offline turns", () async {
-    (server.settings['ui'] as Map<String, dynamic>)['system'] =
-        'Answer briefly.';
-    server.failGetsAfterPost = true;
-
-    await ChatSettingsService(container).save(
-      const ChatSettingsEdit(
-        accountDefaults: true,
-        fields: <ChatSettingFieldEdit>[
-          ChatSettingFieldEdit(
-            key: 'temperature',
-            mode: ChatSettingMode.custom,
-            text: '0.8',
-          ),
-          ChatSettingFieldEdit(key: 'seed', mode: ChatSettingMode.inherit),
-        ],
-      ),
-    );
-
-    final cached = container
-        .read(openWebUiUserSettingsCacheProvider)
-        .recall(openWebUiSettingsOwnerKey(container, api)!)!;
-    check(cached.params).deepEquals(<String, dynamic>{
-      'temperature': 0.8,
-      'model_controls': <String, dynamic>{
-        'model-a': <String, dynamic>{'effort': 'low'},
-      },
-    });
-    check(cached.systemPrompt).equals('Answer briefly.');
+    check(cache.recall(owner)).isNull();
   });
 }
