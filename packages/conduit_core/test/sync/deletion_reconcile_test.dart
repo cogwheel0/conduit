@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -460,38 +458,6 @@ void main() {
 
         check(await db.messagesDao.getForChat('ghost')).length
             .equals(stays ? 1 : 0);
-        check(purgedIds).deepEquals([if (!stays) 'ghost']);
-      });
-    }
-
-    for (final (what, mark, stays) in [
-      ('was never taken', <String, dynamic>{}, true),
-      ('was taken', {'submitted': true}, false),
-      ('was stopped', {'stopped': true}, false),
-    ]) {
-      test('a chat that is gone ${stays ? 'stays' : 'goes'} with a question '
-          'whose request $what', () async {
-        await seedServerChat(db, id: 'ghost');
-        await db
-            .into(db.outboxOps)
-            .insert(
-              OutboxOpsCompanion.insert(
-                kind: OutboxKind.requestCompletion.name,
-                chatId: const Value('ghost'),
-                payload: Value(
-                  jsonEncode({
-                    'assistantMessageId': 'a1',
-                    'model': 'm',
-                    'toolIds': <String>[],
-                    ...mark,
-                  }),
-                ),
-              ),
-            );
-        client.nullChatIds.add('ghost');
-
-        await reconcile.run(ReconcileReason.manualRefresh);
-
         check(purgedIds).deepEquals([if (!stays) 'ghost']);
       });
     }

@@ -44,6 +44,7 @@ class _Client extends ChatSyncClient {
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
     if (!gone) return super.getChatRaw(id);
+    if (how == _Gone.isNotFound) return null;
     if (how == _Gone.isGoneToARead || how == _Gone.isGoneToTheFirstRead) {
       updateChatCalls++;
     }
@@ -170,10 +171,11 @@ void main() {
   // As a message taken over from an old version's queue is stored, and one
   // sent in a chat that was only fetched to be shown.
   for (final update in [false, true]) {
-    test('the words open though the chat\'s body was never stored, and end as '
-        'not sent (${update ? 'with' : 'without'} a save)', () async {
+    test('the words open though the chat\'s body was never stored, wait for no '
+        'copy of the server\'s, and stay once '
+        '${update ? 'cancelled' : 'asked about'}', () async {
       final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-      final client = _Client(server, _Gone.refuses)..gone = true;
+      final client = _Client(server, _Gone.isNotFound)..gone = true;
       final db = AppDatabase(NativeDatabase.memory());
       final device = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -216,6 +218,9 @@ void main() {
           model: 'model-1',
         ),
       );
+      await (db.update(db.messages)..where((t) => t.id.equals('q1'))).write(
+        const MessagesCompanion(dirty: Value(true)),
+      );
 
       await app.engine.reconcileNow();
       final opening = loadConversationProvider('heron');
@@ -225,10 +230,17 @@ void main() {
       app.container.read(activeConversationProvider.notifier).set(chat);
 
       await app.engine.drainNow();
+      check(app.runner.asked).length.equals(update ? 0 : 1);
       final shown = queuedCompletionInfoForMessageProvider('a1');
       app.container.listen(shown, (_, _) {});
-      check((await app.container.read(shown.future))!.showsFailed).isTrue();
-      check(app.runner.asked).isEmpty();
+      final info = await app.container.read(shown.future);
+      if (update) {
+        check(info!.showsFailed).isTrue();
+        await app.container.read(queuedCompletionActionsProvider).cancel(info);
+      }
+      await app.engine.reconcileNow();
+      check((await db.messagesDao.getForChat('heron')).map((m) => m.content))
+          .contains('Any egrets?');
     });
   }
 }
