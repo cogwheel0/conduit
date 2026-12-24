@@ -5,8 +5,61 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
   Future<List<Map<String, dynamic>>> getTools() async {
     _traceApi('Fetching tools');
     final response = await _dio.get('/api/v1/tools/');
-    return workspaceJsonList(response.data);
+    final data = response.data;
+    // Not Open WebUI's answer: no list, rather than one without tools.
+    if (data is! List || data.any((entry) => entry is! Map)) {
+      throw const FormatException('tools: no list of tools');
+    }
+    return workspaceJsonList(data);
   }
+
+  /// Where a tool the user signs in to themselves (OAuth 2.1) asks them to,
+  /// as Open WebUI's web app reaches it: the server answers with a redirect
+  /// to the tool's own sign-in site, which is not followed, and a session
+  /// cookie of its own that the callback must come back with. Null when the
+  /// answer is not Open WebUI's: a proxy's sign-in, or a page.
+  Future<ToolSignInStart?> beginToolSignIn(
+    String serverId, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final response = await _dio.get<dynamic>(
+      '/oauth/clients/${Uri.encodeComponent('mcp:$serverId')}/authorize',
+      options: _toolSignInOptions(authSnapshot),
+    );
+    return ToolSignInStart.fromRedirect(
+      serverId: serverId,
+      from: response.requestOptions.uri,
+      status: response.statusCode ?? 0,
+      locations: response.headers['location'],
+      cookies: response.headers['set-cookie'],
+    );
+  }
+
+  /// Hands the server the callback a tool's sign-in site sent the page to,
+  /// [query] as it came, with the [cookie] [beginToolSignIn] answered. The
+  /// redirect it answers with says nothing worth reading: the tool list says
+  /// whether the user is signed in.
+  Future<void> finishToolSignIn(
+    String serverId, {
+    required String query,
+    required String cookie,
+    required ApiAuthSnapshot authSnapshot,
+  }) => _dio.get<dynamic>(
+    '/oauth/clients/${Uri.encodeComponent('mcp:$serverId')}/callback?$query',
+    options: _toolSignInOptions(authSnapshot, cookie: cookie),
+  );
+
+  Options _toolSignInOptions(ApiAuthSnapshot snapshot, {String? cookie}) =>
+      Options(
+        followRedirects: false,
+        validateStatus: (status) => status != null && status < 400,
+        responseType: ResponseType.plain,
+        extra: {
+          _redirectIsAnswerKey: true,
+          ApiAuthInterceptor.authSnapshotExtraKey: snapshot,
+          ApiAuthInterceptor.requestCookieExtraKey: ?cookie,
+        },
+      );
 
   Future<List<WorkspaceToolSummary>> getWorkspaceTools() async {
     final response = await _dio.get('/api/v1/tools/list');
@@ -136,7 +189,13 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
 
   Future<void> deleteTool(String toolId) async {
     _traceApi('Deleting tool: $toolId');
-    await _dio.delete('/api/v1/tools/id/${Uri.encodeComponent(toolId)}/delete');
+    final response = await _dio.delete(
+      '/api/v1/tools/id/${Uri.encodeComponent(toolId)}/delete',
+    );
+    // False, or a proxy's own page: the tool is still there.
+    if (response.data != true) {
+      throw StateError('Failed to delete tool: $toolId');
+    }
   }
 
   Future<Map<String, dynamic>> getToolValves(String toolId) async {

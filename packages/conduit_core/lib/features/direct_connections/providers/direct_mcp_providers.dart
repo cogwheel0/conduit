@@ -35,7 +35,7 @@ final directMcpServerStoreProvider = Provider<DirectMcpServerStore>((ref) {
 final directMcpOAuthCoordinatorProvider = Provider<DirectMcpOAuthCoordinator>((
   ref,
 ) {
-  ref.watch(incompleteLogoutFenceProvider);
+  ref.watch(deviceConnectionsHeldProvider);
   final store = ref.watch(directMcpServerStoreProvider);
   final coordinator = DirectMcpOAuthCoordinator(
     store: store,
@@ -59,7 +59,7 @@ final class DirectMcpServersController
         if (ref.mounted) _sanitizeSelections(servers, selected);
       });
     });
-    if (ref.watch(incompleteLogoutFenceProvider)) return Future.value(const []);
+    if (ref.watch(deviceConnectionsHeldProvider)) return Future.value(const []);
     final registry = ref.read(directRunRegistryProvider);
     final store = ref.watch(directMcpServerStoreProvider)
       ..resumeMutationsAfterAppDataClearAbort();
@@ -248,7 +248,7 @@ final class DirectMcpServersController
   }
 
   void _requireMutationAdmission() {
-    if (_appDataClearBlocked || ref.read(incompleteLogoutFenceProvider)) {
+    if (_appDataClearBlocked || ref.read(deviceConnectionsHeldProvider)) {
       throw StateError('MCP server changes are unavailable while signing out.');
     }
   }

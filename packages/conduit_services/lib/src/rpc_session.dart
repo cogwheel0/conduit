@@ -210,6 +210,7 @@ class RpcSession {
     // the turn that asked them.
     _uiRequests?.onWindowsChanged();
     _handoff?.onWindowsChanged();
+    _channels?.forgetWindow(sessionId);
     // The Hermes chats it watched are no longer shown here.
     _hermesCards?.forgetWindow(sessionId);
     // And the rooms it showed or listed.
@@ -717,6 +718,10 @@ class RpcSession {
       (p) => _need(_libreChat).completeSso(p),
     );
     _on(
+      ConduitMethodSpecs.librechatSetRouting,
+      (p) => _need(_libreChat).setRouting(p),
+    );
+    _on(
       ConduitMethodSpecs.librechatComposer,
       (p) => _need(_libreChat).composer(p),
     );
@@ -1169,7 +1174,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.mcpAppsClose, (r) async => _need(_mcpApps).close(r));
     _on(
       ConduitMethodSpecs.embedsDocument,
-      (r) async => _need(_mcpApps).embedDocument(r),
+      (r) => _need(_mcpApps).embedDocument(r),
     );
     // diagrams.*: pure, one layout service for every session in the process.
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
@@ -1219,6 +1224,18 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.composerSetTemporary,
       (r) => _requireTurns().setTemporary(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerBeginToolSignIn,
+      (r) => _requireComposer().beginToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCompleteToolSignIn,
+      (r) => _requireComposer().completeToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCancelToolSignIn,
+      (r) async => _requireComposer().cancelToolSignIn(r),
     );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.
@@ -1412,7 +1429,7 @@ class RpcSession {
       (ref) => _requireChannels().open(ref.id),
     );
     _on(ConduitMethodSpecs.channelsFocus, (p) async {
-      await _requireChannels().focus(p.id);
+      await _requireChannels().focus(p.id, window: sessionId);
       return ok;
     });
     _on(

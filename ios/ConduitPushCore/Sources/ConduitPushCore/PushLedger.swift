@@ -267,8 +267,8 @@ public final class PushLedger {
       return .duplicate
     }
     // A reminder still to alert keeps the claim: one due within the lead
-    // alerts itself, and a take-over is recorded by `takeOver` once the
-    // push was handed to iOS.
+    // alerts itself, and a take-over is recorded by `takeOverLocked` with
+    // the hand-over to iOS.
     if let alertsAt = existing.alertsAt, alertsAt > timestamp {
       return alertsAt > timestamp + takeOverLead
         ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
@@ -291,10 +291,11 @@ public final class PushLedger {
     }
   }
 
-  /// Records that a push alerted for `key` in place of the app's pending
-  /// reminder under `localNotificationId`, once it was handed to iOS.
-  public func takeOver(_ key: String, localNotificationId: String) throws {
-    try mutate { entries, _ in
+  /// Records that a push alerts for `key` in place of the app's pending
+  /// reminder under `localNotificationId`. Under the lock
+  /// ([whileRemovalsHeld]), with the hand-over to iOS.
+  func takeOverLocked(_ key: String, localNotificationId: String) throws {
+    try file.updateLocked { entries in
       guard var existing = entries[key], existing.heldByApp,
         existing.localNotificationId == localNotificationId
       else { return }

@@ -4,6 +4,7 @@ import 'answer_presentation.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 import 'shared_links.dart';
+import 'terminal.dart';
 
 part 'chats.freezed.dart';
 part 'chats.g.dart';
@@ -389,6 +390,11 @@ abstract class ChatFileDto with _$ChatFileDto {
     /// `collection`, the core's `LibraryAttachmentKind`) rather than a
     /// file: its [name] alone, with no [id] and nothing to open.
     String? libraryKind,
+
+    /// A terminal's file the model showed: nothing is loaded for it until
+    /// it is opened, a picture included. Such an entry has no [id], as no
+    /// `/files` route holds it.
+    ChatFileTerminalDto? terminal,
   }) = _ChatFileDto;
 
   factory ChatFileDto.fromJson(Map<String, dynamic> json) =>
@@ -660,8 +666,14 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     /// then.
     @Default(false) bool offline,
 
-    /// The last failure, in the server's or the core's words.
+    /// The last failure, in the server's or the core's words. Absent when
+    /// [errorType] names it.
     String? error,
+
+    /// Why it stopped retrying, when the apps have their own words for that,
+    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+    /// does not know reads as a failure without one. Absent otherwise.
+    String? errorType,
 
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.

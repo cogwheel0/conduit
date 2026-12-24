@@ -1948,7 +1948,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       } catch (_) {
         failed = true;
       }
-      if (!mounted || !chatSendOwnerIsCurrent(ref, owner)) return false;
+      if (!mounted ||
+          !chatSendOwnerIsCurrent(ref, owner) ||
+          contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
+        return false;
+      }
       // A model picked while that waited is the user's choice; the fallback
       // only stands in for none.
       selectedModel = ref.read(selectedModelProvider) ?? fallback;
@@ -1970,7 +1974,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     var didDispatch = false;
     try {
       if (compareModels == null) {
-        final preparing = prepareChatTurnBackend(ref);
+        final preparing = prepareChatTurnBackend(
+          ref,
+          temporary: owner.temporary,
+        );
         if (preparing != null) await preparing;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return false;
@@ -2017,7 +2024,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           .resolve(selectedModel);
       final ChatSendRouteFacts routeFacts = (
         temporaryChat: isTemporaryChat(activeChat?.id),
-        temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
+        temporaryChatEnabled: owner.temporary,
         hasDatabase: ref.read(appDatabaseProvider) != null,
         reviewerMode: ref.read(reviewerModeProvider),
         modelSelected: true,
@@ -2061,6 +2068,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
           contextAttachments: contextAttachments,
+          askedBy: owner,
           backendPrepared: true,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
@@ -2910,7 +2918,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       final message = error is VoiceCallStartException
-          ? voiceModeErrorText(l10n, kind: error.kind, message: error.message)!
+          ? voiceCallStartErrorText(l10n, error)
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;
@@ -3839,6 +3847,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final boldText = MediaQuery.boldTextOf(context);
     final extentMemory = ChatRowExtentMemory.instance;
     ChatMessage? historyMessageAtRenderIndex(int renderIndex) {
       final sourceIndex = timeline.sourceIndexAtRenderIndex(renderIndex);
@@ -3868,6 +3877,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.sources.length,
         message.versions.length,
         layoutRowIsArchived(message.id),
+        boldText,
       ),
       viewportWidth: viewportWidth,
       textScale: textScale,
@@ -4607,7 +4617,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final greetingText = resolvedGreetingName != null
         ? l10n.greetingTitle(resolvedGreetingName)
         : l10n.finishDirectSetup;
-    final isTemporary = ref.watch(temporaryChatEnabledProvider);
+    final isTemporary = openChatIsTemporary(ref.watch);
 
     // Check if there's a pending folder for the new chat
     final pendingFolderId = ref.watch(pendingFolderIdProvider);
@@ -5158,11 +5168,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     Widget page = PopScope(
       canPop: false,
-      onPopInvokedWithResult: (bool didPop, Object? result) async {
+      onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
 
         // First, if any input has focus, clear focus and consume back press.
-        await handleChatBackNavigation(
+        handleChatBackNavigation(
           hasInputFocus: backClearsInputFocus(
             composerHasFocus: ref.read(composerHasFocusProvider),
           ),
@@ -5173,8 +5183,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               returnFromUnlistedChat(context, ref) ||
               (ref.read(chatBackOpensListProvider) &&
                   openChatListForBack(context)),
-          confirmExit: () => confirmAppExit(context),
-          isMounted: () => context.mounted,
           isAndroid: chatBackIsAndroid,
           exitApplication: SystemNavigator.pop,
         );
@@ -5361,7 +5369,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ref.watch(currentUserProvider2.select((user) => user?.id)),
           ) ||
           watchHermesReadOnlySessionSource(ref, activeConversation) != null,
-      temporary: ref.watch(temporaryChatEnabledProvider),
+      temporary: openChatIsTemporary(ref.watch),
       hermes:
           (selectedModel != null && isHermesModel(selectedModel)) ||
           isNativeHermesConversation(activeConversation),
@@ -5622,7 +5630,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
-    final isTemporary = ref.watch(temporaryChatEnabledProvider);
+    final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
       conversation: activeConversation,

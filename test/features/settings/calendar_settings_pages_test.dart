@@ -9,7 +9,11 @@ import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.da
     show scheduledTaskPageId;
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
+    show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart'
+    show NavigationService;
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -339,6 +343,42 @@ void main() {
       );
     });
   });
+
+  // Settings opened over a phone's open sidebar, which closes too.
+  for (final (result, chatId, page) in [
+    ('chat', 'chat-9', calendarChatKey),
+    ('channel', 'channel:chan-1', calendarChannelKey('chan-1')),
+  ]) {
+    testWidgets("a scheduled run's $result opens, and the sidebar makes way", (
+      tester,
+    ) async {
+      final rig = await _open(
+        tester,
+        configureWire: (wire) => wire
+          ..virtualCalendar = true
+          ..scheduled = [
+            scheduledEntryJson(
+              'run_1',
+              runId: 'r1',
+              chatId: chatId,
+              status: 'success',
+              startAt: _laterToday,
+            ),
+          ],
+      );
+      NavigationService.attachRouter(rig.session.router);
+      addTearDown(NavigationService.detachRouter);
+      final row = rig
+          .rows(calendarMonthPageId)
+          .singleWhere((row) => row.id.startsWith(calendarScheduledRowId('')));
+
+      await rig.change(row.id, true);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(page), findsOneWidget);
+      expect(rig.container.read(sidebarOverlayDismissRequestProvider), 1);
+    });
+  }
 
   group("an event's page", () {
     String eventPage(_Rig rig) => rig

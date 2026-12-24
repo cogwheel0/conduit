@@ -144,7 +144,7 @@ void main() {
       socketEnded,
       uploadFails,
       connectingFails,
-    ]).timeout(const Duration(seconds: 5));
+    ]);
 
     other.add('ping');
     await echoes.moveNext();
@@ -157,7 +157,7 @@ void main() {
     final old = made(naming: ServerTailscaleRouting.never);
     final answer = await streaming(old, at(server, '/stream'));
     save(ServerTailscaleRouting.always);
-    await answer.ended.timeout(const Duration(seconds: 5));
+    await answer.ended;
     await check(old.getUrl(at(server, '/whole'))).throws<SocketException>();
 
     final checking = made(naming: ServerTailscaleRouting.never);

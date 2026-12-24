@@ -1,7 +1,7 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
-    show isNativeHermesConversation;
+    show isHermesSessionConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -18,6 +18,9 @@ final class TemporaryChats {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
+  /// The folder each is in, which its requests name.
+  final Map<String, String> _folders = <String, String>{};
+
   /// Ids deleted in this process. An answer still running, or a chat scope
   /// still lingering, would otherwise write a deleted chat back.
   final Set<String> _deleted = <String>{};
@@ -30,7 +33,7 @@ final class TemporaryChats {
       conversation != null &&
       isTemporaryChat(conversation.id) &&
       chatStorageKindOf(conversation) != ChatStorageKind.openWebUi &&
-      !isNativeHermesConversation(conversation);
+      !isHermesSessionConversation(conversation);
 
   bool contains(String chatId) => _transcripts.containsKey(chatId);
 
@@ -44,6 +47,8 @@ final class TemporaryChats {
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
 
+  String? folderOf(String chatId) => _folders[chatId];
+
   void start(String chatId) {
     if (isDeleted(chatId)) return;
     _transcripts.putIfAbsent(chatId, () => []);
@@ -55,23 +60,39 @@ final class TemporaryChats {
   }
 
   /// Replaces the transcript with [messages]: the chat's scope held the
-  /// conversation while it answered, and this is what remains of it after.
-  void replace(String chatId, List<ChatMessage> messages) {
+  /// conversation while it answered, and this is what remains of it after,
+  /// with the folder it is in now: none once that folder was deleted.
+  void replace(
+    String chatId,
+    List<ChatMessage> messages, {
+    required String? folderId,
+  }) {
     if (isDeleted(chatId)) return;
+    if (folderId == null) {
+      _folders.remove(chatId);
+    } else {
+      _folders[chatId] = folderId;
+    }
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
     ];
   }
 
-  void forget(String chatId) => _transcripts.remove(chatId);
+  void forget(String chatId) {
+    _transcripts.remove(chatId);
+    _folders.remove(chatId);
+  }
 
   /// Forgets [chatId] for good: the user deleted it.
   void delete(String chatId) {
-    _transcripts.remove(chatId);
+    forget(chatId);
     _deleted.add(chatId);
   }
 
   /// Forgets them all: the account they were had under is no longer the
   /// one in use, and the next must not read or continue them.
-  void clear() => _transcripts.clear();
+  void clear() {
+    _transcripts.clear();
+    _folders.clear();
+  }
 }

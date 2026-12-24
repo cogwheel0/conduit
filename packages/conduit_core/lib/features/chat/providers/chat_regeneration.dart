@@ -462,9 +462,7 @@ Future<void> _regenerateDirectMessage(
       : null;
   try {
     final stored = chatStorageKindOf(active) != null;
-    final temporary =
-        ref.read(temporaryChatEnabledProvider) ||
-        (isTemporaryChat(active.id) && !stored);
+    final temporary = isTemporaryChat(active.id) && !stored;
     if (!temporary) {
       final ChatDatabaseRepository repository = ref.read(
         chatDatabaseRepositoryProvider,
@@ -1300,10 +1298,15 @@ Future<void> regenerateMessage(
 
   // For real API, proceed with regeneration using existing conversation messages
   try {
+    String? terminalIdNow() => terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+    );
     final turnUserSettings = await _TurnUserSettings.read(
       ref,
-      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api!.getUserSettings(),
+      toolIds: ref.read(selectedToolIdsProvider) as List<String>,
+      terminalId: terminalIdNow(),
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1323,7 +1326,7 @@ Future<void> regenerateMessage(
     // Include selected tool ids so provider-native tool calling is triggered
     final selectedToolIds = ref.read(selectedToolIdsProvider);
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-    final selectedTerminalId = ref.read(selectedTerminalIdProvider);
+    final terminalIdForApi = terminalIdNow();
     // Include selected filter ids (toggle filters enabled by user)
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
@@ -1331,9 +1334,7 @@ Future<void> regenerateMessage(
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);
     final List<Map<String, dynamic>> conversationMessages =
         <Map<String, dynamic>>[];
-    final isTemporary =
-        isTemporaryChat(activeConversation.id) ||
-        ref.read(temporaryChatEnabledProvider);
+    final isTemporary = isTemporaryChat(activeConversation.id);
     var lastUserIndex = -1;
     for (var index = messages.length - 1; index >= 0; index--) {
       if (messages[index].role == 'user') {
@@ -1526,19 +1527,17 @@ Future<void> regenerateMessage(
       return;
     }
 
-    List<Map<String, dynamic>>? toolServers;
     final admittedToolServers = <PersonalToolAdmission>[];
-    try {
-      toolServers = await _resolveToolServersForRequest(
-        api: api,
-        userSettings: userSettingsData,
-        selectedToolIds: selectedToolIds,
-        personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-        onUnresolvedSelections: (ids) =>
-            _clearUnresolvedPersonalToolSelections(ref, ids),
-        admitted: admittedToolServers,
-      );
-    } catch (_) {}
+    final toolServers = await _resolveToolServersForRequest(
+      ref,
+      api: api,
+      userSettings: userSettingsData,
+      selectedToolIds: selectedToolIds,
+      terminalId: terminalIdForApi,
+      inOpenChat: true,
+      admitted: admittedToolServers,
+    );
+    final folderId = await _temporaryChatFolderId(ref, activeConversation);
     if (!ownsLiveRegenerationPlaceholder()) {
       _clearOpenWebUiRegenerationAttemptMarker(
         ref,
@@ -1546,10 +1545,6 @@ Future<void> regenerateMessage(
       );
       return;
     }
-    final terminalIdForApi = terminalIdForModelRequest(
-      selectedModel,
-      selectedTerminalId: selectedTerminalId,
-    );
     final codeInterpreterEnabled =
         codeInterpreterAtRegenerationStart && terminalIdForApi == null;
 
@@ -1669,6 +1664,7 @@ Future<void> regenerateMessage(
           messages: requestMessages,
           model: serverModelId,
           conversationId: regenerationOwner.chatId,
+          folderId: folderId,
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: selectedFilterIds.isNotEmpty ? selectedFilterIds : null,

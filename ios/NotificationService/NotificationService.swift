@@ -69,9 +69,12 @@ final class NotificationService: UNNotificationServiceExtension {
       return true
     }
     // Hands `content` over under the ledger's lock, unless the app signed
-    // the account out (PushReceiver.publish).
+    // the account out (PushReceiver.publication).
     let publish = { (delivery: PushDelivery, content: UNNotificationContent) in
-      if !receiver.publish(delivery, { self.finish(with: content) }) {
+      let result = receiver.publication(
+        delivery, removeLocal: Self.removeLocal,
+        take: { self.takeHandler().map { handler in { handler(content) } } })
+      if result == .subscriptionRemoved || result == .unconfirmed {
         self.withdraw(withdrawn, filtering: filtering)
       }
     }
@@ -79,24 +82,10 @@ final class NotificationService: UNNotificationServiceExtension {
     case .deliver(let delivery):
       if signedOut(delivery) { return }
       let shown = Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup))
-      // From here the push alerts with its content, also if time runs out
-      // while the steps below run: what they undo or record holds then too.
+      // From here the push alerts with its content also if time runs out
+      // while it waits for the lock.
       bestAttempt.set(shown, from: delivery, withdrawn: withdrawn)
-      // iOS may end the extension once it has the content, so whatever the
-      // push undoes or records comes first (PushPublishStep).
-      func run(_ steps: ArraySlice<PushPublishStep>) {
-        guard let step = steps.first else { return }
-        switch step {
-        case .removeLocal(let localId):
-          Self.removeLocal(localId) { run(steps.dropFirst()) }
-        case .recordTakeOver:
-          receiver.recordTakeOver(delivery)
-          run(steps.dropFirst())
-        case .publish:
-          publish(delivery, shown)
-        }
-      }
-      run(delivery.publishSteps[...])
+      publish(delivery, shown)
     case .duplicate(let delivery):
       if signedOut(delivery) { return }
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")
@@ -116,7 +105,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
   override func serviceExtensionTimeWillExpire() {
     let (attempt, receiver) = lock.withLock { (bestAttempt, self.receiver) }
-    attempt?.handOver(through: receiver) { finish(with: $0) }
+    attempt?.handOver(through: receiver, removeLocal: Self.removeLocal, take: takeHandler)
   }
 
   private func withdraw(_ withdrawn: UNNotificationContent, filtering: Bool) {
@@ -127,9 +116,9 @@ final class NotificationService: UNNotificationServiceExtension {
   /// Removes the app's notification `localId`, pending or delivered: the
   /// app's copy a push replaces, or its reminder a push alerts in place of.
   /// Removal runs on another thread with no completion, so the pending list
-  /// is read after it, and the request removed again if still listed,
-  /// before `next`.
-  private static func removeLocal(_ localId: String, then next: @escaping () -> Void) {
+  /// is read after it, and the request removed again if still listed. Nothing
+  /// waits for that: the push is handed over meanwhile.
+  private static func removeLocal(_ localId: String) {
     let center = UNUserNotificationCenter.current()
     center.removePendingNotificationRequests(withIdentifiers: [localId])
     center.removeDeliveredNotifications(withIdentifiers: [localId])
@@ -137,17 +126,20 @@ final class NotificationService: UNNotificationServiceExtension {
       if requests.contains(where: { $0.identifier == localId }) {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [localId])
       }
-      next()
     }
   }
 
   /// Hands `content` to the system once; later calls are ignored.
   private func finish(with content: UNNotificationContent) {
-    let handler = lock.withLock { () -> ((UNNotificationContent) -> Void)? in
+    takeHandler()?(content)
+  }
+
+  /// The system's handler, once; nil when it was used already.
+  private func takeHandler() -> ((UNNotificationContent) -> Void)? {
+    lock.withLock {
       defer { contentHandler = nil }
       return contentHandler
     }
-    handler?(content)
   }
 
   /// The key taps are signed with. Without it the notification has no tap.

@@ -18,6 +18,9 @@ import os
 import urllib.error
 import urllib.request
 
+# No proxy from the environment: the server is on this machine, and the
+# requests carry its admin's password.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 KEYS = ('ENABLE_TOOL_PERMISSIONS', 'ENABLE_TOOL_PERMISSIONS_AUTO')
 
 
@@ -29,7 +32,7 @@ def call(base, method, path, body=None, token=None):
         req.add_header('Authorization', f'Bearer {token}')
     data = json.dumps(body).encode() if body is not None else None
     try:
-        with urllib.request.urlopen(req, data, timeout=30) as resp:
+        with OPENER.open(req, data, timeout=30) as resp:
             raw = resp.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as err:

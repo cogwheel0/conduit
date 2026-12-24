@@ -435,6 +435,7 @@ class _ComposerAttachmentKeyboardState
             children: toolsAsync!.when(
               data: (tools) {
                 final toolItems = buildComposerOverflowToolItems(
+                  l10n: l10n,
                   availableTools: tools,
                   selectedToolIds: selectedToolIds,
                 );
@@ -564,7 +565,10 @@ class _ComposerAttachmentKeyboardState
                     );
                 }
 
-                return Column(children: children);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                );
               },
             ),
           );

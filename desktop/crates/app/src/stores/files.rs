@@ -51,7 +51,21 @@ pub fn channel_file(f: &conduit_protocol::ChannelFileDto) -> conduit_protocol::C
         content_type: f.content_type.clone(),
         data_url: None,
         library_kind: None,
+        terminal: None,
     }
+}
+
+/// The files of `block` that are drawn: a terminal's is left out while the
+/// window cannot open one.
+pub fn drawn_files(
+    block: &conduit_protocol::MessageBlockDto,
+) -> Vec<conduit_protocol::ChatFileDto> {
+    let files = block.files.as_deref().unwrap_or_default();
+    files
+        .iter()
+        .filter(|f| f.terminal.is_none())
+        .cloned()
+        .collect()
 }
 
 /// The image format for a response, from its type, else its bytes.
@@ -418,6 +432,36 @@ pub fn open_attachment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminals_file_is_not_drawn_and_is_no_answer_alone() {
+        use crate::stores::chat::{empty_block, shows};
+        let shown = conduit_protocol::ChatFileDto {
+            id: None,
+            name: "tides.html".into(),
+            image: false,
+            content_type: None,
+            data_url: None,
+            library_kind: None,
+            terminal: Some(conduit_protocol::ChatFileTerminalDto {
+                server_id: "box".into(),
+                path: "/srv/tides.html".into(),
+                page: None,
+            }),
+        };
+        let report = conduit_protocol::ChatFileDto {
+            id: Some("file-1".into()),
+            name: "report.csv".into(),
+            terminal: None,
+            ..shown.clone()
+        };
+        let mut block = empty_block(conduit_protocol::MessageBlockKind::Files);
+        block.files = Some(vec![shown.clone()]);
+        assert!(!shows(&block));
+        block.files = Some(vec![shown, report.clone()]);
+        assert_eq!(drawn_files(&block), vec![report]);
+        assert!(shows(&block));
+    }
 
     #[test]
     fn formats_come_from_the_type_then_the_bytes() {

@@ -8,11 +8,13 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kHeldReplyUnresolvedMessage,
+        kMessageNotSentMessage,
+        kSettingsUnreadMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
-    show parseOpenWebUIStructuredOutput;
+    show ShownTerminalFile, parseOpenWebUIStructuredOutput;
 import 'package:conduit_core/services/structured_output_renderer.dart'
     show renderStructuredOutputBlocks;
 import 'package:conduit_core/services/file_refusal.dart';
@@ -965,6 +967,36 @@ void main() {
       );
     });
 
+    // No `/files` route holds it: an id would have a window ask for one.
+    test('a file the model showed from a terminal carries where it is, and '
+        'nothing to load it by, a picture too', () {
+      final blocks = MessageBlocks.toDtos([
+        AssistantFilesBlock(
+          const [
+            {'type': 'file', 'url': 'doc-1', 'name': 'ferry.pdf'},
+          ],
+          terminalFiles: const [
+            ShownTerminalFile(
+              serverId: 'box',
+              path: '/home/demo/chart.png',
+              contentType: 'image/png',
+            ),
+          ],
+        ),
+      ]);
+      expect(blocks.single.files, const <ChatFileDto>[
+        ChatFileDto(id: 'doc-1', name: 'ferry.pdf'),
+        ChatFileDto(
+          name: 'chart.png',
+          contentType: 'image/png',
+          terminal: ChatFileTerminalDto(
+            serverId: 'box',
+            path: '/home/demo/chart.png',
+          ),
+        ),
+      ]);
+    });
+
     test('a file keeps its name, under whichever key it was saved', () {
       // As Conduit saved a reply's video before, and as tools name one.
       final file = chatFileDto(<String, dynamic>{
@@ -1084,10 +1116,12 @@ void main() {
 
     // #1860: a server set to Always that Tailscale could not reach: the
     // core keeps the words in English; each window says them its way.
-    test('a reply refused for a server set to Always says so', () {
+    test('a turn that went to no server says why', () {
       for (final (text, type) in [
         (kTailscaleNotConnectedMessage, 'tailscaleAlwaysNotConnected'),
         (kTailscaleNotInBuildMessage, 'tailscaleAlwaysNotInBuild'),
+        (kMessageNotSentMessage, 'messageNotSent'),
+        (kSettingsUnreadMessage, 'settingsUnread'),
         (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
       ]) {
         final dtos = MessageBlocks().forMessage(

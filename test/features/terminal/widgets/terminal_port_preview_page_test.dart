@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../support/embed_rule.dart';
+
 void main() {
   setUpAll(() => registerFallbackValue(URLRequest()));
 
@@ -162,6 +164,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(closed, isEmpty);
   });
+
+  for (final fails in [false, true])
+    testWidgets('waits for the Tailscale rule right after a start, and shows '
+        '${fails ? 'no page when it can not be set' : 'the page then'}', (
+      tester,
+    ) async {
+      final read = holdEmbedsAsAtStart(fails: fails, takesRules: true);
+      final preview0 = TerminalPortPreview(
+        port: 5173,
+        // Set to Always: the page itself needs the rule.
+        terminalBaseUri: Uri.parse(
+          'https://ai.internal.lan/api/v1/terminals/t1',
+        ),
+        routes: TerminalPreviewRoute.values.toSet(),
+        bearerToken: 'jwt',
+        openSession: () async => session,
+        closeSession: (_) async {},
+      );
+      await tester.pumpWidget(page(preview0));
+      await settle(tester);
+      expect(host, isNull);
+
+      read();
+      await settle(tester);
+      expect(host, fails ? isNull : isNotNull);
+      expect(
+        find.text(l10n(tester).terminalPortPreviewLoadFailed),
+        fails ? findsOneWidget : findsNothing,
+      );
+    });
 
   testWidgets('says when a page cannot be reached', (tester) async {
     await tester.pumpWidget(page(preview()));

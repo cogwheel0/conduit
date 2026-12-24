@@ -51,6 +51,8 @@ import 'package:conduit_core/models/folder.dart'
     show Folder, FolderProjectDefaults;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart' show User;
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 
 import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because it used to live in this library and a dozen callers
@@ -110,6 +112,7 @@ import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -229,6 +232,8 @@ import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dar
     show openWebUiFormsRejoinProvider;
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tools/tool_without_sign_in.dart'
+    show answersWithoutTool;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'

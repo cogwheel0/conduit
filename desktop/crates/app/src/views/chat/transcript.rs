@@ -2770,7 +2770,10 @@ mod tests {
         draw(&transcript, cx);
         transcript.update(cx, |t, cx| {
             if let Some(RowView::Assistant(row)) = t.rows.get("a1") {
-                row.update(cx, |r, cx| r.toggle("x0", cx));
+                row.update(cx, |r, cx| {
+                    let (card, _) = crate::views::chat::blocks::block_numbers(&r.item().blocks)[0];
+                    r.toggle(&format!("x{card}"), cx)
+                });
             }
         });
         for _ in 0..20 {
@@ -3079,6 +3082,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -3877,6 +3881,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4112,6 +4117,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4352,6 +4358,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4537,6 +4544,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4741,6 +4749,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec!["a1".into(), "b1".into()],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),

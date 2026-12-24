@@ -89,6 +89,10 @@ abstract class LibreChatAccountSummary with _$LibreChatAccountSummary {
 
     /// UTC milliseconds of the last switch to it or sign-in on it.
     int? lastUsedMs,
+
+    /// Inbuilt Tailscale routing for its server: `auto`, `always`, or
+    /// `never`, the same for every account on the server.
+    @Default('auto') String tailscaleRouting,
   }) = _LibreChatAccountSummary;
 
   factory LibreChatAccountSummary.fromJson(Map<String, dynamic> json) =>

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/computer_models.dart';
@@ -185,7 +186,7 @@ final class ComputerSocketRelay {
           .join('; ');
       remote = await WebSocket.connect(
         uri.toString(),
-        customClient: client,
+        customClient: noRedirectWebSocketClient(upstreamClient),
         headers: {
           ..._connection.proxyHeaders,
           if (cookies.isNotEmpty) HttpHeaders.cookieHeader: cookies,

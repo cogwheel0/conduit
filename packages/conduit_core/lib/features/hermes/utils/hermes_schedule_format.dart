@@ -1,11 +1,7 @@
-import 'package:intl/intl.dart';
 import 'package:meta/meta.dart';
 
-import 'package:conduit_core/features/hermes/models/hermes_job.dart';
-
-/// The cadences [describeHermesCronSchedule] puts into words, as data: a
-/// client that words them in its own language reads these, and the English
-/// sentence stays the fallback.
+/// The cadences [parseHermesCronSchedule] reads, for each app to word in its
+/// own language.
 enum HermesCadenceKind {
   /// No expression at all.
   none,
@@ -37,8 +33,7 @@ enum HermesCadenceKind {
   monthly,
 }
 
-/// A five-field cron expression Hermes uses, read: what
-/// [describeHermesCronSchedule] says in English.
+/// A five-field cron expression Hermes uses, read.
 @immutable
 class HermesCadence {
   const HermesCadence(
@@ -88,11 +83,15 @@ class HermesCadence {
       'weekday: $weekday, day: $day)';
 }
 
-/// Reads the common five-field cron forms Hermes uses; null for anything
-/// else, which is shown as it is written rather than guessed at.
+/// Reads the common five-field cron forms Hermes uses, and its intervals
+/// (`every 120m`); null for anything else, which is shown as it is written
+/// rather than guessed at.
 HermesCadence? parseHermesCronSchedule(String expression) {
   final normalized = expression.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (normalized.isEmpty) return const HermesCadence(HermesCadenceKind.none);
+  if (_interval.firstMatch(normalized) case final interval?) {
+    return _intervalCadence(interval);
+  }
   final fields = normalized.split(' ');
   if (fields.length != 5) return null;
 
@@ -188,66 +187,44 @@ HermesCadence? parseHermesCronSchedule(String expression) {
   return null;
 }
 
-/// Human-readable cadence for the common five-field cron forms Hermes uses.
-/// Unknown expressions remain visible instead of being guessed at.
-String describeHermesCronSchedule(String expression) {
-  final cadence = parseHermesCronSchedule(expression);
-  if (cadence == null) {
-    return expression.trim().replaceAll(RegExp(r'\s+'), ' ');
-  }
-  String pastTheHour(int? minute) => minute == null || minute == 0
-      ? ''
-      : ' at :${minute.toString().padLeft(2, '0')}';
-  String time() => _formatTime(cadence.hour ?? 0, cadence.minute ?? 0);
-  return switch (cadence.kind) {
-    HermesCadenceKind.none => 'No schedule',
-    HermesCadenceKind.everyMinute => 'Every minute',
-    HermesCadenceKind.everyMinutes => 'Every ${cadence.every} minutes',
-    HermesCadenceKind.everyHour => 'Every hour${pastTheHour(cadence.minute)}',
-    HermesCadenceKind.everyHours =>
-      'Every ${cadence.every} hours${pastTheHour(cadence.minute)}',
-    HermesCadenceKind.daily => 'Every day at ${time()}',
-    HermesCadenceKind.weekdays => 'Weekdays at ${time()}',
-    HermesCadenceKind.weekends => 'Weekends at ${time()}',
-    HermesCadenceKind.weekly =>
-      'Every ${_weekdayNames[cadence.weekday ?? 0]} at ${time()}',
-    HermesCadenceKind.monthly =>
-      'Monthly on the ${_ordinal(cadence.day ?? 1)} at ${time()}',
-  };
-}
-
 /// Whether [schedule] benefits from showing its raw cron expression alongside
-/// the human-readable cadence.
-bool hermesScheduleNeedsRawDisplay(String schedule) {
-  final normalized = schedule.trim().replaceAll(RegExp(r'\s+'), ' ');
-  return normalized.isNotEmpty &&
-      describeHermesCronSchedule(schedule) != normalized;
-}
+/// the cadence in words. An interval's says no more than the words do.
+bool hermesScheduleNeedsRawDisplay(String schedule) =>
+    schedule.trim().isNotEmpty &&
+    !_interval.hasMatch(schedule.trim()) &&
+    parseHermesCronSchedule(schedule) != null;
 
-String hermesJobTimingDetail(HermesJob job, {String? locale}) {
-  final nextRun = job.nextRun;
-  if (nextRun != null) {
-    final formatter = DateFormat.MMMEd(locale).add_jm();
-    return 'Next ${formatter.format(nextRun.toLocal())}';
+/// Hermes writes an interval as `every <minutes>m`, whatever unit it was
+/// given; the units it takes are read too, for a record it did not write.
+final _interval = RegExp(
+  r'^every\s+(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)$',
+  caseSensitive: false,
+);
+
+HermesCadence? _intervalCadence(RegExpMatch interval) {
+  final count = int.tryParse(interval.group(1)!);
+  if (count == null || count == 0) return null;
+  final minutes =
+      count *
+      switch (interval.group(2)![0].toLowerCase()) {
+        'd' => Duration.minutesPerDay,
+        'h' => Duration.minutesPerHour,
+        _ => 1,
+      };
+  if (minutes == 1) return const HermesCadence(HermesCadenceKind.everyMinute);
+  if (minutes % Duration.minutesPerHour != 0) {
+    return HermesCadence(HermesCadenceKind.everyMinutes, every: minutes);
   }
-  final lastRun = job.lastRun;
-  if (lastRun != null) {
-    final formatter = DateFormat.MMMEd(locale).add_jm();
-    return 'Last ran ${formatter.format(lastRun.toLocal())}';
-  }
-  return 'Next run not reported';
+  final hours = minutes ~/ Duration.minutesPerHour;
+  return hours == 1
+      ? const HermesCadence(HermesCadenceKind.everyHour, minute: 0)
+      : HermesCadence(HermesCadenceKind.everyHours, every: hours, minute: 0);
 }
 
 int? _stepValue(String field, {required int max}) {
   if (!field.startsWith('*/')) return null;
   final value = int.tryParse(field.substring(2));
   return value != null && value > 0 && value <= max ? value : null;
-}
-
-String _formatTime(int hour, int minute) {
-  final period = hour >= 12 ? 'PM' : 'AM';
-  final displayHour = hour % 12 == 0 ? 12 : hour % 12;
-  return '$displayHour:${minute.toString().padLeft(2, '0')} $period';
 }
 
 /// A cron day-of-week field naming one day, by its number (0 is Sunday).
@@ -268,23 +245,3 @@ const Map<String, int> _weekdays = <String, int>{
   '6': 6,
   'SAT': 6,
 };
-
-const List<String> _weekdayNames = <String>[
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
-
-String _ordinal(int value) {
-  if (value >= 11 && value <= 13) return '${value}th';
-  return switch (value % 10) {
-    1 => '${value}st',
-    2 => '${value}nd',
-    3 => '${value}rd',
-    _ => '${value}th',
-  };
-}

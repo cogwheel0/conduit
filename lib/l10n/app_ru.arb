@@ -43,7 +43,6 @@
   "releaseNotesReviewButton": "Оценить Conduit",
   "releaseNotesDoneButton": "Готово",
   "signOut": "Выйти",
-  "endYourSession": "Завершить сеанс",
   "signOutOptionsDescription": "При выходе с этого устройства удаляются настройки приложения и подключения Direct и Hermes. Сохранённые беседы и данные на сервере не изменяются.",
   "keepServerDetails": "Сохранить сведения о сервере",
   "keepServerDetailsDescription": "Адрес сервера и нечувствительные настройки подключения; токены и заголовки Cookie удаляются",
@@ -1087,6 +1086,7 @@
   "ldapNotEnabled": "LDAP-аутентификация не включена на этом сервере",
   "openWebUiAppSessionsDisabled": "Этот сервер не разрешает вход из приложений. Администратор может включить его с помощью ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "Вход не завершён. Попробуйте ещё раз.",
+  "earlierSignInNotCleared": "Conduit не удалось удалить с этого устройства данные предыдущего входа. Попробуйте ещё раз или перезапустите Conduit.",
   "openWebUiPastedTokenRetired": "Этот сервер больше не принимает вставленные токены. Выберите другой способ входа.",
   "ssoPlatformNotSupported": "SSO-аутентификация не поддерживается на этой платформе. Пожалуйста, используйте учётные данные или LDAP-аутентификацию.",
   "continueWithProvider": "Продолжить с {provider}",
@@ -3691,6 +3691,36 @@
   "hermesJobsManageDescription": "Создавайте, изменяйте, запускайте или удаляйте расписания.",
   "hermesJobsEmptyManageHint": "Используйте «Управление», чтобы создать запланированный запрос.",
   "hermesLastStatus": "Последний статус: {status}",
+  "hermesCadenceNone": "Без расписания",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Каждую минуту",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, one{Каждую {count} минуту} few{Каждые {count} минуты} many{Каждые {count} минут} other{Каждые {count} минуты}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Каждый час",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Каждый час в :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, one{Каждый {count} час} few{Каждые {count} часа} many{Каждые {count} часов} other{Каждые {count} часа}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, one{Каждый {count} час в :{minute}} few{Каждые {count} часа в :{minute}} many{Каждые {count} часов в :{minute}} other{Каждые {count} часа в :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Каждый день в {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "По будням в {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "По выходным в {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{Каждое воскресенье в {time}} 1{Каждый понедельник в {time}} 2{Каждый вторник в {time}} 3{Каждую среду в {time}} 4{Каждый четверг в {time}} 5{Каждую пятницу в {time}} 6{Каждую субботу в {time}} other{Каждый понедельник в {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "Ежемесячно {day}-го числа в {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Следующий запуск: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Последний запуск: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Следующий запуск не указан",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "Разговор без названия",
   "hermesSessionFork": "Ответвить",
   "hermesSessionRenameTitle": "Переименовать разговор",
@@ -3848,6 +3878,7 @@
   "directModelTooManyImages": "Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.",
   "directToolLoopNoAnswer": "Модель продолжала использовать инструменты, не давая ответа. Повторите попытку или отключите веб-поиск и инструменты.",
   "heldReplyStillRunning": "Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его.",
+  "settingsUnread": "Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку.",
   "directContextLimitOllamaNote": "Для моделей Ollama на вашем собственном сервере выбранный здесь лимит также задаёт размер контекста, с которым Ollama загружает модель. Чем больше контекст, тем больше памяти он использует.",
   "directContextCompactionModelCount": "{count, plural, one{{count} модель} few{{count} модели} many{{count} моделей} other{{count} модели}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4565,6 +4596,7 @@
   "accountsSignOutStopsReply": "Выход остановит его.",
   "accountsSwitchAnyway": "Всё равно переключиться",
   "accountsAddressChangeStopsReply": "Изменение используемого адреса остановит его.",
+  "libreChatConnectionChangeStopsReply": "Изменение способа подключения Conduit к этому серверу остановит ответ.",
   "accountsAddressChangeAnyway": "Всё равно изменить",
   "accountsSignOutAnyway": "Всё равно выйти",
   "accountsServerAddresses": "Адреса",
@@ -4656,6 +4688,14 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Название",
   "authFieldRequired": "Обязательно",
+  "formFieldRequired": "Это поле обязательно",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Имя пользователя должно содержать не менее 3 символов",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Имя пользователя должно содержать не более 20 символов",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Имя пользователя может содержать только буквы, цифры и подчёркивания",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Необязательно",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Токен",
@@ -5136,6 +5176,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Новое уведомление",
+  "appIntentStartVoiceCallTitle": "Начать голосовой вызов",
+  "appIntentSendTextTitle": "Отправить в Conduit",
+  "appIntentSendLinkTitle": "Отправить ссылку в Conduit",
+  "appIntentSendImageTitle": "Отправить изображение в Conduit",
+  "appIntentAskDescription": "Начинает чат Conduit с необязательным запросом.",
+  "appIntentStartVoiceCallDescription": "Начинает голосовой вызов с Conduit.",
+  "appIntentSendTextDescription": "Начинает чат Conduit с указанным текстом.",
+  "appIntentSendLinkDescription": "Отправляет URL в Conduit для сводки или анализа.",
+  "appIntentSendImageDescription": "Отправляет изображение в Conduit для анализа.",
+  "appIntentPromptField": "Запрос",
+  "appIntentTextField": "Текст",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Изображение",
+  "appIntentAskPrompt": "На что должен ответить Conduit?",
+  "appIntentSendTextPrompt": "Что должен обработать Conduit?",
+  "appIntentSendLinkPrompt": "Какую ссылку должен проанализировать Conduit?",
+  "appIntentSendImagePrompt": "Выберите изображение для Conduit.",
+  "appIntentAppNotReady": "Приложение не готово",
+  "appIntentOnlyImagesSupported": "Поддерживаются только файлы изображений.",
+  "appIntentImageTooLarge": "Изображение слишком большое (не более 20 МБ).",
+  "appIntentOpeningChat": "Открытие чата",
+  "appIntentStartingVoiceCall": "Запуск голосового вызова",
+  "appIntentSentText": "Отправлено в Conduit",
+  "appIntentSentLink": "Ссылка отправлена в Conduit",
+  "appIntentSentImage": "Изображение отправлено в Conduit",
+  "appIntentUnableOpenChat": "Не удалось открыть чат Conduit",
+  "appIntentUnableStartVoiceCall": "Не удалось начать голосовой вызов",
+  "appIntentUnableSendText": "Не удалось отправить текст",
+  "appIntentUnableSendLink": "Не удалось отправить ссылку",
+  "appIntentUnableSendImage": "Не удалось отправить изображение",
+  "iosProfileAvatar": "Аватар",
+  "iosChooseModel": "Выбрать модель",
+  "iosClear": "Очистить",
+  "iosProfileCustomGender": "Пользовательский пол",
+  "iosProfileDateOfBirth": "Дата рождения",
+  "iosDone": "Готово",
+  "iosProfileEdit": "Изменить профиль",
+  "iosProfileGenderPreferNotToSay": "Предпочитаю не указывать",
+  "iosKeepServerDetails": "Сохранить данные сервера",
+  "iosMessage": "Сообщение",
+  "iosDropdownNoOptions": "Нет вариантов раскрывающегося списка",
+  "iosProfileNoEmail": "Нет эл. почты",
+  "iosOk": "OK",
+  "iosProfileSave": "Сохранить профиль",
+  "iosSelect": "Выбрать",
+  "iosSelectDateTitle": "Выбрать дату",
+  "iosStatusSearches": "Поисковые запросы",
+  "iosStatusSources": "Источники",
+  "iosDropdownUnavailable": "Не удалось показать системное меню",
+  "iosProfileUpload": "Загрузить",
+  "iosPushFallbackBody": "Новое уведомление",
+  "iosWidgetDescription": "Быстрый доступ к чату, камере, фото и голосу.",
+  "voiceShortcut": "Голос",
+  "homeWidgetClipboard": "Буфер обмена",
+  "iosRecordingAudio": "Идёт запись аудио",
+  "iosRecordingInterrupted": "Запись прервана",
+  "iosRecordingSecondsSaved": "Сохранено: {seconds} с",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Остановить запись",
+  "iosRecordingInterruptedDetail": "Запись прервана. Откройте Conduit, чтобы восстановить сохранённое аудио.",
+  "carPlayUpdateIos": "Обновите iOS, чтобы использовать Conduit в CarPlay",
+  "carPlayRequiresIos": "Для CarPlay нужна iOS 26.4",
+  "carPlayStarting": "Conduit запускается",
+  "carPlayStartingShort": "Запуск",
+  "carPlayListening": "Conduit слушает",
+  "carPlayListeningShort": "Слушаю",
+  "carPlayPaused": "Разговор на паузе",
+  "carPlayOpenOnPhone": "Откройте Conduit на iPhone",
+  "carPlayUnavailable": "Conduit недоступен",
+  "carPlayStart": "Начать",
+  "carPlayEnd": "Завершить",
+  "shareExtensionTimedOut": "Время импорта истекло до загрузки всех вложений.",
+  "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Обработаны только первые объекты (не более {count}).",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Не удалось выделить место для переданного содержимого.",
+  "shareExtensionImageOverLimit": "Переданное изображение превышает допустимый размер.",
+  "shareExtensionImageTooLarge": "Переданное изображение слишком большое для импорта.",
+  "shareExtensionAttachmentFailedReason": "Не удалось импортировать вложение: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Не удалось импортировать переданный файл.",
+  "shareExtensionTextTooLarge": "Переданный текст слишком длинный для импорта.",
+  "shareExtensionTextUnreadable": "Не удалось прочитать переданный текст.",
+  "shareExtensionUrlTooLarge": "Переданный URL слишком длинный для импорта.",
+  "shareExtensionTotalOverLimit": "Вложения превышают допустимый общий размер.",
+  "shareExtensionFileOverLimit": "Файл превышает допустимый размер: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Не удалось импортировать: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Новый ответ",
   "pushReplyFailedTitle": "Ошибка ответа",
   "pushReplyFailedBody": "Не удалось завершить ответ.",
@@ -5296,6 +5462,16 @@
   },
   "hermesShowScheduledRunsAction": "Показать",
   "voiceCallLibreChatUnavailable": "Голосовые звонки недоступны в чатах LibreChat.",
+  "voiceCallModelRequired": "Перед началом голосового звонка выберите модель.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes ещё загружается. Повторите попытку через минуту.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes недоступен. Проверьте URL-адрес сервера и ключ API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "Выбранное прямое подключение недоступно.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Войдите, чтобы начать голосовой звонок.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Спросите {modelName}",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -5692,5 +5868,7 @@
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
-  "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе."
+  "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе.",
+  "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
+  "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента."
 }

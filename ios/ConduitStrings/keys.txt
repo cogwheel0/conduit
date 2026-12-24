@@ -278,6 +278,7 @@ chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
+settingsUnread
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute

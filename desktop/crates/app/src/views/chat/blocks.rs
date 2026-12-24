@@ -290,10 +290,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
             }
             super::hermes_blocks::changed_files_title(files.len(), l10n)
         }
-        MessageBlockKind::Files => block
-            .files
-            .as_deref()
-            .unwrap_or_default()
+        MessageBlockKind::Files => crate::stores::files::drawn_files(block)
             .iter()
             .map(|f| f.name.trim().to_string())
             .filter(|n| !n.is_empty())
@@ -413,6 +410,7 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         // A message the send refused while preparing it: nothing went out,
         // and the question stays in the chat for Try Again.
         Some("messageNotSent") => Some(l10n.desktop_channel_send_failed()),
+        Some("settingsUnread") => Some(l10n.settings_unread()),
         // A relay to one of the user's Tether devices that failed.
         Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
@@ -503,12 +501,27 @@ fn tool_embed_id(i: usize, j: usize, k: usize) -> String {
     format!("t{i}.{j}.{k}")
 }
 
+/// Each of `blocks`' number in the answer, and which of its kind it is. The
+/// number names what the block holds open (a panel, an embed's page), so it
+/// goes by the kind: a block that arrives above the others while the answer
+/// streams, as its files do, leaves theirs alone.
+pub(super) fn block_numbers(blocks: &[MessageBlockDto]) -> Vec<(usize, usize)> {
+    let mut seen = std::collections::HashMap::new();
+    let number = |b: &MessageBlockDto| {
+        let next = seen.entry(b.kind).or_insert(0);
+        let ordinal = *next;
+        *next += 1;
+        (b.kind as usize * 10_000 + ordinal, ordinal)
+    };
+    blocks.iter().map(number).collect()
+}
+
 /// The keys of every embed `blocks` draw, as [`AssistantRow::render_block`]
 /// names them: the row keeps those views and lets the others go (their
 /// pages and MCP Apps with them).
 pub(super) fn embed_ids(blocks: &[MessageBlockDto]) -> std::collections::HashSet<String> {
     let mut ids = std::collections::HashSet::new();
-    for (i, block) in blocks.iter().enumerate() {
+    for (block, (i, _)) in blocks.iter().zip(block_numbers(blocks)) {
         match block.kind {
             MessageBlockKind::Embeds => {
                 let n = block.embeds.as_ref().map_or(0, Vec::len);
@@ -813,7 +826,7 @@ impl AssistantRow {
         cx.notify();
     }
 
-    /// Draws block `i`.
+    /// Draws the block numbered `i` ([`block_numbers`]), `ordinal` of its kind.
     pub(super) fn render_block(
         &mut self,
         i: usize,
@@ -1303,8 +1316,9 @@ impl AssistantRow {
                     .item
                     .blocks
                     .iter()
-                    .rposition(|b| b.kind == MessageBlockKind::Compaction)
-                    == Some(i);
+                    .filter(|b| b.kind == MessageBlockKind::Compaction)
+                    .count()
+                    == ordinal + 1;
                 div()
                     .child(line)
                     .when(self.item.streaming && last, |d| {
@@ -1576,7 +1590,7 @@ impl AssistantRow {
                     .into_any_element()
             }
             MessageBlockKind::Files => {
-                let files = block.files.clone().unwrap_or_default();
+                let files = crate::stores::files::drawn_files(block);
                 if files.is_empty() {
                     return None;
                 }

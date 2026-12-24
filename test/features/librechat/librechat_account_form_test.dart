@@ -217,7 +217,7 @@ void main() {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
-      serverAt: (baseUrl) async => registry.serverAt(baseUrl),
+      serverAt: (baseUrl) async => registry.asSaved(LibreChatServer(baseUrl: baseUrl)),
       adapter: fake,
     );
     addTearDown(controller.dispose);

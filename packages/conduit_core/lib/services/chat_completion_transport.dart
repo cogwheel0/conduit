@@ -261,6 +261,18 @@ const String kMessageNotSentMessage = "Your message wasn't sent. Try again.";
 bool isMessageNotSentError(String? message) =>
     message?.trim() == kMessageNotSentMessage;
 
+/// The error of a turn that needs the account's Open WebUI settings, for a
+/// tool server or terminal of its own picked there, and could not read them:
+/// no answer was asked for. In a saved chat the message itself is on the
+/// server by then. The apps show it in the user's language.
+const String kSettingsUnreadMessage =
+    "Couldn't read your settings on the server, so no answer was requested. "
+    'Try again.';
+
+/// Whether a stored reply error is [kSettingsUnreadMessage].
+bool isSettingsUnreadError(String? message) =>
+    message?.trim() == kSettingsUnreadMessage;
+
 /// The error of a reply its server's Always Tailscale routing refused while
 /// inbuilt Tailscale was not connected: nothing went to the server. The apps
 /// show it in the user's language.

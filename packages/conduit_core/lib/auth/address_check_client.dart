@@ -1,5 +1,6 @@
 import 'dart:io' show HttpClient;
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:riverpod/riverpod.dart';
@@ -115,11 +116,19 @@ AddressCheckRoute addressCheckRoute(
 /// Throws the refusal that keeps a proxy's sign-in page at [url] shut: a web
 /// view follows what is saved, never the edit being checked, and by host, so
 /// beside any address saved as Always it opens only once Tailscale is
-/// connected.
-void refuseSignInPageOfAlways(ProviderContainer container, String url) {
+/// connected. [routing] is that of a server not saved yet, whose page is held
+/// to it as if it were.
+void refuseSignInPageOfAlways(
+  ProviderContainer container,
+  String url, {
+  ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+}) {
   final uri = Uri.parse(url);
   final router = container.read(tailscaleRouterProvider);
-  if (!router.alwaysHosts.contains(tailscaleHostKey(uri.host))) return;
+  if (routing != ServerTailscaleRouting.always &&
+      !router.alwaysHosts.contains(tailscaleHostKey(uri.host))) {
+    return;
+  }
   final reason = router.alwaysRefusalFor(
     uri,
     routing: ServerTailscaleRouting.always,
@@ -182,8 +191,8 @@ String? _sameHostHttpsRedirect(
   if (location == null || location.isEmpty) return null;
   if (!const {301, 302, 303, 307, 308}.contains(statusCode)) return null;
   final redirect = original.resolve(location);
-  if (redirect.scheme != 'https' ||
-      redirect.host.toLowerCase() != original.host.toLowerCase()) {
+  final host = networkHost(redirect.host.toLowerCase());
+  if (redirect.scheme != 'https' || host != original.host.toLowerCase()) {
     return null;
   }
   final path = original.path == '/'
@@ -191,7 +200,7 @@ String? _sameHostHttpsRedirect(
       : original.path.replaceFirst(RegExp(r'/+$'), '');
   return Uri(
     scheme: 'https',
-    host: redirect.host,
+    host: host,
     port: redirect.hasPort && redirect.port != 443 ? redirect.port : null,
     path: path,
   ).toString();

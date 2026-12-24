@@ -217,7 +217,7 @@ final class PendingPhotoPick {
       active: active,
       selected: model,
       pendingFolderId: read(pendingFolderIdProvider),
-      temporaryEnabled: read(temporaryChatEnabledProvider),
+      temporaryEnabled: openChatIsTemporary(read),
     );
     return !context.temporary &&
         context.owner.backend == backend &&

@@ -7,11 +7,12 @@
 #
 #   desktop/packaging/macos/release_test.sh [--without-disk-images]
 #
-# --without-disk-images runs every check but one, and makes and mounts no
-# disk image: a hosted runner can refuse one for minutes (#2071). The
-# synthetic apps travel in zips, which generate_appcast reads too, and the
-# release that mounts a real DMG is skipped, saying so. desktop.yml passes
-# it on a pull request that leaves the release scripts alone.
+# --without-disk-images makes and mounts no disk image: a hosted runner can
+# refuse one for minutes (#2071). The synthetic apps travel in zips, which
+# generate_appcast reads too. Three checks are skipped, saying so: the
+# release made from a real DMG, its feed accepted with the signing key, and
+# refused with another. desktop.yml passes it on a pull request that leaves
+# the release scripts alone.
 #
 # * check_appcast.py refuses a feed that drops an earlier item, an enclosure
 #   without an EdDSA signature or with the wrong length or URL, a build that
@@ -898,7 +899,7 @@ if [ -n "$sparkle" ]; then
     expect 0 "its feed passes verify_feed with that key" feed_check "$tmp/feed-release/appcast.xml" "$key_a"
     expect 1 "and not with another key" feed_check "$tmp/feed-release/appcast.xml" "$key_b"
   else
-    skipped="making and mounting a real disk image, and generate_appcast reading one (--without-disk-images)"
+    skipped="3 checks: a release made from a real disk image, its feed accepted with the signing key, and refused with another (--without-disk-images)"
     echo "skip  $skipped"
     [ "${GITHUB_ACTIONS:-}" != true ] ||
       echo "::notice title=Release script checks::Skipped: $skipped. They run when the release scripts change, on main and in the release."
