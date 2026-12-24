@@ -2704,8 +2704,7 @@ final class ChatsService {
   /// folder, as a phone's drawer lists it ([folderConversationSummariesProvider]):
   /// the account's own from the database, so older ones the sidebar has not
   /// paged in are there too, and other users' from the server, which keeps
-  /// them out of the account's own list. A folder shared with the account
-  /// holds only those.
+  /// them out of the account's own list.
   Future<FolderContents> folder(String folderId) async {
     final folder = (await _folders())
         .where((candidate) => candidate.id == folderId)
