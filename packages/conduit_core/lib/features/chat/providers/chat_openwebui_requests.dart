@@ -52,6 +52,10 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
             message.metadata![kMessageMergedMetadataKey] as Map,
           )
         : null,
+    transport: switch (message.metadata?['transport']) {
+      final String transport => transport,
+      _ => null,
+    },
   );
 }
 
@@ -81,7 +85,10 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     return message.copyWith(isStreaming: false);
   }
   final completed = message.versions.last;
-  final metadata = <String, dynamic>{...?message.metadata};
+  final metadata = <String, dynamic>{...?message.metadata}..remove('transport');
+  if (completed.transport case final transport?) {
+    metadata['transport'] = transport;
+  }
   final modelName = completed.modelName?.trim();
   if (modelName != null && modelName.isNotEmpty) {
     metadata['modelName'] = modelName;
@@ -102,6 +109,54 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     metadata: metadata.isEmpty ? null : metadata,
     isStreaming: false,
   );
+}
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
+
+/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
+/// not write is kept nowhere, so the open chat loses the mark again: its next
+/// message would look for a chat that is not there.
+Future<void> _whileStored(
+  dynamic ref,
+  Conversation chat,
+  Future<void> Function() store,
+) async {
+  try {
+    await store();
+  } catch (_) {
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    if (open?.id == chat.id) {
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            open!.copyWith(
+              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
+            ),
+          );
+    }
+    rethrow;
+  }
 }
 
 /// How long [_requireServerHasChat] waits for a chat to be made.
@@ -217,76 +272,197 @@ Future<String> _preseedAssistantAndPersist(
 String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
     systemPromptFromSettings(settings);
 
-/// The account's settings as one turn has them.
-///
-/// Not read is not the same as not set. An account that saved none gets Open
-/// WebUI's defaults, but Open WebUI's own page does not open while it cannot
-/// read them, so it never asks for a title, tags or follow-ups the account may
-/// have turned off.
-final class _TurnUserSettings {
-  _TurnUserSettings._(this.values);
+/// The connection went before a turn asked for its answer, while it read the
+/// settings: a failed connection to whoever shows it, and nothing sent to the
+/// outbox, which holds the turn and spends no try. A request that was sent
+/// must not end with this: without an answer it may have arrived.
+final class _OfflineBeforeAsked extends DioException
+    implements OfflineOutboxDeferral {
+  _OfflineBeforeAsked()
+    : super(
+        requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+        type: DioExceptionType.connectionError,
+      );
+}
 
-  /// Reads them with [first]. When that fails they are read once more as
-  /// [session] (the one signed in now, when none is given), through the client
-  /// in use by then. This does not wait for that read, so the answer does not
-  /// either; [settled] does. Only a turn whose [toolIds] or [terminalId] name a
-  /// personal connection waits for it: the settings hold it.
+/// The account's settings as one turn has them: all of them, or the turn is
+/// refused. Not read is not the same as not set.
+final class _TurnUserSettings {
+  _TurnUserSettings._(
+    this.values,
+    this._reason, {
+    required this.own,
+    required this.personalConnections,
+  });
+
+  /// Those the account's turns go by ([OpenWebUiUserSettingsCache.read]), read
+  /// with [first], or as [session] (the one signed in now, when none is given)
+  /// through the client in use by then. [stored] is a turn the outbox sends.
+  ///
+  /// Something of the person's own may go along: their location, a tool server
+  /// or a terminal the turn names in [toolIds] or [terminalId], a terminal of
+  /// theirs that is switched on. Only a read this turn started says so, as it
+  /// may have been switched off or removed elsewhere since any other
+  /// ([forTheirOwn]). Without one the turn leaves the location out, and is
+  /// refused where it needs a server of theirs. A turn that [takesNothing] of
+  /// it needs none.
+  ///
+  /// Throws [ChatSettingsUnread] when they can't be had, or what keeps the
+  /// server out of reach ([_outOfReach]), once [stillOwned] has had its say
+  /// about a turn nobody waits for any more. With [refusesLater] the turn calls
+  /// [require] itself, once its answer has a place to say so.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     Object? session,
     required Future<Map<String, dynamic>> Function() first,
     Iterable<String> toolIds = const <String>[],
     String? terminalId,
+    bool stored = false,
+    bool takesNothing = false,
+    void Function()? stillOwned,
+    bool refusesLater = false,
   }) async {
+    final ProviderContainer account = ref.read(_accountContainerProvider);
     final Object asked =
-        session ?? ref.read(openWebUiAuthSessionEpochProvider) as Object;
-    final needsPersonalConnection =
-        _namesPersonalConnection(toolIds, terminalId) &&
-        _personalConnectionsAvailable(ref);
+        session ?? account.read(openWebUiAuthSessionEpochProvider);
+    Object? owner() =>
+        identical(asked, account.read(openWebUiAuthSessionEpochProvider))
+        ? openWebUiSettingsOwnerKey(account, account.read(apiServiceProvider))
+        : null;
+    final ownerKey = owner();
+    final cache = account.read(openWebUiUserSettingsCacheProvider);
+    final personalConnections = _personalConnectionsAvailable(ref);
+    Future<OpenWebUiTurnSettingsRead?> ask({
+      bool own = false,
+      bool needed = false,
+    }) => cache.read(
+      ownerKey,
+      first: first,
+      again: () => sendAuthorizedInOpenWebUiSession(
+        account,
+        asked,
+        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+      ),
+      current: () => owner() == ownerKey,
+      stored: stored,
+      own: own,
+      needed: needed,
+    );
+    bool takesServer(Map<String, dynamic>? settings) =>
+        personalConnections &&
+        (_namesPersonalConnection(toolIds, terminalId) ||
+            _filterEnabledDirectTerminalServers(
+              _extractConfiguredTerminalServers(settings),
+            ).isNotEmpty);
+    bool takesOwn(Map<String, dynamic>? settings) =>
+        !takesNothing &&
+        (takesServer(settings) || _sharesLocation(settings));
+    OpenWebUiTurnSettingsRead? answer;
+    Object? failure;
+    var unread = false;
     try {
-      return _TurnUserSettings._(await first());
-    } catch (_) {
-      final unread = _TurnUserSettings._(null);
-      unread.settled = unread._readAgain(ref, asked);
-      if (!needsPersonalConnection) return unread;
-      await unread.settled;
-      return _TurnUserSettings._(unread._readLater);
+      var known = cache.copyFor(ownerKey);
+      if (!takesOwn(known)) {
+        answer = await ask();
+        known = answer?.settings;
+      }
+      if (answer?.own != true && takesOwn(known)) {
+        answer = null;
+        final read = await ask(own: true, needed: takesServer(known));
+        unread = read?.own != true;
+        // The copy left at the end may be the first to tell of a terminal.
+        if (read != null && (read.own || !takesServer(read.settings))) {
+          answer = read;
+        }
+      }
+    } catch (error) {
+      failure = error;
     }
+    // A queued turn waits for a connection that went meanwhile: sent on the
+    // copy, it would spend a try on finding out.
+    final away = answer == null || stored && unread
+        ? _outOfReach(account, failure)
+        : null;
+    if (away != null) answer = null;
+    if (answer == null) stillOwned?.call();
+    final settings = _TurnUserSettings._(
+      answer?.settings,
+      away,
+      own: answer?.own ?? false,
+      personalConnections: personalConnections,
+    );
+    if (!refusesLater) settings.require();
+    return settings;
   }
 
-  /// What the first read gave, or the second for a turn that waited for it;
-  /// null when it failed.
+  /// Null only before a [require] still to come.
   final Map<String, dynamic>? values;
-  Map<String, dynamic>? _readLater;
 
-  /// Ends once no read is under way, and never fails.
-  Future<void> settled = Future<void>.value();
+  /// Whether a read this turn started brought [values].
+  final bool own;
 
-  Future<void> _readAgain(dynamic ref, Object session) async {
-    try {
-      _readLater = await sendAuthorizedInOpenWebUiSession(
-        ref,
-        session,
-        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
-      );
-    } catch (_) {
-      DebugLogger.warning('user-settings-unread', scope: 'chat/providers');
+  /// What says whether anything of the person's own goes along ([read]). Null
+  /// takes nothing.
+  Map<String, dynamic>? get forTheirOwn => own ? values : null;
+
+  /// Whether personal connections counted as the settings were read. Allowed
+  /// only since, they are for the next turn: [values] may be a copy that holds
+  /// one removed meanwhile.
+  final bool personalConnections;
+
+  /// What kept the read from ever reaching the server, Tailscale's refusal or no
+  /// connection: said, and waited out, as for any other request.
+  final Object? _reason;
+
+  /// Why the server is out of reach now, whether the read ended with [failure]
+  /// or only ran out of time; null when it is not, so that it is what failed.
+  static Object? _outOfReach(ProviderContainer account, Object? failure) {
+    if (tailscaleRefusalIn(failure) != null) return failure;
+    final server = account.read(apiServiceProvider)?.serverConfig;
+    final uri = server == null ? null : Uri.tryParse(server.url);
+    if (uri != null && uri.host.isNotEmpty) {
+      // The read may only have run out of time as the node went.
+      if (account
+              .read(tailscaleRouterProvider)
+              .decideByLastAnswer(uri, explicitOverride: server!.tailscaleRouting)
+          case TailscaleRefusedRoute(
+            :final reason,
+            :final pending,
+            :final always,
+          )) {
+        return TailscaleRouteRefused(
+          reason,
+          pending: pending,
+          always: always,
+          uri: uri,
+          routing: server.tailscaleRouting,
+        );
+      }
     }
+    try {
+      if (account.read(isOnlineProvider)) return null;
+    } catch (_) {
+      // Connectivity is unresolved.
+      return null;
+    }
+    return _OfflineBeforeAsked();
+  }
+
+  void require() {
+    if (values == null) throw _reason ?? const ChatSettingsUnread();
   }
 
   /// Whether the last [backgroundTasks] asked for any.
   bool asksForTasks = false;
 
-  /// The tasks to ask for with what has been read by now. A turn hands this
-  /// to [ApiService.sendMessageSession], which calls it as it builds the
-  /// request: a second read that ends before then still counts.
+  /// The tasks to ask for.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
   }) {
     final tasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: values ?? _readLater,
+      userSettings: values,
       shouldGenerateTitle: shouldGenerateTitle,
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
@@ -457,7 +633,7 @@ List<String?> openWebUiRequestPromptsForTest(
 Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
   dynamic ref, {
   required DateTime now,
-  required Map<String, dynamic>? userSettings,
+  required _TurnUserSettings? turn,
   Iterable<String?> prompts = const <String?>[],
 }) async {
   String userName = 'User';
@@ -489,7 +665,7 @@ Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
     final locationService = ref.read(locationServiceProvider);
     final api = ref.read(apiServiceProvider);
     userLocation = await locationService.resolveLocationForRequest(
-      userSettings,
+      turn?.forTheirOwn,
       api: api,
       prompts: prompts,
     );
@@ -607,6 +783,12 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
+/// Whether [settings] share a location: the device's, or a place typed in.
+bool _sharesLocation(Map<String, dynamic>? settings) {
+  final setting = extractUserLocationSetting(settings);
+  return setting.autoRefreshEnabled || setting.legacyLocation != null;
+}
+
 /// Whether a turn picked a tool server or a terminal of the account's own. A
 /// terminal of theirs is picked by its address, the server's by an id.
 bool _namesPersonalConnection(Iterable<String> toolIds, String? terminalId) =>
@@ -717,26 +899,23 @@ bool _personalConnectionsAvailable(dynamic ref) =>
 ///
 /// A picked tool server that is gone is switched off, and said so, when the
 /// turn is [inOpenChat]: the picks of [ref] are that chat's.
-///
-/// Throws [ChatSettingsUnread] when [selectedToolIds] or [terminalId] name one
-/// and [userSettings] could not be read: nothing says it was removed, and the
-/// answer would come without it.
 Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
   dynamic ref, {
   required dynamic api,
-  required Map<String, dynamic>? userSettings,
+  required _TurnUserSettings? turn,
   required List<String> selectedToolIds,
-  required String? terminalId,
   required bool inOpenChat,
   List<PersonalToolAdmission>? admitted,
 }) async {
   try {
     // Their specs are not fetched either: an unreachable server would only
     // hold the request up.
-    if (!_personalConnectionsAvailable(ref)) return null;
-    if (userSettings == null) {
-      if (!_namesPersonalConnection(selectedToolIds, terminalId)) return null;
-      throw const ChatSettingsUnread();
+    final userSettings = turn?.forTheirOwn;
+    if (turn == null ||
+        userSettings == null ||
+        !turn.personalConnections ||
+        !_personalConnectionsAvailable(ref)) {
+      return null;
     }
     final configuredToolServers = _extractConfiguredToolServers(userSettings);
     final unresolved = resolvePersonalToolSelections(
@@ -780,8 +959,6 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
     }
 
     return resolved.isEmpty ? null : resolved;
-  } on ChatSettingsUnread {
-    rethrow;
   } catch (_) {
     return null;
   }

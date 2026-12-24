@@ -11,6 +11,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -289,6 +290,47 @@ void main() {
           )
           .then<Object?>((it) => it, onError: (Object error) => error);
       check(sent.hostsGiven(tokenNew)).deepEquals(hosts);
+    });
+  }
+
+  // Its window was stopped: nothing it began signs in, or is told as failed.
+  for (final fails in [false, true]) {
+    test('a token withdrawn while the server checks it signs nobody in, the '
+        'check ${fails ? 'failing' : 'passing'}', () async {
+      await device.storage.saveServerConfigs([account, other]);
+      await device.storage.setActiveServerId(account.id);
+      final process = await device.start();
+      await process.container.read(activeServerProvider.future);
+      final before = await device.storage.getAuthToken();
+      var wanted = true;
+      var asked = false;
+      device.server.answerUser = (_) async {
+        asked = true;
+        wanted = false;
+        if (fails) throw StateError('the server failed');
+        return const User(
+          id: 'user-a',
+          username: 'a',
+          email: email,
+          role: 'user',
+        );
+      };
+      final signedIn = await process.auth
+          .loginWithApiKey(
+            tokenNew,
+            rememberCredentials: true,
+            authType: 'sso',
+            expectedServerConfig: account,
+            canCommit: () => wanted,
+          )
+          .then((it) => it, onError: (Object _) => false);
+      check(asked).isTrue();
+      check(signedIn).isFalse();
+      check(await device.storage.getAuthToken()).equals(before);
+      check(await device.storage.getSavedCredentials()).isNull();
+      check(process.current)
+        ..has((it) => it.status, 'status').equals(AuthStatus.unauthenticated)
+        ..has((it) => it.error, 'error').isNull();
     });
   }
 

@@ -299,6 +299,32 @@ void main() {
   });
 
   test(
+    'words for a Direct model stopped while they wait are not sent',
+    () async {
+      final hold = await turns.holdForCall(model: model);
+      addTearDown(hold.release);
+      final send = hold.scope.container.read(chatVoiceSendProvider);
+      await send(null, 'is the soil warm yet');
+      final asked = provider.requests.length;
+      final chatId = hold.scope.conversation!.id;
+
+      final words = expectLater(
+        send(null, 'and the beans'),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
+        ),
+      );
+      // Admitted, they wait for the chat to settle.
+      while (!turns.isRunning(chatId)) {
+        await pumpEventQueue(times: 1);
+      }
+      await turns.stop(chatId);
+      await words;
+      expect(provider.requests, hasLength(asked));
+    },
+  );
+
+  test(
     'a queued batch waits for a delete begun after it was admitted',
     () async {
       final hold = await turns.holdForCall(model: model);

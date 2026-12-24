@@ -687,6 +687,19 @@ void _pauseTests() {
     check(call.state.phase).equals(ChatVoiceModePhase.ended);
   });
 
+  test('the call keeps its audio until a hung up reply has stopped', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    await call.answer();
+    final stopped = call.tts.stopGate = Completer<void>();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(call.audio.deactivateCalls).equals(0);
+    stopped.complete();
+    await stopping;
+    check(call.audio.deactivateCalls).equals(1);
+  });
+
   test('hanging up stops the reply though the call is still busy', () async {
     final call = await _startQuietCall();
     await call.say('is the kettle ready');

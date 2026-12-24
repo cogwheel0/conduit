@@ -20,8 +20,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart' show clock;
-import 'package:dio/dio.dart' show CancelToken, DioException;
+import 'package:clock/clock.dart' show Clock, clock;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
@@ -71,6 +72,7 @@ import 'package:collection/collection.dart'
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
@@ -119,10 +121,14 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show tailscaleRefusalIn;
+    show TailscaleRouteRefused, tailscaleRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OutboxDeferralException, TimedOutboxDeferral;
+    show OfflineOutboxDeferral, OutboxDeferralException, TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';

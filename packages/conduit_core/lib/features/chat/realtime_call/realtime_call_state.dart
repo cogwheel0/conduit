@@ -46,16 +46,19 @@ final class RealtimeCallState {
   /// The user's latest transcribed words.
   final String userCaption;
 
-  /// What the voice is saying, or last said.
+  /// What the voice is saying. An answer of its own stays once it was said,
+  /// until somebody speaks; else there is nothing.
   final String assistantCaption;
 
   /// Whether the voice answered the user's latest words by itself: they went
   /// to nobody, and it finished its reply.
   final bool ownReply;
 
-  /// [ownReply], while the call goes on and the reply is not still playing.
+  /// [ownReply], while its words show, the call goes on and the reply is not
+  /// still playing.
   bool get answeredByVoice =>
       ownReply &&
+      assistantCaption.isNotEmpty &&
       !assistantSpeaking &&
       !working &&
       phase == RealtimeCallPhase.live;
@@ -129,6 +132,10 @@ abstract interface class RealtimeCallEngine {
   /// its answers, and the connection stays. Apart from [setPaused] and
   /// [setMuted], which outlast it.
   void setHeld(bool held);
+
+  /// Completes once [end] has given up the microphone and the speaker. What
+  /// it still saves or closes after that can take a while.
+  Future<void> get audioEnded;
 
   /// Ends the call, saving what was said. Safe to call more than once:
   /// every call waits for the same ending.

@@ -117,6 +117,10 @@ class SettingsController {
   /// Numbers each row change as it joins the queue.
   int _controlsQueued = 0;
   int? _controlHandled;
+  int _controlsSettled = 0;
+
+  /// Whether a row change waits in the queue or is being handled.
+  bool get changesUnderWay => _controlsSettled < _controlsQueued;
 
   /// How many row changes have joined the queue so far. A page recording
   /// this as it appears can tell a change made on an earlier visit, still
@@ -207,9 +211,9 @@ class SettingsController {
         final draft = _newMemoryDraftVisit;
         final sequence = ++_controlsQueued;
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
-          if (owner != _controlOwner()) return;
-          _controlHandled = sequence;
           try {
+            if (owner != _controlOwner()) return;
+            _controlHandled = sequence;
             await _handleNativeSheetControlChanged(
               event,
               source,
@@ -217,6 +221,7 @@ class SettingsController {
             );
           } finally {
             _controlHandled = null;
+            _controlsSettled++;
           }
         });
       case NativeSheetDetailAppeared(:final detailId):

@@ -1,7 +1,8 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart' show decodeNotePatch;
 import 'package:conduit_core/database/daos/outbox_dao.dart';
-import 'package:conduit_core/database/mappers/note_mapper.dart' show asNs;
+import 'package:conduit_core/database/mappers/note_mapper.dart'
+    show asNs, kNoteDeleteAskedByKey;
 import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -18,7 +19,8 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 /// difference never reaches the interface. Carries the NANOSECOND clock unit
 /// implicitly via [pullOverlap] + each list item's `updatedAt` and the
 /// dedicated [watermarkKey]; those NEVER meet the chat (seconds) domain (R-09).
-class NoteAdapter implements SyncEntityAdapter, SyncEntityPullPrepare {
+class NoteAdapter
+    implements SyncEntityAdapter, SyncEntityPullPrepare, ParkedOpRecovery {
   NoteAdapter({required NotePullSync pull, required NotePushSync push})
     : _pull = pull,
       _push = push;
@@ -89,6 +91,12 @@ class NoteAdapter implements SyncEntityAdapter, SyncEntityPullPrepare {
   );
 
   @override
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    await _push.dropRefusedDeletes();
+    return false;
+  }
+
+  @override
   Future<void> pushOp(OutboxOp op) async {
     final kind = OutboxKind.fromName(op.kind);
     final noteId = op.chatId;
@@ -107,7 +115,11 @@ class NoteAdapter implements SyncEntityAdapter, SyncEntityPullPrepare {
         await _push.pushNoteUpdate(noteId, decodeNotePatch(op.payload));
         break;
       case OutboxKind.noteDelete:
-        await _push.pushNoteDelete(noteId);
+        final askedBy = decodeNotePatch(op.payload)[kNoteDeleteAskedByKey];
+        await _push.pushNoteDelete(
+          noteId,
+          askedBy: askedBy is String ? askedBy : null,
+        );
         break;
       case OutboxKind.notePin:
         final payload = decodeNotePatch(op.payload);

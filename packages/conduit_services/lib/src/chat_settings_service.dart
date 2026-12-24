@@ -14,8 +14,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         pendingOpenWebUiChatSettingsProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
-        rememberSavedOpenWebUiParamsEdit,
-        rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -36,6 +34,13 @@ import 'settled.dart';
 /// The container a chat with a live turn scope runs in, else null.
 typedef ChatScopeLookup = ProviderContainer? Function(String chatId);
 
+/// How a temporary chat, stored nowhere, is read and changed
+/// (`TurnsService.readTemporary`, `TurnsService.inTemporary`).
+typedef TemporaryChatAccess = ({
+  Future<Conversation?> Function(String chatId) read,
+  Future<T> Function<T>(String chatId, Future<T> Function() change) change,
+});
+
 /// Implements `chatSettings.*` and `chats.setSystemPrompt`: a chat's own
 /// system prompt and parameters (Open WebUI's `chat.params`), as mobile's
 /// Chat Settings sheet edits them.
@@ -53,8 +58,10 @@ final class ChatSettingsService {
     this._container, {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
+    TemporaryChatAccess? temporary,
   }) : _scopeOf = scopeOf,
-       _appChat = openChat;
+       _appChat = openChat,
+       _temporary = temporary;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
@@ -62,6 +69,15 @@ final class ChatSettingsService {
   /// The chat the app's own interface has open (`chats.open`); null on a
   /// host with none.
   final OpenChat Function()? _appChat;
+
+  final TemporaryChatAccess? _temporary;
+
+  /// Runs [change] on [chatId]'s settings, in the chat's own scope when it is
+  /// a temporary chat: the only place they are changed.
+  Future<T> _changing<T>(String? chatId, Future<T> Function() change) =>
+      chatId == null || _temporary == null
+      ? change()
+      : _temporary.change(chatId, change);
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
@@ -90,8 +106,11 @@ final class ChatSettingsService {
 
   /// Saves [edit]: only what changed is written, as the core's patch. A
   /// form with errors writes nothing and answers with them marked.
-  Future<ChatSettingsState> save(ChatSettingsEdit edit) async {
-    if (edit.accountDefaults) return _defaults(edit.fields, save: true);
+  Future<ChatSettingsState> save(ChatSettingsEdit edit) => edit.accountDefaults
+      ? _defaults(edit.fields, save: true)
+      : _changing(edit.chatId, () => _save(edit));
+
+  Future<ChatSettingsState> _save(ChatSettingsEdit edit) async {
     final open = await _open(
       edit.chatId,
       edit.modelId,
@@ -211,23 +230,12 @@ final class ChatSettingsService {
         );
         sameAccount();
         if (document == null) {
-          // Saved but not read back: this edit over what was shown, and over
-          // the copy turns admitted offline carry.
+          // Saved but not read back: this edit over what was shown.
           saved = <String, dynamic>{...saved, ...set};
           for (final key in remove) {
             saved.remove(key);
           }
-          rememberSavedOpenWebUiParamsEdit(
-            _container,
-            api,
-            from: current,
-            set: set,
-            remove: remove,
-          );
         } else {
-          // Turns admitted offline carry the account's last-seen defaults:
-          // these, from now on.
-          rememberSavedOpenWebUiUserSettings(_container, api, document);
           saved = Map<String, dynamic>.of(
             openWebUiGlobalParamsFromSettings(document) ??
                 const <String, dynamic>{},
@@ -279,7 +287,10 @@ final class ChatSettingsService {
   /// Returns whether the legacy `chat.system` was cleared on the server too:
   /// left there, it would be the chat's prompt again once `params.system`
   /// is gone.
-  Future<bool> setSystemPrompt(String chatId, String prompt) async {
+  Future<bool> setSystemPrompt(String chatId, String prompt) =>
+      _changing(chatId, () => _setSystemPrompt(chatId, prompt));
+
+  Future<bool> _setSystemPrompt(String chatId, String prompt) async {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _container.read(apiServiceProvider);
     final open = await _open(chatId, null, const <String, dynamic>{});
@@ -464,6 +475,8 @@ final class ChatSettingsService {
     String chatId,
     ProviderContainer? scope,
   ) async {
+    // First: it is refused once deleted, though its scope may still be open.
+    if (await _temporary?.read(chatId) case final kept?) return kept;
     final active = scope?.read(activeConversationProvider);
     if (active != null && active.id == chatId) return active;
     try {

@@ -415,6 +415,39 @@ void main() {
       check(engine.drained).isEmpty();
     });
 
+    test('a temporary chat\'s edit goes over what it has now, not over the '
+        'copy it was asked with', () async {
+      final asked = _conversation('local:temp', chatParams: {'top_p': 0.5});
+      final c = container(active: asked);
+      await saveOpenWebUiChatSettings(c, conversation: asked, set: {'seed': 7});
+
+      final saved = await saveOpenWebUiChatSettings(
+        c,
+        conversation: asked,
+        set: {'system': 'temp prompt'},
+        remove: ['top_p'],
+      );
+
+      check(saved).deepEquals({'seed': 7, 'system': 'temp prompt'});
+      check(c.read(activeConversationProvider)!.chatParams).deepEquals(saved);
+    });
+
+    test('a temporary chat no longer open there is refused, not answered as '
+        'saved', () async {
+      final asked = _conversation('local:temp');
+      // As once Save Chat has made it the server's.
+      final c = container(active: _conversation('saved-chat'));
+
+      await check(
+        saveOpenWebUiChatSettings(c, conversation: asked, set: {'seed': 7}),
+      ).throws<OpenWebUiChatSettingsException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(OpenWebUiChatSettingsFailure.ownerChanged),
+      );
+      check(c.read(activeConversationProvider)!.chatParams).isEmpty();
+    });
+
     test(
       'a stored-looking chat with no row is reported, not invented',
       () async {

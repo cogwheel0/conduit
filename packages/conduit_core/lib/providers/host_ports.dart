@@ -179,3 +179,9 @@ final appLanguageTagProvider = Provider<String?>((ref) {
 final hostNotificationScopeEndedProvider = Provider<void Function(String)>(
   (ref) => (_) {},
 );
+
+/// Called with the title of a note the server refused to delete. The host says
+/// so in its own words; the default says nothing.
+final hostNoteDeleteRefusedProvider = Provider<void Function(String title)>(
+  (ref) => (_) {},
+);

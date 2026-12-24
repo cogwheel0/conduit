@@ -673,6 +673,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           if (lostOwnership()) return;
           cancelIfRequested();
           if (realtime != null) {
+            _facts.startsRealtime();
             await _listenForInterruptions(startToken);
             await _startCallKit(model.name, startToken);
             if (lostOwnership()) return;
@@ -1110,9 +1111,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     SystemHold hold, {
     required bool began,
   }) {
-    // Alone: audio that does not open ends the call, so none is tried while
-    // something else may still have it.
-    began ? _facts.hold(hold) : _facts.giveBack(hold, alone: true);
+    began ? _facts.hold(hold) : _facts.giveBack(hold);
     _realtimeAudio?.look();
     _onRealtimeState(realtime.state, _token);
   }
@@ -2212,6 +2211,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final heldSharedAudio = _holdsSharedAudio;
     final input = _voiceInput;
     final tts = _textToSpeech;
+    final speechEnded = _speech?.ended;
     final callKit = _callKit;
     final callId = _activeCallId;
     final microphone = _microphone;
@@ -2292,17 +2292,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
                     _backgroundLeaseId != null));
 
         // Before the audio session goes, so the call's audio stops first.
-        await _runTeardownStep('realtime-end', () async {
-          try {
-            await realtimeEnded;
-          } finally {
-            // Answers still running go on in the chat, unfollowed.
-            realtimeHost?.close();
-          }
+        await _runTeardownStep('realtime-audio-end', () async {
+          if (realtime == null) return;
+          await Future.any([realtime.audioEnded, realtimeEnded!]);
         });
         await _runTeardownStep('tts-subscription-cancel', () async {
           await ttsSub?.cancel();
         });
+        await _runTeardownStep('speech-end', () async => speechEnded);
         await _runTeardownStep('streaming-tts-stop', () async {
           if (!replacementOwnsTts()) {
             await tts?.stopStreamingTts();
@@ -2371,6 +2368,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             await callKit?.endCall(callId);
           });
         }
+        // Last: a session may take its time to close, and the system's call
+        // and audio are not kept for that.
+        await _runTeardownStep('realtime-end', () async {
+          try {
+            await realtimeEnded;
+          } finally {
+            // Answers still running go on in the chat, unfollowed.
+            realtimeHost?.close();
+          }
+        });
       });
     } on TimeoutException catch (error, stackTrace) {
       DebugLogger.error(
