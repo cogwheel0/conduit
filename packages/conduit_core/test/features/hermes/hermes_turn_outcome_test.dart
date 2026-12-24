@@ -66,11 +66,32 @@ void main() {
       ('a 500 without a word', _refused(500), true),
       ("a proxy's 504", _refused(504), true),
       ('a request timeout of the server', _refused(408), true),
-      (
-        'no route',
-        _failed(DioExceptionType.connectionError, const SocketException('no')),
-        false,
-      ),
+      for (final (said, number, mayHaveRun) in [
+        ('Connection refused', 61, false),
+        ('Connection refused', 111, false),
+        ('No route to host', 65, false),
+        ('No route to host', 113, false),
+        ('Network is unreachable', 101, false),
+        ('Connection failed', 1, false),
+        ("Failed host lookup: 'hermes.example'", 8, false),
+        // Of a connection that was made: Hermes can have read the request.
+        ('Write failed', 32, true),
+        ('Connection reset by peer', 54, true),
+        ('Connection reset by peer', 104, true),
+        ('Write failed', 65, true),
+        ('Something new', null, true),
+      ])
+        (
+          'a socket that says $said ($number)',
+          _failed(
+            DioExceptionType.connectionError,
+            SocketException(
+              said,
+              osError: number == null ? null : OSError(said, number),
+            ),
+          ),
+          mayHaveRun,
+        ),
       ('never connected', _failed(DioExceptionType.connectionTimeout), false),
       (
         'no handshake',

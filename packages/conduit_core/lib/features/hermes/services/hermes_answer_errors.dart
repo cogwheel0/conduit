@@ -173,12 +173,13 @@ bool _didNotStart(Object error) {
     DioException(response: Response(:final statusCode?)) =>
       statusCode >= 400 && statusCode < 500 && statusCode != 408,
     // Dio also calls it a connection error when the server hung up after the
-    // request: only a socket that never opened proves anything.
+    // request: only a connection that was never made proves anything.
     DioException(type: DioExceptionType.connectionTimeout) => true,
     DioException(
       type: DioExceptionType.connectionError,
-      error: SocketException(),
-    ) ||
+      error: final SocketException error,
+    ) =>
+      _neverConnected(error),
     DioException(error: HandshakeException()) => true,
     DioException() ||
     HermesStreamGuardException() ||
@@ -187,6 +188,28 @@ bool _didNotStart(Object error) {
     // The Desktop gateway's prompt has an outcome of its own; what its start
     // throws came before it. So did every check of Conduit's.
     _ => true,
+  };
+}
+
+/// Whether [error] is of a connection that was never made. dart:io says so by
+/// its message, or passes on the system's error, whose number differs between
+/// systems. A connection that was made can fail to write or read with the same
+/// numbers ("no route" once the network is gone): that proves nothing.
+bool _neverConnected(SocketException error) {
+  final message = error.message;
+  if (message == 'Connection failed' ||
+      message.startsWith('Failed host lookup')) {
+    return true;
+  }
+  if (message == 'Write failed' || message == 'Read failed') return false;
+  return switch (error.osError?.errorCode) {
+    // Refused: iOS and macOS, Android and Linux, Windows.
+    61 || 111 || 10061 => true,
+    // No route to the host, or the host is down.
+    65 || 64 || 113 || 112 || 10065 => true,
+    // No network, or none that leads there.
+    50 || 51 || 100 || 101 || 10050 || 10051 => true,
+    _ => false,
   };
 }
 
