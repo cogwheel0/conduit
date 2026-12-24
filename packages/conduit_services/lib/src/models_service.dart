@@ -1218,38 +1218,6 @@ final class ModelsService {
     }
   }
 
-  /// A coding agent selected in another chat is never a fallback.
-  Future<core.Model?> _regularDefault(
-    List<core.Model> models,
-    bool waitForLibreChat,
-  ) async {
-    final id = _defaultIdOrNull();
-    final primary = _container.read(primaryAccountKindProvider);
-    core.Model? among(List<core.Model> models) {
-      final regular = models.where((m) => !isTerminalAgentModel(m));
-      return regular.where((m) => m.id == id).firstOrNull ??
-          automaticModel(_container.read, regular);
-    }
-
-    final now = among(models);
-    if (!waitForLibreChat ||
-        now != null ||
-        primary != PrimaryAccountKind.libreChat) {
-      return now;
-    }
-    // Sends reconsider the default once the catalog arrives.
-    try {
-      await _container.read(libreChatModelCatalogProvider.future);
-    } on Object {
-      // A refresh that failed keeps the models it last listed.
-    }
-    try {
-      return among(await _models());
-    } on Object {
-      return null;
-    }
-  }
-
   /// [agent] for the next turns, on its own terminal (picking an agent
   /// selects its terminal, as on mobile). Another chat open in the app keeps
   /// its terminal too: a turn in [chatId] runs on the agent's own.

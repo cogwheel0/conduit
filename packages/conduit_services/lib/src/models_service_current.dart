@@ -145,6 +145,38 @@ extension on ModelsService {
     );
   }
 
+  /// A coding agent selected in another chat is never a fallback.
+  Future<core.Model?> _regularDefault(
+    List<core.Model> models,
+    bool waitForLibreChat,
+  ) async {
+    final id = _defaultIdOrNull();
+    final primary = _container.read(primaryAccountKindProvider);
+    core.Model? among(List<core.Model> models) {
+      final regular = models.where((m) => !isTerminalAgentModel(m));
+      return regular.where((m) => m.id == id).firstOrNull ??
+          automaticModel(_container.read, regular);
+    }
+
+    final now = among(models);
+    if (!waitForLibreChat ||
+        now != null ||
+        primary != PrimaryAccountKind.libreChat) {
+      return now;
+    }
+    // Sends reconsider the default once the catalog arrives.
+    try {
+      await _container.read(libreChatModelCatalogProvider.future);
+    } on Object {
+      // A refresh that failed keeps the models it last listed.
+    }
+    try {
+      return among(await _models());
+    } on Object {
+      return null;
+    }
+  }
+
   /// What [chat] answers on: [pick]'s service, when one was made in it.
   ModelService _serviceOf(core.Model? pick, Conversation? chat) => pick != null
       ? ModelService.of(pick)
