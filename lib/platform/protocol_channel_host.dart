@@ -16,6 +16,7 @@ import 'package:riverpod/riverpod.dart';
 import '../features/chat/services/native_stt_service.dart';
 import 'device_speech_transcriber.dart';
 import 'phone_paths_port.dart';
+import 'tailscale_webview_proxy.dart';
 
 /// Whether the host runs: in a build with native screens
 /// ([kNativeScreensBuilt]), on iOS. Android has no client for it yet, so the
@@ -205,6 +206,7 @@ final class ProtocolChannelHost {
       // `recordings.transcribe{engine: "local"}`: the phone's own
       // recognizer, which keeps the audio on the phone.
       localTranscriber: DeviceSpeechTranscriber(NativeSttService()),
+      embedReady: TailscaleWebViewGate.embedReady,
       maxUnacknowledged: _maxUnacknowledged,
     );
   }
