@@ -1506,6 +1506,8 @@ impl SidebarView {
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
                 rooms: hermes_rooms.rooms.as_ref(),
+                bots_failed: hermes_rooms.bots_missing(),
+                rooms_failed: hermes_rooms.rooms_missing(),
                 collapsed: sections.collapsed_keys(),
                 hermes_archived: self.hermes_archived(cx),
                 hermes_links: self.areas(cx).contains(&Area::Chats),
@@ -2289,7 +2291,10 @@ impl SidebarView {
             }
             SidebarItem::AreaHint { area, hint } => {
                 let text = area_hint_text(*area, *hint, &l);
-                let retry = matches!(hint, AreaHint::Failed | AreaHint::ArchivedFailed);
+                let retry = !matches!(hint, AreaHint::Loading | AreaHint::Empty);
+                let group = matches!(hint, AreaHint::BotsFailed | AreaHint::RoomsFailed);
+                // The conversations' message speaks for the bots and rooms.
+                let groups = group || (*area, *hint) == (Area::Hermes, AreaHint::Failed);
                 let area = *area;
                 div()
                     .id(ElementId::Name(
@@ -2309,6 +2314,7 @@ impl SidebarView {
                     // As the phone's archived row: Try Again.
                     .when(retry, |d| {
                         let areas = self.stores.areas.downgrade();
+                        let rooms = self.stores.hermes_rooms.downgrade();
                         d.child(
                             conduit_components::views::kit::Button::new(
                                 ElementId::Name(format!("retry-{}", area.id()).into()),
@@ -2316,7 +2322,12 @@ impl SidebarView {
                             )
                             .ghost()
                             .on_click(Rc::new(move |_, _, cx| {
-                                let _ = areas.update(cx, |a, cx| a.refresh(area, cx));
+                                if !group {
+                                    let _ = areas.update(cx, |a, cx| a.refresh(area, cx));
+                                }
+                                if groups {
+                                    let _ = rooms.update(cx, |r, cx| r.refresh(cx));
+                                }
                             })),
                         )
                     })
@@ -6611,6 +6622,8 @@ fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
         (Area::Hermes, AreaHint::Failed) => l.desktop_hermes_sessions_failed(),
         (_, AreaHint::Failed) => l.desktop_action_failed(),
         (_, AreaHint::ArchivedFailed) => l.hermes_archived_load_error(),
+        (_, AreaHint::BotsFailed) => l.hermes_bots_load_error(),
+        (_, AreaHint::RoomsFailed) => l.hermes_rooms_load_error(),
     }
 }
 

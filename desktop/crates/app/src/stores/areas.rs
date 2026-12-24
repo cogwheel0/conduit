@@ -394,16 +394,24 @@ impl AreasStore {
     /// read failed are read once more (Hidden Chats with them). A list
     /// that did not fail, or whose read is still out, is left alone.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        let mut failed = self.failed.clone();
-        // The Archived row's own failure comes in a list that was read.
-        if self.hermes.as_ref().is_some_and(|h| h.archived_failed) && !self.hermes_out {
-            failed.insert(Area::Hermes);
+        for area in self.failed.clone() {
+            if area != Area::Hermes {
+                self.read_list(area, cx);
+            }
         }
-        for area in failed {
-            self.read_list(area, cx);
-        }
+        self.read_failed_hermes_again(cx);
         if matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
             self.refresh_hermes_hidden(cx);
+        }
+    }
+
+    /// Hermes's conversations are read once more when they, or the archived
+    /// ones, could not be, unless a read of them is out.
+    pub fn read_failed_hermes_again(&mut self, cx: &mut Context<Self>) {
+        // The Archived row's own failure comes in a list that was read.
+        let archived = self.hermes.as_ref().is_some_and(|h| h.archived_failed);
+        if (archived || self.failed.contains(&Area::Hermes)) && !self.hermes_out {
+            self.read_list(Area::Hermes, cx);
         }
     }
 

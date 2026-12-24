@@ -370,6 +370,16 @@ impl Stores {
         }
     }
 
+    /// The sidebar shows Hermes's side anew, or its window comes to the
+    /// front: what of its lists could not be read is read once more. Nothing
+    /// else tells that the gateway is back.
+    pub fn look_at_hermes(&self, cx: &mut App) {
+        self.areas
+            .update(cx, |a, cx| a.read_failed_hermes_again(cx));
+        self.hermes_rooms
+            .update(cx, |h, cx| h.read_failed_lists_again(cx));
+    }
+
     /// A chat's id moved (`route.remap`): what shows it follows, the page
     /// noted as the Hermes connection's with it, and the reads on their way.
     pub(crate) fn on_route_remap(&self, from: String, to: String, cx: &mut App) {

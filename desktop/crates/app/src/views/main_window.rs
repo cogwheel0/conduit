@@ -53,7 +53,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::{AreaItem, Selection};
+use crate::stores::navigation::{Area, AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
@@ -64,7 +64,7 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
-use crate::views::sidebar_model::TopRow;
+use crate::views::sidebar_model::{History, TopRow};
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::{toast_dock, toast_overlay};
 
@@ -171,6 +171,8 @@ pub struct MainWindow {
     /// Frames drawn without the sidebar while its material is still up.
     #[cfg(target_os = "macos")]
     material_hold: MaterialHold,
+    /// Whether the sidebar showed Hermes's lists when last looked.
+    shows_hermes: bool,
     /// Whether the key being dispatched is the Esc key.
     esc_key: std::rc::Rc<std::cell::Cell<bool>>,
     _subscriptions: Vec<Subscription>,
@@ -261,7 +263,11 @@ impl MainWindow {
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&layout, |_, _, cx| cx.notify()),
+            cx.observe(&layout, |this, _, cx| {
+                this.follow_hermes(cx);
+                cx.notify();
+            }),
+            cx.observe(&sidebar, |this, _, cx| this.follow_hermes(cx)),
             // Geometry and the system's light/dark.
             cx.observe_window_bounds(window, |this, window, cx| {
                 let bounds = window.window_bounds();
@@ -272,9 +278,11 @@ impl MainWindow {
                 cx.defer(move |cx| crate::menus::set_full_screen(full_screen, cx));
             }),
             // Keyboard Navigation may have been switched in System Settings.
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     crate::sync_keyboard_access(cx);
+                    this.shows_hermes = false;
+                    this.follow_hermes(cx);
                 }
             }),
             cx.observe_window_appearance(window, {
@@ -370,6 +378,7 @@ impl MainWindow {
             material: Default::default(),
             #[cfg(target_os = "macos")]
             material_hold: MaterialHold::default(),
+            shows_hermes: false,
             esc_key,
             _subscriptions: subscriptions,
         }
@@ -426,6 +435,21 @@ impl MainWindow {
                 p.open(window, cx)
             }
         });
+    }
+
+    /// Reads what of Hermes's lists failed as the sidebar comes to show
+    /// them: opened, or turned to Hermes's side.
+    fn follow_hermes(&mut self, cx: &mut Context<Self>) {
+        let sidebar = self.sidebar.read(cx);
+        let shows = self.layout.read(cx).state.sidebar_visible
+            && sidebar.areas(cx).contains(&Area::Hermes)
+            && sidebar
+                .shown_history(cx)
+                .is_none_or(|history| history == History::Hermes);
+        if shows && !self.shows_hermes {
+            self.stores.look_at_hermes(cx);
+        }
+        self.shows_hermes = shows;
     }
 
     /// New Chat (⌘N, File › New Chat, the sidebar's button, the palette):
@@ -3964,3 +3988,6 @@ mod terminal_attach_tests;
 
 #[cfg(test)]
 mod channel_front_tests;
+
+#[cfg(test)]
+mod hermes_look_tests;

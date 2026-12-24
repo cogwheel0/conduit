@@ -777,6 +777,9 @@ pub enum AreaHint {
     /// Hermes's archived sessions could not be read (its conversations
     /// still show): Try Again.
     ArchivedFailed,
+    /// Hermes's bots, or its rooms, could not be read: Try Again.
+    BotsFailed,
+    RoomsFailed,
 }
 
 /// What the areas other than Chats list (`None`: not listed yet).
@@ -794,6 +797,9 @@ pub struct AreaLists<'a> {
     pub bots: &'a [HermesBotDto],
     /// Hermes's Group Chats (`None`, or not available: no Rooms group).
     pub rooms: Option<&'a HermesRooms>,
+    /// The bots, or the rooms, could not be read.
+    pub bots_failed: bool,
+    pub rooms_failed: bool,
     /// The closed sections, by key (none: every section open).
     pub collapsed: Option<&'a BTreeSet<String>>,
     /// Show Archived is ticked in Hermes's filter menu.
@@ -1150,7 +1156,7 @@ fn hermes_rows<Tz: TimeZone>(
         .into_iter()
         .collect();
     // Bots and Rooms first, as on the phone.
-    out.extend(hermes_groups(lists));
+    out.extend(hermes_groups::hermes_groups(lists));
     let pinned: Vec<&HermesSessionDto> = lists
         .hermes
         .map(|h| h.sessions.iter().filter(|s| s.pinned).collect())
@@ -1178,6 +1184,14 @@ fn hermes_rows<Tz: TimeZone>(
                 let recent: Vec<&HermesSessionDto> =
                     hermes.sessions.iter().filter(|s| !s.pinned).collect();
                 let hidden_runs = hermes.hidden_scheduled_runs.max(0) as usize;
+                // A reload that failed: said above the sessions still known.
+                let failed = missing == AreaHint::Failed;
+                if failed {
+                    out.push(SidebarItem::AreaHint {
+                        area,
+                        hint: missing,
+                    });
+                }
                 if !recent.is_empty() {
                     for (bucket, sessions) in hermes_dated(&recent, now) {
                         let section = Section::HermesDate(bucket);
@@ -1191,7 +1205,7 @@ fn hermes_rows<Tz: TimeZone>(
                     // Only runs left out: the row says so, rather than "no
                     // conversations".
                     out.push(SidebarItem::HermesScheduledHidden { count: hidden_runs });
-                } else if pinned.is_empty() {
+                } else if pinned.is_empty() && !failed {
                     out.push(SidebarItem::AreaHint {
                         area,
                         hint: AreaHint::Empty,
@@ -1246,53 +1260,6 @@ pub fn hermes_dated<'a, Tz: TimeZone>(
         }
     }
     out.sort_by_key(|(b, _)| b.order());
-    out
-}
-
-/// Hermes's Bots and Rooms groups: each under its heading (with its
-/// count), its rows while it is open. Bots only on a gateway with Bot Mode;
-/// Rooms where Hermes hosts Group Chats and there are rooms or one can be
-/// made (its heading then carries New Room).
-fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
-    let mut out = vec![];
-    let bots_open = !lists.closed(HermesGroup::Bots.key());
-    let rooms_open = !lists.closed(HermesGroup::Rooms.key());
-    if !lists.bots.is_empty() {
-        out.push(SidebarItem::HermesGroup {
-            group: HermesGroup::Bots,
-            count: lists.bots.len(),
-            expanded: bots_open,
-            can_create: false,
-        });
-        if bots_open {
-            out.extend(lists.bots.iter().map(|bot| {
-                SidebarItem::AreaRow(AreaRow {
-                    title: bot.title.clone(),
-                    updated_at_ms: bot.last_active_ms,
-                    bot: Some(Box::new(bot.clone())),
-                    ..AreaRow::of(AreaItem::HermesBot(bot.name.clone()))
-                })
-            }));
-        }
-    }
-    if let Some(rooms) = lists.rooms.filter(|r| r.available) {
-        out.push(SidebarItem::HermesGroup {
-            group: HermesGroup::Rooms,
-            count: rooms.rooms.len(),
-            expanded: rooms_open,
-            can_create: rooms.can_create,
-        });
-        if rooms_open {
-            out.extend(rooms.rooms.iter().map(|room| {
-                SidebarItem::AreaRow(AreaRow {
-                    title: room.name.clone(),
-                    updated_at_ms: room.updated_at_ms,
-                    room: Some(Box::new(room.clone())),
-                    ..AreaRow::of(AreaItem::HermesRoom(room.id.clone()))
-                })
-            }));
-        }
-    }
     out
 }
 
@@ -1685,6 +1652,8 @@ pub fn parse_snippet(snippet: &str) -> (String, Vec<std::ops::Range<usize>>) {
     }
     (text, ranges)
 }
+
+mod hermes_groups;
 
 #[cfg(test)]
 mod tests {
