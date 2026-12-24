@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -20,7 +21,7 @@ import 'package:test/test.dart';
 import '../../../support/chat_app.dart';
 
 /// How a chat that is gone answers the update that carries a message.
-enum _Gone { refuses, isNotFound, isGoneToARead }
+enum _Gone { refuses, isNotFound, isGoneToARead, isGoneToTheFirstRead }
 
 class _Client extends ChatSyncClient {
   _Client(super.server, this.how);
@@ -43,7 +44,9 @@ class _Client extends ChatSyncClient {
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
     if (!gone) return super.getChatRaw(id);
-    if (how == _Gone.isGoneToARead) updateChatCalls++;
+    if (how == _Gone.isGoneToARead || how == _Gone.isGoneToTheFirstRead) {
+      updateChatCalls++;
+    }
     final request = RequestOptions(path: '/api/v1/chats/$id');
     throw DioException(
       requestOptions: request,
@@ -111,6 +114,12 @@ void main() {
       // Open WebUI refuses a change of a chat it does not have.
       server.deleteChat('heron');
       client.gone = true;
+      if (how == _Gone.isGoneToTheFirstRead) {
+        // Joined after a lost reply, with no copy of the server's read since.
+        await (db.update(db.chats)..where((t) => t.id.equals('heron'))).write(
+          const ChatsCompanion(serverUpdatedAt: Value(null)),
+        );
+      }
       if (how == _Gone.isGoneToARead) {
         // An answer this device finished itself has the push read the chat first.
         final row = (await db.messagesDao.getMessage('heron', 'a0'))!;
@@ -155,6 +164,71 @@ void main() {
       check(await own()).deepEquals(['Any egrets?']);
       check(await queue()).deepEquals(refused);
       check((await container.read(shown.future))!.showsFailed).isTrue();
+    });
+  }
+
+  // As a message taken over from an old version's queue is stored, and one
+  // sent in a chat that was only fetched to be shown.
+  for (final update in [false, true]) {
+    test('the words open though the chat\'s body was never stored, and end as '
+        'not sent (${update ? 'with' : 'without'} a save)', () async {
+      final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
+      final client = _Client(server, _Gone.refuses)..gone = true;
+      final db = AppDatabase(NativeDatabase.memory());
+      final device = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      addTearDown(device.close);
+      final app = ChatApp(db, device, client, online: true);
+      addTearDown(app.container.dispose);
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'heron',
+        title: 'Any egrets?',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      MessageRowData row(String id, String role, String? parentId) =>
+          MessageRowData(
+            id: id,
+            chatId: 'heron',
+            parentId: parentId,
+            role: role,
+            content: role == 'user' ? 'Any egrets?' : '',
+            createdAt: 1,
+            orderIndex: role == 'user' ? 0 : 1,
+            payload: {
+              'id': id,
+              'parentId': parentId,
+              'childrenIds': [if (role == 'user') 'a1'],
+              'role': role,
+              'content': role == 'user' ? 'Any egrets?' : '',
+              'timestamp': 1,
+            },
+          );
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: 'heron',
+        messages: [row('q1', 'user', null), row('a1', 'assistant', 'q1')],
+        currentMessageId: 'a1',
+        updatedAt: 1,
+        enqueueUpdate: update,
+        enqueueCompletion: true,
+        completion: const RequestCompletionPayload(
+          assistantMessageId: 'a1',
+          model: 'model-1',
+        ),
+      );
+
+      await app.engine.reconcileNow();
+      final opening = loadConversationProvider('heron');
+      app.container.listen(opening, (_, _) {}, onError: (_, _) {});
+      final chat = await app.container.read(opening.future);
+      check(chat.messages.map((m) => m.content)).contains('Any egrets?');
+      app.container.read(activeConversationProvider.notifier).set(chat);
+
+      await app.engine.drainNow();
+      final shown = queuedCompletionInfoForMessageProvider('a1');
+      app.container.listen(shown, (_, _) {});
+      check((await app.container.read(shown.future))!.showsFailed).isTrue();
+      check(app.runner.asked).isEmpty();
     });
   }
 }

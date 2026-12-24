@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
@@ -308,6 +309,11 @@ class DeletionReconcile {
         // Words of the user's that the server never got are nowhere else. The
         // chat stays until they are deleted here, or it is.
         if (await _holdsUnsentWords(id)) {
+          // No more of it can come. Marked so, one whose body was never stored
+          // opens, and its save no longer waits for that.
+          await (_db.update(_db.chats)..where((t) => t.id.equals(id))).write(
+            const ChatsCompanion(bodySynced: Value(true)),
+          );
           skipped++;
           return;
         }
