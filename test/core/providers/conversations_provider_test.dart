@@ -796,57 +796,81 @@ void main() {
           .deepEquals(['chat-2']);
     });
 
-    test('a chat deleted here stays out of a list read before the delete, '
-        'and is listed once it is stored again', () async {
-      await seedServerChat('chat-1', updatedAt: 100);
-      final lists = StreamController<List<LocatedChatListEntry>>();
-      addTearDown(lists.close);
-      final container = makeContainer(
-        extraOverrides: [
-          chatDatabaseRepositoryProvider.overrideWithValue(
-            _ListedRepository(db, directDb, lists.stream),
+    for (final (gone, kind) in [('chat-1', ''), ('local:pond', ', unsent')]) {
+      test(
+        'a chat deleted here$kind stays out of a list read before the delete, '
+        'and is listed once it is stored again',
+        () async {
+          await seedServerChat(gone, updatedAt: 100);
+          final lists = StreamController<List<LocatedChatListEntry>>();
+          addTearDown(lists.close);
+          final container = makeContainer(
+            extraOverrides: [
+              chatDatabaseRepositoryProvider.overrideWithValue(
+                _ListedRepository(db, directDb, lists.stream),
+              ),
+            ],
+          );
+          List<LocatedChatListEntry> listed(List<String> ids) => [
+            for (final id in ids)
+              LocatedChatListEntry(
+                storage: ChatStorageKind.openWebUi,
+                entry: ChatListEntry(
+                  id: id,
+                  title: id,
+                  createdAt: 100,
+                  updatedAt: 100,
+                  pinned: false,
+                  archived: false,
+                  readStatesStored: db.chatsDao.readStatesStored,
+                ),
+              ),
+          ];
+          List<String> shown() =>
+              idsOf(container.read(conversationsProvider).requireValue);
+
+          final before = listed([gone, 'chat-2']);
+          lists.add(before);
+          await container.read(conversationsProvider.future);
+          check(shown()).deepEquals([gone, 'chat-2']);
+
+          await (kind.isEmpty
+              ? db.chatsDao.hardDelete(gone)
+              : db.chatsDao.dropLocalChat(gone));
+          container
+              .read(conversationsProvider.notifier)
+              .removeConversation(gone, alreadyDeleted: true);
+          // An on-device chat changed: the account's last rows are sent again.
+          lists.add([
+            ...before,
+            ...listed(['chat-3']),
+          ]);
+          await pumpEventQueue();
+          check(shown()).deepEquals(['chat-2', 'chat-3']);
+
+          // Restored on the server, before any list came without it.
+          lists.add(listed([gone, 'chat-2']));
+          await pumpEventQueue();
+          check(shown()).deepEquals([gone, 'chat-2']);
+        },
+      );
+    }
+
+    test('a delete that went through does not fail on a database that cannot '
+        'be read', () {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith(
+            (ref) => throw StateError('unreadable'),
           ),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
         ],
       );
-      List<LocatedChatListEntry> listed(List<String> ids) => [
-        for (final id in ids)
-          LocatedChatListEntry(
-            storage: ChatStorageKind.openWebUi,
-            entry: ChatListEntry(
-              id: id,
-              title: id,
-              createdAt: 100,
-              updatedAt: 100,
-              pinned: false,
-              archived: false,
-              readStatesStored: db.chatsDao.readStatesStored,
-            ),
-          ),
-      ];
-      List<String> shown() =>
-          idsOf(container.read(conversationsProvider).requireValue);
-
-      final before = listed(['chat-1', 'chat-2']);
-      lists.add(before);
-      await container.read(conversationsProvider.future);
-      check(shown()).deepEquals(['chat-1', 'chat-2']);
-
-      await db.chatsDao.hardDelete('chat-1');
+      addTearDown(container.dispose);
       container
           .read(conversationsProvider.notifier)
           .removeConversation('chat-1', alreadyDeleted: true);
-      // An on-device chat changed: the account's last rows are sent again.
-      lists.add([
-        ...before,
-        ...listed(['chat-3']),
-      ]);
-      await pumpEventQueue();
-      check(shown()).deepEquals(['chat-2', 'chat-3']);
-
-      // Restored on the server, before any list came without it.
-      lists.add(listed(['chat-1', 'chat-2']));
-      await pumpEventQueue();
-      check(shown()).deepEquals(['chat-1', 'chat-2']);
     });
 
     test('trustConversation and exhausted loadMore are no-ops', () async {

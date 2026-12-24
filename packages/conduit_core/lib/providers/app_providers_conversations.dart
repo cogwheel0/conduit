@@ -427,13 +427,19 @@ class Conversations extends _$Conversations {
         isDirectLocalConversation(removedConversation) ||
         (removedConversation == null &&
             identity.storage == ChatStorageKind.directLocal);
-    final db = directLocal
+    AppDatabase? owner() => directLocal
         ? ref.read(directLocalDatabaseProvider)
         : storage == ChatStorageKind.libreChat
         ? ref.read(chatDatabaseRepositoryProvider).libreChatLocation?.database
         : ref.read(appDatabaseProvider);
     final rawId = identity.rawId;
     if (alreadyDeleted) {
+      AppDatabase? db;
+      try {
+        db = owner();
+      } catch (_) {
+        // One that can't be read lists nothing: there is no row to leave out.
+      }
       if (db != null) {
         final scoped = ChatStorageIdentity(
           rawId: rawId,
@@ -444,6 +450,7 @@ class Conversations extends _$Conversations {
       ref.read(_folderConversationRefreshTickProvider.notifier).bumpIfMounted();
       return;
     }
+    final db = owner();
     if (db == null || isTemporaryChat(rawId)) return;
     final locks = storage == ChatStorageKind.libreChat
         ? ref.read(libreChatChatLocksProvider)

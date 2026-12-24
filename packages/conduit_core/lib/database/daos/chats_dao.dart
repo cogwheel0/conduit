@@ -2747,12 +2747,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// (W2): hard-deletes the chat row (FK cascades messages) AND deletes every
   /// pending outbox op for it, in one transaction — no `deleteChat` op (the
   /// chat never existed server-side). Caller holds the chat lock.
-  Future<void> dropLocalChat(String localId) {
-    return transaction(() async {
+  Future<void> dropLocalChat(String localId) async {
+    await transaction(() async {
       await _outboxDao.purgeFor([localId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(localId))).go();
       await _deleteChatRemapMetadata(localId);
     });
+    _readStatesStored++;
   }
 
   /// §7.5 reconcile purge of a CONFIRMED server-side delete: hard-deletes the
