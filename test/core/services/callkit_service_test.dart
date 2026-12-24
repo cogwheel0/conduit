@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/callkit_service.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -10,6 +11,18 @@ void main() {
 
   const pluginChannel = MethodChannel('flutter_callkit_incoming');
   const telecomChannel = MethodChannel('app.cogwheel.conduit/telecom_call');
+
+  test('a call is known by its id however CallKit spells it', () {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    final hold = CallKitService.voiceCallKitEventFrom(
+      CallEventActionCallToggleHold(id.toUpperCase(), true),
+    );
+    final mute = CallKitService.voiceCallKitEventFrom(
+      CallEventActionCallToggleMute(id.toUpperCase(), true),
+    );
+    check(hold?.callId).equals(id);
+    check(mute?.callId).equals(id);
+  });
 
   group('CallKitService on Android', () {
     late List<MethodCall> pluginCalls;

@@ -65,8 +65,10 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => const <Tool>[];
 
   @override
-  Future<void> refresh() async =>
-      state = const AsyncData<List<Tool>>(<Tool>[_offeredTool]);
+  Future<bool> refresh() async {
+    state = const AsyncData<List<Tool>>(<Tool>[_offeredTool]);
+    return true;
+  }
 }
 
 final class _Hermes extends HermesConfigController {
@@ -178,6 +180,9 @@ final class _Storage implements OptimizedStorageService {
   List<Tool>? savedTools;
   Completer<void>? holdNextToolsSave;
   final toolsSaveHeld = Completer<void>();
+
+  /// Completes with the first tool list saved.
+  final toolsSaved = Completer<void>();
   _Answers<List<Model>>? modelCacheReads;
   _Answers<List<Tool>>? toolCacheReads;
 
@@ -191,7 +196,7 @@ final class _Storage implements OptimizedStorageService {
 
   @override
   Future<List<Tool>> getLocalTools() async =>
-      await toolCacheReads?.ask() ?? const <Tool>[];
+      await toolCacheReads?.ask() ?? savedTools ?? const <Tool>[];
 
   @override
   Future<void> saveLocalTools(List<Tool> tools) async {
@@ -202,6 +207,7 @@ final class _Storage implements OptimizedStorageService {
       await hold.future;
     }
     savedTools = tools;
+    if (!toolsSaved.isCompleted) toolsSaved.complete();
   }
 
   @override
@@ -589,6 +595,7 @@ void main() {
       check(container.read(toolsListProvider).value)
           .isNotNull()
           .deepEquals([_offeredTool]);
+      await storage.toolsSaved.future;
       check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
     });
 
@@ -712,6 +719,7 @@ void main() {
         await pumpEventQueue();
 
         check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        await storage.toolsSaved.future;
         check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
       });
 
@@ -826,6 +834,176 @@ void main() {
       check(shown().value).isNotNull().isEmpty();
     });
 
+    // What was read while the device's own list is, and what is still being
+    // read when the start's own read fails.
+    test('a start whose saved list is empty does not fail over one read '
+        'meanwhile', () async {
+      await open(holdCache: true);
+      await storage.toolCacheReads!.askedFor(1);
+      final meanwhile = list().refresh();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await meanwhile;
+      storage.toolCacheReads!.asked[0].complete(const []);
+      await pumpEventQueue();
+      for (var read = 1; read < tools.reads.asked.length; read++) {
+        fail(read);
+      }
+      await pumpEventQueue();
+
+      check(shown().hasError).isFalse();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+    });
+
+    test('a start does not fail while a read can still list the tools', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      final second = list().refresh();
+      await tools.reads.askedFor(2);
+      final third = list().refresh();
+      await tools.reads.askedFor(3);
+      fail(0);
+      fail(2);
+      await third;
+      await pumpEventQueue();
+      check(shown().hasError).isFalse();
+
+      answer(1, const [_offeredTool]);
+      await second;
+      await pumpEventQueue();
+      check(shown().hasError).isFalse();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+    });
+
+    test('a start does not wait for a read made for another account', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+      final other = list().refresh();
+      await tools.reads.askedFor(2);
+
+      storage.savedTools = null;
+      container.read(_epoch.notifier).change();
+      container.read(toolsListProvider);
+      await tools.reads.askedFor(3);
+      fail(2);
+      await pumpEventQueue();
+      check(shown().hasError).isTrue();
+
+      answer(1, const [_offeredTool]);
+      await other;
+      check(shown().hasError).isTrue();
+    });
+
+    test('a saved list does not hide one read while it was', () async {
+      await open(holdCache: true);
+      final cache = storage.toolCacheReads!;
+      await cache.askedFor(1);
+      cache.asked[0].complete(const [_offeredTool]);
+      await tools.reads.askedFor(1);
+
+      // Read again, as when a dependency of the list changes, with the
+      // first start's read of the server under way.
+      container.invalidate(toolsListProvider);
+      container.read(toolsListProvider);
+      await cache.askedFor(2);
+      answer(0, const []);
+      await pumpEventQueue();
+      cache.asked[1].complete(const [_offeredTool]);
+      await pumpEventQueue();
+
+      check(shown().value).isNotNull().isEmpty();
+    });
+
+    test('a refresh is done once its list is on the device', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+      await pumpEventQueue();
+
+      final release = storage.holdNextToolsSave = Completer<void>();
+      var done = false;
+      final refreshed = list().refresh().then((_) => done = true);
+      await tools.reads.askedFor(2);
+      answer(1, const []);
+      await storage.toolsSaveHeld.future;
+      await pumpEventQueue();
+      check(done).isFalse();
+      check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+
+      release.complete();
+      await refreshed;
+      check(storage.savedTools).isNotNull().isEmpty();
+    });
+
+    test('a deleted tool stays away, whatever a read that began before says',
+        () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+      final before = list().refresh();
+      await tools.reads.askedFor(2);
+
+      await list().removeDeleted(_offeredTool.id);
+      check(shown().value).isNotNull().isEmpty();
+      check(storage.savedTools).isNotNull().isEmpty();
+      answer(1, const [_offeredTool]);
+      await before;
+      await pumpEventQueue();
+      check(shown().value).isNotNull().isEmpty();
+      check(storage.savedTools).isNotNull().isEmpty();
+    });
+
+    for (final (name, kept) in [
+      ('kept on the device', true),
+      ('only a read under way lists', false),
+    ]) {
+      test('a tool $name stays away when deleted before the list is there',
+          () async {
+        await open(holdCache: true);
+        final cache = storage.toolCacheReads!;
+        await cache.askedFor(1);
+        if (!kept) {
+          cache.asked[0].complete(const []);
+          await tools.reads.askedFor(1);
+        }
+        final removed = list().removeDeleted(_offeredTool.id);
+        await cache.askedFor(2);
+        cache.asked[1].complete(kept ? const [_offeredTool] : const []);
+        await removed;
+        if (kept) {
+          check(storage.savedTools).isNotNull().isEmpty();
+          cache.asked[0].complete(const [_offeredTool]);
+          await tools.reads.askedFor(1);
+          fail(0);
+        } else {
+          answer(0, const [_offeredTool]);
+        }
+        await pumpEventQueue();
+
+        check(shown().value ?? const <Tool>[]).isEmpty();
+        check(storage.savedTools).isNotNull().isEmpty();
+      });
+    }
+
+    test('a tool made again under a deleted one\'s id is listed', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+      await list().removeDeleted(_offeredTool.id);
+      final again = list().refresh();
+      await tools.reads.askedFor(2);
+      answer(1, const [_offeredTool]);
+      await again;
+
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+    });
+
     test('but with nothing to show, a list that fails says so', () async {
       await open();
       await tools.reads.askedFor(1);
@@ -857,7 +1035,6 @@ void main() {
       answer(2, const [_offeredTool]);
 
       await second;
-      await pumpEventQueue();
       check(shown().value).isNotNull().deepEquals([_offeredTool]);
       check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
       await Future.wait([first, third]);

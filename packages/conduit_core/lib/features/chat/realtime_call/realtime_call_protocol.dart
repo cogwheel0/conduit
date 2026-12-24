@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
+
 import 'realtime_call_prompt.dart';
 
 /// A realtime call broke its protocol: a malformed or out-of-order command,
@@ -89,7 +91,8 @@ final class RealtimeCallProtocol {
         if (event['type'] ==
                 'conversation.item.input_audio_transcription.completed' &&
             transcript is String &&
-            transcript.trim().isNotEmpty) {
+            transcript.trim().isNotEmpty &&
+            !isOnlyFillerSounds(transcript)) {
           _transcripts.add(itemId);
         } else {
           // Words nobody answers must leave the voice's history as well.
