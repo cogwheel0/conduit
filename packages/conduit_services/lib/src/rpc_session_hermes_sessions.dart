@@ -25,12 +25,13 @@ extension _HermesSessionHandlers on RpcSession {
     // gateway is asked about each session. Both belong to the connection in
     // use when it is asked: a switch meanwhile stops it before any session
     // is asked.
-    _on(ConduitMethodSpecs.hermesMarkAllRead, (_) async {
-      final hermes = _requireHermes();
-      final began = hermes.connection.current;
-      await _hermesRooms?.markAllSeen(began: began);
-      return hermes.markAllRead(began: began);
-    });
+    _on(
+      ConduitMethodSpecs.hermesMarkAllRead,
+      (_) => _requireHermes().markAllRead(
+        first: (connection) async =>
+            _hermesRooms?.markAllSeen(began: connection),
+      ),
+    );
     _on(
       ConduitMethodSpecs.hermesSessionsContinue,
       (p) => _requireHermes().continueChat(p),
