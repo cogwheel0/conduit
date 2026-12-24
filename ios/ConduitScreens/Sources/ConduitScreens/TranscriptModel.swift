@@ -1269,7 +1269,7 @@ public final class TranscriptModel {
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
     // One still to come keeps the chat's earlier answers as they are.
-    let chatStreaming = answering || stored.contains { $0.queued != nil }
+    let chatStreaming = Self.owed(stored, live: live)
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -1296,7 +1296,7 @@ public final class TranscriptModel {
           row.version != nil ? row.text : placement.group.map { built[$0].text }.joined(separator: "\n\n")
         let reading = messageFacts.readAloudMessageId == row.id
         var facts = FooterFacts(
-          responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
+          responseCompleted: row.finished, uiStreaming: !row.finished,
           chatStreaming: chatStreaming, readOnly: readOnly,
           // `turns.regenerate` names the transcript's message: another
           // column's answer is not this page's to redo.

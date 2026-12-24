@@ -281,4 +281,33 @@ final class QueuedAnswerTests: XCTestCase {
     await settle()
     XCTAssertEqual(model.rows[1].parts, [.markdown("Frogs croak at dusk")])
   }
+
+  /// The reply has ended here and is not read back yet, and another waits:
+  /// the host would refuse Regenerate.
+  func testAReplyThatEndedIsNotRegeneratedWhileAnotherWaits() async {
+    let chat = "chat-pond"
+    var waiting = TranscriptModelTests.answer("a2", "", streaming: true, blocks: [])
+    waiting.queued = QueuedCompletionDto(offline: false)
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: chat))
+    host.answer(
+      Methods.ChatsGet.self,
+      TranscriptModelTests.chat(
+        chat,
+        [
+          TranscriptModelTests.question("q1", "And frogs?"),
+          TranscriptModelTests.answer("a1", "", streaming: true, blocks: []),
+          TranscriptModelTests.question("q2", "And newts?"), waiting,
+        ]))
+    let model = TranscriptModel(client: host, sleep: { _ in })
+    await model.start()
+    host.send(.turnStarted(TurnStarted(chatId: chat, messageId: "a1", model: "tide-model")), named: "turn.started")
+    await settle()
+    host.fail(Methods.ChatsGet.self, .internal)
+    host.send(
+      .turnCompleted(TurnCompleted(chatId: chat, messageId: "a1", text: "Frogs croak.")), named: "turn.completed")
+    await settle()
+    XCTAssertTrue(model.rows[1].finished)
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: false, retry: false))
+  }
 }

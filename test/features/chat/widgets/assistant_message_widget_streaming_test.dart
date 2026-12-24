@@ -249,4 +249,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(regenerated, 1);
   });
+
+  testWidgets('Regenerate is off on an answer that is finished while its '
+      'stream still closes', (tester) async {
+    var regenerated = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          activeConversationProvider.overrideWith(_NoActiveConversation.new),
+          apiServiceProvider.overrideWithValue(null),
+          textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
+          streamingHapticsEnabledProvider.overrideWithValue(false),
+          isChatAnswerOwedProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AssistantMessageWidget(
+              message: ChatMessage(
+                id: 'assistant',
+                role: 'assistant',
+                content: 'Ponds are small.',
+                timestamp: DateTime(2024),
+                isStreaming: true,
+                metadata: const {'responseDone': true},
+              ),
+              isStreaming: true,
+              showFollowUps: false,
+              animateOnMount: false,
+              onRegenerate: () => regenerated++,
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.refresh), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(regenerated, 0);
+  });
 }

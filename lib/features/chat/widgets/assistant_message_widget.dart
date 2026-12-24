@@ -2861,7 +2861,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       (
         responseCompleted: _responseCompleted,
         uiStreaming: _uiTreatsAsStreaming,
-        rowStreaming: widget.isStreaming,
         chatStreaming: answerOwed,
         readOnly: widget.readOnly,
         voiceReply: _isVoiceReply,

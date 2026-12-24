@@ -8,6 +8,13 @@ extension TranscriptModel {
     live.values.contains { !$0.ended } || stored.contains { $0.streaming }
   }
 
+  /// The core's `isChatAnswerOwedProvider`: an answer runs, or waits to be
+  /// sent. One seen to end here has, whatever a copy read before that says.
+  static func owed(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
+    live.values.contains { !$0.ended }
+      || stored.contains { $0.queued != nil || $0.streaming && live[$0.id]?.ended != true }
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]
