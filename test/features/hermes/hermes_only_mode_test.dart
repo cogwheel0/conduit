@@ -1604,18 +1604,18 @@ void main() {
         addTearDown(container.dispose);
         addTearDown(workerManager.dispose);
         await container.read(authStateManagerProvider.future);
-        container.read(selectedModelProvider.notifier).set(sessionBSelection);
-
         final pendingDefault = container.read(defaultModelProvider.future);
         await Future<void>.delayed(Duration.zero);
         (container.read(
           authStateManagerProvider.notifier,
         ) as _SessionSwitchAuthStateManager).publishSessionB();
-        await Future<void>.delayed(Duration.zero);
-        pendingModels.complete(const [_CachedOpenWebUiStorage.staleModel]);
-        final resolved = await pendingDefault;
-
-        check(resolved).identicalTo(sessionBSelection);
+        container.read(selectedModelProvider.notifier).set(sessionBSelection);
+        container.read(isManualModelSelectionProvider.notifier).set(true);
+        pendingModels.complete(
+          const [_CachedOpenWebUiStorage.staleModel, sessionBSelection],
+        );
+        await pendingDefault;
+        await pumpEventQueue();
         check(container.read(selectedModelProvider))
             .identicalTo(sessionBSelection);
       },

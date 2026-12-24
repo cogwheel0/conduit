@@ -3182,6 +3182,7 @@
   "assistantSummarizePage": "Pagina samenvatten",
   "assistantAskAboutPage": "Vraag stellen over pagina",
   "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportTimedOut": "Conduit wacht niet langer op de gedeelde bestanden. Ze kunnen nog aankomen, dus kijk in je chat voordat je ze opnieuw deelt.",
   "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3851,6 +3852,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systeeminstellingen voor meldingen",
   "proxyAuthSignInAgain": "Opnieuw aanmelden via proxy",
+  "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
   "reasoningEffortDeep": "Diep",
@@ -3936,6 +3938,10 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd, dus die is daar niet bewaard.",
+  "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
+  "chatGoneFromServer": "“{title}” staat niet meer op je server, dus de wijziging is daar niet bewaard.",
+  "chatChangesRefused": "Je server heeft wijzigingen van meerdere chats niet geaccepteerd.",
   "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",
   "notePagesDescription": "Kies een pagina om te lezen of te bewerken. Pagina's toevoegen, hernoemen of verplaatsen doe je in Open WebUI op het web.",

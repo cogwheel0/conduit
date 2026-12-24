@@ -4,6 +4,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +23,7 @@ void main() {
     VoidCallback? onPressed,
     double maxWidth = 260,
     double textScale = 1,
+    bool isLoading = false,
   }) async {
     final showsTitle = ValueNotifier<bool>(false);
     addTearDown(showsTitle.dispose);
@@ -36,12 +38,17 @@ void main() {
           ),
           child: Scaffold(
             body: Center(
-              child: ConduitAdaptiveAppBarModelSelector(
-                label: 'GPT-5 Mini',
-                title: title,
-                showsTitle: showsTitle,
-                maxWidth: maxWidth,
-                onPressed: onPressed ?? () {},
+              // As an app bar says of its title.
+              child: Semantics(
+                header: true,
+                child: ConduitAdaptiveAppBarModelSelector(
+                  label: 'GPT-5 Mini',
+                  title: title,
+                  showsTitle: showsTitle,
+                  maxWidth: maxWidth,
+                  isLoading: isLoading,
+                  onPressed: onPressed ?? () {},
+                ),
               ),
             ),
           ),
@@ -325,20 +332,67 @@ void main() {
     check(opacityOf(tester, 'GPT-5 Mini')).equals(1);
   });
 
-  testWidgets('either state is one tap from the model picker', (tester) async {
-    var taps = 0;
-    final semantics = tester.ensureSemantics();
-    final showsTitle = await pumpPill(tester, onPressed: () => taps++);
+  for (final (where, platform, version) in [
+    ('Android', TargetPlatform.android, 0),
+    ('iOS 25', TargetPlatform.iOS, 25),
+    ('iOS 26', TargetPlatform.iOS, 26),
+  ]) {
+    testWidgets(
+      'either state is one tap from the model picker, and one heading '
+      'on $where',
+      (tester) async {
+        PlatformUiCapabilities.debugPlatformOverride = platform;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = version;
+        PlatformUiCapabilities.debugNativeIOS26Override = version == 26;
+        var taps = 0;
+        final semantics = tester.ensureSemantics();
+        final showsTitle = await pumpPill(tester, onPressed: () => taps++);
 
-    await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
-    showsTitle.value = true;
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Sourdough plan, GPT-5 Mini'), findsOneWidget);
-    await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
+        await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
+        showsTitle.value = true;
+        await tester.pumpAndSettle();
+        expect(
+          find.bySemanticsLabel('Sourdough plan, GPT-5 Mini'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
 
-    check(taps).equals(2);
-    semantics.dispose();
-  });
+        check(taps).equals(2);
+
+        final pill = find.semantics.byLabel('Sourdough plan, GPT-5 Mini');
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          pill,
+          isSemantics(
+            label: 'Sourdough plan, GPT-5 Mini',
+            isHeader: true,
+            isButton: true,
+            isEnabled: true,
+            isFocusable: true,
+            isFocused: true,
+            hasTapAction: true,
+          ),
+        );
+        tester.semantics.tap(pill);
+        check(taps).equals(3);
+
+        await pumpPill(tester, isLoading: true);
+        await tester.pump();
+        expect(
+          tester.getSemantics(find.byType(ConduitAdaptiveAppBarModelSelector)),
+          isSemantics(
+            isHeader: true,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+            hasTapAction: false,
+          ),
+        );
+        semantics.dispose();
+      },
+    );
+  }
 
   group('a title too long for the pill', () {
     Text titleText(WidgetTester tester) => tester.widget<Text>(

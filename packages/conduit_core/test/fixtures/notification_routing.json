@@ -53,8 +53,8 @@
   ],
   "selection": [
     {"direct":true,"result":"committed","action":"navigate"},
-    {"direct":true,"result":"canceled","alreadyOpen":true,"action":"ignore"},
-    {"direct":true,"result":"canceled","action":"unavailable"},
+    {"direct":true,"result":"canceled","action":"ignore"},
+    {"direct":true,"result":"failed","action":"unavailable"},
     {"direct":false,"result":"canceled","action":"ignore"},
     {"direct":false,"result":"failed","action":"error"}
   ]

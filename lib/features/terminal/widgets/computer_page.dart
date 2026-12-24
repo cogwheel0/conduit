@@ -1189,27 +1189,29 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     Widget key(String label, VoidCallback onPressed, {String? semantics}) =>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: Semantics(
-            button: true,
-            label: semantics ?? label,
-            excludeSemantics: true,
-            child: AdaptiveButton.child(
-              style: AdaptiveButtonStyle.plain,
-              padding: EdgeInsets.zero,
-              minSize: const Size(44, 36),
-              onPressed: _viewer.controlling ? onPressed : null,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 44),
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: theme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(color: theme.textPrimary, fontSize: 15),
+          child: MergeSemantics(
+            child: Semantics(
+              label: semantics ?? label,
+              child: AdaptiveButton.child(
+                style: AdaptiveButtonStyle.plain,
+                padding: EdgeInsets.zero,
+                minSize: const Size(44, 36),
+                onPressed: _viewer.controlling ? onPressed : null,
+                child: ExcludeSemantics(
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 44),
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: theme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(color: theme.textPrimary, fontSize: 15),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1335,20 +1337,24 @@ class _ComputerTitle extends StatelessWidget {
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         widthFactor: 1,
-        child: title,
+        // Named by the screen shown alone, without the server's address.
+        child: ExcludeSemantics(child: title),
       ),
+    );
+    const focusShape = RoundedRectangleBorder(
+      // The icon and the chevron reach the edge.
+      side: BorderSide(strokeAlign: BorderSide.strokeAlignOutside),
+      borderRadius: BorderRadius.all(Radius.circular(AppBorderRadius.sm)),
     );
     return Semantics(
       button: true,
       label: label,
-      excludeSemantics: true,
       // The system pull-down menu, as the toolbar's other menus, on iOS 26.
       child: PlatformUiCapabilities.usesNativeIOS26
           ? Builder(
               key: const ValueKey('computer-surface-menu'),
-              builder: (anchor) => GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () async {
+              builder: (anchor) {
+                Future<void> open() async {
                   if (!AdaptiveAnchoredMenu.canShow(anchor)) return;
                   final choice = await AdaptiveAnchoredMenu.show(
                     anchorContext: anchor,
@@ -1365,9 +1371,18 @@ class _ComputerTitle extends StatelessWidget {
                   for (final surface in ComputerSurface.values) {
                     if (surface.name == choice) onSelected(surface);
                   }
-                },
-                child: padded,
-              ),
+                }
+
+                return AdaptiveFocusTarget(
+                  onActivate: open,
+                  shape: focusShape,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: open,
+                    child: padded,
+                  ),
+                );
+              },
             )
           : AdaptivePopupMenuButton.widget<ComputerSurface>(
               key: const ValueKey('computer-surface-menu'),
@@ -1376,6 +1391,7 @@ class _ComputerTitle extends StatelessWidget {
                 final value = entry.value;
                 if (value != null) onSelected(value);
               },
+              focusShape: focusShape,
               child: padded,
             ),
     );

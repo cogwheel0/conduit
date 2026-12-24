@@ -5320,6 +5320,7 @@
   "assistantSummarizePage": "Shrnout stránku",
   "assistantAskAboutPage": "Zeptat se na stránku",
   "shareImportInterrupted": "Import sdíleného obsahu byl přerušen. Sdílejte prosím soubory znovu.",
+  "shareImportTimedOut": "Conduit přestal čekat na sdílené soubory. Mohou ještě dorazit, proto před dalším sdílením zkontrolujte chat.",
   "shareImportOnlyFirst": "Počet importovaných sdílených příloh: {count}. Další se do limitu nevešly.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5989,6 +5990,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systémové nastavení oznámení",
   "proxyAuthSignInAgain": "Znovu se přihlásit přes proxy",
+  "proxySignInEnded": "Vaše přihlášení k proxy vypršelo.",
   "readOnly": "Jen pro čtení",
   "readOnlySharedChat": "Tento chat byl sdílen s vámi. Zprávy může posílat pouze jeho vlastník.",
   "reasoningEffortDeep": "Hluboké",
@@ -6074,6 +6076,10 @@
   "personalToolSettingsOwnerChanged": "Přihlášený účet se změnil, proto se nic neuložilo. Znovu otevřete nastavení a pokračujte.",
   "personalToolSettingsInvalid": "Server tyto hodnoty nepřijal.",
   "noteReadOnlyNotice": "Tato poznámka je jen pro čtení. Můžete si ji přečíst, ale ne změnit.",
+  "chatChangeRefused": "Server nepřijal změnu chatu „{title}“, proto tam není uložena.",
+  "chatMoveRefused": "Server nepřesunul chat „{title}“. Je zase tam, kde byl.",
+  "chatGoneFromServer": "Chat „{title}“ už na serveru není, proto se tam změna neuložila.",
+  "chatChangesRefused": "Server nepřijal změny několika chatů.",
   "noteDeleteRefused": "Conduit nemohl smazat „{title}“. Poznámku mohou smazat jen lidé, kteří ji mohou upravovat.",
   "notePages": "Stránky",
   "notePagesDescription": "Vyberte stránku ke čtení nebo úpravám. Stránky přidáte, přejmenujete nebo přesunete v Open WebUI na webu.",

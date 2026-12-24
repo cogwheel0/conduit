@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -10,6 +12,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -330,12 +333,14 @@ void main() {
     /// The notification scopes the host was told ended.
     late List<String> ended;
 
+    var callsEnded = 0;
     ProviderContainer newContainer() {
       final created = ProviderContainer(
         overrides: [
           hostNotificationScopeEndedProvider.overrideWithValue(ended.add),
           secureStorageProvider.overrideWithValue(secure),
           libreChatHttpAdapterProvider.overrideWithValue(fake),
+          endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
           databaseOpenerProvider.overrideWithValue(opener),
         ],
         retry: (_, _) => null,
@@ -467,6 +472,26 @@ void main() {
       check(
         await SecureLibreChatSessionStore(secure, account.id).read(),
       ).isNull();
+    });
+
+    test('a call ends before the server hears of its account\'s sign-out',
+        () async {
+      callsEnded = 0;
+      final accounts = container.read(libreChatAccountsProvider);
+      final account = await accounts.saveSignedIn(
+        server: server,
+        session: await signIn(),
+      );
+      final before = <int>[];
+      fake.on('POST', '/api/auth/logout', (request, match) async {
+        before.add(callsEnded);
+        return FakeLibreChatResponse.json({'message': 'Logout successful'});
+      });
+      await container
+          .read(preferredBackendProvider.notifier)
+          .set(PreferredBackend.libreChat);
+      await accounts.signOut(account.id);
+      check(before).deepEquals([1]);
     });
 
     // The other account's server is set to Always, so the list left still

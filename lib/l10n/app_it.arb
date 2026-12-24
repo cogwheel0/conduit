@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Riassumi la pagina",
   "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
   "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
+  "shareImportTimedOut": "Conduit ha smesso di attendere i file condivisi. Potrebbero ancora arrivare: controlla la chat prima di condividerli di nuovo.",
   "shareImportOnlyFirst": "Sono stati importati solo i primi {count} allegati condivisi.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Impostazioni di notifica di sistema",
   "proxyAuthSignInAgain": "Accedi di nuovo tramite proxy",
+  "proxySignInEnded": "L'accesso al proxy è terminato.",
   "readOnly": "Sola lettura",
   "readOnlySharedChat": "Questa chat è stata condivisa con te. Solo il proprietario può inviare messaggi.",
   "reasoningEffortDeep": "Profondo",
@@ -3937,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "chatChangeRefused": "Il tuo server non ha accettato la modifica a “{title}”, quindi non è salvata lì.",
+  "chatMoveRefused": "Il tuo server non ha spostato “{title}”. La chat è di nuovo dov'era.",
+  "chatGoneFromServer": "“{title}” non è più sul tuo server, quindi la modifica non è stata salvata lì.",
+  "chatChangesRefused": "Il tuo server non ha accettato le modifiche a diverse chat.",
   "noteDeleteRefused": "Conduit non è riuscito a eliminare “{title}”. Solo chi può modificare la nota può eliminarla.",
   "notePages": "Pagine",
   "notePagesDescription": "Scegli una pagina da leggere o modificare. Aggiungi, rinomina o sposta le pagine in Open WebUI sul web.",

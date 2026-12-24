@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Résumer la page",
   "assistantAskAboutPage": "Poser une question sur la page",
   "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
+  "shareImportTimedOut": "Conduit n’attend plus les fichiers partagés. Ils peuvent encore arriver : vérifiez votre conversation avant de les partager à nouveau.",
   "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Réglages de notifications du système",
   "proxyAuthSignInAgain": "Se reconnecter via le proxy",
+  "proxySignInEnded": "Votre connexion au proxy a pris fin.",
   "readOnly": "Lecture seule",
   "readOnlySharedChat": "Cette conversation a été partagée avec vous. Seul son propriétaire peut envoyer des messages.",
   "reasoningEffortDeep": "Approfondi",
@@ -3937,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "Le compte connecté a changé, rien n'a donc été enregistré. Rouvrez les réglages pour continuer.",
   "personalToolSettingsInvalid": "Le serveur n'a pas accepté ces valeurs.",
   "noteReadOnlyNotice": "Cette note est en lecture seule. Vous pouvez la lire, mais pas la modifier.",
+  "chatChangeRefused": "Votre serveur n'a pas accepté la modification de « {title} », elle n'y est donc pas enregistrée.",
+  "chatMoveRefused": "Votre serveur n'a pas déplacé « {title} ». Le chat est de nouveau là où il était.",
+  "chatGoneFromServer": "« {title} » n'est plus sur votre serveur, la modification n'y a donc pas été enregistrée.",
+  "chatChangesRefused": "Votre serveur n'a pas accepté des modifications de plusieurs chats.",
   "noteDeleteRefused": "Conduit n'a pas pu supprimer « {title} ». Seules les personnes qui peuvent modifier la note peuvent la supprimer.",
   "notePages": "Pages",
   "notePagesDescription": "Choisissez une page à lire ou à modifier. Ajoutez, renommez ou déplacez des pages dans Open WebUI sur le web.",

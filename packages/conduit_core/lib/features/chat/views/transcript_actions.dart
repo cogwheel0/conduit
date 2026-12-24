@@ -24,11 +24,16 @@ bool chatMessagesEditable({required bool terminalAgentChat}) =>
     !terminalAgentChat;
 
 /// Whether an answer by [answerModel] can be regenerated: not in a coding
-/// agent's chat, nor an answer a coding agent wrote.
+/// agent's chat, nor an answer a coding agent wrote, nor one whose [error]
+/// leaves open whether its turn did the work.
 bool assistantAllowsRegenerate({
   required bool terminalAgentChat,
   required String? answerModel,
-}) => !terminalAgentChat && !isTerminalAgentModelId(answerModel);
+  required ChatMessageError? error,
+}) =>
+    !terminalAgentChat &&
+    !isTerminalAgentModelId(answerModel) &&
+    !(error?.turnMayHaveRun ?? false);
 
 /// A grouped response's rows as one answer, in order: each row's text
 /// trimmed, empty rows left out, a blank line between.

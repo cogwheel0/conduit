@@ -3130,6 +3130,10 @@
   "@proxyAuthSignInAgain": {
     "description": "Button on the connection issue page that reopens the reverse-proxy sign-in without signing out of Conduit."
   },
+  "proxySignInEnded": "Your proxy sign-in has ended.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Proxy authentication failed",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -5261,6 +5265,10 @@
   "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
   "@shareImportInterrupted": {
     "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportTimedOut": "Conduit stopped waiting for the shared files. They may still arrive, so check your chat before you share them again.",
+  "@shareImportTimedOut": {
+    "description": "Notice after files were shared to Conduit from another app and the app no longer waits for them. Whether they still come is not known."
   },
   "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
   "@shareImportOnlyFirst": {
@@ -8310,6 +8318,31 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "chatChangeRefused": "Your server didn't accept the change to “{title}”, so it isn't saved there.",
+  "@chatChangeRefused": {
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatMoveRefused": "Your server didn't move “{title}”. It's back where it was.",
+  "@chatMoveRefused": {
+    "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatGoneFromServer": "“{title}” is no longer on your server, so the change wasn't saved there.",
+  "@chatGoneFromServer": {
+    "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatChangesRefused": "Your server didn't accept changes to several chats.",
+  "@chatChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to several chats at once."
+  },
   "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
@@ -72,9 +74,9 @@ Future<Map<String, dynamic>?> _find(
       sent?.messages.keys ?? local.messages.map((message) => message.id);
   // Every empty chat reads the same.
   if (ids.isEmpty) return null;
-  // An op of an earlier version has only this device's date, a day of doubt
-  // between the two clocks.
-  final after = sent?.after ?? local.chat.createdAt - 24 * 60 * 60;
+  var after = sent?.after ?? 0;
+  // No older than the chat here, with a week of doubt between the two clocks.
+  final written = local.chat.createdAt - 7 * 24 * 60 * 60;
   (Object, StackTrace)? unread;
   // Another device may have archived it since: only then a second list.
   for (final list in [client.getChatListPage, client.getArchivedChatListPage]) {
@@ -83,6 +85,11 @@ Future<Map<String, dynamic>?> _find(
     for (var page = 1; ; page++) {
       final items = await list(page);
       final before = seen.length;
+      // Only when something on the server is as new: the clocks may be further
+      // apart, and a chat missed is made twice.
+      if (items.any((item) => (item['updated_at'] as num? ?? 0) >= written)) {
+        after = math.max(after, written);
+      }
       for (final item in items) {
         final id = item['id'];
         if (id is! String || !seen.add(id)) continue;

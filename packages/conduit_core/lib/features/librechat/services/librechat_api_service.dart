@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 export 'package:conduit_core/features/librechat/models/librechat_share.dart'
     show LibreChatSharedLink;
@@ -24,6 +25,14 @@ final class LibreChatApiService {
   final LibreChatHttpClient _client;
 
   LibreChatServer get server => _client.server;
+
+  /// What requests carry that an error must not be shown or stored with: the
+  /// custom headers, and the session's values. Read anew each time it is
+  /// gone through: a session renews while a reply runs.
+  Iterable<String> get sentSecrets sync* {
+    yield* headerSecrets(server.customHeaders.values);
+    yield* _client.session?.sentValues ?? const [];
+  }
 
   Dio get _dio => _client.dio;
 

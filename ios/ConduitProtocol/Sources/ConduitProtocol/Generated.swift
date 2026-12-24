@@ -12868,6 +12868,80 @@ public struct ChatPromptElicitResult: Codable, Equatable, Sendable {
   }
 }
 
+/// What a server refused of a chat.
+public enum ChatRefusalKind: Codable, Hashable, Sendable {
+  /// A change of it, which stays on this device alone until the chat is
+  /// changed again.
+  case changed
+  /// Its move: it is in the folder it was in.
+  case moved
+  /// Any change: the server no longer has it.
+  case gone
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "changed": self = .changed
+    case "moved": self = .moved
+    case "gone": self = .gone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .changed: return "changed"
+    case .moved: return "moved"
+    case .gone: return "gone"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Payload of `chats.changeRefused`: sent once for each refusal, and a window
+/// says so. It changes no list: `chats.changed` does.
+public struct ChatChangeRefused: Codable, Equatable, Sendable {
+  public var refusal: ChatRefusalKind
+  /// The chat's title. Empty when it has none.
+  public var title: String
+
+  public init(
+    refusal: ChatRefusalKind,
+    title: String
+  ) {
+    self.refusal = refusal
+    self.title = title
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case refusal
+    case title
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.refusal = try container.decode(ChatRefusalKind.self, forKey: .refusal)
+    self.title = try container.decode(String.self, forKey: .title)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.refusal, forKey: .refusal)
+    try container.encode(self.title, forKey: .title)
+  }
+}
+
 /// What a chat's More menu offers for its own settings (Open WebUI only).
 public enum ChatSettingsEntry: Codable, Hashable, Sendable {
   /// Nothing: not an Open WebUI chat, or nothing to show.
@@ -55493,6 +55567,8 @@ public enum EventNames {
   /// notifications about chats no window shows.
   public static let turnFinished = "turn.finished"
   public static let chatsChanged = "chats.changed"
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
+  public static let chatsChangeRefused = "chats.changeRefused"
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -55666,6 +55742,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "turn.failed", payload: "TurnFailed", scoped: true),
   EventSpec(name: "turn.finished", payload: "TurnFinished", scoped: false),
   EventSpec(name: "chats.changed", payload: "ChatsChanged", scoped: false),
+  EventSpec(name: "chats.changeRefused", payload: "ChatChangeRefused", scoped: false),
   EventSpec(name: "chats.openChanged", payload: "OpenChat", scoped: false),
   EventSpec(name: "accounts.changed", payload: "AccountsChanged", scoped: false),
   EventSpec(name: "servers.changed", payload: "ServersChanged", scoped: false),
@@ -55744,6 +55821,10 @@ public enum ConduitEvent: Equatable, Sendable {
   case turnFinished(TurnFinished)
   /// `chats.changed`.
   case chatsChanged(ChatsChanged)
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
+  ///
+  /// `chats.changeRefused`.
+  case chatsChangeRefused(ChatChangeRefused)
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -56020,6 +56101,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.turnFailed: return .turnFailed(try payload.decode(TurnFailed.self))
     case EventNames.turnFinished: return .turnFinished(try payload.decode(TurnFinished.self))
     case EventNames.chatsChanged: return .chatsChanged(try payload.decode(ChatsChanged.self))
+    case EventNames.chatsChangeRefused: return .chatsChangeRefused(try payload.decode(ChatChangeRefused.self))
     case EventNames.chatsOpenChanged: return .chatsOpenChanged(try payload.decode(OpenChat.self))
     case EventNames.accountsChanged: return .accountsChanged(try payload.decode(AccountsChanged.self))
     case EventNames.serversChanged: return .serversChanged(try payload.decode(ServersChanged.self))
@@ -56084,6 +56166,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFailed: return EventNames.turnFailed
     case .turnFinished: return EventNames.turnFinished
     case .chatsChanged: return EventNames.chatsChanged
+    case .chatsChangeRefused: return EventNames.chatsChangeRefused
     case .chatsOpenChanged: return EventNames.chatsOpenChanged
     case .accountsChanged: return EventNames.accountsChanged
     case .serversChanged: return EventNames.serversChanged
@@ -56158,6 +56241,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFailed(let payload): return try JSONValue(encoding: payload)
     case .turnFinished(let payload): return try JSONValue(encoding: payload)
     case .chatsChanged(let payload): return try JSONValue(encoding: payload)
+    case .chatsChangeRefused(let payload): return try JSONValue(encoding: payload)
     case .chatsOpenChanged(let payload): return try JSONValue(encoding: payload)
     case .accountsChanged(let payload): return try JSONValue(encoding: payload)
     case .serversChanged(let payload): return try JSONValue(encoding: payload)
@@ -56403,6 +56487,7 @@ public enum Conformance {
     "ChannelTypingUsers",
     "ChannelUser",
     "ChatAbilities",
+    "ChatChangeRefused",
     "ChatCompacted",
     "ChatCurrent",
     "ChatDataSummary",
@@ -57259,6 +57344,7 @@ public enum Conformance {
     case "ChannelTypingUsers": return try json.roundTrip(ChannelTypingUsers.self)
     case "ChannelUser": return try json.roundTrip(ChannelUser.self)
     case "ChatAbilities": return try json.roundTrip(ChatAbilities.self)
+    case "ChatChangeRefused": return try json.roundTrip(ChatChangeRefused.self)
     case "ChatCompacted": return try json.roundTrip(ChatCompacted.self)
     case "ChatCurrent": return try json.roundTrip(ChatCurrent.self)
     case "ChatDataSummary": return try json.roundTrip(ChatDataSummary.self)
@@ -58126,6 +58212,7 @@ let wireEntries: [UInt64] = [
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
   0xb97d647b5cb1, // dto ChatAbilities
+  0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
   0xc04c4715e8de, // dto ChatDataSummary
@@ -58836,6 +58923,7 @@ let wireEntries: [UInt64] = [
   0x9e46906c0e97, // enum ChatElicitationFormat
   0xe3f26cfcf37c, // enum ChatExportFormat
   0x09dc6a41be91, // enum ChatPromptKind
+  0xfba2106c512d, // enum ChatRefusalKind
   0x8141bb0fc8d0, // enum ChatSettingError
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode
@@ -58947,6 +59035,7 @@ let wireEntries: [UInt64] = [
   0xf1a086d3b673, // event channels.posted
   0xad03297d3b4f, // event channels.typing
   0x8af349ef2dff, // event chatPrompts.changed
+  0xdb2708a299cf, // event chats.changeRefused
   0xd926688f3e64, // event chats.changed
   0x7a0fadc64fd1, // event chats.openChanged
   0x6e1e7bdec5b0, // event composer.insertText
@@ -59572,6 +59661,7 @@ let wireEntries: [UInt64] = [
   0xb1ba5638c9ef, // name ConduitEvents.channelsPosted
   0x7e8da478f240, // name ConduitEvents.channelsTyping
   0x111d5ae7a79f, // name ConduitEvents.chatPromptsChanged
+  0xbbe0981de009, // name ConduitEvents.chatsChangeRefused
   0xa7e9e3ea013f, // name ConduitEvents.chatsChanged
   0x2bf3166d134c, // name ConduitEvents.chatsOpenChanged
   0x8e42de22ce81, // name ConduitEvents.composerInsertText

@@ -120,12 +120,12 @@ final openWebUiSignInPendingProvider = Provider<bool Function()>((ref) {
   };
 });
 
-/// Whether the address editor has the reverse-proxy sign-in open, to check a
-/// proxy-protected address of a saved server.
+/// Whether the reverse-proxy sign-in is open for a signed-in user: from the
+/// address editor, to check a proxy-protected address of a saved server, or
+/// over the page shown, to renew the proxy session of the account in use.
 ///
-/// The router keeps a signed-in user away from sign-in screens, and editing
-/// addresses happens signed in. While this is set, it lets that one screen
-/// through.
+/// The router keeps a signed-in user away from sign-in screens. While this is
+/// set, it lets that one screen through.
 final proxySignInForRouteEditingProvider =
     NotifierProvider<ProxySignInForRouteEditing, bool>(
       ProxySignInForRouteEditing.new,

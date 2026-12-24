@@ -2261,8 +2261,7 @@ class PlatformPushConfig {
   Map<String, String> strings;
 }
 
-/// A decrypted push, handed to Dart while the app is in the foreground so the
-/// notification router decides between a banner and nothing.
+/// A decrypted push, handed to Dart while the app is in the foreground.
 class PlatformPushMessage {
   PlatformPushMessage({required this.sid, required this.scope, required this.payloadJson});
 
@@ -2290,8 +2289,7 @@ abstract class PushHostApi {
   @async
   bool requestPermission();
 
-  /// The current device token, registering for remote notifications first if
-  /// needed. Null when the transport is unavailable.
+  /// The device token, registering first if needed; null without the transport.
   @async
   PlatformPushToken? currentToken(PlatformPushTransport transport);
 
@@ -2313,6 +2311,8 @@ abstract class PushHostApi {
   /// The thread (iOS) or group (Android) of each one shown now, by its id.
   @async
   Map<String, String> deliveredNotifications();
+  /// When the server built each reply push among them (Unix seconds), by its id.
+  @async Map<String, int> deliveredReplyTimes();
   /// Removes those [deliveredNotifications] named [ids], and no other.
   void cancelDelivered(List<String> ids);
   /// The push notification that launched the app, once.

@@ -836,9 +836,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           );
         }
         if (existing != null && existing.dirty) {
-          final localMessages = await (select(
-            messages,
-          )..where((t) => t.chatId.equals(serverChat.id))).get();
+          final localMessages = await attachedDatabase.messagesDao.getForChat(
+            serverChat.id,
+          );
           final local = chatRowsFromDb(existing, localMessages);
           final dirtyMessageIds = <String>{
             for (final m in localMessages)
@@ -879,9 +879,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
                   serverRows,
                   chatRowsFromDb(
                     existing,
-                    await (select(
-                      messages,
-                    )..where((t) => t.chatId.equals(serverChat.id))).get(),
+                    await attachedDatabase.messagesDao.getForChat(
+                      serverChat.id,
+                    ),
                   ).messages,
                 ),
           shareId: shareId,
@@ -910,9 +910,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
 
       final base = existing.serverUpdatedAt!;
 
-      final localMessages = await (select(
-        messages,
-      )..where((t) => t.chatId.equals(serverChat.id))).get();
+      final localMessages = await attachedDatabase.messagesDao.getForChat(
+        serverChat.id,
+      );
       final local = chatRowsFromDb(existing, localMessages);
       final dirtyMessageIds = <String>{
         for (final m in localMessages)
@@ -1525,7 +1525,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       final kind = OutboxKind.fromName(op.kind);
       return kind == OutboxKind.updateChat || kind == OutboxKind.createChat;
     });
-    if (!hasUpdateOrCreate) {
+    // Nor for a change the server refused: a pull does not try that again.
+    if (!hasUpdateOrCreate && !await _outboxDao.hasUnconfirmedUpdate(chatId)) {
       await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
     }
     return result;
@@ -2976,9 +2977,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             createdAt: message.createdAt,
             orderIndex: orderIndex,
             payload: jsonEncode(
-              withStoredContextSummary(
-                withStoredTetherRecord(
-                  withStoredMessageMeta(message.payload, existing?.payload),
+              withGoneFieldsNamed(
+                withStoredContextSummary(
+                  withStoredTetherRecord(
+                    withStoredMessageMeta(message.payload, existing?.payload),
+                    existing?.payload,
+                  ),
                   existing?.payload,
                 ),
                 existing?.payload,

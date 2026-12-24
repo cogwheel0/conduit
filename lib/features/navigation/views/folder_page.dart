@@ -241,7 +241,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (showTemporaryToggle)
         ConduitNativeToolbarAction(
           iosSymbol: isTemporary ? 'eye.slash' : 'eye',
-          accessibilityLabel: l10n.temporaryChat,
+          accessibilityLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
           tintColor: isTemporary ? context.conduitTheme.info : tintColor,
           onPressed: _toggleTemporaryChat,
         ),
@@ -308,6 +308,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     required List<AdaptivePopupMenuEntry> menuItems,
     required ValueChanged<String> onMenuSelected,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     final actions = buildConduitAdaptiveToolbarActionWidgets([
       if (showTemporaryToggle)
         ConduitAdaptiveAppBarIconButton(
@@ -322,6 +323,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           iconColor: isTemporary
               ? context.conduitTheme.info
               : context.conduitTheme.textPrimary,
+          semanticLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
           onPressed: _toggleTemporaryChat,
         ),
       // A read-grant shared folder cannot receive new chats.
@@ -330,6 +332,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           key: const ValueKey<String>('folder-page-new-chat-button'),
           icon: Platform.isIOS ? CupertinoIcons.create : Icons.add_comment,
           iconColor: context.conduitTheme.textPrimary,
+          semanticLabel: l10n.newChat,
           onPressed: _handleNewChat,
         ),
       if (folder != null && menuItems.isNotEmpty)
@@ -455,6 +458,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   void _pickSingleModel(Model? model) {
     ref.read(folderDraftComparisonProvider.notifier).clear();
     ref.read(selectedModelProvider.notifier).set(model);
+    ref.read(isManualModelSelectionProvider.notifier).set(model != null);
   }
 
   Future<void> _showModelSelector() async {
@@ -623,14 +627,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       return true;
     }
 
-    try {
-      final model = await modelForUnpickedSend(container.read);
-      if (model == null) return false;
-      container.read(selectedModelProvider.notifier).set(model);
-      return true;
-    } catch (_) {
+    final model = await modelForUnpickedSend(container.read);
+    if (model == null) {
+      if (await _isBack() && mounted) showNoModelToSendWith(context);
       return false;
     }
+    container.read(selectedModelProvider.notifier).set(model);
+    return true;
   }
 
   Future<chat.ChatSendPlaceholderHandle?> _handleDraftSend(

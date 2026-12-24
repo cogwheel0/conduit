@@ -4,12 +4,15 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'notification_threads.dart';
@@ -117,16 +120,193 @@ void clearReadChatThreads(
   }, among: among);
 }
 
+/// Removes the pushes for replies in Open WebUI chats that were read after the
+/// push was built, on whatever device; for the account in use now, null
+/// without one. It is told when each chat was last read, by its id, as the
+/// server listed them. Both times are that server's, in whole seconds: a push
+/// from the same second may be the newer one, and stays, as does one without a
+/// time. So does a notification of the app's own, which has this device's
+/// time, and one that says a chat waits, which reading does not answer.
+void Function(Map<String, int> lastReadAts)? repliesReadElsewhereClearer(
+  Ref ref,
+) {
+  final accountId = ref.read(settledActiveAccountIdProvider);
+  if (accountId == null) return null;
+  final session = ref.read(openWebUiAuthSessionEpochProvider);
+  bool stillInUse() =>
+      ref.mounted &&
+      ref.read(settledActiveAccountIdProvider) == accountId &&
+      identical(ref.read(openWebUiAuthSessionEpochProvider), session);
+  return (lastReadAts) {
+    if (lastReadAts.isEmpty || !stillInUse()) return;
+    _logged(
+      _clearReadBefore(ref, {
+        for (final MapEntry(key: chatId, :value) in lastReadAts.entries)
+          notificationThreadOfOpenWebUiChat(accountId, chatId): value,
+      }, (_) => stillInUse()),
+    );
+  };
+}
+
+/// Removes the pushes for replies that were built before their thread was
+/// read, by the times of [readAt], of the threads for which that
+/// [stillCounts].
+Future<void> _clearReadBefore(
+  Ref ref,
+  Map<String, int> readAt,
+  bool Function(String thread) stillCounts,
+) async {
+  final port = _port(ref);
+  final ids = [
+    for (final (:id, :thread, :built) in await _timedReplies(port))
+      if (readAt[thread] case final read?
+          when built < read && stillCounts(thread))
+        id,
+  ];
+  if (ids.isNotEmpty) await port.cancel(ids);
+}
+
+/// The pushes for replies shown now, with when the server built each.
+Future<List<({String id, String thread, int built})>> _timedReplies(
+  DeliveredNotificationsPort port,
+) async {
+  // The times last: one replaced by a newer alert meanwhile has that one's.
+  final shown = await port.delivered().timeout(_listWait);
+  final builtAt = await port.replyTimes().timeout(_listWait);
+  return [
+    for (final (:id, :thread) in shown)
+      if (builtAt[id] case final built? when built > 0)
+        (id: id, thread: thread, built: built),
+  ];
+}
+
+void _logged(Future<void> clear) => unawaited(
+  clear.catchError((Object error) {
+    DebugLogger.warning(
+      'clear-read-elsewhere-failed',
+      scope: 'notifications/system',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }),
+);
+
+/// Tells what an answer about read Hermes sessions no longer says: nothing
+/// once a newer one was asked for, and nothing of a session marked unread
+/// here after it was asked for, or being marked so now.
+final class _HermesReadState {
+  int _newest = 0;
+  final _marking = <String>[];
+
+  /// Those marked since the newest answer was asked for.
+  final _marked = <String>{};
+
+  int ask() {
+    _marked.clear();
+    return ++_newest;
+  }
+
+  bool stillCounts(int asked, String thread) =>
+      asked == _newest &&
+      !_marking.contains(thread) &&
+      !_marked.contains(thread);
+
+  Future<void> marking(String thread, Future<void> Function() save) async {
+    _marking.add(thread);
+    try {
+      await save();
+    } finally {
+      // One that failed may have reached Hermes too.
+      _marking.remove(thread);
+      _marked.add(thread);
+    }
+  }
+}
+
+final _hermesReadStateProvider = Provider((ref) => _HermesReadState());
+
+/// Runs [save], which marks Hermes session [sessionId] of [service]'s
+/// connection unread: an answer from before it is stored takes none of the
+/// session's alerts away ([hermesRepliesReadElsewhereProvider]).
+Future<void> markingHermesSessionUnread(
+  Ref ref,
+  HermesBackendService service,
+  String sessionId,
+  Future<void> Function() save,
+) {
+  final connectionId = service.config.connectionId;
+  if (connectionId == null) return save();
+  return ref
+      .read(_hermesReadStateProvider)
+      .marking(
+        notificationThreadOfHermesSession(connectionId, sessionId),
+        save,
+      );
+}
+
+/// Removes the pushes for replies in Hermes sessions that were read after the
+/// push was built, on whatever device, as [repliesReadElsewhereClearer] does
+/// for chats. The sessions are asked for as the app starts or comes back, and
+/// only while such a push is shown. The plain API server says no read time,
+/// and is not asked.
+final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
+  Future<void> clear() async {
+    final service = ref.read(hermesApiServiceProvider);
+    final connectionId = service?.config.connectionId;
+    if (service == null ||
+        connectionId == null ||
+        service.config.mode != HermesBackendMode.desktopGateway) {
+      return;
+    }
+    String threadOf(String id) =>
+        notificationThreadOfHermesSession(connectionId, id);
+    final shown = await _timedReplies(_port(ref));
+    if (!shown.any((push) => push.thread.startsWith(threadOf('')))) return;
+    // Hidden meanwhile, it asks as it comes back.
+    if (!ref.mounted ||
+        (ref.read(appLifecycleProvider).current?.isBackground ?? false)) {
+      return;
+    }
+    final reads = ref.read(_hermesReadStateProvider);
+    final asked = reads.ask();
+    bool stillCounts(String thread) =>
+        ref.mounted &&
+        reads.stillCounts(asked, thread) &&
+        identical(ref.read(hermesApiServiceProvider), service) &&
+        ref
+                .read(hermesConfigProvider.notifier)
+                .captureSessionActionAdmission() !=
+            null;
+    await _clearReadBefore(ref, {
+      for (final session in await service.listSessions())
+        if (session case {'id': final String id, 'last_read_at': final num at})
+          threadOf(id): at.floor(),
+    }, stillCounts);
+  }
+
+  ref.listen(
+    hermesApiServiceProvider,
+    (_, _) => _logged(clear()),
+    fireImmediately: true,
+  );
+  final lifecycle = ref.read(appLifecycleProvider).changes.listen((phase) {
+    if (phase == AppLifecyclePhase.resumed) _logged(clear());
+  });
+  ref.onDispose(lifecycle.cancel);
+});
+
 /// Removes the delivered notifications of what is read here: a chat, a
 /// Hermes session or a channel as it comes to show ([ShownChats],
 /// `shownHermesSessionsProvider`, `shownChannelsProvider`: on screen, the
 /// app in front, nothing over it). A selected channel that comes to show
 /// again is read too, as its page's load reads it. The user's own Mark as Read and Mark All
 /// as Read clear once they are stored ([clearReadChatThreads],
-/// [clearHermesSessionThread]). A read made on another device clears
-/// nothing: nothing says which deliveries it covered. The host keeps it
-/// alive from startup.
+/// [clearHermesSessionThread]). A read made on another device clears what
+/// [repliesReadElsewhereClearer] and [hermesRepliesReadElsewhereProvider] can
+/// tell it covered, and nothing of a channel. The host keeps it alive from
+/// startup.
 final notificationThreadClearerProvider = Provider<void>((ref) {
+  ref.listen(hermesRepliesReadElsewhereProvider, (_, _) {});
+
   /// The ids [next] shows that [previous] did not.
   Set<String> cameToShow(
     Map<String, String>? previous,

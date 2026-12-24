@@ -430,6 +430,38 @@ void main() {
       },
     );
 
+    for (final (role, dirty, stays) in [
+      ('user', true, true),
+      ('user', false, false),
+      ('assistant', true, false),
+    ]) {
+      test('a chat that is gone ${stays ? 'stays' : 'goes'} with '
+          '${dirty ? 'an unsent' : 'a sent'} $role message', () async {
+        await seedServerChat(db, id: 'ghost');
+        await db
+            .into(db.messages)
+            .insert(
+              MessagesCompanion.insert(
+                id: 'm1',
+                chatId: 'ghost',
+                role: role,
+                content: 'Any egrets?',
+                createdAt: 60,
+                orderIndex: 0,
+                payload: '{}',
+                dirty: Value(dirty),
+              ),
+            );
+        client.nullChatIds.add('ghost');
+
+        await reconcile.run(ReconcileReason.manualRefresh);
+
+        check(await db.messagesDao.getForChat('ghost')).length
+            .equals(stays ? 1 : 0);
+        check(purgedIds).deepEquals([if (!stays) 'ghost']);
+      });
+    }
+
     test('a session that dies mid-run (liveness ping fails) ABORTS without '
         'purging any candidate or advancing the throttle', () async {
       // Three live server chats keep the candidate fraction under the safety

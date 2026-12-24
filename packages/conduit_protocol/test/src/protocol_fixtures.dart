@@ -2709,6 +2709,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ...queueFixtures,
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
+  'chatChangeRefused': const ChatChangeRefused(
+    refusal: ChatRefusalKind.moved,
+    title: 'Tide tables',
+  ),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
   'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(

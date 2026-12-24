@@ -17,6 +17,10 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart'
+    show kChatParamReasoningEffort;
+
+import 'chat_providers.dart' show pendingOpenWebUiChatSettingsProvider;
 
 part 'reasoning_effort_provider.g.dart';
 
@@ -180,9 +184,24 @@ class LocalReasoningEfforts extends _$LocalReasoningEfforts {
     }
   }
 
+  int _picks = 0;
+  final _latest = <String, int>{};
+
+  /// Numbers a pick as it is made, for [setPicked] once it may be recorded.
+  int picked() => ++_picks;
+
+  /// [set], unless a pick made after [pick] is recorded already.
+  Future<void> setPicked(int pick, String key, String? effort) {
+    if (pick < (_latest[key] ?? 0)) return Future<void>.value();
+    final done = set(key, effort);
+    _latest[key] = pick;
+    return done;
+  }
+
   Future<void> set(String key, String? effort) async {
     final normalizedKey = key.trim();
     if (normalizedKey.isEmpty) return;
+    _latest[normalizedKey] = picked();
     final updated = Map<String, String>.of(state);
     if (effort == null) {
       updated.remove(normalizedKey);
@@ -309,8 +328,49 @@ String? _configuredReasoningEffort(Ref ref) {
 
 final reasoningEffortProvider = Provider<String>(_reasoningEffort);
 
-String _reasoningEffort(Ref ref) =>
-    ref.watch(configuredReasoningEffortProvider) ?? kAutomaticReasoningEffort;
+String _reasoningEffort(Ref ref) {
+  final model = ref.watch(selectedModelProvider);
+  final pick =
+      ref.watch(configuredReasoningEffortProvider) ?? kAutomaticReasoningEffort;
+  return model == null
+      ? pick
+      : reasoningEffortInOpenChat(ref.watch, model, pick: pick);
+}
+
+/// What a turn through [model] is sent in the open chat, or the next new one,
+/// with [pick] the model's own effort ([reasoningEffortSent]).
+String reasoningEffortInOpenChat(
+  ReasoningEffortReader read,
+  Model model, {
+  required String pick,
+}) => _isOpenWebUiServerModel(read, model)
+    ? reasoningEffortSent(
+        model,
+        chatParams:
+            read(activeConversationProvider.select((c) => c?.chatParams)) ??
+            read(pendingOpenWebUiChatSettingsProvider),
+        pick: pick,
+      )
+    : pick;
+
+/// The effort a turn through the Open WebUI [model] is sent in a chat saving
+/// [chatParams], as `ApiService` decides it for the request: every picker shows
+/// this one. [pick] is the model's own ([reasoningEffortForModel]), which one
+/// that doesn't say it takes an effort is sent over the chat's.
+String reasoningEffortSent(
+  Model model, {
+  required Map<String, dynamic> chatParams,
+  required String pick,
+}) {
+  if (!chatParams.containsKey(kChatParamReasoningEffort)) return pick;
+  final saved = chatParams[kChatParamReasoningEffort];
+  final own = saved is String && saved.trim().isNotEmpty
+      ? saved.trim().toLowerCase()
+      : kAutomaticReasoningEffort;
+  return own == kAutomaticReasoningEffort || model.advertisesReasoningEffort
+      ? own
+      : pick;
+}
 
 final reasoningEffortPolicyProvider = Provider<ReasoningEffortPolicy>(
   _reasoningEffortPolicy,
@@ -483,18 +543,30 @@ Future<void> setReasoningEffort(
   await setReasoningEffortForModel(read, model, effort);
 }
 
-Future<void> setReasoningEffortForModel(
+/// [effort] as it is kept for [model], which may refuse it.
+String acceptedReasoningEffort(
   ReasoningEffortReader read,
   Model model,
   String effort,
-) async {
+) {
   final normalized = normalizeReasoningEffort(effort);
-  final policy = reasoningEffortPolicyForModel(read, model);
-  if (!policy.accepts(normalized)) {
-    throw const FormatException(
-      'This model does not support that reasoning effort.',
-    );
+  if (reasoningEffortPolicyForModel(read, model).accepts(normalized)) {
+    return normalized;
   }
+  throw const FormatException(
+    'This model does not support that reasoning effort.',
+  );
+}
+
+/// [pick] is [LocalReasoningEfforts.picked] of when it was made, where it had
+/// to wait since.
+Future<void> setReasoningEffortForModel(
+  ReasoningEffortReader read,
+  Model model,
+  String effort, {
+  int? pick,
+}) async {
+  final normalized = acceptedReasoningEffort(read, model, effort);
   final configured = normalized == kAutomaticReasoningEffort
       ? null
       : normalized;
@@ -539,8 +611,8 @@ Future<void> setReasoningEffortForModel(
   // to "let the server decide".
   final serverKey = _openWebUiEffortKey(read, model);
   if (serverKey != null) {
-    await read(localReasoningEffortsProvider.notifier)
-        .set(serverKey, normalized);
+    final picks = read(localReasoningEffortsProvider.notifier);
+    await picks.setPicked(pick ?? picks.picked(), serverKey, normalized);
   }
 }
 

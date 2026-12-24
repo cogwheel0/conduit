@@ -3087,7 +3087,7 @@ void main() {
       final answer = container.read(chatMessagesProvider).last;
       check(answer.isStreaming).isFalse();
       check(answer.error).isNull();
-      check((await storedAnswer()).containsKey('error')).isFalse();
+      check((await storedAnswer())['error']).isNull();
       // What the outbox keeps of the failure, and the queued answer shows.
       final parked = OutboxOp(
         seq: 1,
@@ -9910,17 +9910,19 @@ void main() {
           ChatMessage message(String id) => container
               .read(chatMessagesProvider)
               .firstWhere((candidate) => candidate.id == id);
-          final acknowledge = Completer<void>();
-          api.holdStop = acknowledge;
+          final acknowledge = api.holdStop = Completer<void>();
 
           final stopping = container.read(stopComparisonAnswerProvider)(a);
           // The stop is out (its reply held).
           check(api.stoppedTasks).deepEquals(['task-0']);
-          // The end the stop caused reaches the socket before its reply.
+          // Its end comes before that reply, and a refresh drops its task.
           socket.deliver(a, 'chat:completion', {
             'content': 'A partial',
             'done': true,
           });
+          container
+              .read(chatMessagesProvider.notifier)
+              .updateMessageById(a, (m) => m.copyWith(metadata: const {}));
           check(message(a).isStreaming).isFalse();
           if (replyLost) api.stopFailure = StateError('no reply');
           acknowledge.complete();

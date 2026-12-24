@@ -613,14 +613,14 @@ TextStyle conduitAdaptiveToolbarLeadingTitleTextStyle(BuildContext context) {
 Widget _toolbarPressable({
   required VoidCallback? onPressed,
   required Size minimumSize,
-  BorderRadius? borderRadius,
   required Widget child,
 }) {
   return CupertinoButton(
     onPressed: onPressed,
     padding: EdgeInsets.zero,
     minimumSize: minimumSize,
-    borderRadius: borderRadius,
+    // The outline of its focus ring.
+    borderRadius: BorderRadius.circular(minimumSize.shortestSide / 2),
     child: child,
   );
 }
@@ -653,7 +653,6 @@ Widget buildConduitAdaptiveToolbarPillSurface({
     content = _toolbarPressable(
       onPressed: onPressed,
       minimumSize: Size(width, height),
-      borderRadius: borderRadius,
       child: sizedChild,
     );
     if (semanticLabel != null) {
@@ -879,13 +878,15 @@ class ConduitAdaptiveAppBarIconButton extends StatelessWidget {
                 null)) {
       return button;
     }
-    return Semantics(
-      label: label,
-      button: true,
-      enabled: onPressed != null,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: button,
+    // Merged: the button inside tells its focus; a disabled one may tell a tap.
+    return MergeSemantics(
+      child: Semantics(
+        label: label,
+        button: true,
+        enabled: onPressed != null,
+        excludeSemantics: onPressed == null,
+        child: button,
+      ),
     );
   }
 
@@ -1790,31 +1791,31 @@ class _ConduitToolbarActionClusterState
         ),
       ),
     );
-    if (action.hasMenu) {
-      return Semantics(
+    // Merged: the button inside tells its press and its focus.
+    return MergeSemantics(
+      child: Semantics(
         label: action.accessibilityLabel,
         button: true,
         enabled: action.enabled,
-        excludeSemantics: true,
-        child: IgnorePointer(
-          ignoring: !action.enabled,
-          child: AdaptivePopupMenuButton.widget<Object?>(
-            items: _toolbarMenuEntries(action),
-            onSelected: (index, entry) => _onToolbarMenuSelected(action, entry),
-            child: glyph,
-          ),
-        ),
-      );
-    }
-    return Semantics(
-      label: action.accessibilityLabel,
-      button: true,
-      enabled: action.enabled,
-      excludeSemantics: true,
-      child: _toolbarPressable(
-        onPressed: action.enabled ? action.onPressed : null,
-        minimumSize: Size.square(extent),
-        child: glyph,
+        excludeSemantics: !action.enabled,
+        child: action.hasMenu
+            ? IgnorePointer(
+                ignoring: !action.enabled,
+                child: ExcludeFocus(
+                  excluding: !action.enabled,
+                  child: AdaptivePopupMenuButton.widget<Object?>(
+                    items: _toolbarMenuEntries(action),
+                    onSelected: (index, entry) =>
+                        _onToolbarMenuSelected(action, entry),
+                    child: glyph,
+                  ),
+                ),
+              )
+            : _toolbarPressable(
+                onPressed: action.enabled ? action.onPressed : null,
+                minimumSize: Size.square(extent),
+                child: glyph,
+              ),
       ),
     );
   }
@@ -3102,17 +3103,18 @@ class _ConduitTitledModelSelectorState
             ),
           ),
         );
+        // The surface's own button tells the rest, and telling it twice makes
+        // two nodes. Not merged by force: what is said around the pill, as a
+        // bar's heading is, belongs to its node.
         return Semantics(
           label: semanticLabel,
-          button: true,
-          enabled: enabled,
-          onTap: enabled ? widget.onPressed : null,
-          excludeSemantics: true,
+          button: enabled ? null : true,
+          enabled: enabled && conduitUsesOpaqueGlassFallback() ? null : enabled,
           child: buildConduitAdaptiveToolbarPillSurface(
             width: width,
             height: controlExtent,
             onPressed: enabled ? widget.onPressed : null,
-            child: content,
+            child: ExcludeSemantics(child: content),
           ),
         );
       },
@@ -3137,21 +3139,18 @@ class ConduitAdaptiveToolbarOverflowButton<T> extends StatelessWidget {
   final IconData materialIcon;
 
   void _handleSelected(int index, AdaptivePopupMenuItem<T> entry) {
-    final value = entry.value;
-    if (value != null) {
-      onSelected(value);
-    }
+    if (entry.value case final value?) onSelected(value);
   }
 
   @override
   Widget build(BuildContext context) {
+    final label = MaterialLocalizations.of(context).moreButtonTooltip;
     final controlExtent = conduitScaledControlExtent(context);
     final iconExtent = conduitScaledIconExtent(context, IconSize.appBar);
     final nativeMenuAction = conduitSupportsNativeGlass()
         ? buildConduitNativeToolbarMenuAction<T>(
             iosSymbol: iosIcon,
-            accessibilityLabel: MaterialLocalizations.of(context)
-                .moreButtonTooltip,
+            accessibilityLabel: label,
             tintColor: tintColor,
             items: items,
             onSelected: onSelected,
@@ -3162,6 +3161,7 @@ class ConduitAdaptiveToolbarOverflowButton<T> extends StatelessWidget {
     }
     if (conduitUsesOpaqueGlassFallback()) {
       return AdaptivePopupMenuButton.widget<T>(
+        semanticLabel: label,
         items: items,
         onSelected: _handleSelected,
         child: SizedBox.square(
@@ -3181,6 +3181,7 @@ class ConduitAdaptiveToolbarOverflowButton<T> extends StatelessWidget {
     return _hideNativeToolbarChromeWhileSheetCovered(
       size: Size.square(controlExtent),
       child: AdaptivePopupMenuButton.icon<T>(
+        semanticLabel: label,
         icon: Platform.isIOS ? iosIcon : materialIcon,
         iconColor: tintColor,
         tint: tintColor,
