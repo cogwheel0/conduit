@@ -4,9 +4,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.d
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
@@ -42,6 +45,8 @@ void main() {
 
   ProviderContainer makeContainer({
     bool apiUnavailable = false,
+    ApiService? api,
+    List<Folder>? folders,
     RouteNavigatorPort? navigator,
   }) {
     final container = ProviderContainer(
@@ -52,8 +57,10 @@ void main() {
         apiServiceProvider.overrideWith(
           (ref) => apiUnavailable
               ? throw StateError('API context unavailable')
-              : null,
+              : api,
         ),
+        if (folders != null)
+          foldersProvider.overrideWith(() => _Folders(folders)),
         reviewerModeProvider.overrideWithValue(false),
         syncApiClientProvider.overrideWith((ref) => client),
         isAuthenticatedProvider2.overrideWith((ref) => true),
@@ -102,6 +109,38 @@ void main() {
     );
 
     check(container.read(activeConversationProvider)?.id).equals('server-1');
+  });
+
+  test('a chat that gets its server id is listed once in its folder, read '
+      'after the server had it and before the id was stored here', () async {
+    final container = makeContainer(
+      api: _FolderApi(),
+      folders: const [Folder(id: 'ferries', name: 'Ferries')],
+    );
+    container.read(remapRouteSyncProvider);
+    await container.read(foldersProvider.future);
+    const localId = 'local:packing';
+    await _seedBareLocalChat(db, localId);
+    await db.chatsDao.updateEnvelope(localId, folderId: const Value('ferries'));
+    final listing = folderConversationSummariesProvider('ferries');
+    container.listen(listing, (_, _) {});
+    Future<List<String>> listed() async => [
+      for (final chat in await container.read(listing.future)) chat.id,
+    ];
+    check(await listed()).unorderedEquals([localId, 'server-packing']);
+
+    await _runRemapAndWait(
+      remapperOf(container),
+      (remapper) => remapper.remapChat(
+        localId: localId,
+        serverId: 'server-packing',
+        serverCreatedAt: 1,
+        serverUpdatedAt: 1,
+      ),
+    );
+    await pumpEventQueue();
+
+    check(await listed()).deepEquals(['server-packing']);
   });
 
   test('chat remap leaves a DIFFERENT active conversation untouched', () async {
@@ -418,4 +457,29 @@ class _RecordingNavigator implements RouteNavigatorPort {
     if (rejectsNavigation) throw StateError('router rejected $location');
     went.add(location);
   }
+}
+
+class _Folders extends Folders {
+  _Folders(this.folders);
+
+  final List<Folder> folders;
+
+  @override
+  Future<List<Folder>> build() async => folders;
+}
+
+/// Lists the chat in its folder: the server has made it.
+class _FolderApi extends Fake implements ApiService {
+  @override
+  Future<List<Map<String, dynamic>>> getSharedFolderChats(
+    String folderId, {
+    int maxPages = 50,
+  }) async => [
+    {
+      'id': 'server-packing',
+      'title': 'Packing for the ferry',
+      'updated_at': 1,
+      'created_at': 1,
+    },
+  ];
 }

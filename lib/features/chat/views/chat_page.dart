@@ -6219,7 +6219,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final conversationActions =
         activeConversation != null &&
-            !isTemporaryChat(activeConversation.id) &&
+            !isUnstoredChat(activeConversation) &&
             // Pin/rename/move/delete all fail server-side on another user's
             // chat (shared folder).
             !isReadOnlySharedConversation(

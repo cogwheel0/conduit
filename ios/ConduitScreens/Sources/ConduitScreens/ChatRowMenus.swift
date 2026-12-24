@@ -178,7 +178,8 @@
         title: strings.renameChat, placeholder: strings.enterChatName, text: chat.title,
         confirm: strings.save
       ) { [weak target] title in
-        guard let target, title != chat.title else { return }
+        // The name it has, confirmed, is a choice: the core tells.
+        guard let target else { return }
         Task { await target.rename(chat.id, to: title) }
       }
     }
