@@ -22,7 +22,14 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart' show ApiAuthSnapsho
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
+import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
+    show calendarAccessProvider;
+import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
+import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
@@ -36,6 +43,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../support/fake_time.dart';
+
+/// An answer that arrives later, for a value worked out from it.
+final _arrivedProvider = NotifierProvider<_Arrived, bool>(_Arrived.new);
+
+final class _Arrived extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void arrive() => state = true;
+}
+
+class _RemindersOn extends AppSettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(notificationSystem: true);
+}
+
+class _AccountInUse extends SettledActiveAccountId {
+  @override
+  String? build() => 'account-1';
+}
+
+class _CountingNotifications extends Fake implements LocalNotificationService {
+  int looked = 0;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<NotificationTap?> launchTap() async => null;
+
+  @override
+  Future<List<ScheduledCalendarReminder>> scheduledCalendarReminders() async {
+    looked++;
+    return const [];
+  }
+}
 
 Future<void> _flushMicrotasks([int count = 1]) async {
   for (var i = 0; i < count; i++) {
@@ -730,6 +773,37 @@ void main() {
       await _flushMicrotasks(4);
     },
   );
+
+  test('the start schedules the calendar reminders again once the calendar is '
+      'known to be allowed', () async {
+    final notifications = _CountingNotifications();
+    final container = await _createAuthenticatedWarmupContainer(
+      extraOverrides: [
+        localNotificationServiceProvider.overrideWithValue(notifications),
+        appSettingsProvider.overrideWith(_RemindersOn.new),
+        settledActiveAccountIdProvider.overrideWith(_AccountInUse.new),
+        openWebUiAccountsProvider.overrideWith((ref) async => const []),
+        currentUserProvider2.overrideWithValue(null),
+        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        notificationSocketListenerProvider.overrideWithValue(null),
+        // Worked out from the server's config and permissions, as in the app.
+        calendarAccessProvider.overrideWith(
+          (ref) => ref.watch(_arrivedProvider) ? true : null,
+        ),
+      ],
+    );
+    await container
+        .read(appStartupFlowProvider.notifier)
+        .runPostAuthenticationStartup();
+    await _flushMicrotasks(3);
+    check(notifications.looked).isGreaterThan(0);
+    notifications.looked = 0;
+
+    container.read(_arrivedProvider.notifier).arrive();
+    await _flushMicrotasks(3);
+
+    check(notifications.looked).isGreaterThan(0);
+  });
 
   test(
     'direct completion relay is owned only by an authenticated session',

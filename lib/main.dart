@@ -765,10 +765,12 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
   @override
   void initState() {
     super.initState();
-    ref.read(userScopedProviderCleanupProvider);
+    // Held, not only read: what is only read sleeps, and is not told of all
+    // it listens to (docs/internals/long-lived-providers.md).
+    ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
     ref.read(openWebUiDuplicateAccountReconcilerProvider);
     ref.read(openWebUiRouteResolverProvider);
-    ref.read(quickActionsCoordinatorProvider);
+    ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.read(chatWakelockCoordinatorProvider);
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
@@ -789,6 +791,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
 
   void _initializeAppState() {
     DebugLogger.auth('init', scope: 'app');
+    ref.listenManual(appStartupFlowProvider, (_, _) {});
     ref.read(appStartupFlowProvider.notifier).start();
   }
 
