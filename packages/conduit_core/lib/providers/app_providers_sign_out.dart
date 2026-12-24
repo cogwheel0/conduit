@@ -10,6 +10,7 @@ typedef _ModelAuthReadiness = ({
 /// sign-out wipe.
 void _resetProvidersAfterFullAppDataClear(Ref ref) {
   ref.read(activeConversationProvider.notifier).set(null);
+  ref.invalidate(failedResetHoldProvider);
   ref.invalidate(directLocalDatabaseProvider);
   ref.invalidate(conversationsProvider);
 

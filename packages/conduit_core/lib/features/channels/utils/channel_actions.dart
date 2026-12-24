@@ -20,10 +20,9 @@ Future<Channel> createGroupChannel(
   return Channel.fromJson(json);
 }
 
-/// A manager may post and see Edit in the list. The owner/admin flag in
-/// the channel summary is narrower, and also governs deletion. Nobody posts
-/// in a direct message whose other members are all archived: Open WebUI
-/// refuses it from 0.14.1, managers and admins included.
+/// A manager may see Edit in the list. The owner/admin flag in the channel
+/// summary is narrower, and also governs deletion. Neither lets anyone post:
+/// see [_takesPosts].
 ({bool ownerOrAdmin, bool edit, bool post, bool delete, bool leave})
 channelActions(
   Channel channel, {
@@ -35,12 +34,20 @@ channelActions(
   return (
     ownerOrAdmin: owns,
     edit: !channel.isDm && manages,
-    post:
-        (channel.writeAccess || manages) &&
-        !dmWithOnlyArchivedMembers(channel, userId: userId),
+    post: _takesPosts(channel, userId: userId),
     delete: !channel.isDm && owns,
     leave: channel.isDm || channel.isGroup,
   );
+}
+
+/// Whether [userId] may post in [channel], as Open WebUI's new_message_handler
+/// (routers/channels.py) decides it. A member of a group may, and of a direct
+/// message unless its other members are all archived. Elsewhere only write
+/// access counts, not having made the channel or managing it; the server's
+/// answer already includes an admin's. Until it has answered, yes.
+bool _takesPosts(Channel channel, {required String? userId}) {
+  if (channel.isDm) return !dmWithOnlyArchivedMembers(channel, userId: userId);
+  return channel.isGroup || channel.writeAccess != false;
 }
 
 /// Whether [channel] is a direct message whose members other than [userId]
@@ -57,10 +64,9 @@ bool dmWithOnlyArchivedMembers(Channel channel, {required String? userId}) {
 }
 
 /// Whether [userId] may post in channel [channelId] as far as the phone can
-/// tell before it posts: not in a direct message whose other members are
-/// all archived. The open channel ([active]) answers when it is this one,
-/// else its row in the channel list ([listed]) while it loads; null when
-/// neither has come.
+/// tell before it posts. The open channel ([active]) answers when it is this
+/// one, else its row in the channel list ([listed]) while it loads, which
+/// does not tell of write access; null when neither has come.
 bool? channelAcceptsPosts(
   String channelId, {
   Channel? active,
@@ -71,7 +77,7 @@ bool? channelAcceptsPosts(
       ? active
       : listed?.where((c) => c.id == channelId).firstOrNull;
   if (channel == null) return null;
-  return !dmWithOnlyArchivedMembers(channel, userId: userId);
+  return _takesPosts(channel, userId: userId);
 }
 
 /// An omitted description stays omitted. An explicit blank clears it.
@@ -82,4 +88,38 @@ bool? channelAcceptsPosts(
   final title = name.trim();
   if (title.isEmpty) return null;
   return (name: title, description: description?.trim());
+}
+
+/// Saves an edit of channel [id] on its server and returns the server's
+/// answer. A field that still says what [shown], the channel as the form or
+/// the list had it, says was not changed, and keeps what the server has.
+///
+/// Open WebUI stores the whole form, so a field left out is emptied. Without
+/// `is_private` a private group is no longer marked private; before 0.8.0,
+/// without `access_control` everyone may read and post in a standard channel.
+/// The channel is therefore read just before, and nothing is sent when it
+/// can't be.
+Future<Map<String, dynamic>> editChannel(
+  ApiService api,
+  String id, {
+  required Channel? shown,
+  required String name,
+  required String description,
+  bool? isPrivate,
+}) async {
+  final account = api.captureAuthSnapshot();
+  final stored = await api.getChannel(id, authSnapshot: account);
+  T? kept<T>(T? edited, T? before, String field) =>
+      edited == null || edited == before ? stored[field] as T? : edited;
+  return api.updateChannel(
+    id,
+    // As the forms send them ([channelEditFields]).
+    name: kept(name, shown?.name.trim(), 'name'),
+    description: kept(description, shown?.description.trim(), 'description'),
+    isPrivate: kept(isPrivate, shown?.isPrivate, 'is_private'),
+    data: stored['data'] as Map<String, dynamic>?,
+    meta: stored['meta'] as Map<String, dynamic>?,
+    accessControl: stored['access_control'] as Map<String, dynamic>?,
+    authSnapshot: account,
+  );
 }

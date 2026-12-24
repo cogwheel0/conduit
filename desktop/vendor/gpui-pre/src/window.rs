@@ -1315,6 +1315,11 @@ pub struct Window {
 struct ModifierState {
     modifiers: Modifiers,
     saw_other_input: bool,
+    /// Conduit patch: held while the window's active state changed, or down
+    /// before the window was active.
+    across_switch: bool,
+    /// Conduit patch: see [`Window::alts_dropped_in_switches`].
+    alts_dropped_in_switches: usize,
 }
 
 /// Tracks input event timestamps to determine if input is arriving at a high rate.
@@ -2189,6 +2194,10 @@ impl Window {
                 handle
                     .update(&mut cx, |_, window, cx| {
                         window.active.set(active);
+                        // Conduit patch: a modifier held across a switch of
+                        // windows (Alt+Tab) is not a tap of it.
+                        window.pending_modifier.saw_other_input = true;
+                        window.pending_modifier.across_switch = true;
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
                         window
@@ -3212,6 +3221,12 @@ impl Window {
     /// Returns whether this window is focused by the operating system (receiving key events).
     pub fn is_window_active(&self) -> bool {
         self.active.get()
+    }
+
+    /// Conduit patch: how many times a lone Alt went down and up without
+    /// counting as a tap, because windows were switched around it.
+    pub fn alts_dropped_in_switches(&self) -> usize {
+        self.pending_modifier.alts_dropped_in_switches
     }
 
     /// Returns whether this window is considered to be the window
@@ -5914,6 +5929,23 @@ impl Window {
         if self.last_input_modality != old_modality {
             self.refresh();
         }
+        // Conduit patch: a modifier held for a click, a drag (begun before it
+        // too), the wheel or a touch is not a tap.
+        if matches!(
+            &event,
+            PlatformInput::MouseDown(_)
+                | PlatformInput::MouseUp(_)
+                | PlatformInput::MouseMove(MouseMoveEvent {
+                    pressed_button: Some(_),
+                    ..
+                })
+                | PlatformInput::FileDrop(_)
+                | PlatformInput::Scroll(_)
+                | PlatformInput::Pinch(_)
+                | PlatformInput::Touch(_)
+        ) {
+            self.pending_modifier.saw_other_input = true;
+        }
 
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
@@ -6335,6 +6367,12 @@ impl Window {
 
         if let Some(event) = event.downcast_ref::<ModifiersChangedEvent>() {
             if event.modifiers.number_of_modifiers() == 0
+                && self.pending_modifier.modifiers == Modifiers::alt()
+                && self.pending_modifier.across_switch
+            {
+                self.pending_modifier.alts_dropped_in_switches += 1;
+            }
+            if event.modifiers.number_of_modifiers() == 0
                 && self.pending_modifier.modifiers.number_of_modifiers() == 1
                 && !self.pending_modifier.saw_other_input
             {
@@ -6358,7 +6396,11 @@ impl Window {
             if self.pending_modifier.modifiers.number_of_modifiers() == 0
                 && event.modifiers.number_of_modifiers() == 1
             {
-                self.pending_modifier.saw_other_input = false
+                // Conduit patch: nor is one that went down while another
+                // window was active, which Windows reports as this one comes
+                // forward, before it is active.
+                self.pending_modifier.saw_other_input = !self.active.get();
+                self.pending_modifier.across_switch = !self.active.get();
             } else if event.modifiers.number_of_modifiers() > 1 {
                 self.pending_modifier.saw_other_input = true
             }

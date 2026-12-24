@@ -1,8 +1,8 @@
 // Runs CI's fast checks for what this branch changed.
 //
-//   dart run tool/check_changed.dart         compare with the merge base with origin/main
-//   dart run tool/check_changed.dart <ref>   compare with the merge base with <ref>
-//   dart run tool/check_changed.dart --list  print the steps without running them
+//   dart tool/check_changed.dart         compare with the merge base with origin/main
+//   dart tool/check_changed.dart <ref>   compare with the merge base with <ref>
+//   dart tool/check_changed.dart --list  print the steps without running them
 //
 // Committed, uncommitted and untracked files all count. From them it picks:
 // the platform UI seam, the file length cap, the native screens' styling, the
@@ -14,7 +14,7 @@
 // from the ARBs; and the format and build checks of the relay and of the
 // desktop app's Cargo workspace.
 //
-// Each step's result goes to the ledger that `dart run tool/evidence.dart
+// Each step's result goes to the ledger that `dart tool/evidence.dart
 // --draft` reads.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
@@ -371,7 +371,6 @@ Plan planChecks(
     steps.add(
       const Step('Package boundaries', [
         'dart',
-        'run',
         'tool/check_package_boundaries.dart',
       ]),
     );
@@ -387,14 +386,12 @@ Plan planChecks(
       ..add(
         const Step('ARB descriptions', [
           'dart',
-          'run',
           'tool/verify_arb_descriptions.dart',
         ]),
       )
       ..add(
         const Step('ARB locales', [
           'dart',
-          'run',
           'tool/validate_arb_locales.dart',
         ]),
       );
@@ -404,7 +401,6 @@ Plan planChecks(
     steps.add(
       const Step('iOS strings', [
         'dart',
-        'run',
         'tool/generate_ios_strings.dart',
         '--check',
       ]),
@@ -426,7 +422,6 @@ Plan planChecks(
     steps.add(
       const Step('Core strings', [
         'dart',
-        'run',
         'tool/generate_core_strings.dart',
         '--check',
       ]),
@@ -586,7 +581,7 @@ Plan planChecks(
     steps.add(
       const Step(
         'Protocol Rust types',
-        ['dart', 'run', 'tool/generate_rust.dart', '--check'],
+        ['dart', 'tool/generate_rust.dart', '--check'],
         directory: 'packages/conduit_protocol',
         optional: true,
         needs: 'rustfmt',
@@ -603,7 +598,7 @@ Plan planChecks(
     steps.add(
       const Step(
         'Protocol Swift types',
-        ['dart', 'run', 'tool/generate_swift.dart', '--check'],
+        ['dart', 'tool/generate_swift.dart', '--check'],
         directory: 'packages/conduit_protocol',
       ),
     );
@@ -617,7 +612,7 @@ Plan planChecks(
     steps.add(
       const Step(
         'Theme Swift tokens',
-        ['dart', 'run', 'bin/export_theme_swift.dart', '--check'],
+        ['dart', 'bin/export_theme_swift.dart', '--check'],
         directory: 'packages/conduit_theme',
       ),
     );
@@ -806,7 +801,7 @@ Future<void> main(List<String> args) async {
       affectedTests = true;
     } else if (arg.startsWith('-') || ref != null) {
       stderr.writeln(
-        'Usage: dart run tool/check_changed.dart [--list] [--affected-tests] [<ref>]',
+        'Usage: dart tool/check_changed.dart [--list] [--affected-tests] [<ref>]',
       );
       exitCode = 64;
       return;

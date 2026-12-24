@@ -249,6 +249,10 @@ impl Order {
         true
     }
 
+    fn waiting(&self) -> bool {
+        self.asked > self.taken
+    }
+
     /// Nothing asked so far is taken any more.
     fn forget(&mut self) {
         self.taken = self.asked;
@@ -1548,23 +1552,24 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesJobs>(&NoParams);
         let ticket = self.ask_jobs();
-        let asked = self.generation;
-        self.reads_out.of(asked).jobs += 1;
+        self.reads_out.of(ticket.generation).jobs += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 // Asked before a reset or a switch, it is not this one's.
-                if s.generation == asked {
-                    s.reads_out.of(asked).jobs -= 1;
+                if !s.is_current(ticket.generation) {
+                    return;
                 }
+                s.reads_out.of(ticket.generation).jobs -= 1;
                 match result {
-                    Ok(jobs) => {
-                        s.answer_jobs(ticket, jobs, cx);
-                    }
-                    Err(_) if !s.answers(ticket, |s| &mut s.jobs_order) => {}
+                    // The next poll reads one that failed again.
+                    Ok(jobs) => _ = s.take_answer(ticket, jobs, cx),
                     Err(e) => {
-                        // A failed poll keeps the list shown; a first read says so.
-                        if !matches!(s.jobs, Some(Loaded::Ready(_))) {
+                        // A failed poll keeps the list, not knowing if a stopped run
+                        // goes on; a first read says so.
+                        if let Some(Loaded::Ready(list)) = &mut s.jobs {
+                            list.jobs.iter_mut().for_each(|j| j.stopping = false);
+                        } else {
                             s.jobs = Some(Loaded::Failed(e.to_string()));
                         }
                         s.changed(cx);
@@ -1584,9 +1589,23 @@ impl HermesAdminStore {
 
     /// The jobs `ticket`'s read or action answered with: taken unless
     /// another connection came into use or something asked later was taken
-    /// first, or its list could not be read; what it says once, its notices,
-    /// is kept either way. Whether they were.
+    /// first; its notices are kept either way. Whether they were.
     pub fn answer_jobs(
+        &mut self,
+        ticket: Ticket,
+        jobs: HermesJobs,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Made, but not read after: read anew.
+        let unread = jobs.list_failed;
+        let taken = self.take_answer(ticket, jobs, cx);
+        if taken && unread {
+            self.refresh_jobs(cx);
+        }
+        taken
+    }
+
+    fn take_answer(
         &mut self,
         ticket: Ticket,
         mut jobs: HermesJobs,
@@ -1596,17 +1615,20 @@ impl HermesAdminStore {
             return false;
         }
         self.pending_notices.append(&mut jobs.notices);
+        self.changed(cx);
         if !self.jobs_order.take(ticket.seq) {
-            self.changed(cx);
             return false;
         }
-        // Made, but not read again after: the list shown stays, read anew.
-        if jobs.list_failed {
-            self.changed(cx);
-            self.refresh_jobs(cx);
+        // With no rows the ones shown stay.
+        let unread = std::mem::take(&mut jobs.list_failed);
+        if !unread || !jobs.jobs.is_empty() {
+            self.take_jobs(jobs, !unread, cx);
             return true;
         }
-        self.take_jobs(jobs, cx);
+        if self.jobs.as_ref().and_then(Loaded::ready).is_none() {
+            self.jobs = Some(Loaded::Failed(String::new()));
+        }
+        self.sync_poll(cx);
         true
     }
 
@@ -1616,28 +1638,27 @@ impl HermesAdminStore {
         self.answer_jobs(ticket, jobs, cx);
     }
 
-    fn take_jobs(&mut self, jobs: HermesJobs, cx: &mut Context<Self>) {
+    /// The jobs, as they were `read` or kept from before a read that failed.
+    fn take_jobs(&mut self, jobs: HermesJobs, read: bool, cx: &mut Context<Self>) {
         // A run that ended has its final title in the history.
         let was_running: HashSet<String> = self
             .jobs
             .as_ref()
             .and_then(Loaded::ready)
-            .map(|j| {
-                j.jobs
-                    .iter()
-                    .filter(|j| j.running)
-                    .map(|j| j.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ended: Vec<String> = jobs
+            .into_iter()
+            .flat_map(|j| j.jobs.iter().filter(|j| j.running))
+            .map(|j| j.id.clone())
+            .collect();
+        let again: Vec<String> = jobs
             .jobs
             .iter()
-            .filter(|j| !j.running && was_running.contains(&j.id))
+            .filter(|j| {
+                !j.running && was_running.contains(&j.id) || read && self.runs_unread(&j.id)
+            })
             .map(|j| j.id.clone())
             .collect();
         self.jobs = Some(Loaded::Ready(jobs));
-        for id in ended {
+        for id in again {
             if self.runs_open.contains(&id) {
                 self.load_runs(&id, cx);
             } else {
@@ -1646,6 +1667,14 @@ impl HermesAdminStore {
         }
         self.changed(cx);
         self.sync_poll(cx);
+    }
+
+    /// Whether job `id`'s open history could not be read, and is not being
+    /// read: read again with the list, which says the gateway is there.
+    fn runs_unread(&self, id: &str) -> bool {
+        self.runs_open.contains(id)
+            && matches!(self.runs.get(id), Some(Loaded::Failed(_)))
+            && !self.runs_order.get(id).is_some_and(Order::waiting)
     }
 
     /// The notices the window has not said yet.
@@ -1994,6 +2023,9 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
         cx,
     );
 }
+
+#[cfg(test)]
+mod runs_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2495,47 +2527,6 @@ mod tests {
                 enabled,
                 Some(false),
                 "the older read turned the server back on"
-            );
-        });
-    }
-
-    /// A job's history read answered after a newer one (the run ended
-    /// while the first was out) does not put its older history back.
-    #[gpui_kit::test]
-    fn an_older_history_read_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let n = Arc::new(AtomicUsize::new(0));
-        let count = n.clone();
-        daemon.on::<methods::HermesJobsRuns>(move |_| {
-            let older = count.fetch_add(1, Ordering::SeqCst) == 0;
-            let sessions: Vec<_> = if older {
-                vec![]
-            } else {
-                vec![json!({"id": "run-2", "chatId": "local:hermes_run-2", "title": "Watered at dusk"})]
-            };
-            Ok(json!({ "sessions": sessions }))
-        });
-        let older = daemon.hold_one::<methods::HermesJobsRuns>(0);
-        let store = cx.new(|_| HermesAdminStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| {
-            s.adopt_connections(list("a"), cx);
-            s.load_runs("j1", cx);
-            s.load_runs("j1", cx);
-        });
-        cx.run_until_parked();
-        drop(older);
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            let titles: Vec<String> = s
-                .runs
-                .get("j1")
-                .and_then(Loaded::ready)
-                .map(|r| r.iter().map(|r| r.title.clone()).collect())
-                .unwrap_or_default();
-            assert_eq!(
-                titles,
-                vec!["Watered at dusk".to_string()],
-                "the older history came back"
             );
         });
     }

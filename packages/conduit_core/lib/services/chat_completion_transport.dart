@@ -261,6 +261,18 @@ const String kMessageNotSentMessage = "Your message wasn't sent. Try again.";
 bool isMessageNotSentError(String? message) =>
     message?.trim() == kMessageNotSentMessage;
 
+/// The error of a turn that needs the account's Open WebUI settings, for a
+/// tool server or terminal of its own picked there, and could not read them:
+/// no answer was asked for. In a saved chat the message itself is on the
+/// server by then. The apps show it in the user's language.
+const String kSettingsUnreadMessage =
+    "Couldn't read your settings on the server, so no answer was requested. "
+    'Try again.';
+
+/// Whether a stored reply error is [kSettingsUnreadMessage].
+bool isSettingsUnreadError(String? message) =>
+    message?.trim() == kSettingsUnreadMessage;
+
 /// The error of a reply its server's Always Tailscale routing refused while
 /// inbuilt Tailscale was not connected: nothing went to the server. The apps
 /// show it in the user's language.
@@ -273,18 +285,23 @@ const String kTailscaleNotInBuildMessage =
     'This server is set to always use Tailscale, which isn\'t included in '
     'this build.';
 
+/// [kTailscaleNotConnectedMessage] while Tailscale is connected and has no
+/// route to the server's address.
+const String kTailscaleNoRouteMessage =
+    'This server is set to always use Tailscale, but Tailscale has no route '
+    'to its address.';
+
 /// What a reply says when [error] was a request refused because its server
-/// is set to Always use Tailscale and Tailscale isn't connected: null for
+/// is set to Always use Tailscale and Tailscale can't reach it: null for
 /// anything else, a tailnet address set to Automatic, the saved servers
 /// unread, or a refusal that may still go through included, which keep the
 /// usual connection wording.
-String? tailscaleAlwaysRefusalMessage(Object? error) {
-  final refusal = alwaysRefusalIn(error);
-  if (refusal == null) return null;
-  return refusal.reason == TailscaleRefusalReason.notInBuild
-      ? kTailscaleNotInBuildMessage
-      : kTailscaleNotConnectedMessage;
-}
+String? tailscaleAlwaysRefusalMessage(Object? error) => whenAlwaysRefused(
+  error,
+  notConnected: kTailscaleNotConnectedMessage,
+  notInBuild: kTailscaleNotInBuildMessage,
+  noRoute: kTailscaleNoRouteMessage,
+);
 
 /// Whether a stored reply error is [kTailscaleNotConnectedMessage].
 bool isTailscaleNotConnectedError(String? message) =>
@@ -293,6 +310,16 @@ bool isTailscaleNotConnectedError(String? message) =>
 /// Whether a stored reply error is [kTailscaleNotInBuildMessage].
 bool isTailscaleNotInBuildError(String? message) =>
     message?.trim() == kTailscaleNotInBuildMessage;
+
+/// Whether a stored reply error is [kTailscaleNoRouteMessage].
+bool isTailscaleNoRouteError(String? message) =>
+    message?.trim() == kTailscaleNoRouteMessage;
+
+/// Whether a stored error is one [tailscaleAlwaysRefusalMessage] writes.
+bool isTailscaleAlwaysRefusal(String? message) =>
+    isTailscaleNotConnectedError(message) ||
+    isTailscaleNotInBuildError(message) ||
+    isTailscaleNoRouteError(message);
 
 /// Ends the byte stream of a held completion whose saved reply was still not
 /// finished when Conduit stopped waiting for it: the server may still be

@@ -27,6 +27,18 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show
+        activeLibreChatAccountProvider,
+        libreChatDatabaseProvider,
+        libreChatRegistryProvider;
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatChatLocksProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -36,7 +48,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         isManualModelSelectionProvider,
         modelsProvider,
-        selectedModelProvider;
+        selectedModelProvider,
+        withChatStorageProvenance;
 import 'package:conduit_core/ports/ports.dart'
     show InMemorySecureKeyValueStore, LogLevel, LogSink, NullLogSink;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -1044,6 +1057,93 @@ void main() {
       check(request.detail['chatId']).equals(chatId);
       ui.respond(UiResponse(requestId: request.requestId, choice: 'approve'));
       await libreChat.resumesReach(1);
+    });
+
+    /// Another account of the same server takes the chats over.
+    Future<void> switchAccount() => runtime.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(
+          LibreChatAccount.forUser(
+            runtime.container.read(activeLibreChatAccountProvider)!.server,
+            const LibreChatUser(id: 'user-wren', name: 'Wren'),
+          ),
+          activate: true,
+        );
+
+    test('another LibreChat account taking charge ends its answer as '
+        'expired, once', () async {
+      final (:chatId, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+      check(turns.isRunning(chatId)).isTrue();
+
+      await switchAccount();
+      await settled(request.requestId);
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.chatsOpenChanged &&
+            e.payload['chatId'] == null,
+      );
+
+      check([
+        for (final e in heard)
+          if (e.event == ConduitEvents.turnFailed ||
+              e.event == ConduitEvents.turnFinished)
+            (e.event, e.payload['chatId'], e.payload['code']),
+      ]).deepEquals([
+        (ConduitEvents.turnFailed, chatId, ConduitErrorCodes.sessionExpired),
+        (ConduitEvents.turnFinished, chatId, ConduitErrorCodes.sessionExpired),
+      ]);
+      check(turns.isRunning(chatId)).isFalse();
+    });
+
+    test('a send on its way when another LibreChat account takes charge is '
+        'refused as expired', () async {
+      const chatId = 'conv-dune';
+      final now = DateTime.utc(2026, 12, 24);
+      await runtime.container.read(libreChatDatabaseProvider)!.chatsDao
+          .upsertServerChat(
+            rows: ChatRows(
+              chat: ChatRowData(
+                id: chatId,
+                title: 'Dunes',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+              blobHadTitle: true,
+              blobHadHistory: false,
+            ),
+          );
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: chatId,
+                title: 'Dunes',
+                createdAt: now,
+                updatedAt: now,
+              ),
+              ChatStorageKind.libreChat,
+            ),
+          );
+      subscribeWindow(events, turns, 'window', <String>[chatId]);
+
+      // The send waits for the chat, which a write still holds.
+      final written = Completer<void>();
+      final writing = runtime.container
+          .read(libreChatChatLocksProvider)
+          .runExclusive(chatId, () => written.future);
+      final sending = turns.send(SendTurn(chatId: chatId, text: 'And at dusk?'));
+      final refused = check(sending).throws<RpcError>(
+        (e) =>
+            e.has((e) => e.code, 'code').equals(ConduitErrorCodes.sessionExpired),
+      );
+      await pumpEventQueue();
+      await switchAccount();
+      await refused;
+      written.complete();
+      await writing;
     });
 
     test('another account taking charge takes its request away, and a late '

@@ -66,14 +66,14 @@ pub fn status_text(phase: CallPhase, l10n: &L10n) -> String {
 }
 
 /// Why core would not start a call, in this language (None for a reason
-/// this build doesn't know, which keeps core's English).
+/// this build doesn't know).
 pub fn refusal_text(refusal: CallRefusal, l10n: &L10n) -> Option<String> {
     Some(match refusal {
-        CallRefusal::ModelRequired => l10n.desktop_call_refusal_model_required(),
-        CallRefusal::HermesLoading => l10n.desktop_call_refusal_hermes_loading(),
-        CallRefusal::HermesUnavailable => l10n.desktop_call_refusal_hermes_unavailable(),
-        CallRefusal::DirectUnavailable => l10n.desktop_call_refusal_direct_unavailable(),
-        CallRefusal::SignInRequired => l10n.desktop_call_refusal_sign_in(),
+        CallRefusal::ModelRequired => l10n.voice_call_model_required(),
+        CallRefusal::HermesLoading => l10n.voice_call_hermes_loading(),
+        CallRefusal::HermesUnavailable => l10n.voice_call_hermes_unavailable(),
+        CallRefusal::DirectUnavailable => l10n.voice_call_direct_unavailable(),
+        CallRefusal::SignInRequired => l10n.voice_call_sign_in_required(),
         CallRefusal::BackendUnsupported => l10n.voice_call_libre_chat_unavailable(),
         CallRefusal::Unknown => return None,
     })

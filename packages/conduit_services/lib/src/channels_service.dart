@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
@@ -53,6 +54,12 @@ final class ChannelsService {
     this.keepsChannelList = true,
     this.announcesPosts = true,
   }) : _events = events {
+    _watches.add(
+      _container.listen<String?>(settledActiveAccountIdProvider, (_, next) {
+        // None while an account is signed in again: it keeps its channel.
+        if (next != null && next != _focusedAccount) _setFocused(null);
+      }),
+    );
     if (events == null) return;
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<AsyncValue<List<Channel>>>(channelsListProvider, (
@@ -113,6 +120,7 @@ final class ChannelsService {
     _managementWatch?.close();
     _managementWatch = null;
     _bindSocket(null);
+    if (_focused != null) _setFocused(null);
   }
 
   final ProviderContainer _container;
@@ -141,6 +149,13 @@ final class ChannelsService {
 
   /// The channel in front of the user (`channels.focus`).
   String? _focused;
+
+  /// The window that has it in front, and the account it was shown for.
+  String? _focusedWindow;
+  String? _focusedAccount;
+
+  /// This service's own view in [shownChannelsProvider].
+  late final String _view = 'channels.focus/${identityHashCode(this)}';
 
   /// Lists being watched, by `channelId` or `channelId/parentId`.
   final Map<String, ProviderSubscription<Object?>> _watched =
@@ -228,34 +243,16 @@ final class ChannelsService {
       channels.addChannel(channel);
     } else {
       // Mobile's Edit Channel changes the name and the description only.
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         edit.id!,
+        shown: _listed(edit.id!),
         name: name,
-        description: description,
+        // The Mac leaves out a description it cleared.
+        description: description ?? '',
       );
       _sameAccount(session);
-      final updated = Channel.fromJson(json);
-      final listed = _listed(updated.id);
-      channels.updateChannel(
-        listed == null
-            ? updated
-            : listed.copyWith(
-                name: updated.name,
-                description: updated.description,
-                updatedAt: updated.updatedAt,
-              ),
-      );
-      final active = _container.read(activeChannelProvider);
-      if (active?.id == updated.id) {
-        _container
-            .read(activeChannelProvider.notifier)
-            .set(
-              active!.copyWith(
-                name: updated.name,
-                description: updated.description,
-              ),
-            );
-      }
+      channels.applyEditResponse(Channel.fromJson(json));
     }
     return list();
   }
@@ -281,7 +278,7 @@ final class ChannelsService {
     if (_container.read(activeChannelProvider)?.id == id) {
       _container.read(activeChannelProvider.notifier).clear();
     }
-    if (_focused == id) _focused = null;
+    if (_focused == id) _setFocused(null);
   }
 
   Future<ChannelList> setMuted(ChannelMute mute) async {
@@ -302,7 +299,7 @@ final class ChannelsService {
     _sameAccount(session);
     _container.read(activeChannelProvider.notifier).set(channel);
     _subscribe(id);
-    await markRead(id);
+    _read(id);
     final user = _container.read(currentUserProvider2);
     final management = cm.resolveChannelMemberManagement(
       channelId: id,
@@ -327,9 +324,21 @@ final class ChannelsService {
 
   /// The channel in front of the user now (none: [id] null). Its new
   /// messages are read as they arrive.
-  Future<void> focus(String? id) async {
+  Future<void> focus(String? id, {String? window}) async {
+    _focusedWindow = window;
+    _focusedAccount = _container.read(settledActiveAccountIdProvider);
+    _setFocused(id);
+    if (id != null) _read(id);
+  }
+
+  /// [window] is gone, and nothing it showed is in front any more.
+  void forgetWindow(String window) {
+    if (_focusedWindow == window) _setFocused(null);
+  }
+
+  void _setFocused(String? id) {
     _focused = id;
-    if (id != null) await markRead(id);
+    _container.read(shownChannelsProvider.notifier).show(_view, id);
   }
 
   void _subscribe(String channelId) {
@@ -391,31 +400,26 @@ final class ChannelsService {
       );
     }
     final session = _session();
-    final json = await _api().postChannelMessage(
+    _api();
+    var message = await _container.read(channelPostsProvider)!.post(
       post.channelId,
       content: content,
-      tempId: DateTime.now().microsecondsSinceEpoch.toString(),
       parentId: post.parentId,
       replyToId: post.parentId == null ? post.replyToId : null,
-      data: post.files.isEmpty
-          ? null
-          : <String, dynamic>{
-              'files': <Map<String, dynamic>>[
-                for (final file in post.files)
-                  <String, dynamic>{
-                    'type': file.image ? 'image' : 'file',
-                    'id': file.id,
-                    'url': file.id,
-                    'name': file.name,
-                    'size': ?file.size,
-                    'status': 'uploaded',
-                    'content_type': ?file.contentType,
-                  },
-              ],
-            },
+      files: <Map<String, dynamic>>[
+        for (final file in post.files)
+          <String, dynamic>{
+            'type': file.image ? 'image' : 'file',
+            'id': file.id,
+            'url': file.id,
+            'name': file.name,
+            'size': ?file.size,
+            'status': 'uploaded',
+            'content_type': ?file.contentType,
+          },
+      ],
     );
     _sameAccount(session);
-    var message = ChannelMessage.fromJson(json);
     // The post endpoint answers with a bare row that names only the
     // sender's id.
     final me = _container.read(currentUserProvider2);
@@ -514,7 +518,17 @@ final class ChannelsService {
       .read(channelSocketHandlerProvider.notifier)
       .emitTyping(typing.channelId, typing: typing.typing);
 
+  /// The user marks the channel read, open or not: all the list knows of it.
   Future<void> markRead(String channelId) async {
+    raiseNewestShown(
+      _container.read(newestShownInChannelsProvider),
+      channelId,
+      _listed(channelId)?.lastMessageAt ?? 0,
+    );
+    _read(channelId);
+  }
+
+  void _read(String channelId) {
     _container
         .read(channelSocketHandlerProvider.notifier)
         .emitLastReadAt(channelId);
@@ -853,6 +867,7 @@ final class ChannelsService {
 
   void _bindSocket(SocketService? socket) {
     if (identical(socket, _boundSocket)) return;
+    if (keepsChannelList) _boundSocket?.roomsJoinedHandler = null;
     _boundSocket = socket;
     _channelEvents?.dispose();
     _channelEvents = null;
@@ -868,6 +883,10 @@ final class ChannelsService {
       handler: (event, _) => _onChannelEvent(event),
     );
     _appEvents = socket.addAppEventHandler(_onAppEvent);
+    if (keepsChannelList) {
+      socket.roomsJoinedHandler = () =>
+          _container.read(channelsListProvider.notifier).onRoomsJoined();
+    }
     _reconnects = socket.onReconnect.listen((_) {
       // Unread counts drift while disconnected, and Socket.IO replays no
       // channel history: read the list again, and every list a window
@@ -876,7 +895,9 @@ final class ChannelsService {
         _reloaded.add(key);
       }
       if (!keepsChannelList) return;
-      unawaited(_container.read(channelsListProvider.notifier).refresh());
+      unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
       _container.invalidate(channelMessagesProvider);
       _container.invalidate(threadMessagesProvider);
     });
@@ -907,7 +928,9 @@ final class ChannelsService {
       // A direct message someone started, or a channel the user was added
       // to: the list learns of it.
       if (type == 'channel:created') {
-        unawaited(_container.read(channelsListProvider.notifier).refresh());
+        unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
         return;
       }
       final me = _me;
@@ -930,13 +953,18 @@ final class ChannelsService {
             .emitLastReadAt(channelId);
         return;
       }
+      final data = envelope is Map ? envelope['data'] : null;
       if (_listed(channelId) == null) {
-        unawaited(_container.read(channelsListProvider.notifier).refresh());
+        unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
       } else if (keepsChannelList) {
-        _container.read(channelsListProvider.notifier).bumpUnread(channelId);
+        final postedAt = data is Map ? data['created_at'] : null;
+        _container
+            .read(channelsListProvider.notifier)
+            .bumpUnread(channelId, postedAt: postedAt is int ? postedAt : null);
       }
       if (!announcesPosts) return;
-      final data = envelope is Map ? envelope['data'] : null;
       final author = data is Map ? data['user'] : null;
       unawaited(
         _announcePost(

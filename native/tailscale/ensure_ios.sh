@@ -11,13 +11,15 @@
 # Like Flutter's Generated.xcconfig, the file is the checkout's, not one
 # build's: builds of one checkout that overlap share it, as they share build/.
 #
-# CONDUIT_SKIP_TAILSCALE=1, or no Go toolchain and no library built before,
-# leaves the app without the inbuilt Tailscale.
+# CONDUIT_SKIP_TAILSCALE=1, or no Go toolchain and no library built before
+# that has every function the app calls, leaves the app without the inbuilt
+# Tailscale.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out_dir="$(cd "$here/../.." && pwd)/ios/Frameworks"
 xcfw="$out_dir/ConduitTailscale.xcframework"
 xcconfig="$out_dir/ConduitTailscale.xcconfig"
+functions='start status logout stop free_string version check_route set_tailnet_only'
 mkdir -p "$out_dir"
 exec > >(tee "$out_dir/ConduitTailscale.log") 2>&1
 
@@ -27,7 +29,8 @@ write_xcconfig() {
     echo '// Written by native/tailscale/ensure_ios.sh. Not tracked.'
     if [ "${2:-}" = stale ]; then echo 'CONDUIT_TAILSCALE_STALE = YES'; fi
     if [ "$1" = link ]; then
-      local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv -Wl,-u,_conduit_ts_start -Wl,-u,_conduit_ts_status -Wl,-u,_conduit_ts_logout -Wl,-u,_conduit_ts_stop -Wl,-u,_conduit_ts_free_string -Wl,-u,_conduit_ts_version'
+      local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv' name
+      for name in $functions; do common="$common -Wl,-u,_conduit_ts_$name"; done
       echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64\" $common"
       echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphonesimulator*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64-simulator\" $common"
     fi
@@ -65,6 +68,14 @@ if [ "$stale" = 1 ]; then
     rm -rf "$xcfw"
     mv "$staging/ConduitTailscale.xcframework" "$xcfw"
   elif [ -d "$xcfw" ]; then
+    # One it lacks would fail the link.
+    for name in $functions; do
+      if ! grep -q "conduit_ts_$name(" "$xcfw/ios-arm64/Headers/conduit_tailscale.h"; then
+        echo "warning: Go toolchain not found, and the ConduitTailscale.xcframework built before lacks conduit_ts_$name; building without the inbuilt Tailscale."
+        write_xcconfig skip
+        exit 0
+      fi
+    done
     echo 'warning: Go toolchain not found; linking the ConduitTailscale.xcframework built before, older than its sources.'
     write_xcconfig link stale
     exit 0

@@ -84,7 +84,7 @@ void checkListedKeys(
     throw StringsException(
       'Listed keys missing from the ARB files: ${missing.join(', ')}. '
       'Rename or remove them in $keysFile as well, then '
-      'run `dart run ${target.tool}`.',
+      'run `dart ${target.tool}`.',
     );
   }
 }

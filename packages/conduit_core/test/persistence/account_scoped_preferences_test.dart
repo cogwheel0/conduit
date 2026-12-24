@@ -506,6 +506,76 @@ void main() {
     },
   );
 
+  test('the scheduled tasks switch is stored and shown before another account '
+      'can take over', () async {
+    String key(String accountId) => accountScopedPreferenceKey(
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+      accountId,
+    );
+    await PreferencesStore.put(
+      PreferenceKeys.accountScopedSettingsMigrated,
+      true,
+    );
+    await activate('a');
+    final container = ProviderContainer(
+      overrides: [settledActiveAccountIdProvider.overrideWith(_Settled.new)],
+    );
+    addTearDown(container.dispose);
+    // What push finds stored as it hears of the change.
+    final heard = <(bool, bool?)>[];
+    container.listen(
+      appSettingsProvider.select(
+        (settings) => settings.notificationOpenWebUiScheduledEnabled,
+      ),
+      (_, shown) => heard.add((shown, PreferencesStore.getBool(key('a')))),
+    );
+
+    final turnedOn = container
+        .read(appSettingsProvider.notifier)
+        .setNotificationOpenWebUiScheduledEnabled(true);
+    check(heard).deepEquals([(true, true)]);
+
+    await activate('b');
+    (container.read(settledActiveAccountIdProvider.notifier) as _Settled)
+        .settle('b');
+    await turnedOn;
+    check(
+      container.read(appSettingsProvider).notificationOpenWebUiScheduledEnabled,
+    ).isFalse();
+    check(PreferencesStore.getBool(key('b'))).isNull();
+  });
+
+  test('the scheduled tasks switch shows what is stored where a sign-out '
+      'refuses the change, and tells it once it is taken', () async {
+    await PreferencesStore.put(
+      PreferenceKeys.accountScopedSettingsMigrated,
+      true,
+    );
+    await activate('a');
+    final container = ProviderContainer(
+      overrides: [settledActiveAccountIdProvider.overrideWith(_Settled.new)],
+    );
+    addTearDown(container.dispose);
+    final heard = <bool>[];
+    container.listen(
+      appSettingsProvider.select(
+        (settings) => settings.notificationOpenWebUiScheduledEnabled,
+      ),
+      (_, shown) => heard.add(shown),
+    );
+    final settings = container.read(appSettingsProvider.notifier);
+
+    await PreferencesStore.blockWritesForAppDataClear();
+    await check(
+      settings.setNotificationOpenWebUiScheduledEnabled(true),
+    ).throws<StateError>();
+    check(heard).isEmpty();
+    PreferencesStore.resumeWritesAfterAppDataClear();
+
+    await settings.setNotificationOpenWebUiScheduledEnabled(true);
+    check(heard).deepEquals([true]);
+  });
+
   test('server notification prefs show once written, after a switch away '
       'and back', () async {
     final paused = Completer<void>();

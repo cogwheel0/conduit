@@ -119,6 +119,13 @@ mixin _AuthApi on _ApiServiceBase {
       options: Options(extra: const {'suppressAuthFailureNotification': true}),
     );
     final data = response.data;
+    if (answeredWithWebPage(response.headers)) {
+      throw DioException.badResponse(
+        statusCode: response.statusCode ?? 0,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
     final id = data is Map ? data['session_id'] : null;
     if (id is! String || id.isEmpty) {
       throw StateError('Open WebUI answered a sign-in request without an id');

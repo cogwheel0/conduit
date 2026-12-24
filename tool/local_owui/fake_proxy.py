@@ -3,18 +3,23 @@ in front of the local Open WebUI, for the desktop app's proxy sign-in and
 proxy-renewal passes. Standard library only.
 
 Usage (owui.sh proxy start runs it):
-  python3 -I fake_proxy.py --port N --sign-in-port M --upstream URL [--log FILE]
+  python3 -I fake_proxy.py --port N --sign-in-port M --upstream URL
+                           [--base-path /webui] [--log FILE]
 
 - http://127.0.0.1:N forwards everything to the server, websockets
   included, while it is open (as it starts: a server can be added through
   it) or the request carries a live `conduit_proxy` session cookie.
   Guarded, a request without one is sent (302) to the sign-in page.
+- With --base-path, the server is at http://127.0.0.1:N/webui only, and
+  isn't told: the path is taken off what it is asked, and anything
+  outside it is 404 (logged), as on a host that serves other things.
 - The sign-in page, at http://localhost:M (another origin, as an identity
   provider is), shows Continue; or, while it "remembers" the user, as an
   identity provider with a live session does, sends them straight back.
   Back at /__proxy/callback the proxy sets a new session cookie and
   returns to where the user was going.
-- Controls, on the proxy's own port, never forwarded:
+- Controls, on the proxy's own port (also under --base-path), never
+  forwarded:
     GET  /__proxy/state     {"guarded", "remember", "sessions", "sign_ins"}
     POST /__proxy/guard     guard from now on
     POST /__proxy/open      forward everything again
@@ -114,6 +119,25 @@ def respond(conn, status, reason, headers=(), body=b''):
     conn.sendall('\r\n'.join(lines).encode('latin-1') + body)
 
 
+def read_body(conn, headers, rest):
+    """Reads what is left of a request's body. Closed with some of it unread,
+    the connection is reset and the client can lose the answer. A client that
+    asked first (Expect: 100-continue) has sent none, and waits for ours. One
+    that stalls is answered after two seconds all the same."""
+    if header(headers, 'expect'):
+        return
+    left = int(header(headers, 'content-length') or 0) - len(rest)
+    conn.settimeout(2)
+    try:
+        while left > 0:
+            chunk = conn.recv(min(left, 65536))
+            if not chunk:
+                return
+            left -= len(chunk)
+    except socket.timeout:
+        pass
+
+
 def pipe(src, dst):
     try:
         while True:
@@ -138,6 +162,8 @@ def handle_proxy(conn, args):
             return
         method, target, version, headers = parse_head(head)
         path = urllib.parse.urlsplit(target).path
+        if path.startswith(args.base_path + '/__proxy/'):
+            path = path[len(args.base_path):]
 
         if path.startswith('/__proxy/') and path != '/__proxy/callback':
             control(conn, method, path)
@@ -171,12 +197,23 @@ def handle_proxy(conn, args):
         with STATE.lock:
             allowed = not STATE.guarded or (sid is not None and sid in STATE.sessions)
         if not allowed:
+            read_body(conn, headers, rest)
             back = urllib.parse.quote(target, safe='')
             location = (f'http://localhost:{args.sign_in_port}/sign-in?rd={back}'
                         f'&port={args.port}')
             respond(conn, 302, 'Found', [('Location', location)])
             log({'method': method, 'path': path, 'status': 302, 'cookie': sid is not None})
             return
+
+        base = args.base_path
+        if base and not (path + '/').startswith(base + '/'):
+            read_body(conn, headers, rest)
+            respond(conn, 404, 'Not Found')
+            log({'method': method, 'path': path, 'status': 404})
+            return
+        target = target[len(base):]
+        if not target.startswith('/'):
+            target = '/' + target
 
         upstream = urllib.parse.urlsplit(args.upstream)
         up = socket.create_connection((upstream.hostname, upstream.port or 80), timeout=30)
@@ -295,6 +332,7 @@ def main():
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--sign-in-port', type=int, required=True)
     parser.add_argument('--upstream', required=True)
+    parser.add_argument('--base-path', default='', type=lambda p: p.rstrip('/'))
     parser.add_argument('--log')
     args = parser.parse_args()
     LOG = args.log

@@ -350,10 +350,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final hasImage =
       carriesImage || durableFiles.any((file) => file['type'] == 'image');
   if (hasImage) {
-    final blind = [
-      for (final model in models)
-        if (!model.isMultimodal) model.id,
-    ];
+    final blind = modelsRefusingImages(ref.read, models);
     if (blind.isNotEmpty) {
       throw ComparisonAdmissionException(
         ComparisonAdmissionFailure.visionUnsupported,
@@ -780,8 +777,9 @@ Future<void> runComparisonCompletion(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -888,17 +886,16 @@ Future<void> runComparisonCompletion(
     );
   }
 
-  List<Map<String, dynamic>>? toolServers;
   final admittedToolServers = <PersonalToolAdmission>[];
-  try {
-    toolServers = await _resolveToolServersForRequest(
-      api: api,
-      userSettings: userSettingsData,
-      selectedToolIds: toolIds,
-      personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-      admitted: admittedToolServers,
-    );
-  } catch (_) {}
+  final toolServers = await _resolveToolServersForRequest(
+    ref,
+    api: api,
+    userSettings: userSettingsData,
+    selectedToolIds: toolIds,
+    terminalId: terminalId,
+    inOpenChat: live,
+    admitted: admittedToolServers,
+  );
   requireOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(

@@ -19,7 +19,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import kotlinx.coroutines.*
 
 private data class StreamingLease(
@@ -79,7 +79,6 @@ class BackgroundStreamingService : Service() {
         const val CHANNEL_ID = "conduit_streaming_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "START_STREAMING"
-        const val ACTION_STOP = "STOP_STREAMING"
         const val EXTRA_REQUIRES_MICROPHONE = "requiresMicrophone"
         const val EXTRA_STREAM_COUNT = "streamCount"
         const val EXTRA_LEASE_IDS = "leaseIds"
@@ -89,6 +88,44 @@ class BackgroundStreamingService : Service() {
         const val ACTION_TIME_LIMIT_APPROACHING = "app.cogwheel.conduit.TIME_LIMIT_APPROACHING"
         const val ACTION_MIC_PERMISSION_FALLBACK = "app.cogwheel.conduit.MIC_PERMISSION_FALLBACK"
         const val EXTRA_REMAINING_MINUTES = "remainingMinutes"
+        private const val EXTRA_START_NUMBER = "startNumber"
+
+        // Android kills the app when a service is stopped between
+        // startForegroundService() and its own startForeground(). A stop that
+        // comes in between therefore waits, and the service carries it out when
+        // the last start arrives. Main thread only.
+        private var lastStart = 0
+        private var arrivedStart = 0
+        private var stopIsWaiting = false
+
+        /**
+         * Starts the service with [intent], which takes back a waiting stop.
+         *
+         * Throws when Android refuses. It does not always throw by itself: with
+         * the app's battery use restricted, a start from the background only
+         * returns null, which ContextCompat drops, and never arrives.
+         */
+        fun start(context: Context, intent: Intent) {
+            val number = lastStart + 1
+            intent.putExtra(EXTRA_START_NUMBER, number)
+            val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            checkNotNull(started) { "Android refused to start the service" }
+            lastStart = number
+            stopIsWaiting = false
+        }
+
+        /** Stops the service now, or as soon as its last start has arrived. */
+        fun stop(context: Context) {
+            if (arrivedStart == lastStart) {
+                context.stopService(Intent(context, BackgroundStreamingService::class.java))
+            } else {
+                stopIsWaiting = true
+            }
+        }
     }
 
     override fun onCreate() {
@@ -160,10 +197,23 @@ class BackgroundStreamingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getIntExtra(EXTRA_START_NUMBER, 0) == lastStart) {
+            arrivedStart = lastStart
+            if (stopIsWaiting) {
+                stopIsWaiting = false
+                // onCreate may have failed to enter the foreground. Android
+                // drops its demand once startForeground() reaches it, even if
+                // it then refuses, so stopping is safe after this attempt.
+                if (!isForeground) retryForeground()
+                stopStreaming()
+                return START_NOT_STICKY
+            }
+        }
+
         val action = intent?.action
         activeLeases = readLeases(intent)
 
-        if (activeLeases.isEmpty() && action != ACTION_STOP) {
+        if (activeLeases.isEmpty()) {
             println("BackgroundStreamingService: No leases in start command; stopping")
             stopStreaming()
             return START_NOT_STICKY
@@ -175,8 +225,7 @@ class BackgroundStreamingService : Service() {
             0
         }
 
-        // Always enter foreground as early as possible to avoid the 5s timeout
-        // even when stop/keep-alive races deliver a STOP intent first.
+        // Always enter foreground as early as possible to avoid the 5s timeout.
         val needsTypeUpdate = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             currentForegroundType != desiredType
 
@@ -203,10 +252,6 @@ class BackgroundStreamingService : Service() {
         }
 
         when (action) {
-            ACTION_STOP -> {
-                stopStreaming()
-                return START_NOT_STICKY
-            }
             "KEEP_ALIVE" -> {
                 keepAlive()
                 return START_STICKY
@@ -275,6 +320,19 @@ class BackgroundStreamingService : Service() {
         }
     }
     
+    private fun retryForeground() {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        try {
+            startForegroundInternal(createMinimalNotification(), type)
+        } catch (e: Exception) {
+            println("BackgroundStreamingService: No notification to stop with: ${e.message}")
+        }
+    }
+
     private fun sendFailureNotification(e: Exception) {
         // Send broadcast intent to notify MainActivity
         val intent = Intent("app.cogwheel.conduit.FOREGROUND_SERVICE_FAILED")
@@ -581,8 +639,7 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
         }
     }
     
-    fun setup(flutterEngine: FlutterEngine) {
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
+    fun setup(messenger: BinaryMessenger) {
         flutterApi = BackgroundStreamingFlutterApi(messenger)
         BackgroundStreamingHostApi.setUp(messenger, this)
         context = activity.applicationContext
@@ -625,7 +682,8 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
                         
                         // Clear active streams since service failed
                         activeLeases.clear()
-                        isServiceRequested = false
+                        // It may have come up on a later try.
+                        stopForegroundService()
                     }
                     
                     BackgroundStreamingService.ACTION_TIME_LIMIT_APPROACHING -> {
@@ -789,19 +847,15 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
             val serviceIntent = Intent(context, BackgroundStreamingService::class.java)
             putLeases(serviceIntent)
             serviceIntent.action = BackgroundStreamingService.ACTION_START
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(serviceIntent)
-            } else {
-                context.startService(serviceIntent)
-            }
+            BackgroundStreamingService.start(context, serviceIntent)
             isServiceRequested = true
             return true
         } catch (e: Exception) {
             println("BackgroundStreamingHandler: Failed to start foreground service: ${e.message}")
             notifyServiceFailure(e)
             activeLeases.clear()
-            isServiceRequested = false
+            // An earlier start may be up or still on its way.
+            stopForegroundService()
             stopBackgroundMonitoring()
             return false
         }
@@ -809,10 +863,8 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
 
     private fun stopForegroundService() {
         try {
-            val serviceIntent = Intent(context, BackgroundStreamingService::class.java)
-            serviceIntent.action = BackgroundStreamingService.ACTION_STOP
-            context.stopService(serviceIntent)
             isServiceRequested = false
+            BackgroundStreamingService.stop(context)
         } catch (e: Exception) {
             println("BackgroundStreamingHandler: Failed to stop foreground service: ${e.message}")
         }

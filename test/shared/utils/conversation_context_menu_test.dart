@@ -64,11 +64,15 @@ final class _Client extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async => titled(title);
 
-  final pins = <bool>[];
+  final changes = <String>[];
 
   @override
   Future<void> pinConversation(String id, bool pinned) async =>
-      pins.add(pinned);
+      changes.add('Pin $pinned');
+
+  @override
+  Future<void> archiveConversation(String id, bool archived) async =>
+      changes.add('Archive $archived');
 }
 
 void main() {
@@ -299,32 +303,34 @@ void main() {
     );
   });
 
-  testWidgets('a pin that waits for the chat is sent though the page has '
-      'closed', (tester) async {
-    final client = _Client((_) {});
-    addTearDown(client.dispose);
-    final (:container, action: pin) = await pumpAction(
-      tester,
-      'Pin',
-      (_) => client,
-    );
-    final page = tester.element(find.byType(Scaffold));
-    final busy = Completer<void>();
-    final save = container
-        .read(chatLocksProvider)
-        .runExclusive('srv-chat', () => busy.future);
+  for (final label in ['Pin', 'Archive']) {
+    testWidgets('$label, waiting for the chat, is sent though the page has '
+        'closed', (tester) async {
+      final client = _Client((_) {});
+      addTearDown(client.dispose);
+      final (:container, action: change) = await pumpAction(
+        tester,
+        label,
+        (_) => client,
+      );
+      final page = tester.element(find.byType(Scaffold));
+      final busy = Completer<void>();
+      final save = container
+          .read(chatLocksProvider)
+          .runExclusive('srv-chat', () => busy.future);
 
-    final pinning = pin.onSelected();
-    unawaited(
-      Navigator.of(page).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    busy.complete();
-    await save;
-    await pinning;
+      final changing = change.onSelected();
+      unawaited(
+        Navigator.of(page).pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      busy.complete();
+      await save;
+      await changing;
 
-    expect(client.pins, [true]);
-  });
+      expect(client.changes, ['$label true']);
+    });
+  }
 }

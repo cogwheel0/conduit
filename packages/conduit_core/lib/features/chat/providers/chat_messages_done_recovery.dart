@@ -39,6 +39,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// [ids] are the answers the task lookup was made for; an answer that shows
   /// up while it is answered may run under a task that started since, and
   /// waits for the next check.
+  ///
+  /// While a regeneration prepares, which gives up on a page that changes
+  /// under it, they are only noted: [whileRegenerationPrepares] shows them.
   void _finishAnswersWithoutTask([Iterable<String>? ids]) {
     // Still this account's now: a copy that came in meanwhile may name
     // another owner for an answer that named no author.
@@ -46,6 +49,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     _answersFinishedWithoutTask.addAll(
       ids == null ? current : ids.where(current.toSet().contains),
     );
+    if (!_regenerationPreparesHere) _showAnswersFinishedHere();
+  }
+
+  void _showAnswersFinishedHere() {
     final next = _withoutAnswersFinishedHere(_messages);
     if (!identical(next, _messages)) _messages = next;
   }
@@ -370,6 +377,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           ?reopenedRemoteId,
         });
         _recheckEarlierAnswers();
+        unawaited(_takeStoredCopyThatGoesOn(owner));
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
           (_hasStreamingAssistant || cutOffAsOpened)) {
         // Its copy could not be read: it is read again on the task checks'
@@ -571,6 +579,33 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
   }
 
+  /// Takes what the store got while the page followed an answer and took no
+  /// stored copy, once it follows none: the pull after it may find nothing
+  /// new, and then no database emission would bring it. Only a stored copy
+  /// that goes on after what the page shows: one that does not may be older
+  /// than the page's last read.
+  Future<void> _takeStoredCopyThatGoesOn(OpenWebUiCompletionOwner owner) async {
+    final database = owner.database;
+    final active = _ref.read(activeConversationProvider);
+    if (database == null || active == null) return;
+    final generation = _dbMessagesGeneration;
+    try {
+      await _onDbMessagesChanged(
+        active,
+        database,
+        await database.messagesDao.getForChat(owner.chatId),
+        generation,
+        owner,
+        onlyIfItGoesOn: true,
+      );
+    } catch (error) {
+      DebugLogger.log(
+        'Stored copy after a followed answer failed: $error',
+        scope: 'chat/resume',
+      );
+    }
+  }
+
   bool _reconcileReopenedServerSnapshot(
     List<ChatMessage> serverMessages, {
     required String expectedLocalMessageId,
@@ -715,6 +750,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         isStreaming: true,
       );
     }
+    _heldOffMessages = null;
     _messages = List<ChatMessage>.unmodifiable(reconciled);
     // Stored finished, with the error, so the chat opens on it with Retry,
     // and the server's copy is given what streamed here when it has less.

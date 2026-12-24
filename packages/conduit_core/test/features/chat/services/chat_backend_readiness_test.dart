@@ -2,18 +2,22 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -43,12 +47,59 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
+
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
+/// The account's store: closed until a sign-in opened it.
+final _storeProvider = NotifierProvider<_Store, AppDatabase?>(_Store.new);
+
+final class _Store extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => _failed ? throw StateError('not a database') : null;
+
+  bool _failed = false;
+
+  void open(AppDatabase store) => state = store;
+
+  void fail() {
+    _failed = true;
+    ref.invalidateSelf();
+  }
+}
+
+/// The client for the account's address, a new one for another address.
+final _clientProvider = NotifierProvider<_Client, ApiService>(_Client.new);
+
+final class _Client extends Notifier<ApiService> {
+  @override
+  ApiService build() => _api();
+
+  void readdress() => state = _api();
+}
+
+final class _Isolation extends OpenWebUiAccountStorageIsolation {
+  @override
+  void build() {}
+}
+
 final class _Hermes extends HermesConfigController {
+  /// Its connection is being changed: nothing new is admitted on it.
+  bool changing = false;
+
+  /// Runs as a turn finds its connection being changed.
+  void Function()? onRefused;
+
+  @override
+  int? captureSessionActionAdmission() {
+    if (!changing) return super.captureSessionActionAdmission();
+    onRefused?.call();
+    return null;
+  }
+
   _Hermes(this.config, {this.hydration});
 
   final HermesConfig config;
@@ -213,6 +264,7 @@ void main() {
     Completer<void>? hermesHydration,
     LibreChatSessionHandle? libreChat,
     ApiService? api,
+    Override? apiOverride,
     AuthState auth = _signedOut,
     DirectModelRegistry? registry,
     bool reviewerMode = false,
@@ -225,7 +277,7 @@ void main() {
         ),
         hermesApiServiceProvider.overrideWithValue(hermesService),
         libreChatSessionHandleProvider.overrideWithValue(libreChat),
-        apiServiceProvider.overrideWithValue(api),
+        apiOverride ?? apiServiceProvider.overrideWithValue(api),
         authStateManagerProvider.overrideWith(() => _Auth(auth)),
         directModelRegistryProvider.overrideWithValue(
           registry ?? DirectModelRegistry(),
@@ -563,6 +615,261 @@ void main() {
     });
   });
 
+  void attach(ProviderContainer container) => container
+      .read(contextAttachmentsProvider.notifier)
+      .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+
+  // A sign-in clears what another account may have left before it opens the
+  // account's store. The models can be there first.
+  group('a message sent before the account\'s store is open', () {
+    late AppDatabase store;
+
+    setUp(() => store = AppDatabase(NativeDatabase.memory()));
+    tearDown(() => store.close());
+
+    Future<ProviderContainer> signingIn({
+      Model model = _openWebUiModel,
+      DirectModelRegistry? registry,
+      DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+    }) async {
+      final container = containerWith(
+        apiOverride: apiServiceProvider.overrideWith(
+          (ref) => ref.watch(_clientProvider),
+        ),
+        auth: _signedIn,
+        registry: registry,
+        hermes: _apiKeyHermes,
+        hermesService: _hermesService(),
+        libreChat: _libreChatSession(),
+        extra: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
+          appDatabaseProvider.overrideWith((ref) => ref.watch(_storeProvider)),
+          directHistoryPolicyProvider.overrideWithBuild((_, _) => policy),
+          activeServerProvider.overrideWith((ref) async => _api().serverConfig),
+          socketServiceProvider.overrideWithValue(null),
+          selectedModelProvider.overrideWith(() => _Selected(model)),
+          syncEngineProvider.overrideWith(_NoDrainSync.new),
+        ],
+      );
+      await container.read(authStateManagerProvider.future);
+      container
+        ..read(openWebUiAuthSessionEpochProvider)
+        ..read(openWebUiAccountStorageIsolationProvider)
+        // As the composer does: unheard, the switch falls back.
+        ..listen(temporaryChatEnabledProvider, (_, _) {})
+        ..listen(chatMessagesProvider, (_, _) {});
+      await pumpEventQueue();
+      return container;
+    }
+
+    // Access is open already, as when the account's database is reopened and
+    // what closed it is not done yet.
+    void opens(ProviderContainer container) =>
+        container.read(_storeProvider.notifier).open(store);
+
+    test('goes into it once it is open', () async {
+      final container = await signingIn();
+      final owner = captureChatSendOwner(container);
+      final sent = durableSend(container, 'Any herons?', null);
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider)).isEmpty();
+
+      opens(container);
+      check(chatSendOwnerIsCurrent(container, owner)).isTrue();
+      await sent;
+      final ops = await store.select(store.outboxOps).get();
+      check(ops.map((op) => op.kind)).contains('requestCompletion');
+    });
+
+    for (final (what, change) in <(String, void Function(ProviderContainer))>[
+      (
+        'the account\'s address changes',
+        (c) => c.read(_clientProvider.notifier).readdress(),
+      ),
+      (
+        'another model is picked',
+        (c) => c
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'other-model', name: 'Other model')),
+      ),
+      (
+        'Temporary is switched',
+        (c) => c.read(temporaryChatEnabledProvider.notifier).set(true),
+      ),
+      (
+        'a folder is opened',
+        (c) => c.read(pendingFolderIdProvider.notifier).set('folder-1'),
+      ),
+      (
+        'another chat is opened',
+        (c) => c
+            .read(activeConversationProvider.notifier)
+            .set(_nativeHermesChat()),
+      ),
+      ('a page is attached', attach),
+      ('New Chat is pressed', clearSelectedFiltersForConversationBoundary),
+    ]) {
+      test('goes nowhere when $what meanwhile', () async {
+        final container = await signingIn();
+        attach(container);
+        final sent = durableSend(container, 'Any herons?', null);
+        final refused = check(sent).throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        change(container);
+        final attached = container.read(contextAttachmentsProvider);
+        opens(container);
+        await refused;
+        check(await store.select(store.outboxOps).get()).isEmpty();
+        check(container.read(contextAttachmentsProvider)).equals(attached);
+      });
+    }
+
+    // Every way in but the page's own, which has its tests there.
+    for (final (what, wait) in <(
+      String,
+      Future<void>? Function(ProviderContainer),
+    )>[
+      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi')),
+      (
+        'an edit sent again',
+        (c) {
+          c.read(chatMessagesProvider.notifier).setMessages([
+            ChatMessage(
+              id: 'q1',
+              role: 'user',
+              content: 'Any herons?',
+              timestamp: DateTime(2026),
+            ),
+          ]);
+          return resendEditedUserMessage(
+            c,
+            messageId: 'q1',
+            newText: 'Any egrets?',
+          );
+        },
+      ),
+    ]) {
+      test('$what goes nowhere when a page is attached meanwhile', () async {
+        final container = await signingIn();
+        final refused = check(wait(container)!).throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        attach(container);
+        opens(container);
+        await refused;
+        check(await store.select(store.outboxOps).get()).isEmpty();
+        check(container.read(contextAttachmentsProvider)).length.equals(1);
+      });
+    }
+
+    test(
+      'asked for as a temporary one is not kept once Temporary is off',
+      () async {
+        final container = await signingIn();
+        container.read(temporaryChatEnabledProvider.notifier).set(true);
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        opens(container);
+        await refused;
+        check(await store.select(store.chats).get()).isEmpty();
+        check(await store.select(store.outboxOps).get()).isEmpty();
+      },
+    );
+
+    for (final during in [false, true]) {
+      test('is refused when opening it throws'
+          '${during ? ' during the wait' : ''}', () async {
+        final container = await signingIn();
+        void fail() => container.read(_storeProvider.notifier).fail();
+        if (!during) fail();
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatBackendNotReadyException>();
+        await pumpEventQueue();
+        if (during) fail();
+        await refused;
+        check(container.read(chatMessagesProvider)).isEmpty();
+      });
+    }
+
+    test('is refused when it cannot be opened', () async {
+      final container = await signingIn();
+      final refused = check(durableSend(container, 'Any herons?', null))
+          .throws<ChatBackendNotReadyException>(
+            (it) => it
+                .has((e) => e.reason, 'reason')
+                .equals(ChatBackendNotReady.openWebUiSignedOut),
+          );
+      container.read(openWebUiDatabaseAccessProvider.notifier).close();
+      await refused;
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)).isNull();
+    });
+
+    test(
+      'is not sent when it takes too long to open, and nobody is told to '
+      'sign in',
+      () => onFakeTime(() async {
+        final container = await signingIn();
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatSendNotSent>();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        await refused;
+        check(container.read(chatMessagesProvider)).isEmpty();
+      }),
+    );
+
+    test('waits only where its chat needs it', () async {
+      final registry = DirectModelRegistry();
+      final device = _directModel(registry, DirectModelSource.device);
+      Future<bool> asked(
+        Model model, {
+        DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+        bool app = false,
+        bool? temporary,
+        bool certified = false,
+      }) async {
+        final container = await signingIn(
+          model: model,
+          registry: registry,
+          policy: policy,
+        );
+        await container.read(activeServerProvider.future);
+        container.read(temporaryChatEnabledProvider.notifier).set(app);
+        if (certified) {
+          container
+              .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+              .set('server');
+        }
+        final wait = accountStoreForTurn(
+          container,
+          model,
+          temporary: temporary,
+        );
+        opens(container);
+        await wait;
+        return wait != null;
+      }
+
+      const chat = _openWebUiModel;
+      check(await asked(chat)).isTrue();
+      check(await asked(chat, certified: true)).isTrue();
+      check(await asked(device)).isTrue();
+      check(await asked(device, policy: DirectHistoryPolicy.localOnly))
+          .isFalse();
+      check(await asked(_libreChatModel)).isFalse();
+      // A temporary one needs no store, only the account to be certified, and
+      // goes by its request before the app's switch.
+      check(await asked(chat, app: true)).isTrue();
+      check(await asked(chat, app: true, certified: true)).isFalse();
+      check(await asked(chat, temporary: true, certified: true)).isFalse();
+      check(await asked(chat, app: true, temporary: false, certified: true))
+          .isTrue();
+      check(await asked(device, temporary: true)).isFalse();
+    });
+  });
+
   // A Hermes turn first waits for the saved Hermes secrets. A chat opened
   // meanwhile is not the one the turn was asked for.
   group('a chat opened while the Hermes secrets load', () {
@@ -715,6 +1022,202 @@ void main() {
       await regenerating;
       check(container.read(chatMessagesProvider)).deepEquals(other);
     });
+
+    // Neither takes a page attached meanwhile, so it gets as far as Hermes.
+    test('a regenerate that gives up, as the Hermes connection changes, shows '
+        'the chat as it was', () async {
+      final (:container, :hydration) = loading();
+      final later = ChatMessage(
+        id: 'q2',
+        role: 'user',
+        content: 'And the month?',
+        timestamp: DateTime.utc(2026, 11, 2),
+      );
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+        later,
+      ]);
+      var asked = false;
+      container.read(hermesConfigProvider.notifier) as _Hermes
+        ..changing = true
+        ..onRefused = () => asked = true;
+
+      final regenerating = regenerateHistoricalMessageById(container, 'a1');
+      attach(container);
+      hydration.complete();
+      await regenerating;
+      check(asked).isTrue();
+      check(container.read(contextAttachmentsProvider)).length.equals(1);
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer, later]);
+    });
+
+    test('an edit of a Hermes chat that gives up as well shows the chat as it '
+        'was, and says so', () async {
+      final (:container, :hydration) = loading();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(_nativeHermesChat());
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+      ]);
+      var asked = false;
+      container.read(hermesConfigProvider.notifier) as _Hermes
+        ..changing = true
+        ..onRefused = () => asked = true;
+
+      final editing = check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ),
+      ).throws<StateError>();
+      attach(container);
+      hydration.complete();
+      await editing;
+      check(asked).isTrue();
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer]);
+    });
+
+    // One page attached before the edit, one while it waits where it does.
+    // Nothing here answers, so each edit ends in an error of its backend's own.
+    for (final (what, storage, model) in <(
+      String,
+      ChatStorageKind,
+      Model Function(DirectModelRegistry),
+    )>[
+      ('LibreChat', ChatStorageKind.libreChat, (_) => _libreChatModel),
+      (
+        'a Hermes model',
+        ChatStorageKind.openWebUi,
+        (_) => hermesSyntheticModel(),
+      ),
+      (
+        'a Direct connection of the device',
+        ChatStorageKind.directLocal,
+        (registry) => _directModel(registry, DirectModelSource.device),
+      ),
+    ]) {
+      test('an edit answered by $what, which takes no pages, is not refused '
+          'for one, and leaves it attached', () async {
+        final hydration = Completer<void>();
+        final registry = DirectModelRegistry();
+        final picked = model(registry);
+        final container = containerWith(
+          hermes: _apiKeyHermes,
+          hermesService: _hermesService(),
+          hermesHydration: hydration,
+          libreChat: _libreChatSession(),
+          registry: registry,
+          extra: [
+            openWebUiDatabaseAccessProvider.overrideWith(
+              _OpenDatabaseAccess.new,
+            ),
+            appDatabaseProvider.overrideWithValue(database),
+            socketServiceProvider.overrideWithValue(null),
+            libreChatStreamClientProvider.overrideWithValue(null),
+            directConnectionProfilesProvider.overrideWithBuild((_, _) async {
+              await hydration.future;
+              return [_profile];
+            }),
+            directProviderAdapterRegistryProvider.overrideWithValue(
+              DirectProviderAdapterRegistry(const []),
+            ),
+            selectedModelProvider.overrideWith(() => _Selected(picked)),
+            syncEngineProvider.overrideWith(_NoDrainSync.new),
+          ],
+        )..listen(chatMessagesProvider, (_, _) {});
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              withChatStorageProvenance(
+                Conversation(
+                  id: 'chat-week',
+                  title: 'Week',
+                  createdAt: DateTime.utc(2026, 11, 2),
+                  updatedAt: DateTime.utc(2026, 11, 2),
+                  messages: [question, answer],
+                ),
+                storage,
+              ),
+            );
+        container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          answer,
+        ]);
+        (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+            true;
+        attach(container);
+        Object? refused;
+        final editing = resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ).then<void>((_) {}, onError: (Object error) => refused = error);
+        attach(container);
+        hydration.complete();
+        await editing;
+
+        check(refused).isNotNull()
+          ..not((it) => it.isA<ChatSendNotSent>())
+          ..not((it) => it.isA<ChatContextNotTakenException>());
+        check(container.read(contextAttachmentsProvider)).length.equals(2);
+      });
+    }
+
+    // Its send ends without an error, as the replays above do.
+    for (final (name, id) in [
+      ('', 'chat-mixed'),
+      (', also when the chat gets its server id meanwhile', 'local:mixed'),
+    ]) {
+      test('an edit in a chat Hermes only answers in, that gives up as well, '
+          'shows the chat as it was, and says so$name', () async {
+        final (:container, :hydration) = loading();
+        final open = container.read(activeConversationProvider.notifier);
+        open.set(
+          withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Week',
+              createdAt: DateTime.utc(2026, 11, 2),
+              updatedAt: DateTime.utc(2026, 11, 2),
+              messages: [question, answer],
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+        container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          answer,
+        ]);
+        final atRefusal = <List<ChatMessage>>[];
+        container.read(hermesConfigProvider.notifier) as _Hermes
+          ..changing = true
+          ..onRefused = () {
+            atRefusal.add(container.read(chatMessagesProvider));
+            open.remapIdInPlace(fromId: 'local:mixed', toId: 'chat-mixed');
+          };
+        hydration.complete();
+
+        await check(
+          resendEditedUserMessage(
+            container,
+            messageId: 'q1',
+            newText: 'Plan the month',
+          ),
+        ).throws<StateError>();
+        // The id changed once the edit had cut the chat.
+        check(atRefusal.single).isEmpty();
+        check(container.read(activeConversationProvider)?.id)
+            .equals('chat-mixed');
+        check(container.read(chatMessagesProvider))
+            .deepEquals([question, answer]);
+      });
+    }
 
     test('an edit leaves the other chat alone', () async {
       final (:container, :hydration) = loading();

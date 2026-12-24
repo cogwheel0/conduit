@@ -4,9 +4,13 @@ import 'package:conduit/features/push/push_host_bindings.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/mobile_push_platform.dart';
+import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -40,6 +44,26 @@ void main() {
       pushDisplayStrings(lookupAppLocalizations(const Locale('en'))),
       kPushDefaultStrings,
     );
+  });
+
+  test('push strings are read again when the device changes its language, '
+      'with System chosen', () async {
+    final languages = StateProvider<List<String>>((ref) => const ['en']);
+    final container = ProviderContainer(
+      overrides: [
+        appLocaleProvider.overrideWithBuild((ref, notifier) => null),
+        systemLanguageTagsProvider.overrideWith((ref) => ref.watch(languages)),
+        pushLocalizedStringsProvider.overrideWith(currentPushDisplayStrings),
+      ],
+    );
+    addTearDown(container.dispose);
+    var reads = 0;
+    container.listen(pushLocalizedStringsProvider, (_, _) => reads++);
+
+    container.read(languages.notifier).state = const ['fr'];
+    await pumpEventQueue();
+
+    expect(reads, 1);
   });
 
   group('MobilePushPlatform', () {

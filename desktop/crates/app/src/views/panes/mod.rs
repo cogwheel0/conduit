@@ -202,6 +202,26 @@ impl AreaPane {
         }
     }
 
+    /// Whether the page is a terminal's console: the shown server's, or the
+    /// one Terminal's page opens in this frame ([`Self::settled_item`]). Its
+    /// files are not.
+    pub fn shows_console(&self, cx: &App) -> bool {
+        use crate::views::{sidebar_model::TerminalRow, terminal::pane::Mode};
+        let id = match self.item(cx) {
+            Some(AreaItem::Terminal(id)) => id,
+            Some(AreaItem::TerminalServers) => {
+                match crate::views::sidebar::terminal_state(&self.stores, cx) {
+                    TerminalRow::Opens(id) => id,
+                    _ => return false,
+                }
+            }
+            _ => return false,
+        };
+        self.terminals
+            .get(&id)
+            .is_none_or(|pane| pane.read(cx).mode() == Mode::Console)
+    }
+
     /// The item shown, if the main window shows one.
     pub fn item(&self, cx: &App) -> Option<AreaItem> {
         self.stores.navigation.read(cx).selected_item().cloned()

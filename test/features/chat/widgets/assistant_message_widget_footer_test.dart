@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kReplyStillRunningMessage;
+    show kReplyStillRunningMessage, kSettingsUnreadMessage;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -2671,7 +2671,7 @@ void main() {
                     assistantMessageId: 'partial-assistant',
                     phase: QueuedCompletionPhase.failed,
                     isOffline: false,
-                    lastError: 'boom',
+                    lastError: kSettingsUnreadMessage,
                   ),
                 ),
               ),
@@ -2699,6 +2699,7 @@ void main() {
 
     expect(find.text('Partial answer'), findsOneWidget);
     expect(find.text('Send Failed'), findsOneWidget);
+    expect(find.text(kSettingsUnreadMessage), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
     expect(find.byIcon(Icons.content_copy_outlined), findsNothing);

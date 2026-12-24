@@ -335,6 +335,12 @@ jobs:
       - name: Name what this Xcode's SDK leaves out
         run: desktop/packaging/macos/apple_models.sh sdk-gaps --github
 
+      # All of them, the real disk image too, which desktop.yml leaves out of
+      # most pull requests. Before the build and the signing, so a runner that
+      # can't attach an image stops the release here, not after an hour.
+      - name: Release script checks
+        run: desktop/packaging/macos/release_test.sh
+
       # Only the third_party/ submodules: the pub workspace resolves the
       # mobile app's path dependencies too.
       - name: Fetch third_party submodules
@@ -342,8 +348,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: false
-          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         shell: bash
@@ -652,7 +656,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       - run: flutter pub get
       - name: Install the pinned Rust toolchain
         working-directory: desktop
@@ -705,8 +709,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: false
-          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         shell: bash
@@ -776,7 +778,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         run: |

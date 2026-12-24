@@ -391,6 +391,68 @@ void _hermesWatchClientTests() {
       check(await testing).isTrue();
     });
 
+    // A retry's old endpoint may be dead from its first step, which asks the
+    // platform for a token while the connection still says on.
+    test('a turn started while a retry still reads the token does not count '
+        'as watched', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      await h.coordinator.watchHermesSession('conn-1', 'turn');
+      final reading = h.platform.tokenGate = Completer<void>();
+      final retrying = h.coordinator.retry(_hermes.scope);
+      await h.until(() => h.log.any((line) => line.startsWith('token-waiting')));
+      check(h.status(_hermes.scope)).equals(PushStatus.on);
+      watches.startTurn('conn-1', 'turn');
+      check(watches.watchedForTurn('conn-1', 'turn')).isFalse();
+      reading.complete();
+      await retrying;
+      watches.startTurn('conn-1', 'turn');
+      check(watches.watchedForTurn('conn-1', 'turn')).isTrue();
+    });
+
+    // A pass reads its targets, then the token: a connection moved meanwhile
+    // is set up again before the pass gets to the target it was.
+    test('a setup of a connection as it was before it moved leaves its new '
+        'one\'s replies counted', () {
+      _onFakeClock((async, run) {
+        final h = run(
+          _Harness.start(
+            targets: [_hermes],
+            realHermes: true,
+            clock: _clockOf(async),
+          ),
+        );
+        run(h.coordinator.setEnabled(true));
+        async.elapse(const Duration(minutes: 11));
+        // A token the platform replaced, so the pass takes the target up.
+        h.platform.token = 'token-replaced';
+        final reading = h.platform.tokenGate = Completer<void>();
+        h.lifecycle.resume();
+        async.elapse(const Duration(seconds: 1));
+        check(h.log.where((line) => line.startsWith('token-waiting')))
+            .isNotEmpty();
+        h.setTargets(const [
+          HermesPushTarget(
+            connectionId: 'conn-1',
+            label: 'Home Hermes',
+            baseUrl: 'https://hermes-moved.test',
+            mode: HermesBackendMode.responsesApi,
+            credentialsRevision: 'rev-2',
+          ),
+        ]);
+        async.elapse(const Duration(seconds: 1));
+        reading.complete();
+        async.elapse(const Duration(seconds: 5));
+        check(h.status(_hermes.scope)).equals(PushStatus.on);
+        final watches = h.container.read(hermesPushWatchesProvider);
+        unawaited(h.coordinator.watchHermesSession('conn-1', 'turn'));
+        async.elapse(const Duration(seconds: 1));
+        watches.startTurn('conn-1', 'turn');
+        check(watches.watchedForTurn('conn-1', 'turn')).isTrue();
+      });
+    });
+
     // Only the setup that began while push was on ends its watches: an
     // install that fails meanwhile (a stale confirmation) leaves them.
     test('an install that fails while a setup runs leaves that setup its '
@@ -422,6 +484,7 @@ void _hermesWatchClientTests() {
         PushFailure(PushFailureReason.installFailed, detail: 'not_admin'),
       );
       check(await h.coordinator.installHermesPlugin(dashboard.scope)).isFalse();
+      check(h.coordinator.watchHermesSession('conn-2', 'early')).isNotNull();
       registering.complete();
       await _stateWhere(
         h,
