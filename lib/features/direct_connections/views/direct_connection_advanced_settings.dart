@@ -294,7 +294,11 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     return InsetGroupedList(
       title: l10n.directCustomHeaders,
-      footer: l10n.customHeadersDescription,
+      footer: headersNotSent(
+        l10n,
+        form.headers.notSent,
+        l10n.customHeadersDescription,
+      ),
       useNativeSurface: true,
       children: [
         _headerNameField(form, l10n, native: true),
@@ -370,7 +374,11 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                   ),
                   const SizedBox(height: Spacing.xxs),
                   Text(
-                    l10n.customHeadersDescription,
+                    headersNotSent(
+                      l10n,
+                      form.headers.notSent,
+                      l10n.customHeadersDescription,
+                    )!,
                     style: theme.bodySmall?.copyWith(
                       color: theme.textSecondary,
                     ),

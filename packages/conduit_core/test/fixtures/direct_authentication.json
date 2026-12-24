@@ -21,11 +21,9 @@
     {"case":"managed anonymous switched to bearer","source":"openWebUi","mode":"bearer","saved":"none","required":true}
   ],
   "review": [
-    {"case":"same origin","changed":false,"keyDirty":false,"headersDirty":false,"reviewed":true},
-    {"case":"neither reentered","changed":true,"keyDirty":false,"headersDirty":false,"reviewed":false},
-    {"case":"headers still saved","changed":true,"keyDirty":true,"headersDirty":false,"reviewed":false},
-    {"case":"key still saved","changed":true,"keyDirty":false,"headersDirty":true,"reviewed":false},
-    {"case":"both reentered","changed":true,"keyDirty":true,"headersDirty":true,"reviewed":true}
+    {"case":"same origin","changed":false,"keyDirty":false,"reviewed":true},
+    {"case":"key still saved","changed":true,"keyDirty":false,"reviewed":false},
+    {"case":"key reentered","changed":true,"keyDirty":true,"reviewed":true}
   ],
   "origin": [
     {"case":"path change keeps all settings","next":"https://example.test:443/new","confirmed":false,"keepAuth":true,"keepTls":true},
