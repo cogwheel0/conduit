@@ -1039,12 +1039,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   );
 
   Future<void> pause() {
+    // The system may take the audio, or give it back, while the press waits
+    // its turn.
+    final allowed = state.canPause;
     return _enqueueThenMicrophone(() async {
+      if (!allowed && !state.canPause) return;
       final realtime = _realtime;
-      // The system may have paused the call while this waited its turn; the
-      // person's pause still counts, and outlasts that one.
-      final held = state.isActive && _paused;
-      if (!state.canPause && !held) return;
       if (realtime != null) {
         // Stops talking and listening, and holds its answers until resume.
         realtime
@@ -1053,7 +1053,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      _hold();
+      if (state.isActive) _hold();
     });
   }
 
@@ -1071,9 +1071,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   /// The system took the call's audio, or gave it back. That counts at once,
-  /// also while the call starts: only the way back waits its turn.
+  /// also while the call starts.
   void _systemHolding(SystemHold hold, {required bool began}) {
-    if (!state.isActive) return;
+    if (!state.isActive || _facts.over) return;
     if (_realtime case final realtime?) {
       return _realtimeHolding(realtime, hold, began: began);
     }
@@ -1084,14 +1084,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     _facts.giveBack(hold);
-    if (!wasPaused || _paused) return;
-    _inBackground(
-      _enqueue(() async {
-        // A Realtime call that was only starting then has a voice of its own.
-        if (state.isActive && !_paused && _realtime == null) _goOn();
-      }),
-      'system-hold-over',
-    );
+    if (wasPaused && !_paused) _goOn();
   }
 
   /// [_systemHolding] for a Realtime call. One given back without its audio
@@ -2387,10 +2380,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _assistantFinalized = false;
     _iosAudioSessionManagedExternally = false;
     _markedCallConnected = false;
+    _speech?.drop();
+    _speech = null;
     _facts.reset();
     _firstListenFailure = null;
     _awaitingFirstListen = false;
-    _speech = null;
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;

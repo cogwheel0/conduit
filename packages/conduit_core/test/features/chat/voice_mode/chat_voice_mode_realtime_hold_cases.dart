@@ -97,52 +97,66 @@ void _realtimeHoldCases() {
     await call.controller.stop();
   });
 
-  for (final (what, press) in [
-    ('muted', (ChatVoiceModeController c) => c.toggleMute()),
-    ('paused by the person', (ChatVoiceModeController c) => c.pause()),
-  ]) {
-    for (final during in [false, true]) {
-      test(
-        '$what ${during ? 'during' : 'before'} a hold, it stays so after it',
-        () async {
-          final call = _HeldCall();
-          await call.start();
-          if (!during) await press(call.controller);
-          await call.hold(true);
-          if (during) await press(call.controller);
-          await call.hold(false);
-          check(call.phase).equals(ChatVoiceModePhase.muted);
-          check(call.audio.captureEnabled).equals(false);
-          await call.controller.stop();
-        },
-      );
-    }
-  }
+  for (final during in [false, true]) {
+    test(
+      'muted ${during ? 'during' : 'before'} a hold, it stays so after it',
+      () async {
+        final call = _HeldCall();
+        await call.start();
+        if (!during) await call.controller.toggleMute();
+        await call.hold(true);
+        if (during) await call.controller.toggleMute();
+        await call.hold(false);
+        check(call.phase).equals(ChatVoiceModePhase.muted);
+        check(call.audio.captureEnabled).equals(false);
+        await call.controller.stop();
+      },
+    );
 
-  test(
-    'Resume that gets no microphone leaves it paused until given back',
-    () async {
+    test('a pause pressed before a hold outlasts it, its turn coming '
+        '${during ? 'during' : 'before'} it', () async {
       final call = _HeldCall();
       await call.start();
+      final route = call.session.speakerphoneGate = Completer<void>();
+      final switching = call.controller.toggleSpeakerphone();
+      await pumpEventQueue();
+      final pausing = call.controller.pause();
+      if (during) await call.hold(true);
+      route.complete();
+      await switching;
+      await pausing;
+      if (!during) await call.hold(true);
+      await call.hold(false);
+      check(call.phase).equals(ChatVoiceModePhase.muted);
+      check(call.audio.captureEnabled).equals(false);
+      await call.controller.stop();
+    });
+  }
+
+  for (final muted in [false, true]) {
+    test('Resume that gets no microphone leaves a held call as it was'
+        '${muted ? ', muted' : ''}', () async {
+      final call = _HeldCall();
+      await call.start();
+      if (muted) await call.controller.toggleMute();
       await call.hold(true);
+      final held = muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.paused;
+      check(call.phase).equals(held);
       call.audio.startError = StateError('in use');
       await call.controller.resume();
       await pumpEventQueue();
-      check(call.phase).equals(ChatVoiceModePhase.paused);
+      check(call.phase).equals(held);
       check(call.bridge.wasClosed).isFalse();
 
-      // It is still held, so a pause pressed now counts, and outlasts that.
-      await call.controller.pause();
       call.audio.startError = null;
       await call.hold(false);
-      check(call.phase).equals(ChatVoiceModePhase.muted);
-      await call.controller.resume();
-      await pumpEventQueue();
-      check(call.phase).equals(ChatVoiceModePhase.listening);
       check(call.audio.open).isTrue();
+      check(
+        call.phase,
+      ).equals(muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.listening);
       await call.controller.stop();
-    },
-  );
+    });
+  }
 
   test('given back without a microphone, it ends and says why', () async {
     final call = _HeldCall();
