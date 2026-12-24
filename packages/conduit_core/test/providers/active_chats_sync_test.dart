@@ -222,7 +222,8 @@ class _Held<T> extends Notifier<T?> {
   void set(T? value) => state = value;
 }
 
-/// Holds a database's reads from [stop] until [release].
+/// Holds a database's reads of the chat list, its ordered ones, from [stop]
+/// until [release].
 class _HeldReads extends QueryInterceptor {
   Completer<void>? _hold;
   late Completer<void> _asked;
@@ -241,7 +242,8 @@ class _HeldReads extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
-    if (_hold case final hold? when !hold.isCompleted) {
+    final list = statement.contains('ORDER BY');
+    if (_hold case final hold? when list && !hold.isCompleted) {
       if (!_asked.isCompleted) _asked.complete();
       await hold.future;
     }
@@ -262,18 +264,21 @@ class _Accounts {
       final reads = _HeldReads();
       final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
-      await db.chatsDao.upsertEnvelopeStub(
-        id: '${account}1',
-        title: '${account}1',
-        createdAt: 1,
-        updatedAt: 1,
-      );
       databases[account] = (db, reads);
     }
     final onDevice = AppDatabase(NativeDatabase.memory());
     addTearDown(onDevice.close);
-    return _Accounts._(databases, onDevice);
+    final accounts = _Accounts._(databases, onDevice);
+    for (final account in databases.keys) {
+      await accounts.addChat(account, '${account}1');
+    }
+    return accounts;
   }
+
+  Future<void> addChat(String account, String id) => _databases[account]!
+      .$1
+      .chatsDao
+      .upsertEnvelopeStub(id: id, title: id, createdAt: 1, updatedAt: 1);
 
   final Map<String, (AppDatabase, _HeldReads)> _databases;
   final AppDatabase _onDevice;
@@ -1066,7 +1071,7 @@ void main() {
         await pumpEventQueue(times: 100);
         check(api.checkActiveChatsCalls).equals(1);
 
-        api.nextActive = {'a1'};
+        api.nextActive = {'a1', 'a2'};
         final reading = accounts.readsOf('a').stop();
         if (reset) {
           container.invalidate(conversationsProvider);
@@ -1080,14 +1085,17 @@ void main() {
         container.read(conversationsProvider);
         await reading;
         check(container.read(conversationsProvider).isLoading).isTrue();
+        await accounts.addChat('a', 'a2');
         socket.emitReconnect();
         await pumpEventQueue(times: 100);
 
         accounts.readsOf('a').release();
         await pumpEventQueue(times: 100);
         check(container.read(conversationsProvider).isLoading).isFalse();
+        check(accounts.shown).isNotNull().unorderedEquals(['a1', 'a2']);
         check(api.checkActiveChatsCalls).equals(2);
-        check(container.read(activeChatIdsProvider)).deepEquals({'a1'});
+        // The new list's chats, not those it replaced.
+        check(api.lastCheckedIds).isNotNull().unorderedEquals(['a1', 'a2']);
       });
     }
 

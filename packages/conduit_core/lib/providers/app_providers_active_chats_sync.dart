@@ -337,13 +337,16 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// Asks the server about its account's chats listed now, unless this
   /// connection has asked. Others are none of its business: Direct and
   /// LibreChat chats, and those of the account before while the list still
-  /// shows them. The new list asks when it is there.
+  /// shows them. A list that loads again asks when it is there, as it can
+  /// hold chats the one shown does not.
   void _refreshListed() {
     if (_asked != null) return;
     final accountId = ref.read(apiServiceProvider)?.serverConfig.id;
-    final rows = ref.read(conversationsProvider).asData?.value;
+    final listed = ref.read(conversationsProvider);
+    final rows = listed.asData?.value;
     if (accountId == null ||
         rows == null ||
+        listed.isLoading ||
         ref.read(conversationsProvider.notifier).openWebUiAccountOf(rows) !=
             accountId) {
       return;
