@@ -56,16 +56,14 @@ class ConduitApplication : Application() {
         // BackgroundStreamingService startup so an upgrade from IMPORTANCE_MIN
         // never attempts to delete a channel held by an active foreground service.
         synchronized(streamingChannelLock) {
-            if (!BackgroundStreamingService.isForegroundActive) {
-                createChannelIfNeeded(
-                    notificationManager,
-                    channelId = BackgroundStreamingService.CHANNEL_ID,
-                    channelName = getString(R.string.background_channel_name),
-                    description = getString(R.string.background_channel_description),
-                    importance = NotificationManager.IMPORTANCE_LOW,
-                    recreateIfImportanceChanged = true,
-                )
-            }
+            createChannelIfNeeded(
+                notificationManager,
+                channelId = BackgroundStreamingService.CHANNEL_ID,
+                channelName = getString(R.string.background_channel_name),
+                description = getString(R.string.background_channel_description),
+                importance = NotificationManager.IMPORTANCE_LOW,
+                recreateIfImportanceChanged = !BackgroundStreamingService.isForegroundActive,
+            )
         }
 
         // Voice call notification channel
