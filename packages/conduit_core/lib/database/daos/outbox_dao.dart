@@ -166,7 +166,7 @@ class RequestCompletionPayload {
   /// in order, so none runs between this op's first attempt and its end.
   /// Taken as that attempt sends ([OutboxDao.takeQueueAsk]): a later one,
   /// which may find the answer the first one stored, never asks, unless the
-  /// first is known not to have arrived ([OutboxCompletionTries.takeBackTry]).
+  /// first is known not to have arrived ([OutboxCompletionTries.deferNotTaken]).
   final bool queue;
 
   Map<String, dynamic> toJson() => <String, dynamic>{

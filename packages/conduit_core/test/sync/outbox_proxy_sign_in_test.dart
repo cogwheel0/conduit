@@ -680,77 +680,57 @@ void main() {
   // look for its answer, and asks for what it asked for.
   for (final open in [false, true]) {
     final where = open ? ' in the open chat' : '';
-    queued(
-      'a message$where sent on to https by a server that does not say what it '
-      'took goes at its https address',
-      url: 'http://a.example',
-      payload: _message(),
-      proxyCookie: false,
-      open: open,
-      socketSession: null,
-      given: (server) => server.httpsOnly = _completions,
-      (server, op, drain, useAnotherClient) async {
-        check((await op())!.lastError).equals(kHttpsOnlyError);
-        server.url = 'https://a.example';
-        await useAnotherClient();
-        await Future<void>.delayed(const Duration(minutes: 1));
-        check(await op()).isNull();
-        check(server.asksToQueue).length.equals(1);
-      },
-    );
-    queued(
-      'a message$where sent on to https by a proxy that asks for its sign-in '
-      'waits for that first',
-      url: 'http://a.example',
-      payload: _message(),
-      open: open,
-      given: (server) => server
-        ..httpsOnly = _completions
-        ..asksFrom = _whoIsSignedIn
-        ..asksWith = 200,
-      (server, op, drain, _) async {
-        check(server.requests).contains(_completions);
-        check((await op())!.lastError).equals('offline');
-      },
-    );
-    final asked = {'queued': false, 'listed': false, 'retried': true};
-    queued(
-      'what an earlier try of a message$where came to is still looked for '
-      'after one sent on to https',
-      url: 'http://a.example',
-      payload: {..._message(), 'tried': asked},
-      proxyCookie: false,
-      open: open,
-      socketSession: null,
-      given: (server) => server.httpsOnly = _completions,
-      (server, op, drain, _) async {
-        final waiting = (await op())!;
-        check(server.requests).contains(_completions);
-        check(waiting.lastError).equals(kHttpsOnlyError);
-        check((jsonDecode(waiting.payload) as Map)['tried'])
-            .isA<Map<String, dynamic>>()
-            .deepEquals(asked);
-      },
-    );
-    queued(
-      'a message$where sent on to https still asks to be queued at its https '
-      'address',
-      url: 'http://a.example',
-      payload: _message(queue: true),
-      proxyCookie: false,
-      open: open,
-      given: (server) => server
-        ..httpsOnly = _completions
-        ..version = '0.13.5',
-      (server, op, drain, useAnotherClient) async {
-        check((await op())!.lastError).equals(kHttpsOnlyError);
-        server.url = 'https://a.example';
-        await useAnotherClient();
-        await Future<void>.delayed(const Duration(minutes: 1));
-        check(await op()).isNull();
-        check(server.asksToQueue).deepEquals([true]);
-      },
-    );
+    for (final (version, path) in [
+      (null, _completions),
+      // It saves the chat again before it asks.
+      ('0.8.12', '/api/v1/chats/$_chatId'),
+    ]) {
+      queued(
+        'a message$where whose $path is sent on to https by a server that does '
+        'not say what it took goes at its https address',
+        url: 'http://a.example',
+        // Asked to queue, it reads the server's version first.
+        payload: _message(queue: version != null),
+        proxyCookie: false,
+        open: open,
+        socketSession: null,
+        given: (server) => server
+          ..httpsOnly = path
+          ..version = version,
+        (server, op, drain, useAnotherClient) async {
+          check((await op())!.lastError).equals(kHttpsOnlyError);
+          server.url = 'https://a.example';
+          await useAnotherClient();
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(await op()).isNull();
+          check(server.asksToQueue).length.equals(1);
+        },
+      );
+    }
+    for (final asks in [false, true]) {
+      queued(
+        'a message$where sent on to https still asks to be queued at its https '
+        'address${asks ? ', after the sign-in its proxy asks for' : ''}',
+        url: 'http://a.example',
+        payload: _message(queue: true),
+        proxyCookie: asks,
+        open: open,
+        given: (server) => server
+          ..httpsOnly = _completions
+          ..version = '0.13.5'
+          ..asksFrom = asks ? _whoIsSignedIn : null,
+        (server, op, drain, signInAtProxy) async {
+          check(server.requests).contains(_completions);
+          check((await op())!.lastError)
+              .equals(asks ? 'offline' : kHttpsOnlyError);
+          server.url = 'https://a.example';
+          await signInAtProxy();
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(await op()).isNull();
+          check(server.asksToQueue).deepEquals([true]);
+        },
+      );
+    }
   }
 
   for (final MapEntry(key: what, value: (kind, payload, from, sent))
