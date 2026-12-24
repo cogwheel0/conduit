@@ -36,27 +36,21 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
               : _titleSourceOf(userMessage),
         );
 
+  // Over the open chat as it is by then: its settings or its name may have
+  // changed since the send read [active].
+  Conversation withTurn(Conversation open) => open.copyWith(
+    model: route.model.id,
+    messages: allMessages,
+    updatedAt: DateTime.now(),
+    metadata: <String, dynamic>{
+      ...open.metadata,
+      'backend': kDirectTransport,
+      'directProfileId': route.binding.profileId,
+    },
+  );
+
   if (isTemporary) {
     final id = active?.id ?? 'local:${const Uuid().v4()}';
-    final conversation =
-        (active ??
-                Conversation(
-                  id: id,
-                  title: title,
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                  folderId: pendingFolderId,
-                ))
-            .copyWith(
-              model: route.model.id,
-              messages: allMessages,
-              updatedAt: DateTime.now(),
-              metadata: <String, dynamic>{
-                ...?active?.metadata,
-                'backend': kDirectTransport,
-                'directProfileId': route.binding.profileId,
-              },
-            );
     final owner = _DirectConversationOwner(
       conversationId: id,
       location: null,
@@ -67,7 +61,16 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     );
     if (!bindOwner(owner)) return null;
     if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
-      ref.read(activeConversationProvider.notifier).set(conversation);
+      final open =
+          ref.read(activeConversationProvider) as Conversation? ??
+          Conversation(
+            id: id,
+            title: title,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+            folderId: pendingFolderId,
+          );
+      ref.read(activeConversationProvider.notifier).set(withTurn(open));
       ref.read(pendingFolderIdProvider.notifier).clear();
     }
     return owner;
@@ -263,19 +266,6 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
         updatedAt: now,
       );
     });
-    final updated = withChatStorageProvenance(
-      active.copyWith(
-        model: route.model.id,
-        messages: allMessages,
-        updatedAt: DateTime.now(),
-        metadata: <String, dynamic>{
-          ...active.metadata,
-          'backend': kDirectTransport,
-          'directProfileId': route.binding.profileId,
-        },
-      ),
-      existingLocation.storage,
-    );
     final owner = _DirectConversationOwner(
       conversationId: chatId,
       location: existingLocation,
@@ -301,7 +291,12 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     // before a post-commit auth failure escapes it.
     _requireDirectOwnerAuthSession(ref, owner);
     if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
-      ref.read(activeConversationProvider.notifier).set(updated);
+      final open = ref.read(activeConversationProvider) as Conversation;
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(withTurn(open), existingLocation.storage),
+          );
     }
     return owner;
   } catch (_) {
