@@ -147,9 +147,20 @@ extension _ChannelThreadTarget on _ChannelPageState {
       ..pop();
   }
 
+  /// Not where the page says it of the whole channel.
+  void _sayThreadUnavailable() {
+    if (ref.read(channelRefusedProvider(widget.channelId))) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.channelLinkUnavailable,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+
   /// Opens the thread under message [parentId], read from the server, as a
-  /// tap on its "Thread" row would; nothing when it can't be read, or when
-  /// the page moved to another channel, account or target meanwhile.
+  /// tap on its "Thread" row would, or says that it is gone or not open to
+  /// the account; nothing when the server can't say, or when the page moved to
+  /// another channel, account or target meanwhile.
   Future<void> _openThreadOnArrival(String parentId) async {
     final generation = ++_threadTargetGeneration;
     _threadTarget = parentId;
@@ -164,13 +175,14 @@ extension _ChannelThreadTarget on _ChannelPageState {
         return;
       }
       _threadTarget = null;
-      if (root != null) _openThread(root);
+      root == null ? _sayThreadUnavailable() : _openThread(root);
     } catch (error) {
       // Any other one is read again once the connection is back.
       if (mounted &&
           generation == _threadTargetGeneration &&
           channelRefused(ref.read, error)) {
         _threadTarget = null;
+        _sayThreadUnavailable();
       }
       DebugLogger.warning(
         'thread-open-failed',

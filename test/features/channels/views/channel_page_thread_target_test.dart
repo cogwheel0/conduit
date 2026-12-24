@@ -7,11 +7,13 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +39,7 @@ void main() {
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_authEpoch),
         ),
+        isAuthenticatedProvider2.overrideWithValue(true),
         ...channelConnection(),
       ],
     );
@@ -276,6 +279,36 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('a thread that is gone, or not open to the account, says so, and '
+      'a server that fails does not', (tester) async {
+    final said = find.text("This channel or message isn't available to you.");
+    for (final (index, (status, says)) in const [
+      (null, true),
+      (404, true),
+      (403, true),
+      (500, false),
+    ].indexed) {
+      final held = api.hold('root-1');
+      await tester.pumpWidget(
+        page('channel-1', thread: 'root-1', tap: '$index'),
+      );
+      await settle(tester);
+      if (status == null) {
+        held.complete(null);
+      } else {
+        held.completeError(_refused(status));
+      }
+      await settle(tester);
+      expect(said, says ? findsOneWidget : findsNothing, reason: '$status');
+      check(shown(tester)).isNull();
+      // Its time on screen, which starts once it is all there.
+      await settle(tester, frames: 20);
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester, frames: 20);
+      expect(said, findsNothing);
+    }
+  });
+
   testWidgets('a thread read that returns after the session or account '
       'changed opens nothing', (tester) async {
     for (final change in <void Function()>[
@@ -319,6 +352,12 @@ Map<String, dynamic> _message(String id, String channelId) => {
   'content': 'Plans for the offsite',
   'user': {'id': 'user-1', 'name': 'Alice', 'email': 'alice@example.test'},
 };
+
+DioException _refused(int status) => DioException.badResponse(
+  statusCode: status,
+  requestOptions: RequestOptions(),
+  response: Response(requestOptions: RequestOptions(), statusCode: status),
+);
 
 class _ThreadApi extends ApiService {
   _ThreadApi()
