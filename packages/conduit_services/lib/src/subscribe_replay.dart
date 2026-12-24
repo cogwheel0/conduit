@@ -2,6 +2,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'event_bus.dart';
 import 'handoff_service.dart';
+import 'notes_service.dart';
 import 'notifications_service.dart';
 import 'ui_requests_service.dart';
 
@@ -10,13 +11,15 @@ import 'ui_requests_service.dart';
 /// waiting on the user. A window that opens while a question waits sees it
 /// too; otherwise a tool approval asked before the window existed could only
 /// be answered by one that no longer does, and a chat that began waiting
-/// before a reconnect would never alert.
+/// before a reconnect would never alert. A refused note delete no window has
+/// heard of goes to the first that listens for it.
 void sendStillOpen(
   EventBus events,
   String sessionId, {
   UiRequestsService? questions,
   HandoffService? handoffs,
   NotificationsService? notifications,
+  NotesService? notes,
 }) {
   for (final request in questions?.pending ?? const <UiRequest>[]) {
     events.emitTo(sessionId, ConduitEventSpecs.uiRequest, request);
@@ -26,5 +29,11 @@ void sendStillOpen(
   }
   for (final notice in notifications?.waiting ?? const <WaitingNotice>[]) {
     events.emitTo(sessionId, ConduitEventSpecs.notificationsWaiting, notice);
+  }
+  const changed = ConduitEventSpecs.notesChanged;
+  if (events.wantedBy(sessionId, changed.name, null)) {
+    for (final refused in notes?.takeRefusedDeletes() ?? const []) {
+      events.emitTo(sessionId, changed, refused);
+    }
   }
 }

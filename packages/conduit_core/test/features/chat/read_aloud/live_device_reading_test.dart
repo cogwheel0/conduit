@@ -126,6 +126,33 @@ void main() {
     check(engine.spoken.last).equals('Two white gulls.');
   });
 
+  test('a cancel told late, of a reading stopped before, does not end the '
+      'next one', () async {
+    await manager.startStreaming();
+    unawaited(manager.finishStreaming(finalText: 'Ferry at noon.'));
+    await pumpEventQueue();
+    final stopGate = engine.stopGate = Completer<void>();
+    final stopping = manager.stop();
+    await manager.startStreaming();
+    stopGate.complete();
+    await stopping;
+    // iOS answers the stop, then tells of the cancel.
+    engine.emit('cancel');
+    await pumpEventQueue();
+    check(manager.isPlaying).isTrue();
+
+    unawaited(manager.finishStreaming(finalText: 'Ferry at one.'));
+    await pumpEventQueue();
+    check(engine.spoken.last).equals('Ferry at one.');
+    engine.emit('start');
+    await pumpEventQueue();
+    check(events.last).isA<TtsStarted>();
+    // Its own still counts.
+    engine.emit('cancel');
+    await pumpEventQueue();
+    check(manager.isPlaying).isFalse();
+  });
+
   test('a sentence of an old reading that fails to start is not the new '
       'reading\'s error', () async {
     await manager.speak(text);

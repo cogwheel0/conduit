@@ -6361,7 +6361,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'notesChanged': r'''
 {
-  "noteId": "n1"
+  "noteId": "n1",
+  "deleteRefused": "Tide tables"
 }''',
 
   'mcpPromptArgument': r'''

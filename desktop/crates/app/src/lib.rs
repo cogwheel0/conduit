@@ -900,6 +900,7 @@ pub fn run() {
         }
         let stores = Stores::install(connection.clone(), cx);
         views::release_notes::install(&stores, cx);
+        views::notes::refused_delete::install(&stores, cx);
         stores.toast_account_notices(
             |notice, cx| {
                 views::words::account_notice(&views::privacy::notice(notice, cx), cx.l10n())

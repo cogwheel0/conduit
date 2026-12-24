@@ -27,6 +27,8 @@ import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -933,6 +935,38 @@ final class NotesService {
     ConduitEventSpecs.notesChanged,
     NotesChanged(noteId: noteId),
   );
+
+  /// Refused deletes no window has heard of yet, and whose notes they are.
+  final List<({String title, PrimaryAccountRef? account})> _refusedDeletes = [];
+
+  /// Tells the windows that the server refused to delete the note [title].
+  /// With no window listening it waits for one
+  /// ([takeRefusedDeletes]).
+  void deleteRefused(String title) {
+    final reached = _events?.emit(
+      ConduitEventSpecs.notesChanged,
+      NotesChanged(deleteRefused: title),
+    );
+    if ((reached ?? 0) > 0) return;
+    _refusedDeletes.add((
+      title: title,
+      account: _container.read(primaryAccountProvider),
+    ));
+  }
+
+  /// What [deleteRefused] still has to say to a window, once: nothing of an
+  /// account no longer in charge.
+  List<NotesChanged> takeRefusedDeletes() {
+    if (_refusedDeletes.isEmpty) return const <NotesChanged>[];
+    final account = _container.read(primaryAccountProvider);
+    final owed = <NotesChanged>[
+      for (final refused in _refusedDeletes)
+        if (refused.account == account)
+          NotesChanged(deleteRefused: refused.title),
+    ];
+    _refusedDeletes.clear();
+    return owed;
+  }
 
   /// Stops every recordings controller (the daemon is stopping).
   void dispose() {

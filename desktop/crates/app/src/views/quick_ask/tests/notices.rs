@@ -56,6 +56,26 @@ fn a_context_notice_from_open_in_conduit_goes_with_the_context(cx: &mut TestAppC
     assert_eq!(shown(vcx), None, "stayed after the context went");
 }
 
+#[gpui_kit::test]
+fn a_new_tool_sign_in_takes_the_last_ones_notice_away(cx: &mut TestAppContext) {
+    let (_daemon, _stores, view, vcx, _temp) = bench(cx);
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    store.update(vcx, |_, cx| cx.emit(ComposerEvent::ToolSignInFailed(None)));
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.notice.clone());
+    assert!(shown(vcx).is_some());
+    store.update(vcx, |s, cx| {
+        s.options.tools = vec![conduit_protocol::ToolSummary {
+            id: "server:mcp:ferry".into(),
+            name: "Ferry desk".into(),
+            description: None,
+            device: false,
+            needs_sign_in: true,
+        }];
+        s.toggle_tool("server:mcp:ferry", cx);
+    });
+    assert_eq!(shown(vcx), None);
+}
+
 /// Regenerate stopped by a file says why, as in the main window.
 #[gpui_kit::test]
 fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {

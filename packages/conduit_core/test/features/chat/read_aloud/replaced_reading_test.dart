@@ -5,9 +5,15 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:dio/dio.dart';
 import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_service.dart'
+    show TextToSpeechService;
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart'
+    show MicrophoneFacts;
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/ports/audio_playback_port.dart';
+import 'package:conduit_core/services/settings_service.dart' show TtsEngine;
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
@@ -193,6 +199,42 @@ void main() {
     check(events.whereType<TtsError>()).isEmpty();
     check(player.playing).isTrue();
   });
+
+  for (final gone in [false, true]) {
+    test('a call\'s reply paused before its first sound '
+        '${gone ? 'is not said elsewhere when its server is gone' : 'is said '
+                  'by the server and voice it began with'}', () async {
+      final mill = _Server()..pending['Ferry at noon.'] = Completer();
+      final harbour = _Server();
+      final service = TextToSpeechService(serverSpeech: mill);
+      addTearDown(service.dispose);
+      await service.initialize(engine: TtsEngine.server, serverVoice: 'oak');
+      late final ChatVoiceSpeech speech;
+      final facts = MicrophoneFacts(() => unawaited(speech.look()));
+      final lost = <Object>[];
+      speech = ChatVoiceSpeech(service, facts, (error, _) => lost.add(error));
+      await service.startStreamingTts();
+      speech.open();
+      unawaited(speech.say('Ferry at noon.', whole: true));
+      await pumpEventQueue();
+      check(mill.said).deepEquals([('Ferry at noon.', 'oak')]);
+
+      facts.pause();
+      await pumpEventQueue();
+      // Another Voice profile is picked meanwhile.
+      manager.setServerSpeech(harbour);
+      await service.initialize(engine: TtsEngine.server, serverVoice: 'elm');
+      mill.canSynthesize = !gone;
+      facts.comeBack();
+      await pumpEventQueue();
+      check(harbour.said).isEmpty();
+      check(mill.said).deepEquals([
+        ('Ferry at noon.', 'oak'),
+        if (!gone) ('Ferry at noon.', 'oak'),
+      ]);
+      check(lost).length.equals(gone ? 1 : 0);
+    });
+  }
 
   test('a streaming reading whose first clip cannot be kept fails, and says '
       'so', () async {
@@ -593,7 +635,10 @@ final class _Server extends Fake implements ServerSpeechProvider {
   ServerSpeechSource get source => ServerSpeechSource.hermes;
 
   @override
-  bool get canSynthesize => true;
+  bool canSynthesize = true;
+
+  /// What it was asked to say, and in which voice.
+  final said = <(String, String?)>[];
 
   @override
   bool get offersVoiceChoice => false;
@@ -604,6 +649,7 @@ final class _Server extends Fake implements ServerSpeechProvider {
     String? preferredVoice,
     double? speed,
   }) async {
+    said.add((text, preferredVoice));
     final ask = asked[text];
     if (ask != null && !ask.isCompleted) ask.complete();
     final queued = turns[text];
