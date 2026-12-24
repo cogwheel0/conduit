@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -308,37 +309,79 @@ void main() {
     check(app.web.answersAskedIn).length.equals(asks + 1);
   });
 
-  test('a message deleted after its chat was moved into a folder the server '
-      'does not make leaves the server all the same', () async {
-    final (app, chatId) = await stored();
-    client.folderError = answered(500);
-    const folderId = 'local:marsh';
-    await db.foldersDao.upsertFolderWithOutbox(
-      id: folderId,
-      name: 'Marsh',
-      createIfAbsent: true,
-    );
-    await db.chatsDao.updateEnvelopeWithOutbox(
-      chatId,
-      folderId: const Value(folderId),
-      enqueue: true,
-    );
-    await deleteQuestion(app, 'Any herons?');
-    await tries(app, 2);
-    check(onServer(chatId)).deepEquals(['And egrets?']);
-    check(await waiting()).unorderedEquals(['folderUpsert', 'updateChat']);
+  /// The ids of the messages in the server's copy.
+  Iterable<Object?> idsOnServer(String chatId) {
+    final chat = server.getChatById(chatId)!['chat'] as Map;
+    return ((chat['history'] as Map)['messages'] as Map).keys;
+  }
 
-    // The move goes once there is a folder, and brings nothing back.
-    client.folderError = null;
-    await db.customStatement('UPDATE outbox_ops SET next_attempt_at = NULL');
-    await tries(app, 1);
-    await db.customStatement('UPDATE outbox_ops SET next_attempt_at = NULL');
-    await tries(app, 1);
-    check(await waiting()).isEmpty();
-    check(server.getChatById(chatId)?['folder_id']).isNotNull();
-    check(onServer(chatId)).deepEquals(['And egrets?']);
-    check(await asked(chatId)).deepEquals(['And egrets?']);
-  });
+  for (final readable in [true, false]) {
+    test('a message ${readable ? '' : 'without a role '}deleted after its chat '
+        'was moved into a folder the server does not make leaves the server '
+        'all the same', () async {
+      final (app, chatId) = await stored();
+      var id = (await db.messagesDao.getForChat(chatId))
+          .firstWhere((row) => row.content == 'Any herons?')
+          .id;
+      if (!readable) {
+        // Kept as it is, beside the rows.
+        final chat = server.getChatById(chatId)!['chat'] as Map;
+        final history = {...chat['history'] as Map};
+        server.saveFromTask(chatId, {
+          'history': {
+            ...history,
+            'messages': {
+              ...history['messages'] as Map,
+              'heron-note': {
+                'id': 'heron-note',
+                'parentId': id,
+                'childrenIds': <String>[],
+                'content': 'Grey, by the reeds',
+              },
+            },
+          },
+        });
+        id = 'heron-note';
+        await app.engine.pullChatNow(chatId);
+      }
+      client.folderError = answered(500);
+      const folderId = 'local:marsh';
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: folderId,
+        name: 'Marsh',
+        createIfAbsent: true,
+      );
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        folderId: const Value(folderId),
+        enqueue: true,
+      );
+      if (readable) {
+        await deleteQuestion(app, 'Any herons?');
+      } else {
+        await db.chatsDao.deleteMessagesHere(chatId, [id], shown: {id});
+      }
+      check(idsOnServer(chatId)).contains(id);
+      await tries(app, 2);
+      check(idsOnServer(chatId)).not((it) => it.contains(id));
+      check(await waiting()).unorderedEquals(['folderUpsert', 'updateChat']);
+
+      // The move goes once there is a folder, and brings nothing back.
+      client.folderError = null;
+      for (var i = 0; i < 2; i++) {
+        await db.customStatement(
+          'UPDATE outbox_ops SET next_attempt_at = NULL',
+        );
+        await tries(app, 1);
+      }
+      check(await waiting()).isEmpty();
+      check(server.getChatById(chatId)?['folder_id']).isNotNull();
+      check(idsOnServer(chatId)).not((it) => it.contains(id));
+      final left = [if (!readable) 'Any herons?', 'And egrets?'];
+      check(onServer(chatId)).deepEquals(left);
+      check(await asked(chatId)).deepEquals(left);
+    });
+  }
 
   for (final (kind, status, goes) in [
     (OutboxKind.updateChat, OutboxStatus.pending, true),
