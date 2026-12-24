@@ -313,13 +313,18 @@ final stopAnswerProvider = Provider<Future<bool?> Function(String answerId)>(
 
 Future<bool?> Function(String answerId) _stopAnswerAction(Ref ref) =>
     (answerId) => _byOutboxNow<bool?>(ref, gone: null, (outbox) {
-      final written = storedAnswersBeingWritten(
-        ref.read(chatMessagesProvider),
-        outbox,
-      );
-      return written.any((answer) => answer.id == answerId)
-          ? _stopAnswers(ref, outbox)
-          : null;
+      final messages = ref.read(chatMessagesProvider);
+      final written = storedAnswersBeingWritten(messages, outbox);
+      if (!written.any((answer) => answer.id == answerId)) return null;
+      // Another turn's answer can be written beside it, as one asked for on
+      // another device. It is left alone, as one that waits is.
+      final asked = {for (final m in answersOfTurn(messages, answerId)) m.id};
+      return _stopAnswers(ref, {
+        ...outbox,
+        for (final message in messages)
+          if (message.role == 'assistant' && !asked.contains(message.id))
+            message.id: AnswerState.waiting,
+      });
     });
 
 /// Runs [act] with the open chat's answers in the outbox, read now

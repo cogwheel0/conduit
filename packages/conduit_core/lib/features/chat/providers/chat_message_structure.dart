@@ -351,6 +351,25 @@ bool _isChatAnswerOwed(Ref ref) =>
     (ref.watch(openChatAnswersProvider)?.containsValue(AnswerState.waiting) ??
         false);
 
+/// Whether the next message has to wait for the open chat's answers: one is
+/// being written, or one waits and the message would not go out behind it, as
+/// only one that takes the outbox itself does. A Direct model's would be
+/// answered first, without the answer before it.
+final isNextMessageHeldProvider = Provider<bool>(_isNextMessageHeld);
+
+bool _isNextMessageHeld(Ref ref) {
+  if (ref.watch(isChatStreamingProvider)) return true;
+  if (!ref.watch(isChatAnswerOwedProvider)) return false;
+  final model = ref.watch(selectedModelProvider);
+  if (model == null) return false;
+  final facts = chatSendRouteFactsFor(
+    ref,
+    chat: ref.watch(activeConversationProvider),
+    model: model,
+  );
+  return chatSendRoute(facts) != ChatSendRoute.outbox;
+}
+
 /// Whether the newest reply being written in [messages], the one Stop stops, is
 /// [userId]'s, in a chat [ownerId] owns ([answersBeingWritten]).
 bool _ownAnswerIsStreaming(

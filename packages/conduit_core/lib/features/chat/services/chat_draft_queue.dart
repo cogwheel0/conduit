@@ -79,7 +79,7 @@ part 'chat_draft_queue_model.dart';
 final chatMainAnswerActiveProvider = Provider<bool>(_chatMainAnswerActive);
 
 bool _chatMainAnswerActive(Ref ref) {
-  if (ref.watch(isChatStreamingProvider) ||
+  if (ref.watch(isNextMessageHeldProvider) ||
       ref.watch(
         chatMessagesProvider.select(
           (messages) => messages.lastOrNull?.isHeldByServer ?? false,

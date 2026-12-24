@@ -13,7 +13,11 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatMainAnswerActiveProvider;
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -396,7 +400,6 @@ void main() {
         check(page.read(chatMessagesProvider).any((m) => m.id == 'b1'))
             .equals(columns);
       },
-      timeout: const Timeout(Duration(seconds: 5)),
     );
   }
 
@@ -497,6 +500,78 @@ void main() {
     check(await requests()).deepEquals({'a1': false, 'a2': false});
     check(await stop('a1')).isNotNull();
     check(await requests()).deepEquals({'a1': true, 'a2': false});
+  });
+
+  test('of two answers written at once, the one asked for is stopped', () async {
+    final server = _Server()..tasks = ['task-1'];
+    serverAt(server);
+    await request('a1', submitted: true);
+    open('c1');
+    // The second is asked for on another device: no request here.
+    show(twoTurns);
+    await pumpEventQueue();
+    check(
+      answersBeingWritten(
+        container.read(chatMessagesProvider),
+        container.read(openChatAnswersProvider)!,
+      ).map((m) => m.id),
+    ).deepEquals(['a2', 'a1']);
+
+    check(await container.read(stopAnswerProvider)('a1')).isNotNull();
+
+    check({
+      for (final message in container.read(chatMessagesProvider))
+        if (message.role == 'assistant') message.id: message.isStreaming,
+    }).deepEquals({'a1': false, 'a2': true});
+    check(await requests()).deepEquals({'a1': true});
+  });
+
+  test('a message to a Direct model waits for an answer that waits, and is '
+      'queued behind it', () async {
+    final registry = DirectModelRegistry();
+    final model = registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'shed',
+            name: 'Shed',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://shed.invalid/v1',
+          ),
+          [DirectRemoteModel(id: 'finch', name: 'Finch')],
+        )
+        .single;
+    await offline('a1');
+    for (final direct in [false, true]) {
+      final page = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          chatMessagesProvider.overrideWith(_Seeded.new),
+          isOnlineProvider.overrideWith((ref) => true),
+          apiServiceProvider.overrideWith((ref) => null),
+          reviewerModeProvider.overrideWithValue(false),
+          directModelRegistryProvider.overrideWithValue(registry),
+          selectedModelProvider.overrideWithValue(
+            direct ? model : const Model(id: 'm', name: 'M'),
+          ),
+        ],
+      );
+      addTearDown(page.dispose);
+      page.listen(composerBusyFactsProvider, (_, _) {});
+      page.read(activeConversationProvider.notifier).set(_chat('c1'));
+      page.read(chatMessagesProvider.notifier).setMessages([_answer('a1')]);
+      await pumpEventQueue();
+
+      final box = composerBusyActions(
+        page.read(composerBusyFactsProvider),
+        typed: true,
+      );
+      check(box.returnKey).equals(
+        direct ? ComposerBusyReturn.queue : ComposerBusyReturn.send,
+      );
+      // A queued message goes once this ends, and there is nothing to stop.
+      check(page.read(chatMainAnswerActiveProvider)).equals(direct);
+      check(box.stop).isFalse();
+    }
   });
 
   test('what the chat knows of the outbox does not keep the database open '

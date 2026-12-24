@@ -1396,6 +1396,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             !(session.root && request.compareModels.isNotEmpty) &&
             (request.model != null || request.compareModels.isNotEmpty),
       );
+      // Only now is it known whether it can go behind an answer that waits.
+      if (scope.read(isNextMessageHeldProvider)) throw _alreadyGenerating;
       // The context shown beside the files, as [_takeShownTray] found it, or
       // named with the message: refused now if the model takes none.
       final namedContext = tray == null
@@ -1612,6 +1614,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     code: ConduitErrorCodes.invalidParams,
     args: <String, String>{'reason': 'notDevice'},
     debugMessage: 'files held on this computer go only to a model they stay on',
+  );
+
+  static const _alreadyGenerating = RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'generating'},
+    debugMessage: 'that chat is already generating',
   );
 
   static const _contextNotOffered = RpcError(

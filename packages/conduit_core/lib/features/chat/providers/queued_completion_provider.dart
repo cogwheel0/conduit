@@ -525,7 +525,10 @@ _queuedCompletionDisplayEntries(
         blockedBy: blocker,
         behind: chatId != null && !asked.add(chatId),
       );
-      if (shown != null) yield (op: op, shown: shown, blocker: blocker);
+      // A stopped one is not sent again: nothing to retry or cancel.
+      if (shown != null && !requestCompletionStopped(op.payload)) {
+        yield (op: op, shown: shown, blocker: blocker);
+      }
     }
     // Only the chat's own ops hold its answers up: a note or folder op that
     // shares the id runs in its own domain.

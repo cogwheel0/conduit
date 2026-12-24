@@ -1218,7 +1218,10 @@ void main() {
         check(answerStates(ops, isOnline: true)).deepEquals({
           'c1': {'a1': ?state, 'a2': AnswerState.waiting},
         });
-        check(queuedCompletionDisplaysOf(ops, isOnline: true)).containsKey('a2');
+        final offered = queuedCompletionDisplaysOf(ops, isOnline: true);
+        check(offered).containsKey('a2');
+        // Retry and Cancel stand by an answer that waits, and no other.
+        check(offered.containsKey('a1')).equals(state == AnswerState.waiting);
       });
     }
 
