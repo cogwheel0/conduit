@@ -266,7 +266,7 @@ class FloatingAppBarButton extends StatelessWidget {
       return pill;
     }
 
-    final button = Semantics(
+    return Semantics(
       button: true,
       enabled: true,
       label: semanticLabel,
@@ -299,8 +299,6 @@ class FloatingAppBarButton extends StatelessWidget {
         ),
       ),
     );
-    // One node, which has the press and the keyboard focus too.
-    return semanticLabel == null ? button : MergeSemantics(child: button);
   }
 }
 

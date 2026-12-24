@@ -3104,17 +3104,18 @@ class _ConduitTitledModelSelectorState
             ),
           ),
         );
-        return MergeSemantics(
-          child: Semantics(
-            label: semanticLabel,
-            button: true,
-            enabled: enabled,
-            child: buildConduitAdaptiveToolbarPillSurface(
-              width: width,
-              height: controlExtent,
-              onPressed: enabled ? widget.onPressed : null,
-              child: ExcludeSemantics(child: content),
-            ),
+        // The surface's own button tells the rest, and telling it twice makes
+        // two nodes. Not merged by force: what is said around the pill, as a
+        // bar's heading is, belongs to its node.
+        return Semantics(
+          label: semanticLabel,
+          button: enabled ? null : true,
+          enabled: enabled && conduitUsesOpaqueGlassFallback() ? null : enabled,
+          child: buildConduitAdaptiveToolbarPillSurface(
+            width: width,
+            height: controlExtent,
+            onPressed: enabled ? widget.onPressed : null,
+            child: ExcludeSemantics(child: content),
           ),
         );
       },

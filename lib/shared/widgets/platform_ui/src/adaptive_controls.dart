@@ -756,9 +756,7 @@ class AdaptivePopupMenuButton<T> {
       },
     );
     if (semanticLabel == null) return menu;
-    return MergeSemantics(
-      child: Semantics(label: semanticLabel, button: true, child: menu),
-    );
+    return Semantics(label: semanticLabel, button: true, child: menu);
   }
 
   /// Opens [items] from code under [anchorContext]'s widget, for a control
