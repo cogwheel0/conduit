@@ -483,12 +483,12 @@ final class ServersService {
         filled.tailscaleRouting,
         saved.tailscaleRouting.storageValue,
       ),
-      headers: headerRowsUnlessChanged(
+      headers: headersOver(
         form.headers,
         filled: filled.headers.map((header) => header.name),
         saved: saved.customHeaders.keys,
         name: (header) => header.name,
-        keeps: (header) => header.value == null ? header.name : null,
+        from: (header) => header.value == null ? header.name : null,
         keep: (name) => ServerAddressHeader(name: name),
       ),
     );

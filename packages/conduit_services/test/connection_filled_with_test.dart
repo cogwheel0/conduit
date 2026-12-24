@@ -140,6 +140,23 @@ void main() {
       expect(now.customHeaders, isEmpty);
     });
 
+    test('clearing the headers clears those the window showed, in any case, '
+        'and none it never saw', () async {
+      // Theirs: X-Kept respelled, X-Gone taken away, one added.
+      await direct.save(
+        untouched(filled).copyWith(
+          customHeaders: {'X-Gone': '', 'x-kept': 'b2', 'X-Theirs': 'c'},
+        ),
+      );
+      await direct.save(untouched(filled).copyWith(customHeaders: const {}));
+      expect((await stored()).customHeaders, {'X-Theirs': 'c'});
+
+      // A window that was shown none has none to clear.
+      final none = filled.copyWith(customHeaderNames: const []);
+      await direct.save(untouched(none).copyWith(customHeaders: const {}));
+      expect((await stored()).customHeaders, {'X-Theirs': 'c'});
+    });
+
     test('a key removed elsewhere does not come back', () async {
       await direct.save(untouched(filled).copyWith(apiKey: ''));
       await direct.save(untouched(filled).copyWith(name: 'Mine'));
@@ -270,6 +287,82 @@ void main() {
       expect(now.apiKey, 'mine');
       expect(now.allowSelfSignedCertificates, isFalse);
       expect(now.tailscaleRouting.storageValue, filled.tailscaleRouting);
+    });
+
+    /// Another window takes X-Gone away and respells X-Kept.
+    Future<void> headersElsewhere() => admin.saveConnection(
+      untouched(filled).copyWith(
+        accessHeaders: const [
+          HermesAccessHeaderEdit(name: 'x-kept', savedName: 'X-Kept'),
+        ],
+      ),
+    );
+
+    test('headers are told apart in any case, and keep the spelling saved '
+        'last', () async {
+      await headersElsewhere();
+      await admin.saveConnection(
+        untouched(filled).copyWith(
+          accessHeaders: const [
+            HermesAccessHeaderEdit(name: 'X-Gone'),
+            HermesAccessHeaderEdit(name: 'X-Kept'),
+            HermesAccessHeaderEdit(name: 'X-Mine', value: 'd'),
+          ],
+        ),
+      );
+      expect((await stored()).accessHeaders, {'x-kept': 'b', 'X-Mine': 'd'});
+
+      // Respelled here, then taken away here.
+      await admin.saveConnection(
+        untouched(filled).copyWith(
+          accessHeaders: const [
+            HermesAccessHeaderEdit(name: 'X-KEPT', savedName: 'X-Kept'),
+          ],
+        ),
+      );
+      expect((await stored()).accessHeaders, {'X-KEPT': 'b', 'X-Mine': 'd'});
+      await admin.saveConnection(
+        untouched(filled).copyWith(accessHeaders: const []),
+      );
+      expect((await stored()).accessHeaders, {'X-Mine': 'd'});
+    });
+
+    test('a header renamed here after it was removed elsewhere asks for its '
+        'value, and is not left out', () async {
+      await headersElsewhere();
+      await expectLater(
+        admin.saveConnection(
+          untouched(filled).copyWith(
+            accessHeaders: const [
+              HermesAccessHeaderEdit(name: 'X-New', savedName: 'X-Gone'),
+              HermesAccessHeaderEdit(name: 'X-Kept'),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<RpcError>().having((e) => e.args, 'args', {
+            'reason': 'accessHeader',
+            'issue': 'invalidValue',
+            'header': 'X-New',
+          }),
+        ),
+      );
+      expect((await stored()).accessHeaders, {'x-kept': 'b'});
+    });
+
+    test('moves though a header it kept was removed elsewhere', () async {
+      await headersElsewhere();
+      final moved = untouched(filled).copyWith(
+        baseUrl: 'https://mine.example.org',
+        apiKey: 'mine',
+        accessHeaders: const [
+          HermesAccessHeaderEdit(name: 'X-Gone'),
+          HermesAccessHeaderEdit(name: 'X-Mine', value: 'd'),
+        ],
+      );
+      await admin.saveConnection(moved);
+      expect((await stored()).baseUrl, 'https://mine.example.org');
+      expect((await stored()).accessHeaders, {'X-Mine': 'd'});
     });
 
     test('stays the kind of server another window made it', () async {

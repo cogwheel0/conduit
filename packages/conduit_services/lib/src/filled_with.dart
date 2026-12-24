@@ -18,36 +18,58 @@ String urlUnlessChanged(String now, String filled, String saved) {
   return unlessChanged(bare(now), bare(filled), saved);
 }
 
-/// The header [rows] of an edit, without those removed elsewhere, and with
-/// those added there ([keep] makes the row of one kept as saved). [keeps] is
-/// the saved header a row keeps the value of, null once a value was typed.
-List<T> headerRowsUnlessChanged<T>(
+String _key(String header) => header.trim().toLowerCase();
+
+/// What a form did to the headers it was [filled] with, over those [saved]
+/// now, as rows again. Headers are told apart by name, in any case. [from] is
+/// the saved header a row takes its value from; null once a value was typed.
+///
+/// - Set (a value typed) or renamed: as the form has it. A rename whose header
+///   is gone has no value to take, which is for the caller to refuse.
+/// - Kept: as saved now, and gone when it was removed elsewhere.
+/// - Removed (one of [filled] that no row stands for): gone.
+/// - Added elsewhere: kept too ([keep] makes the row), but not when the
+///   connection [moved]: those were meant for the saved server.
+List<T> headersOver<T>(
   List<T> rows, {
   required Iterable<String> filled,
   required Iterable<String> saved,
   required String Function(T row) name,
-  required String? Function(T row) keeps,
+  required String? Function(T row) from,
   required T Function(String name) keep,
+  bool moved = false,
 }) {
-  Set<String> keys(Iterable<String> names) => {
-    for (final name in names) name.trim().toLowerCase(),
-  };
-  final before = keys(filled);
-  final stored = keys(saved);
-  final here = keys(rows.map(name));
-  bool removed(String name) =>
-      before.contains(name.trim().toLowerCase()) &&
-      !stored.contains(name.trim().toLowerCase());
-  bool added(String name) =>
-      !before.contains(name.toLowerCase()) &&
-      !here.contains(name.toLowerCase());
+  final before = {for (final name in filled) _key(name): name};
+  final now = {for (final name in saved) _key(name): name};
+  final here = {for (final row in rows) _key(name(row))};
+  Iterable<T> over(T row) {
+    final kept = from(row);
+    final key = _key(name(row));
+    if (kept == null || _key(kept) != key) return [row];
+    final stored = now[key];
+    if (stored == null) return before.containsKey(key) ? [] : [row];
+    // Spelled as saved, unless it was respelled here.
+    return [name(row).trim() == before[key] ? keep(stored) : row];
+  }
+
   return [
-    for (final row in rows)
-      if (keeps(row) case final kept? when removed(kept)) ...[] else row,
-    for (final name in saved)
-      if (added(name)) keep(name),
+    for (final row in rows) ...over(row),
+    if (!moved)
+      for (final MapEntry(:key, :value) in now.entries)
+        if (!before.containsKey(key) && !here.contains(key)) keep(value),
   ];
 }
+
+/// Header values by name as an edit [given] over those a form was [filled]
+/// with: an empty map clears the ones it showed, none it never saw.
+Map<String, String>? headerValuesOver(
+  Map<String, String>? given,
+  Iterable<String> filled,
+) => given == null || given.isNotEmpty
+    ? given
+    : filled.isEmpty
+    ? null
+    : {for (final name in filled) name: ''};
 
 /// The connection was moved to another server since the window was filled:
 /// what was typed, another address included, was meant for the old one.
@@ -69,9 +91,21 @@ HermesConnectionEdit hermesEditOver(
   if (HermesConfig.connectionOrigin(filled.baseUrl) != origin) {
     throw connectionMovedElsewhere;
   }
+  final moved = HermesConfig.connectionOrigin(edit.baseUrl) != origin;
+  final headers = switch (edit.accessHeaders) {
+    null => null,
+    final rows => headersOver(
+      rows,
+      filled: filled.accessHeaderNames,
+      saved: saved.accessHeaders.keys,
+      name: (row) => row.name,
+      from: (row) => row.value == null ? row.savedName ?? row.name : null,
+      keep: (name) => HermesAccessHeaderEdit(name: name),
+      moved: moved,
+    ),
+  };
   // Moved here: what was set elsewhere was meant for the saved server.
-  if (HermesConfig.connectionOrigin(edit.baseUrl) != origin) return edit;
-  final rows = edit.accessHeaders;
+  if (moved) return edit.copyWith(accessHeaders: headers);
   return edit.copyWith(
     name: unlessChanged(edit.name, filled.name, null),
     baseUrl: urlUnlessChanged(edit.baseUrl, filled.baseUrl, saved.baseUrl),
@@ -96,16 +130,6 @@ HermesConnectionEdit hermesEditOver(
       filled.tailscaleRouting,
       saved.tailscaleRouting.storageValue,
     ),
-    accessHeaders: rows == null
-        ? null
-        : headerRowsUnlessChanged(
-            rows,
-            filled: filled.accessHeaderNames,
-            saved: saved.accessHeaders.keys,
-            name: (row) => row.name,
-            keeps: (row) =>
-                row.value == null ? row.savedName ?? row.name : null,
-            keep: (name) => HermesAccessHeaderEdit(name: name),
-          ),
+    accessHeaders: headers,
   );
 }

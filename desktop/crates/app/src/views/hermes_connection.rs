@@ -926,9 +926,6 @@ impl HermesConnectionSheet {
         .detach();
     }
 
-    /// The connection as saved: its secrets now kept, so their fields are
-    /// emptied and say so, and its headers' values too -- each only while
-    /// it still holds what `sent` saved (a value typed since stays).
     /// Each header row as a Save sends it, by the row (its name field's
     /// entity, which stays the row's however it is renamed): its name and
     /// value then.
@@ -943,76 +940,6 @@ impl HermesConnectionSheet {
                 )
             })
             .collect()
-    }
-
-    fn adopt_saved(
-        &mut self,
-        saved: HermesConnectionDto,
-        sent: &Form,
-        sent_rows: &[(EntityId, String, String)],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let l = cx.l10n().clone();
-        for (input, kept, was) in [
-            (self.api_key.clone(), saved.has_api_key, &sent.api_key),
-            (
-                self.memory_key.clone(),
-                saved.has_memory_key,
-                &sent.memory_key,
-            ),
-            (self.token.clone(), saved.has_legacy_token, &sent.token),
-        ] {
-            let now = forms::raw(&input, cx);
-            if kept && !now.is_empty() && &now == was {
-                input.update(cx, |i, cx| i.set_value("", window, cx));
-                forms::set_hint(&input, l.hermes_configured_replace_placeholder(), cx);
-            }
-        }
-        // The Save carried the clear: the saved key went, or a replacement
-        // typed after Clear took its place. Either way it is done, so a
-        // later Save leaves the key as saved. (Clear can't be pressed while
-        // a Save is out, and a Gateway Save never has one: switching to a
-        // Gateway discards it.)
-        if sent.memory_cleared {
-            self.memory_cleared = false;
-        }
-        // Each row is followed by its identity (the row, not its name): a
-        // row the Save sent now stands for the header saved under the name
-        // it was sent as, however it was renamed before or since. Unchanged
-        // since, it shows the saved state (dropped when the daemon did not
-        // keep it); edited since, it stays as it is, still to save. A row
-        // added since stands for what it did.
-        let rows = std::mem::take(&mut self.headers);
-        let stood_for = std::mem::take(&mut self.header_saved);
-        let mut kept = vec![];
-        for (row, was) in rows.into_iter().zip(stood_for) {
-            let now = (forms::raw(&row.name, cx), forms::raw(&row.value, cx));
-            let Some((_, name, value)) = sent_rows
-                .iter()
-                .find(|(id, _, _)| *id == row.name.entity_id())
-            else {
-                let was = was.filter(|n| saved.access_header_names.contains(n));
-                kept.push((row, was));
-                continue;
-            };
-            let sent_as = name.trim().to_string();
-            let held = saved.access_header_names.contains(&sent_as);
-            let unchanged = &now.0 == name && &now.1 == value;
-            if unchanged && !held {
-                continue;
-            }
-            if unchanged && !now.1.is_empty() {
-                row.value.update(cx, |i, cx| i.set_value("", window, cx));
-                forms::set_hint(&row.value, l.hermes_configured_replace_placeholder(), cx);
-            }
-            kept.push((row, held.then_some(sent_as)));
-        }
-        self.header_saved = kept.iter().map(|(_, n)| n.clone()).collect();
-        self.headers = kept.into_iter().map(|(r, _)| r).collect();
-        self.show_saved(&saved, sent, sent_rows, window, cx);
-        self.existing = Some(saved);
-        self.profiles_asked = Some(self.profiles_asker(cx));
     }
 
     /// Hermes Sign-In needs the live connection, as on a phone: the form

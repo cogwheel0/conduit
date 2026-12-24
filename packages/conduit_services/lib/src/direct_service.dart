@@ -610,10 +610,10 @@ final class DirectService {
         now.modelIdPrefix,
       ),
       enabled: unlessChanged(edit.enabled, filled.enabled, now.enabled),
-      // Clearing them all clears those the window showed.
-      customHeaders: (edit.customHeaders?.isEmpty ?? false)
-          ? {for (final name in filled.customHeaderNames) name: ''}
-          : edit.customHeaders,
+      customHeaders: headerValuesOver(
+        edit.customHeaders,
+        filled.customHeaderNames,
+      ),
       manualModelIds: unlessChanged(
         edit.manualModelIds,
         filled.manualModelIds,
