@@ -3839,6 +3839,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final boldText = MediaQuery.boldTextOf(context);
     final extentMemory = ChatRowExtentMemory.instance;
     ChatMessage? historyMessageAtRenderIndex(int renderIndex) {
       final sourceIndex = timeline.sourceIndexAtRenderIndex(renderIndex);
@@ -3868,6 +3869,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.sources.length,
         message.versions.length,
         layoutRowIsArchived(message.id),
+        boldText,
       ),
       viewportWidth: viewportWidth,
       textScale: textScale,
