@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show appleOnDeviceEnabledProvider, applePccPlatformSupportedProvider;
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
@@ -11,6 +13,7 @@ import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/features/tether/tether_devices.dart';
+import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -37,33 +40,33 @@ final class CapabilitiesService {
        _notOffered = notOffered {
     _features = _container.listen<AccountFeatures>(
       accountFeaturesProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     _config = _container.listen<AsyncValue<BackendConfig?>>(
       backendConfigProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     _server = _container.listen<AsyncValue<ServerConfig?>>(
       activeServerProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     // A LibreChat account in charge: what its role may use.
     _libreChat = _container.listen<AsyncValue<LibreChatCapabilities>>(
       libreChatCapabilitiesProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     _primary = _container.listen<PrimaryAccountKind>(
       primaryAccountKindProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     // Apple's on-device model: once the window says this Mac has it.
     _apple = _container.listen<bool>(
       applePccPlatformSupportedProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     _appleOn = _container.listen<bool>(
       appleOnDeviceEnabledProvider,
-      (_, _) => _update(),
+      (_, _) => _updateSoon(),
     );
     // What the account's Tether devices offer changed: the server's
     // terminals with them, which windows read again on this.
@@ -92,6 +95,15 @@ final class CapabilitiesService {
 
   /// What the active account can use now.
   Capabilities get current => _current;
+
+  /// [_update] for a listener ([afterRefresh]): the features follow what the
+  /// other listeners hear of.
+  void _updateSoon() => unawaited(
+    afterRefresh(_container, () {
+      if (!_disposed) _update();
+    }),
+  );
+  var _disposed = false;
 
   void _update() {
     final libreChat =
@@ -133,6 +145,7 @@ final class CapabilitiesService {
   }
 
   void dispose() {
+    _disposed = true;
     _features.close();
     _config.close();
     _server.close();

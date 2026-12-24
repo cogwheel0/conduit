@@ -134,6 +134,7 @@ void main() {
       await container.read(memoriesPermittedProvider.future);
       await container.read(workspaceCapabilitiesProvider.future);
       await container.read(libreChatCapabilitiesProvider.future);
+      await pumpEventQueue();
       final result = service.current;
       if (inputs.isEmpty && libre == null && config == null) {
         expect(result, Capabilities.none);
@@ -172,6 +173,40 @@ void main() {
 
     // The window reads the terminals again on this.
     expect(announced, <String>[ConduitEventSpecs.capabilitiesChanged.name]);
+  });
+
+  test('a server\'s new config reaches the features once in a refresh, due for '
+      'a new value already', () async {
+    final due = NotifierProvider<_Count, int>(_Count.new);
+    final config = NotifierProvider<_Count, int>(_Count.new);
+    // As the app's: the features follow the config through each feature's own.
+    final feature = Provider<bool>((ref) {
+      ref.watch(backendConfigProvider);
+      return ref.read(config).isOdd;
+    });
+    final container = ProviderContainer(
+      overrides: [
+        activeServerProvider.overrideWith((ref) async => null),
+        tetherDevicesProvider.overrideWith(_Devices.new),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        backendConfigProvider.overrideWith(() => _FollowingConfig(config)),
+        accountFeaturesProvider.overrideWith((ref) {
+          ref.watch(due);
+          return AccountFeatures(folders: ref.watch(feature));
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final service = CapabilitiesService(container);
+    addTearDown(service.dispose);
+    await pumpEventQueue();
+
+    for (var i = 1; i < 4; i++) {
+      container.read(due.notifier).next();
+      container.read(config.notifier).next();
+      await pumpEventQueue();
+      expect(service.current.folders, i.isOdd);
+    }
   });
 
   group('over a running core', () {
@@ -264,4 +299,22 @@ final class _Config extends BackendConfigNotifier {
 /// Tether devices that change on cue.
 final class _Devices extends TetherDevices {
   void bump() => state++;
+}
+
+class _Count extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void next() => state++;
+}
+
+class _FollowingConfig extends BackendConfigNotifier {
+  _FollowingConfig(this._changes);
+  final NotifierProvider<_Count, int> _changes;
+
+  @override
+  Future<BackendConfig?> build() async {
+    ref.watch(_changes);
+    return null;
+  }
 }
