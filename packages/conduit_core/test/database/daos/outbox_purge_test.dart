@@ -135,4 +135,65 @@ void main() {
 
     expect(await db.outboxDao.completionNamed('c1', 'a2'), isTrue);
   });
+
+  test('a request tried before a delete goes behind it, and the later ones stay '
+      'behind that request', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'c1',
+      title: 'Birds',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    for (final id in ['a1', 'a2']) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: 'c1',
+              role: 'assistant',
+              content: '',
+              createdAt: 1,
+              orderIndex: 0,
+              payload: '{}',
+            ),
+          );
+    }
+    Future<void> ask(String answerId) => db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'c1',
+      payload: RequestCompletionPayload(
+        assistantMessageId: answerId,
+        model: 'm',
+      ).toJson(),
+    );
+    Future<bool> made(String answerId) =>
+        db.outboxDao.noteCompletionTry('c1', answerId, listed: true);
+    await ask('a1');
+    check(await made('a1')).isTrue();
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.deleteMessages,
+      chatId: 'c1',
+      payload: {
+        kDeleteMessagesIdsKey: ['q0'],
+      },
+    );
+    await ask('a2');
+
+    check(await made('a1')).isFalse();
+
+    final queue = await db.outboxDao.activeForChat('c1');
+    check([
+      for (final op in queue)
+        requestCompletionAnswerIds(op.payload).firstOrNull ?? op.kind,
+    ]).deepEquals([OutboxKind.deleteMessages.name, 'a1', 'a2']);
+    check(await db.outboxDao.completionTried('c1', 'a1')).isNotNull();
+
+    // Behind it now, neither moves again.
+    check(await made('a2')).isFalse();
+    check((await db.outboxDao.activeForChat('c1')).map((op) => op.seq))
+        .deepEquals(queue.map((op) => op.seq));
+  });
 }

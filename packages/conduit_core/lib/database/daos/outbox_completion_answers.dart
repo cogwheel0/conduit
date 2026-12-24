@@ -132,10 +132,11 @@ extension OutboxCompletionTries on OutboxDao {
   /// [chatId] is about to be made, that it was: from then on the server may
   /// have it, even if the app does not outlive the try.
   ///
-  /// False, and nothing noted, when a delete took the request back since it was
-  /// taken up ([requeueCompletionsWithout]): it is not to be made. A server
-  /// delete goes before it then, and nothing is taken up behind one of those;
-  /// or the answer itself is gone, as with its whole chat.
+  /// False, and nothing noted, when it is not to be made: the answer itself is
+  /// gone, as with its whole chat, or a server delete of the chat's messages
+  /// waits. That goes first, as the server would answer from them: a request
+  /// taken up before is behind it already ([requeueCompletionsWithout]), and
+  /// one that was under way then goes behind it now.
   Future<bool> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
@@ -145,11 +146,22 @@ extension OutboxCompletionTries on OutboxDao {
     if (await messages.getMessage(chatId, assistantMessageId) == null) {
       return false;
     }
-    for (final op in await activeForChat(chatId)) {
-      if (op.kind == OutboxKind.deleteMessages.name) return false;
-      if (requestCompletionAnswerIds(op.payload).contains(assistantMessageId)) {
-        break;
+    final waiting = await activeForChat(chatId);
+    if (waiting.any((op) => op.kind == OutboxKind.deleteMessages.name)) {
+      // With the requests after it, which stay after it.
+      final from = waiting.indexWhere(
+        (op) =>
+            requestCompletionAnswerIds(op.payload).contains(assistantMessageId),
+      );
+      final last = waiting.lastIndexWhere(
+        (op) => op.kind == OutboxKind.deleteMessages.name,
+      );
+      if (from >= 0 && from < last) {
+        for (final op in waiting.skip(from)) {
+          if (op.kind == OutboxKind.requestCompletion.name) await _waitAgain(op);
+        }
       }
+      return false;
     }
     for (final (op, payload) in await _completionOps(chatId)) {
       if (payload['assistantMessageId'] != assistantMessageId) continue;
@@ -284,18 +296,25 @@ extension OutboxCompletionTries on OutboxDao {
       } else if (underWay && _triedOf(op, before) != null) {
         await _write(op, payload, const {});
       } else {
-        await markDone(op.seq);
-        await into(outboxOps).insert(
-          op
-              .toCompanion(true)
-              .copyWith(
-                seq: const Value.absent(),
-                payload: Value(jsonEncode(payload)),
-                status: Value(underWay ? OutboxStatus.pending : op.status),
-              ),
-        );
+        await _waitAgain(op, payload: payload);
       }
     }
+  }
+
+  /// Puts [op] behind all that is queued, with [payload] in place of its own.
+  /// One under way waits again.
+  Future<void> _waitAgain(OutboxOp op, {Map<String, dynamic>? payload}) async {
+    final underWay = op.status == OutboxStatus.inFlight;
+    await markDone(op.seq);
+    await into(outboxOps).insert(
+      op
+          .toCompanion(true)
+          .copyWith(
+            seq: const Value.absent(),
+            payload: Value(payload == null ? op.payload : jsonEncode(payload)),
+            status: Value(underWay ? OutboxStatus.pending : op.status),
+          ),
+    );
   }
 
   /// A request's [payload] for the answers left of its comparison without the

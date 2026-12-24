@@ -11,6 +11,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -464,6 +465,38 @@ void main() {
       check(messages.keys.toSet()).deepEquals({'q1', 'a1'});
     });
   }
+
+  secondTry('a message deleted while the reply was on its way has left the '
+      'server when the request is made again', (app, web) async {
+    web
+      ..write('q0', {'role': 'user', 'content': 'My address', 'parentId': null})
+      ..holdReply = Completer<void>();
+    final atAsk = <bool>[];
+    web.onAsk = (request) {
+      atAsk.add(web.messages.containsKey('q0'));
+      if (request == 1) return null;
+      web.write('a1', finished);
+      return {
+        'status': true,
+        'run_ids': ['run-2'],
+        'chat_id': _chat,
+      };
+    };
+    final sending = app.send(['a1']);
+    while (web.asked == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await app.db.chatsDao.deleteMessagesHere(_chat, ['q0'], shown: {'q0'});
+    web.holdReply!.complete();
+    web.holdReply = null;
+    await sending;
+
+    await app.again();
+    await app.again();
+    check(atAsk).deepEquals([true, false]);
+    check(await app.ops()).isEmpty();
+    check(await app.text('a1')).equals('Grey ones.');
+  });
 
   secondTry('the first try reads nothing, and a second one reads the chat '
       'once before it asks', (app, web) async {
