@@ -176,9 +176,11 @@ Future<void> runQueuedCompletion(
     inOpenChat: true,
     admitted: admittedToolServers,
   );
+  var titleGiven = false;
   requireActiveOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -259,6 +261,7 @@ Future<void> runQueuedCompletion(
           .read(chatMessagesProvider.notifier)
           .removeMessageById(assistantMessageId),
     );
+    titleGiven = await _named(owner, assistantMessageId);
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -558,9 +561,11 @@ Future<void> runHeadlessCompletion(
     inOpenChat: false,
     admitted: admittedToolServers,
   );
+  var titleGiven = false;
   requireCurrentOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -623,6 +628,7 @@ Future<void> runHeadlessCompletion(
     askToQueue,
     socketSessionId,
   );
+  titleGiven = await _named(owner, assistantMessageId);
   final ChatCompletionSession session;
   try {
     session = await api.sendMessageSession(
@@ -728,6 +734,12 @@ Future<bool> _takeQueueAsk(
   if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }
+
+/// Whether the person has named the chat, as the request for its answer goes
+/// out ([OutboxCompletionTries.nameCompletions]): it asks for no title then.
+Future<bool> _named(OpenWebUiCompletionOwner owner, String answerId) async =>
+    await owner.database?.outboxDao.completionNamed(owner.chatId, answerId) ??
+    false;
 
 /// The answers whose request the server held ([ChatCompletionHeld]), as
 /// [settleHeldOpenWebUiCompletion] records them before settling them. What

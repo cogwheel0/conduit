@@ -56,11 +56,8 @@ extension _ChatPageMoreMenu on _ChatPageState {
     final menu = chatPageMoreItems(
       chat: activeConversation != null,
       // A Hermes session's chat id (`local:hermes_<id>`) reads as temporary
-      // to `isTemporaryChat`; it is not.
-      temporary:
-          !hermesChat &&
-          activeConversation != null &&
-          isTemporaryChat(activeConversation.id),
+      // to `isUnstoredChat`; it is not.
+      temporary: !hermesChat && isUnstoredChat(activeConversation),
       hermes: hermesChat,
       hermesSessionListed: hermesSession != null,
       readOnly: isReadOnlySharedConversation(
