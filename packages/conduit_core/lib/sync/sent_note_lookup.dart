@@ -116,25 +116,16 @@ Future<void> adoptSentNote(
   final createdAt = asNs(raw['created_at']) ?? 0;
   final updatedAt = asNs(raw['updated_at']) ?? createdAt;
 
-  // What the server's note still shows of a try was not changed there, and
-  // what differs from that here is still to send. Where it shows none, it was
-  // changed there, and the last try says what was changed here.
-  final tries = sentNoteOf(create)?.tries ?? const <SentNoteTry>[];
+  // What the server's note still shows of the try that made it was not changed
+  // there, and what differs from that here is still to send.
+  final made = _madeBy(sentNoteOf(create)?.tries ?? const [], raw);
   final now = local == null ? null : noteAsSent(local);
+  final textChanged = made?.text != _textHash(raw['data']);
   var title = false;
   var data = false;
-  var textChanged = true;
-  if (now != null && tries.isNotEmpty) {
-    final titleThere = _titleHash(raw['title']);
-    title = tries.any((sent) => sent.title == titleThere)
-        ? now.title != titleThere
-        : now.title != tries.last.title;
-    final shown = _textHash(raw['data']);
-    final same = tries.where((sent) => sent.text == shown);
-    textChanged = same.isEmpty;
-    data = textChanged
-        ? now.data != tries.last.data
-        : same.any((sent) => sent.data != now.data);
+  if (made != null && now != null) {
+    title = now.title != made.title;
+    data = now.data != made.data;
   }
 
   await remapper.remapNote(
@@ -185,3 +176,24 @@ Future<void> adoptSentNote(
     await db.notesDao.mergeServerNote(serverRaw: raw, readerId: readerId);
   }
 });
+
+/// Which of [tries], every one a create for the same note, made server note
+/// [raw]: the last one that it reads as, best with the pictures, which older
+/// servers alone give back as they were sent. The last one when it shows
+/// nothing of any.
+SentNoteTry? _madeBy(List<SentNoteTry> tries, Map<String, dynamic> raw) {
+  final there = raw['data'];
+  final data = legacyNoteCreateContentHash(
+    title: '',
+    data: there is Map ? Map<String, dynamic>.from(there) : const {},
+  );
+  final text = _textHash(there);
+  final title = _titleHash(raw['title']);
+  SentNoteTry? last(bool Function(SentNoteTry) test) =>
+      tries.where(test).lastOrNull;
+  return last((sent) => sent.title == title && sent.data == data) ??
+      last((sent) => sent.title == title && sent.text == text) ??
+      last((sent) => sent.text == text) ??
+      last((sent) => sent.title == title) ??
+      tries.lastOrNull;
+}

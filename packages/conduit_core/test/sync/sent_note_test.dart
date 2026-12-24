@@ -393,7 +393,6 @@ void main() {
       check(await waiting()).isEmpty();
     });
 
-    // What a mark alone does not settle, from the reviews of #2361.
     Future<void> pull() => runPullFor(notes, db: db);
     Future<void> settle() async {
       await tryAgain();
@@ -637,7 +636,6 @@ void main() {
       check(client.createNoteCalls).equals(1);
     });
 
-    // From the review of #2370.
     test('is not joined for another account that has signed in while it was '
         'looked for', () async {
       await replyLost();
@@ -780,5 +778,43 @@ void main() {
       await settle();
       check((await db.select(db.notes).get()).single.isPinned).isTrue();
     });
+
+    for (final (what, second, elsewhere, wants) in [
+      (
+        'title',
+        (
+          title: 'Herons, May',
+          data: {
+            'content': {'md': 'Three'},
+          },
+        ),
+        {'title': 'Herons'},
+        '"title":"Herons"',
+      ),
+      (
+        'picture',
+        (title: null, data: withPictures(['weir'])),
+        {
+          'data': withPictures(['weir', 'pier']),
+        },
+        'pier',
+      ),
+    ]) {
+      test(
+        'made by its second try keeps the $what that another device gave it',
+        () async {
+          await replyLost(arrives: false);
+          await store(localId, title: second.title, data: second.data);
+          client.lost = (arrives: true);
+          await tryAgain();
+          server
+            ..tickNoteNs(_minuteNs)
+            ..updateNote(onlyId(), elsewhere);
+          await pull();
+          await settle();
+          check(jsonEncode(server.getNoteById(onlyId()))).contains(wants);
+        },
+      );
+    }
   });
 }
