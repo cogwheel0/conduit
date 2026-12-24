@@ -24,7 +24,7 @@ import 'image_gallery_scope.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
-    show isDrawableImageName;
+    show chatFileName, isDrawableImageName;
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -444,9 +444,7 @@ Future<_ImageLoadResult> _guardImageLoadFailure({
 }
 
 String _extractFileName(Map<String, dynamic> fileInfo) {
-  return fileInfo['filename'] ??
-      fileInfo['meta']?['name'] ??
-      fileInfo['name'] ??
+  return chatFileName(fileInfo) ??
       fileInfo['file_name'] ??
       fileInfo['original_name'] ??
       fileInfo['original_filename'] ??

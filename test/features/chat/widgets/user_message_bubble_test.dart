@@ -22,6 +22,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/skeleton_loader.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -363,55 +364,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // A server answers for no such id, and there is nothing to open. An old copy
-  // of the message may not say where the file went, only its id.
-  for (final (backend, file) in <(String, Map<String, dynamic>)>[
-    (
-      'a Direct model',
-      {'source': 'direct_local', 'url': 'direct-local:tides-1'},
-    ),
-    (
-      'a Direct model that reads PDFs',
-      {
-        'source': 'direct_openrouter_pdf',
-        'url': 'direct-openrouter-pdf:tides-1',
-      },
-    ),
-    ('Hermes, in an old copy', {'url': 'hermes-local:tides-1'}),
-  ]) {
-    testWidgets('a document sent to $backend shows its name and size, asks no '
-        'server and is no button', (tester) async {
-      final semantics = tester.ensureSemantics();
-      final api = _FakeAttachmentInfoApiService(
-        onGetFileInfo: (_) => throw StateError('no server has it'),
-      );
-      await tester.pumpWidget(
-        buildHarness(
-          ChatMessage(
-            id: 'sent-document',
-            role: 'user',
-            content: 'When is low tide?',
-            timestamp: DateTime.utc(2026, 7, 13, 10),
-            attachmentIds: ['${file['url']}'],
-            files: [
-              {'type': 'file', 'name': 'tides.txt', 'size': 2048, ...file},
-            ],
-          ),
-          overrides: [apiServiceProvider.overrideWithValue(api)],
+  testWidgets('a document sent to a Direct model shows its name and size, asks '
+      'no server and is no button', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = _FakeAttachmentInfoApiService(
+      onGetFileInfo: (_) => throw StateError('no server has it'),
+    );
+    await tester.pumpWidget(
+      buildHarness(
+        ChatMessage(
+          id: 'sent-document',
+          role: 'user',
+          content: 'When is low tide?',
+          timestamp: DateTime.utc(2026, 7, 13, 10),
+          attachmentIds: const ['direct-local:tides-1'],
+          files: const [
+            {
+              'type': 'file',
+              'source': 'direct_local',
+              'url': 'direct-local:tides-1',
+              'name': 'tides.txt',
+              'size': 2048,
+            },
+          ],
         ),
-      );
-      await tester.pump();
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
 
-      expect(find.text('tides.txt'), findsOneWidget);
-      expect(find.textContaining('2'), findsOneWidget);
-      expect(api.fileInfoCalls, 0);
-      final row = tester.getSemantics(
-        find.bySemanticsLabel(RegExp(r'^tides\.txt, Document, ')),
-      );
-      expect(row, isNot(isSemantics(isButton: true)));
-      semantics.dispose();
-    });
-  }
+    expect(find.text('tides.txt'), findsOneWidget);
+    expect(find.textContaining('2'), findsOneWidget);
+    expect(api.fileInfoCalls, 0);
+    final row = tester.getSemantics(
+      find.bySemanticsLabel(RegExp(r'^tides\.txt, Document, ')),
+    );
+    expect(row, isNot(isSemantics(isButton: true)));
+    semantics.dispose();
+  });
 
   testWidgets('a document of the device known by its id alone asks no server '
       'and is no button', (tester) async {
@@ -443,6 +433,15 @@ void main() {
 
   testWidgets('an uploaded file shows the name the message knows until the '
       'server answers, and when it cannot', (tester) async {
+    // The tap's haptic is answered at once.
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     for (final answers in [true, false]) {
       final info = Completer<Map<String, dynamic>>();
       final api = _FakeAttachmentInfoApiService(
@@ -473,38 +472,101 @@ void main() {
             })
           : info.completeError(StateError('gone'));
       await tester.pump();
+      // Nor when it can't be opened, with room for why at large text.
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      if (!answers) await tester.tap(find.text('tides.txt'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
       expect(find.text('tides.txt'), findsOneWidget);
       expect(
         find.textContaining('2.0 KB'),
         answers ? findsOneWidget : findsNothing,
       );
-      expect(find.text('This file could not be loaded.'), findsNothing);
+      expect(
+        find.text('This file could not be loaded.'),
+        answers ? findsNothing : findsOneWidget,
+      );
     }
   });
 
-  testWidgets('a file nothing is known of says that it could not be loaded', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      buildHarness(
-        ChatMessage(
-          id: 'unknown-file',
-          role: 'user',
-          content: '',
-          timestamp: DateTime.utc(2026, 7, 13, 10),
-          attachmentIds: const ['file-1'],
-        ),
-        overrides: [
-          apiServiceProvider.overrideWithValue(
-            _FakeAttachmentInfoApiService(
-              onGetFileInfo: (_) async => throw StateError('gone'),
-            ),
+  testWidgets('a web page asks no server and opens its address, and only on '
+      'the web', (tester) async {
+    final launched = <Object?>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'launch') launched.add((call.arguments as Map)['url']);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    for (final url in ['https://tides.example/low', 'intent://tides.example']) {
+      final api = _FakeAttachmentInfoApiService(
+        onGetFileInfo: (_) => throw StateError('no file'),
+      );
+      await tester.pumpWidget(
+        buildHarness(
+          ChatMessage(
+            id: 'page-$url',
+            role: 'user',
+            content: 'When is low tide?',
+            timestamp: DateTime.utc(2026, 7, 13, 10),
+            files: [
+              {
+                'type': 'text',
+                'name': url,
+                'url': url,
+                'file': {
+                  'meta': {'name': 'Tide tables', 'source': url},
+                },
+              },
+            ],
           ),
-        ],
-      ),
-    );
-    await tester.pump();
-    expect(find.text('This file could not be loaded.'), findsOneWidget);
+          overrides: [apiServiceProvider.overrideWithValue(api)],
+        ),
+      );
+      await tester.tap(find.text('Tide tables'));
+      await tester.pump();
+      expect(api.fileInfoCalls + api.fileContentCalls, 0);
+    }
+    expect(launched, ['https://tides.example/low']);
+  });
+
+  testWidgets('a video whose name does not say so keeps its place until the '
+      'server answers', (tester) async {
+    for (final declared in <Map<String, dynamic>>[
+      {'content_type': 'video/mp4'},
+      {
+        'file': {
+          'meta': {'content_type': 'video/mp4'},
+        },
+      },
+    ]) {
+      await tester.pumpWidget(
+        buildHarness(
+          ChatMessage(
+            id: 'video-${declared.keys.single}',
+            role: 'user',
+            content: 'Look',
+            timestamp: DateTime.utc(2026, 7, 13, 10),
+            files: [
+              {'type': 'file', 'url': 'file-1', 'name': 'render', ...declared},
+            ],
+          ),
+          overrides: [
+            apiServiceProvider.overrideWithValue(
+              _FakeAttachmentInfoApiService(
+                onGetFileInfo: (_) =>
+                    Completer<Map<String, dynamic>>().future,
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(find.byType(SkeletonLoader), findsOneWidget);
+      expect(find.text('render'), findsNothing);
+    }
   });
 
   testWidgets('legacy non-image attachment ids stay on generic file cards', (

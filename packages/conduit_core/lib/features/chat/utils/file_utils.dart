@@ -122,9 +122,49 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   final declared = '${type ?? ''}'.split(';').first.trim().toLowerCase();
   if (declared.startsWith('image/')) return true;
   if (declared.isNotEmpty && !_typesOfAnything.contains(declared)) return false;
-  final name =
-      '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
+  final name = chatFileName(record) ?? '';
   return name.contains('.') && isDrawableImageName(name);
+}
+
+/// The name of [file], a message's or a server's own record of one, wherever it
+/// stands: its own, or that of the record a message carries under `file`. Null
+/// when it has none.
+String? chatFileName(Object? file) {
+  if (file is! Map) return null;
+  final meta = file['meta'];
+  for (final value in [
+    file['name'],
+    file['filename'],
+    if (meta is Map) meta['name'],
+  ]) {
+    final name = value?.toString().trim() ?? '';
+    if (name.isNotEmpty) return name;
+  }
+  return chatFileName(file['file']);
+}
+
+/// A web page or a video a message refers to, as [webReferenceOf] reads it.
+/// [address] is null for one that must not be opened.
+typedef WebReference = ({String? title, Uri? address});
+
+/// [file] as a web reference, null when it is a file. Its `url` is an address
+/// out on the web, which no server knows as a file's id. It is a remote text:
+/// only http and https are opened.
+WebReference? webReferenceOf(Object? file) {
+  final url = getFileUrl(file)?.trim();
+  if (file is! Map || url == null || url.contains('/api/v1/files/')) {
+    return null;
+  }
+  final uri = Uri.tryParse(url);
+  final web =
+      uri != null &&
+      const {'http', 'https'}.contains(uri.scheme) &&
+      uri.host.isNotEmpty;
+  if (!web && !(file['type'] == 'text' && url.contains(':'))) return null;
+  return (
+    title: chatFileName(file['file']) ?? chatFileName(file),
+    address: web ? uri : null,
+  );
 }
 
 /// Extracts the file URL or ID from a file map.
