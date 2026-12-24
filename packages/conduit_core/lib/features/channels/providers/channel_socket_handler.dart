@@ -453,6 +453,10 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
         (messages) => messages.prependMessage(message),
         (thread) => thread.prependMessage(message),
       );
+      final channel = channelMessagesProvider(channelId);
+      if ((message.parentId ?? '').isNotEmpty && ref.read(channel.exists)) {
+        ref.read(channel.notifier).noteReply(message);
+      }
     } catch (e, st) {
       _logHydratedMessageError('prepend', channelId, data, e, st);
     }
