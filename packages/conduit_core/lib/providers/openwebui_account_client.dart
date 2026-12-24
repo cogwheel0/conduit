@@ -51,7 +51,14 @@ Future<({ServerConfig config, String token})?> openWebUiAccountSession(
 /// A token of an Open WebUI 0.14.2 session this app keeps is renewed when
 /// the device's clock says it ran out, and when the server refuses it: the
 /// refused request is then sent once more with the renewal.
-Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
+///
+/// With [evenIfExpired], a token past its time by this device's clock that
+/// cannot be renewed is kept, for the server to refuse: the clock can be wrong.
+Future<ApiService?> openWebUiClientForAccount(
+  Ref ref,
+  String accountId, {
+  bool evenIfExpired = false,
+}) async {
   final session = await openWebUiAccountSession(ref, accountId);
   if (session == null) return null;
   var token = session.token;
@@ -62,8 +69,8 @@ Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
       session.config,
       token,
     );
-    if (renewed == null) return null;
-    token = renewed;
+    if (renewed == null && !evenIfExpired) return null;
+    token = renewed ?? token;
   }
   final api = ref.read(savedCredentialAuthApiFactoryProvider)(
     serverConfig: session.config,
