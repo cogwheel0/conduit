@@ -17,7 +17,8 @@ extension on PushCoordinator {
   /// on. At most once in [PushTimings.resumeRetryInterval], since a platform
   /// that keeps listing none (iOS without the ledger's lock) would set them up
   /// without end: after a loss noticed sooner, the keys are looked at again
-  /// once it is over, and what is missing then counts.
+  /// once it is over, and what is missing then counts. Should they not be
+  /// listed then, the ones missing before count.
   void _noticeLostKeys(List<PushSubscriptionKeys> native, Ref ref) {
     final listed = {for (final keys in native) keys.sid};
     final seen = _lostSidsSeen[this] ??= <String>{};
@@ -40,19 +41,17 @@ extension on PushCoordinator {
     if (wait <= Duration.zero) return _setUpLostKeys(lost);
     _lostKeysSetUpLater[this] = Timer(wait, () {
       _lostKeysSetUpLater[this] = null;
-      unawaited(_lookForLostKeys(ref));
+      unawaited(_lookForLostKeys(lost, ref));
     });
   }
 
-  Future<void> _lookForLostKeys(Ref ref) async {
-    final List<PushSubscriptionKeys> native;
+  Future<void> _lookForLostKeys(Set<String> known, Ref ref) async {
+    List<PushSubscriptionKeys>? native;
     try {
       native = await _platform.listSubscriptions();
-    } catch (_) {
-      // Nothing counts as handled: the next setup that lists them notices.
-      return;
-    }
-    if (ref.mounted) _noticeLostKeys(native, ref);
+    } catch (_) {}
+    if (!ref.mounted) return;
+    native == null ? _setUpLostKeys(known) : _noticeLostKeys(native, ref);
   }
 
   /// Whether [scope]'s push is on with nothing more to do on a pass: not
@@ -72,7 +71,8 @@ extension on PushCoordinator {
     (_lostSidsSeen[this] ??= <String>{}).addAll(lost);
     _lostKeysSetUpAt[this] = _now();
     for (final target in _targets ?? const <PushTarget>[]) {
-      if (lost.contains(_record(target.scope).sid)) {
+      if (lost.contains(_record(target.scope).sid) &&
+          _runner(target.scope).removal == null) {
         unawaited(_reconcile(target));
       }
     }

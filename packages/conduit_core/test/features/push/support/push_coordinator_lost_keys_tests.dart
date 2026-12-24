@@ -40,60 +40,60 @@ void _lostKeysTests() {
       check(platform.subscriptions).length.equals(1);
     });
 
+    /// Has the platform fail to list the keys the next time.
+    void failNextList(_Harness h) => h.platform.listGate = Completer<void>()
+      ..future.ignore()
+      ..completeError(StateError('locked'));
+
     // A loss noticed in the minute after a recovery waits for that minute to
     // end, then is set up; another in the same minute adds no second setup.
-    test('a key lost again within the minute is set up once the minute '
-        'ends', () {
-      fakeAsync((async) {
-        T run<T>(Future<T> future) {
-          T? result;
-          future.then((value) => result = value);
-          async.elapse(const Duration(seconds: 1));
-          return result as T;
-        }
+    for (final fails in [false, true]) {
+      test(
+        'a key lost again within the minute is set up once the minute '
+        'ends${fails ? ', when the keys cannot be listed then too' : ''}',
+        () {
+          _onFakeClock((async, run) {
+            final h = run(
+              _Harness.start(targets: [_owui, _hermes], clock: _clockOf(async)),
+            );
+            run(h.coordinator.setEnabled(true));
+            int hermesCreates() =>
+                h.log.where((line) => line == 'create ${_hermes.scope}').length;
 
-        final h = run(
-          _Harness.start(
-            targets: [_owui, _hermes],
-            clock: () => async.getClock(DateTime(2026, 12, 22)).now(),
-          ),
-        );
-        run(h.coordinator.setEnabled(true));
-        int hermesCreates() =>
-            h.log.where((line) => line == 'create ${_hermes.scope}').length;
+            h.platform.subscriptions.clear();
+            run(h.coordinator.retry(_owui.scope));
+            final recovered = h.record(_hermes.scope).sid;
+            check(hermesCreates()).equals(2);
 
-        h.platform.subscriptions.clear();
-        run(h.coordinator.retry(_owui.scope));
-        final recovered = h.record(_hermes.scope).sid;
-        check(hermesCreates()).equals(2);
+            for (var loss = 0; loss < 2; loss++) {
+              h.platform.subscriptions.clear();
+              run(h.coordinator.retry(_owui.scope));
+            }
+            check(h.record(_hermes.scope).sid).equals(recovered);
+            if (fails) failNextList(h);
 
-        for (var loss = 0; loss < 2; loss++) {
-          h.platform.subscriptions.clear();
-          run(h.coordinator.retry(_owui.scope));
-        }
-        check(h.record(_hermes.scope).sid).equals(recovered);
-
-        async.elapse(_Harness.timings.resumeRetryInterval);
-        async.flushMicrotasks();
-        check(h.record(_hermes.scope).sid).not((it) => it.equals(recovered));
-        check(h.status(_hermes.scope)).equals(PushStatus.on);
-        check(hermesCreates()).equals(3);
-      });
-    });
+            async.elapse(_Harness.timings.resumeRetryInterval);
+            async.flushMicrotasks();
+            check(h.record(_hermes.scope).sid)
+                .not((it) => it.equals(recovered));
+            check(h.status(_hermes.scope)).equals(PushStatus.on);
+            check(hermesCreates()).equals(3);
+          });
+        },
+      );
+    }
 
     // The accounts the user keeps are still set up. The one signed out is not,
     // though its session ends only after its push.
-    for (final over in [true, false]) {
+    for (final (over, fails) in [
+      (true, false),
+      (false, false),
+      (false, true),
+    ]) {
       test('a key lost before a sign-out is not set up again '
-          '${over ? 'after it' : 'while it runs'}', () {
-        fakeAsync((async) {
-          T run<T>(Future<T> future) {
-            T? result;
-            future.then((value) => result = value);
-            async.elapse(const Duration(seconds: 1));
-            return result as T;
-          }
-
+          '${over ? 'after it' : 'while it runs'}'
+          '${fails ? ', when the keys cannot be listed' : ''}', () {
+        _onFakeClock((async, run) {
           final h = run(
             _Harness.start(
               targets: [_owui, _owui2, _hermes],
@@ -102,7 +102,7 @@ void _lostKeysTests() {
                 testTimeout: Duration(milliseconds: 300),
                 testPollInterval: Duration(milliseconds: 10),
               ),
-              clock: () => async.getClock(DateTime(2026, 12, 22)).now(),
+              clock: _clockOf(async),
             ),
           );
           run(h.coordinator.setEnabled(true));
@@ -118,8 +118,7 @@ void _lostKeysTests() {
           final gate = Completer<void>();
           if (!over) {
             async.elapse(
-              _Harness.timings.resumeRetryInterval -
-                  const Duration(seconds: 4),
+              _Harness.timings.resumeRetryInterval - const Duration(seconds: 4),
             );
             h.server(_owui2).unsubscribeGate = gate;
           }
@@ -129,7 +128,9 @@ void _lostKeysTests() {
           if (over) {
             run(leaving);
           } else {
-            async.elapse(const Duration(seconds: 3));
+            async.elapse(const Duration(seconds: 1));
+            if (fails) failNextList(h);
+            async.elapse(const Duration(seconds: 2));
             check(h.log).any((it) => it.startsWith('unsubscribe-waiting'));
             // The minute has ended, and the removal has not.
             check(creates(_owui)).equals(kept + 1);
@@ -149,18 +150,11 @@ void _lostKeysTests() {
 
     test('a key lost while a setup waits is set up too, though the account it '
         'waited for has signed out', () {
-      fakeAsync((async) {
-        T run<T>(Future<T> future) {
-          T? result;
-          future.then((value) => result = value);
-          async.elapse(const Duration(seconds: 1));
-          return result as T;
-        }
-
+      _onFakeClock((async, run) {
         final h = run(
           _Harness.start(
             targets: [_owui, _owui2, _hermes],
-            clock: () => async.getClock(DateTime(2026, 12, 22)).now(),
+            clock: _clockOf(async),
           ),
         );
         run(h.coordinator.setEnabled(true));
