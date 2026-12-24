@@ -31,6 +31,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::sso::proxy_sign_in;
 use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
@@ -414,6 +415,15 @@ impl SignInView {
                         s.show_server_page(started, name, url, window, cx)
                     }
                     SsoPath::ReadsSession => s.read_session_window(name, url, window, cx),
+                    SsoPath::AtProxy(refusal) => {
+                        let account = proxy_sign_in::Account {
+                            id: s.scope.0.clone(),
+                            refusal,
+                        };
+                        let title = l10n.desktop_sso_window_title(&name);
+                        let outcome = proxy_sign_in::run(account, title, rpc, cx);
+                        s.follow_web_sign_in(outcome, window, cx);
+                    }
                     SsoPath::Refused(e) => {
                         s.busy = false;
                         s.sso = false;
@@ -436,10 +446,21 @@ impl SignInView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let l10n = cx.l10n().clone();
+        let title = cx.l10n().desktop_sso_window_title(&name);
         let rpc = self.stores.connection.read(cx).rpc();
+        let outcome = run_web_sign_in(started, url, title, rpc, cx);
+        self.follow_web_sign_in(outcome, window, cx);
+    }
+
+    /// Says on the form how a sign-in through the server's page ended.
+    fn follow_web_sign_in(
+        &mut self,
+        outcome: gpui_kit::Task<WebSignInOutcome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
         let scope = self.scope.clone();
-        let outcome = run_web_sign_in(started, url, l10n.desktop_sso_window_title(&name), rpc, cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -450,6 +471,12 @@ impl SignInView {
                     }
                     match outcome {
                         WebSignInOutcome::Completed(answer) => match *answer {
+                            Ok(snapshot) if past_the_proxy(&snapshot) => {
+                                s.busy = false;
+                                s.sso = false;
+                                s.note = Some(l10n.desktop_sso_needs_password());
+                                cx.notify();
+                            }
                             Ok(snapshot) => s.finish(Ok(snapshot), window, cx),
                             Err(e) => {
                                 s.busy = false;
@@ -539,12 +566,7 @@ impl SignInView {
                     if s.drop_if_moved_on(&scope, cx) {
                         return;
                     }
-                    if let Ok(snapshot) = &result
-                        && !snapshot.is_authenticated
-                        && snapshot.error_code.is_none()
-                    {
-                        // A proxy let the user through; Open WebUI still wants
-                        // its own sign-in.
+                    if result.as_ref().is_ok_and(past_the_proxy) {
                         s.busy = false;
                         s.sso = false;
                         s.note = Some(l10n.desktop_sso_needs_password());
@@ -823,6 +845,11 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
                 .child(server_host.clone()),
         )
         .into_any_element()
+}
+
+/// A proxy let the user through; Open WebUI still wants its own sign-in.
+fn past_the_proxy(snapshot: &AuthSnapshot) -> bool {
+    !snapshot.is_authenticated && snapshot.error_code.is_none() && snapshot.two_step.is_none()
 }
 
 /// Why a sign-in through the server's own page did not finish, from the

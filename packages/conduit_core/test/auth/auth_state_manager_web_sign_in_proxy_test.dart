@@ -1059,19 +1059,18 @@ void main() {
         proxy.open = false;
         final at = await turnedAway(process);
         proxy.open = true;
-        Future<Object?> said(Future<Object?> of) =>
-            of.then((it) => it, onError: (Object error) => error);
         late Future<Object?> earlier, newer;
-        void goesOn() => earlier = said(goOn(at));
-        void begins() => newer = said(process.auth.beginOpenWebUiWebSignIn());
+        void goesOn() =>
+            earlier = goOn(at).then((_) => null, onError: (Object _) => null);
+        void begins() => newer = process.auth.beginOpenWebUiWebSignIn();
         steps < 0 ? begins() : goesOn();
         for (var i = 0; i < steps.abs(); i++) {
           await null;
         }
         steps < 0 ? goesOn() : begins();
+        // The newer one works, whatever becomes of the other.
+        await newer;
         await earlier;
-        check(because: '$steps steps', await newer)
-            .not((it) => it.isA<OpenWebUiWebSignInException>());
         process.auth.cancelOpenWebUiWebSignIn();
       }
     });

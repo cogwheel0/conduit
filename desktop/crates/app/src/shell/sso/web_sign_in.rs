@@ -28,6 +28,7 @@ use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{App, AsyncApp, Task};
 use url::{Host, Url};
 
+use super::proxy_sign_in::Refusal;
 use crate::stores::rpc::Rpc;
 
 /// As long as the server keeps a sign-in request: the window closes then.
@@ -177,23 +178,28 @@ pub enum SsoPath {
     /// The server has no sign-in for apps there (before 0.14.2): the window
     /// that reads its session as before.
     ReadsSession,
+    /// A sign-in proxy in front of the server asks for its own sign-in: the
+    /// window that passes it ([`super::proxy_sign_in`]).
+    AtProxy(Refusal),
     /// No window: the begin was refused, for the reason it gives.
     Refused(RpcError),
 }
 
 /// [`SsoPath`] from `auth.beginWebSignIn`'s answer. Only the daemon's
 /// "unsupported" (a server that said a version before 0.14.2, or that has no
-/// such route) keeps the earlier window: any other refusal is told as is.
+/// such route) keeps the earlier window, and only its "proxySignInRequired"
+/// opens the proxy's: any other refusal is told as is.
 pub fn sso_path(begun: Result<WebSignInStarted, RpcError>) -> SsoPath {
-    match begun {
-        Ok(started) => SsoPath::ServerPage(started),
-        Err(e)
-            if e.code == ErrorCode::SignInFailed
-                && e.args.get("reason").map(String::as_str) == Some("unsupported") =>
-        {
-            SsoPath::ReadsSession
-        }
-        Err(e) => SsoPath::Refused(e),
+    let e = match begun {
+        Ok(started) => return SsoPath::ServerPage(started),
+        Err(e) => e,
+    };
+    if let Some(refusal) = Refusal::of(&e) {
+        return SsoPath::AtProxy(refusal);
+    }
+    match e.args.get("reason").map(String::as_str) {
+        Some("unsupported") if e.code == ErrorCode::SignInFailed => SsoPath::ReadsSession,
+        _ => SsoPath::Refused(e),
     }
 }
 
@@ -448,7 +454,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_server_without_the_sign_in_keeps_the_earlier_window() {
+    fn each_refusal_opens_its_own_window_or_none() {
+        let mut at_proxy = refused(ErrorCode::SignInFailed, Some("proxySignInRequired"));
+        at_proxy.args.extend([
+            ("refusal".to_string(), "refusal-1".to_string()),
+            ("address".to_string(), "https://chat.example".to_string()),
+        ]);
         let started = WebSignInStarted {
             approval_url: "https://chat.example/auth/sessions/abc".into(),
             callback_prefix: "http://127.0.0.1:50123".into(),
@@ -457,6 +468,13 @@ mod tests {
         assert_eq!(
             sso_path(Err(refused(ErrorCode::SignInFailed, Some("unsupported")))),
             SsoPath::ReadsSession
+        );
+        assert_eq!(
+            sso_path(Err(at_proxy.clone())),
+            SsoPath::AtProxy(Refusal {
+                name: "refusal-1".into(),
+                address: "https://chat.example".into(),
+            })
         );
         // Refusals of the sign-in itself, and a server not reached: no
         // window that could not sign in either.

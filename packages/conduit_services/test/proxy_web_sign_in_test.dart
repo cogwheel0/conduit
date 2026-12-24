@@ -213,21 +213,12 @@ void main() {
   });
 
   test('a window left early keeps the proxy\'s cookie for the password form, '
-      'never Open WebUI\'s own', () async {
-    final after = await auth.completeExternal(
-      ExternalAuthCompletion(
-        origin: owui.url,
-        account: account,
-        cookies: const {...passed, 'owui-session': 'browser-session'},
-      ),
-    );
-    expect(after.isAuthenticated, isFalse);
-    expect(await savedCookie(), '_gate_0=new-a; _gate_1=new-b');
-  });
-
-  test('a window that brings nothing leaves the saved cookie it was let '
-      'through with', () async {
-    for (final cookies in [passed, const <String, String>{}]) {
+      'never Open WebUI\'s own, and one that brings nothing leaves it',
+      () async {
+    for (final cookies in [
+      {...passed, 'owui-session': 'browser-session'},
+      const <String, String>{},
+    ]) {
       final after = await auth.completeExternal(
         ExternalAuthCompletion(
           origin: owui.url,

@@ -46,7 +46,7 @@ pub struct SsoScript(pub Option<String>);
 
 impl gpui_kit::Global for SsoScript {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum SsoOutcome {
     Captured {
         origin: String,
@@ -57,6 +57,18 @@ pub enum SsoOutcome {
     Cancelled,
     TimedOut,
     Failed(String),
+}
+
+/// By hand: what was captured is a session, and is never printed.
+impl std::fmt::Debug for SsoOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Captured { .. } => f.write_str("Captured(<redacted>)"),
+            Self::Cancelled => f.write_str("Cancelled"),
+            Self::TimedOut => f.write_str("TimedOut"),
+            Self::Failed(why) => f.debug_tuple("Failed").field(why).finish(),
+        }
+    }
 }
 
 /// `scheme://host[:port]` of `url`.
@@ -450,6 +462,7 @@ fn run_sign_in_window(
 
 #[cfg(target_os = "macos")]
 mod first_page;
+pub mod proxy_sign_in;
 pub mod tool_sign_in;
 pub mod web_sign_in;
 
@@ -475,6 +488,7 @@ mod macos {
 
     pub(super) use super::first_page::{Page, Shown};
 
+    pub(super) mod proxy_sign_in_window;
     pub(crate) mod tailscale_proxy;
     pub(super) mod web_sign_in_window;
 
@@ -645,24 +659,13 @@ mod macos {
                 let Ok(webview) = view.read_with(cx, |v, cx| v.webview.read(cx).handle()) else {
                     return SsoOutcome::Cancelled;
                 };
-                let all = match webview.raw().cookies() {
-                    Ok(all) => all,
+                let cookies = match cookies_sent_to(webview.raw(), &server_url) {
+                    Ok(cookies) => cookies,
                     Err(e) => {
                         close(handle, cx);
-                        return SsoOutcome::Failed(e.to_string());
+                        return SsoOutcome::Failed(e);
                     }
                 };
-                let cookies = cookies_for_server(
-                    all.iter().map(|c| Captured {
-                        domain: c.domain(),
-                        host_only: host_only(c),
-                        secure: c.secure().unwrap_or(false),
-                        path: c.path(),
-                        name: c.name(),
-                        value: c.value(),
-                    }),
-                    &server_url,
-                );
                 let token = cookies.get("token").filter(|t| !t.is_empty()).cloned();
                 if token.is_none()
                     && let Some(js) = script.take()
@@ -692,6 +695,27 @@ mod macos {
                 }
             }
         })
+    }
+
+    /// The cookies `webview` would itself send to `server_url`, by name.
+    /// Call it outside any GPUI borrow: wry pumps the run loop while it
+    /// waits for WKHTTPCookieStore.
+    pub(super) fn cookies_sent_to(
+        webview: &wry::WebView,
+        server_url: &str,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let all = webview.cookies().map_err(|e| e.to_string())?;
+        Ok(cookies_for_server(
+            all.iter().map(|c| Captured {
+                domain: c.domain(),
+                host_only: host_only(c),
+                secure: c.secure().unwrap_or(false),
+                path: c.path(),
+                name: c.name(),
+                value: c.value(),
+            }),
+            server_url,
+        ))
     }
 
     /// Whether WebKit holds `cookie` as host-only: NSHTTPCookie names a
