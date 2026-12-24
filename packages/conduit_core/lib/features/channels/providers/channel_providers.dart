@@ -360,6 +360,13 @@ class ChannelMessages extends _$ChannelMessages {
   int _buildRequestsInFlight = 0;
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
+  Object? _readIn;
+
+  /// Whether the messages held were read in the session signed in now: a read
+  /// that fails later leaves them to be shown, and none of another account's.
+  bool get holdsOwnMessages =>
+      _readIn != null &&
+      identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
   /// Whether no message is missing between those loaded, newest to oldest.
   bool _whole = false;
@@ -481,6 +488,7 @@ class ChannelMessages extends _$ChannelMessages {
       if (messages.length < _pageSize) _hasMore = false;
       _whole = true;
       _liveOn = joined;
+      _readIn = authSessionEpoch;
       return messages;
     } finally {
       _buildRequestsInFlight -= 1;
@@ -716,6 +724,12 @@ class ThreadMessages extends _$ThreadMessages {
   int _buildRequestsInFlight = 0;
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
+  Object? _readIn;
+
+  /// As [ChannelMessages.holdsOwnMessages].
+  bool get holdsOwnMessages =>
+      _readIn != null &&
+      identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
   @override
   Future<List<ChannelMessage>> build(
@@ -751,6 +765,7 @@ class ThreadMessages extends _$ThreadMessages {
       if (messages.length < _pageSize) {
         _hasMore = false;
       }
+      _readIn = authSessionEpoch;
       return messages;
     } finally {
       _buildRequestsInFlight -= 1;

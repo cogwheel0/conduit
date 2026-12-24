@@ -15,6 +15,7 @@ import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 
 import '../utils/channel_presentation.dart';
 import '../../../core/services/native_sheet_bridge.dart';
@@ -58,6 +59,7 @@ import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
+import '../widgets/channel_read_state.dart';
 import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
 
@@ -107,6 +109,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   int _channelLoadGeneration = 0;
   bool _channelLookupFailed = false;
   int _threadTargetGeneration = 0;
+
+  /// The thread to open on arrival that could not be read.
+  String? _threadTargetMissed;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
   bool _channelReloadScheduled = false;
@@ -424,7 +429,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (l10n != null) {
         AdaptiveSnackBar.show(
           context,
-          message: l10n.channelSendError,
+          message: channelFailureText(
+            l10n,
+            e,
+            online: ref.read(isOnlineProvider),
+            otherwise: l10n.channelSendError,
+          ),
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -743,7 +753,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       }
       AdaptiveSnackBar.show(
         context,
-        message: AppLocalizations.of(context)!.channelSendError,
+        message: channelFailureText(
+          AppLocalizations.of(context)!,
+          e,
+          online: ref.read(isOnlineProvider),
+          otherwise: AppLocalizations.of(context)!.channelSendError,
+        ),
         type: AdaptiveSnackBarType.error,
       );
     } finally {
@@ -1518,7 +1533,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         onMenu: _toggleDrawer,
         iconColor: tintColor,
       ),
-      title: _buildChannelTitlePill(context, channel, maxWidth: maxTitleWidth),
+      title: _buildChannelTitlePill(
+        context,
+        channel ?? watchListedChannel(ref, widget.channelId),
+        maxWidth: maxTitleWidth,
+      ),
       actions: actions,
       cupertinoTrailing: useNativeActionGroup
           ? ConduitNativeToolbarActionGroup(actions: nativeActions)
@@ -1530,7 +1549,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Widget _buildScaffold(BuildContext context, ConduitThemeExtension theme) {
     final l10n = AppLocalizations.of(context)!;
     final channel = ref.watch(activeChannelProvider);
-    final messagesAsync = ref.watch(channelMessagesProvider(widget.channelId));
+    final messages = channelMessagesProvider(widget.channelId);
+    final messagesAsync = ref.watch(messages);
+    final own = ref.read(messages.notifier).holdsOwnMessages;
+    ref.listen(isOnlineProvider, (_, online) {
+      if (!online) return;
+      if (_channelLookupFailed || !own) unawaited(_loadChannel());
+      if (_threadTargetMissed case final parentId?) {
+        unawaited(_openThreadOnArrival(parentId));
+      }
+    });
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
     ref.watch(channelAppRepliesProvider(widget.channelId, null));
@@ -1547,7 +1575,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: messagesAsync.when(
+                      child: ChannelReadState(
+                        read: messagesAsync,
+                        own: own,
+                        onRetry: () => unawaited(_loadChannel()),
+                        loading: const Center(
+                          child: AdaptiveProgressIndicator(),
+                        ),
+                        failed: (reason) => Center(child: reason),
                         data: (messages) => NativeContextMenuViewport(
                           padding: EdgeInsets.only(
                             top:
@@ -1556,16 +1591,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                             bottom: math.max(0, _composerHeight - Spacing.xl),
                           ),
                           child: _buildMessageList(messages, theme, l10n),
-                        ),
-                        loading: () =>
-                            const Center(child: AdaptiveProgressIndicator()),
-                        error: (error, _) => Center(
-                          child: Text(
-                            error.toString(),
-                            style: AppTypography.bodyMediumStyle.copyWith(
-                              color: theme.error,
-                            ),
-                          ),
                         ),
                       ),
                     ),

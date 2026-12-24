@@ -41,6 +41,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// another replaces it.
   void _openThread(ChannelMessage message) {
     _threadTargetGeneration += 1;
+    _threadTargetMissed = null;
     if (usesPersistentTabletSidebar(context)) {
       ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
       _showThreadParent(message);
@@ -100,6 +101,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// and a thread sheet open or asked for closes.
   void _forgetThreadTargets() {
     _threadTargetGeneration += 1;
+    _threadTargetMissed = null;
     _dropThreadSheet();
   }
 
@@ -133,6 +135,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// the page moved to another channel, account or target meanwhile.
   Future<void> _openThreadOnArrival(String parentId) async {
     final generation = ++_threadTargetGeneration;
+    _threadTargetMissed = null;
     final channelId = widget.channelId;
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -146,6 +149,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
       }
       _openThread(root);
     } catch (error) {
+      if (generation == _threadTargetGeneration) _threadTargetMissed = parentId;
       DebugLogger.warning(
         'thread-open-failed',
         scope: 'channels/page',
