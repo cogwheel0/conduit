@@ -39,8 +39,7 @@ class _Client extends FakeSyncApiClient {
 
   final readRefusals = <String, String>{};
 
-  /// Chats whose delete, and whose pin, is refused, and nothing else.
-  final deleteRefused = <String>{};
+  /// Chats whose pin is refused, and nothing else.
   final pinRefused = <String>{};
 
   /// While set, a read waits for it; [reading] says one does.
@@ -51,10 +50,6 @@ class _Client extends FakeSyncApiClient {
     statusCode: 401,
     message: 'refused',
   );
-
-  @override
-  Future<bool> deleteChat(String id) =>
-      deleteRefused.contains(id) ? throw _refusal : super.deleteChat(id);
 
   @override
   Future<Map<String, dynamic>?> togglePin(String id) =>
@@ -280,24 +275,6 @@ void main() {
       check(told).length.equals(1);
     });
 
-    test('a deleted chat comes back with its messages, the unsent ones '
-        'queued', () async {
-      await writes('And in spring?');
-      await db.chatsDao.tombstoneWithOutbox('heron');
-
-      await drainer.drain();
-
-      check((await chat())!.deleted).isFalse();
-      check(await db.messagesDao.getForChat('heron')).length.equals(2);
-      check(told.first).equals((ChatRefusal.deleted, 'About the heron'));
-      client.terminalWriteIds.clear();
-      await change(pinned: const Value(true));
-      await drainer.drain();
-      final sent = server.getChatById('heron')!['chat'] as Map;
-      check(((sent['history'] as Map)['messages'] as Map).keys)
-          .contains('heron-new');
-    });
-
     /// Runs [meanwhile] while the server is asked about a refused rename.
     Future<void> whileAsked(Future<void> Function() meanwhile) async {
       final hold = client.holdRead = Completer<void>();
@@ -354,46 +331,6 @@ void main() {
     });
   });
 
-  group('only the delete is refused', () {
-    setUp(() => client.deleteRefused.add('heron'));
-    Future<Object?> settings() async =>
-        (server.getChatById('heron')!['chat'] as Map)['params'];
-    Future<void> set() => db.chatsDao.patchChatParamsWithOutbox(
-      'heron',
-      set: const {'seed': 3},
-      updatedAt: 2,
-    );
-
-    test('settings changed before it still go', () async {
-      await set();
-      await db.chatsDao.tombstoneWithOutbox('heron');
-
-      await drainer.drain();
-
-      check((await chat())!.deleted).isFalse();
-      check(await settings()).isA<Map>()['seed'].equals(3);
-      check((await chat())!.dirty).isFalse();
-      check(await queued()).isEmpty();
-    });
-
-    test('settings the server refused before it still go, and no pull takes '
-        'them back', () async {
-      client.terminalWriteIds.add('heron');
-      await set();
-      await drainer.drain();
-      client.terminalWriteIds.clear();
-      await db.chatsDao.tombstoneWithOutbox('heron');
-      server.togglePin('heron');
-
-      await drainer.drain();
-      await pulls();
-
-      check(await settings()).isA<Map>()['seed'].equals(3);
-      check((await chat())!.rawExtra).contains('"seed":3');
-      check(await queued()).isEmpty();
-    });
-  });
-
   test('a pin refused once the server took the messages holds up no reply, '
       'and the next pull has the server\'s', () async {
     client.pinRefused.add('heron');
@@ -436,15 +373,6 @@ void main() {
       check(await db.messagesDao.getForChat('heron')).length.equals(2);
       check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
       check(await queued()).deepEquals(['updateChat failed']);
-    });
-
-    test('a chat deleted here needs no word', () async {
-      await db.chatsDao.tombstoneWithOutbox('heron');
-
-      await drainer.drain();
-
-      check(await chat()).isNull();
-      check(told).isEmpty();
     });
   });
 

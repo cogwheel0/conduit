@@ -909,7 +909,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum ChatElicitationFormat': 0x9e46906c0e97,
   'enum ChatExportFormat': 0xe3f26cfcf37c,
   'enum ChatPromptKind': 0x09dc6a41be91,
-  'enum ChatRefusalKind': 0x5352c41e535c,
+  'enum ChatRefusalKind': 0xfba2106c512d,
   'enum ChatSettingError': 0x8141bb0fc8d0,
   'enum ChatSettingKind': 0x06251c8a3824,
   'enum ChatSettingMode': 0xa9817153a761,

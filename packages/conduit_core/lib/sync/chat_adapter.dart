@@ -86,8 +86,7 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
     final refused = _refused;
     if (refused == null ||
         op.chatId == null ||
-        (op.kind != OutboxKind.updateChat.name &&
-            op.kind != OutboxKind.deleteChat.name)) {
+        op.kind != OutboxKind.updateChat.name) {
       return _send(op);
     }
     try {

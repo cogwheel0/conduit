@@ -12865,8 +12865,6 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
   case changed
   /// Its move: it is in the folder it was in.
   case moved
-  /// Its delete: it is back.
-  case deleted
   /// Any change: the server no longer has it.
   case gone
   /// A value this build does not know, from a newer core, kept as it came.
@@ -12876,7 +12874,6 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     switch rawValue {
     case "changed": self = .changed
     case "moved": self = .moved
-    case "deleted": self = .deleted
     case "gone": self = .gone
     default: self = .unknown(rawValue)
     }
@@ -12887,7 +12884,6 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     switch self {
     case .changed: return "changed"
     case .moved: return "moved"
-    case .deleted: return "deleted"
     case .gone: return "gone"
     case .unknown(let raw): return raw
     }
@@ -58917,7 +58913,7 @@ let wireEntries: [UInt64] = [
   0x9e46906c0e97, // enum ChatElicitationFormat
   0xe3f26cfcf37c, // enum ChatExportFormat
   0x09dc6a41be91, // enum ChatPromptKind
-  0x5352c41e535c, // enum ChatRefusalKind
+  0xfba2106c512d, // enum ChatRefusalKind
   0x8141bb0fc8d0, // enum ChatSettingError
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode

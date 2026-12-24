@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -16,9 +13,6 @@ enum ChatRefusal {
 
   /// Its move: it is in the folder it was in.
   moved,
-
-  /// Its delete: it is back.
-  deleted,
 
   /// Any change: the server no longer has it.
   gone,
@@ -51,9 +45,9 @@ class RefusedChatChanges {
   final Object? Function() _session;
   final void Function(ChatRefusal refusal, String title)? _tell;
 
-  /// Returns once the [refused] op is done with. Rethrows [refused] for one to
-  /// be set aside until the chat is changed again, and throws what the drainer tries again when nothing can
-  /// be told yet.
+  /// Returns once the refused update [op] is done with. Rethrows [refused] for
+  /// one to be set aside until the chat is changed again, and throws what the
+  /// drainer tries again when nothing can be told yet.
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     final chatId = op.chatId!;
     final session = _session();
@@ -63,15 +57,8 @@ class RefusedChatChanges {
         throw _Waits(refused);
       }
       final chat = await _db.chatsDao.getChat(chatId);
-      if (chat == null) return;
-      if (op.kind == OutboxKind.deleteChat.name) {
-        if (gone) return _db.chatsDao.purgeReconciledChat(chatId);
-        await _undelete(op);
-        _tell?.call(ChatRefusal.deleted, chat.title);
-        return;
-      }
-      // Deleted here since: the delete says what becomes of it.
-      if (chat.deleted) return;
+      // Deleted here since.
+      if (chat == null || chat.deleted) return;
       _tell?.call(gone ? ChatRefusal.gone : ChatRefusal.changed, chat.title);
       if (gone || refused is! ChatBodyTakenRefusal) throw refused;
       // What waits behind the update has what it needs on the server. The next
@@ -103,28 +90,6 @@ class RefusedChatChanges {
     }
     throw _Waits(refused);
   }
-
-  /// Brings back the chat of [op], a delete that annihilated the updates it
-  /// found and names their edits: one update is queued for them and for the
-  /// messages the server lacks.
-  Future<void> _undelete(OutboxOp op) => _db.transaction(() async {
-    final chatId = op.chatId!;
-    final edits = Map<String, dynamic>.from(jsonDecode(op.payload) as Map);
-    final messages = await _db.messagesDao.getForChat(chatId);
-    final owed =
-        edits.isNotEmpty ||
-        messages.any((message) => message.dirty) ||
-        await _db.outboxDao.hasUnconfirmedUpdate(chatId);
-    await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-      ChatsCompanion(deleted: const Value(false), dirty: Value(owed)),
-    );
-    if (!owed) return;
-    await _db.outboxDao.enqueue(
-      kind: OutboxKind.updateChat,
-      chatId: chatId,
-      payload: edits,
-    );
-  });
 }
 
 /// The server refused a change, and nothing tells yet what that means: it is

@@ -288,12 +288,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     String? contentHash,
   }) async {
     _validatePayload(kind, payload, contentHash);
-    if (kind == OutboxKind.updateChat) {
-      payload = {'v': 2, ...payload};
-    } else if (kind == OutboxKind.deleteChat && chatId != null) {
-      // What it annihilates, should the server refuse the delete.
-      payload = (await pendingChatEdits(chatId)).named;
-    }
+    if (kind == OutboxKind.updateChat) payload = {'v': 2, ...payload};
 
     final decision = await _coalesce(
       kind: kind,

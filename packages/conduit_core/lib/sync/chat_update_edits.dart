@@ -55,17 +55,6 @@ class ChatUpdateEdits {
   bool get params => flags.contains(kUpdateChatParamsEditKey);
   bool get branch => flags.contains(kUpdateChatBranchEditKey);
 
-  /// The edits by name, for a new update: an unversioned one named none.
-  Map<String, bool> get named => {
-    if (folder) 'folderEdit': true,
-    if (title) 'titleEdit': true,
-    if (pin) 'pinEdit': true,
-    if (archive) 'archiveEdit': true,
-    if (models) 'modelsEdit': true,
-    if (params) kUpdateChatParamsEditKey: true,
-    if (branch) kUpdateChatBranchEditKey: true,
-  };
-
   factory ChatUpdateEdits.union(Iterable<String> payloads) {
     final flags = <String>{};
     var legacy = false;

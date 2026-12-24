@@ -88,7 +88,7 @@ void main() {
     test('one that waited is not said to the next account'
         '${early ? ', nor one from before the services were there' : ''}', () {
       if (!early) attach();
-      refuse(ChatRefusal.deleted, 'Tide tables');
+      refuse(ChatRefusal.changed, 'Tide tables');
       container.read(_account.notifier).use('server-b');
       if (early) attach();
       open('one');
