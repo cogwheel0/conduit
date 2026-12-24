@@ -715,7 +715,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
-      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
+      if (!_disposed && !_regenerationPreparesHere) _lookAgainAtEarlierAnswers();
     }
   }
 

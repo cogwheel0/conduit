@@ -493,6 +493,40 @@ void main() {
     expect(replies.single.reply.kind, ChannelAppReplyKind.download);
     expect(replies.single.appName, 'Builder');
   });
+  test('an answer that holds no messages, as a sign-in proxy gives, is said '
+      'at once and asked for once', () async {
+    final proxy = _ProxyPage();
+    final api = ApiService(
+      serverConfig: _server,
+      workerManager: WorkerManager(),
+      authToken: 'token',
+    )..dio.httpClientAdapter = proxy;
+    final container = ProviderContainer(
+      retry: daemonProviderRetry,
+      overrides: [
+        socketServiceProvider.overrideWithValue(_Socket()),
+        apiServiceProvider.overrideWithValue(api),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        currentUserProvider2.overrideWithValue(null),
+        channelsListProvider.overrideWith(_Listed.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final channels = ChannelsService(container, events: EventBus());
+
+    for (final parent in [null, 'm1']) {
+      proxy.asked = 0;
+      await expectLater(
+        channels.messages(
+          ChannelMessagesQuery(channelId: 'c1', parentId: parent),
+        ),
+        throwsFormatException,
+      );
+      expect(proxy.asked, 1);
+    }
+  });
+
   test("a channel read under one account is not the next one's", () async {
     var account = Object();
     final api = _Api();
@@ -732,6 +766,30 @@ final class _EditedChannel implements HttpClientAdapter {
 }
 
 /// The server's channel answers, each held until the test completes it.
+/// Answers everything with a sign-in page, as if all were well.
+final class _ProxyPage implements HttpClientAdapter {
+  int asked = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked++;
+    return ResponseBody.fromString(
+      '<html><body>Sign in</body></html>',
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['text/html'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
 

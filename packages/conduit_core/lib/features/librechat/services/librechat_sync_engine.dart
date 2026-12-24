@@ -897,6 +897,8 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     int? pushesSeen,
   }) {
     final id = conversation.conversationId;
+    // The server has it, also when it is passed over here.
+    _engine._deferredIds.missing.remove(id);
     if (_engine._isGenerating(id)) {
       return _engine._defer(id).then((_) => false);
     }
