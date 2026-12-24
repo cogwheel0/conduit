@@ -195,12 +195,16 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   ApiService? _boundApi;
   Object? _boundAuthSessionEpoch;
   int _bindingGeneration = 0;
-  bool _initialFetchDone = false;
+
+  /// The question whose answer counts on this connection. Null when none was
+  /// asked since it was made, or the last one failed: the next list asks.
+  Object? _asked;
 
   @override
   void build() {
     ref.onDispose(() {
       _bindingGeneration++;
+      _asked = null;
       _globalActiveSub?.dispose();
       _globalActiveSub = null;
       _reconnectSub?.cancel();
@@ -234,12 +238,12 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
     });
 
-    // Cold-open population: refresh once the conversation list first resolves.
+    // Asks once the list is there, and again after a question that failed.
     ref.listen<AsyncValue<List<Conversation>>>(conversationsProvider, (
       prev,
       next,
     ) {
-      if (!_initialFetchDone) _refreshListed();
+      _refreshListed();
     }, fireImmediately: true);
   }
 
@@ -256,6 +260,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       return;
     }
     final generation = ++_bindingGeneration;
+    _asked = null;
     final authSessionEpoch = _boundAuthSessionEpoch;
     _boundSocket = socket;
     _globalActiveSub?.dispose();
@@ -265,19 +270,11 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     if (socket == null) {
       // Logout / session teardown: the socket the spinners were derived from is
       // gone. Drop the whole set so a stale `generating` indicator cannot
-      // survive into the next session (the new socket re-arms the cold-open
-      // fetch below to repopulate authoritative state).
+      // survive into the next session.
       ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
       ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
-      _initialFetchDone = false;
       return;
     }
-
-    // A new socket means a (re)connection or a fresh session (e.g. after
-    // logout/login). Re-arm the one-shot cold-open fetch so the conversations
-    // listener bulk-fetches active chats again for the new session instead of
-    // skipping it because the flag stayed true from the previous one.
-    _initialFetchDone = false;
 
     // All selectors null => `_shouldDeliver` treats this as a wildcard handler.
     // requireFocus:false so background generations on other chats still update
@@ -313,29 +310,31 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           )) {
         return;
       }
+      _asked = null;
       _refreshListed();
     });
   }
 
-  /// Asks the server about its account's chats listed now. Others are none of
-  /// its business: Direct and LibreChat chats, and those of the account before
-  /// while the list still shows them. The new list asks when it is there.
+  /// Asks the server about its account's chats listed now, unless this
+  /// connection has asked. Others are none of its business: Direct and
+  /// LibreChat chats, and those of the account before while the list still
+  /// shows them. The new list asks when it is there.
   void _refreshListed() {
+    if (_asked != null) return;
     final accountId = ref.read(apiServiceProvider)?.serverConfig.id;
-    final listed = ref.read(conversationsProvider);
+    final rows = ref.read(conversationsProvider).asData?.value;
     if (accountId == null ||
-        listed.isLoading ||
-        ref.read(conversationsProvider.notifier).openWebUiAccountId !=
+        rows == null ||
+        ref.read(conversationsProvider.notifier).openWebUiAccountOf(rows) !=
             accountId) {
       return;
     }
-    final ids = [
-      for (final chat in listed.asData?.value ?? const <Conversation>[])
-        if (conversationUsesOpenWebUiStorage(chat)) chat.id,
-    ];
-    if (ids.isEmpty) return;
-    _initialFetchDone = true;
-    unawaited(_refresh(ids));
+    unawaited(
+      _refresh([
+        for (final chat in rows)
+          if (conversationUsesOpenWebUiStorage(chat)) chat.id,
+      ]),
+    );
   }
 
   void _handleChatActiveEvent(Map<String, dynamic> map) {
@@ -445,15 +444,15 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       return;
     }
     final socket = _boundSocket;
-    final generation = _bindingGeneration;
+    final asked = _asked = Object();
+    var answered = false;
     final authSessionEpoch = _boundAuthSessionEpoch;
     final activeMark = ref.read(activeChatIdsProvider.notifier).mark();
     final pendingMark = ref.read(pendingApprovalChatIdsProvider.notifier).mark();
     try {
       final activity = await api.checkChatActivity(ids);
-      if (generation != _bindingGeneration ||
+      if (!identical(asked, _asked) ||
           !identical(api, ref.read(apiServiceProvider)) ||
-          !identical(socket, _boundSocket) ||
           !identical(socket, ref.read(socketServiceProvider)) ||
           !identical(
             authSessionEpoch,
@@ -467,6 +466,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       ref
           .read(pendingApprovalChatIdsProvider.notifier)
           .setAll(activity.pendingApproval, since: pendingMark);
+      answered = true;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'active-chats refresh failed',
@@ -474,6 +474,8 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         error: error,
         stackTrace: stackTrace,
       );
+    } finally {
+      if (!answered && identical(asked, _asked)) _asked = null;
     }
   }
 }
