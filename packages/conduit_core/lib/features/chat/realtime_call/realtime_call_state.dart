@@ -133,6 +133,10 @@ abstract interface class RealtimeCallEngine {
   /// [setMuted], which outlast it.
   void setHeld(bool held);
 
+  /// Completes once [end] has given up the microphone and the speaker. What
+  /// it still saves or closes after that can take a while.
+  Future<void> get audioEnded;
+
   /// Ends the call, saving what was said. Safe to call more than once:
   /// every call waits for the same ending.
   Future<void> end();
