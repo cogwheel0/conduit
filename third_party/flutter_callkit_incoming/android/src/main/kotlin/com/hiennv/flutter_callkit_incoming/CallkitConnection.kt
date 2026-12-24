@@ -123,6 +123,10 @@ class CallkitConnection(
      * tells Dart, as the notification's hang-up button does.
      */
     private fun broadcastEnded() {
+        // Ended by the app already, which then has nothing left to hear.
+        if (!isCallActive(appContext, callId)) return
+        // And the app's own end after this one is no second one.
+        removeCall(appContext, Data.fromBundle(bundle))
         appContext.sendBroadcast(
             CallkitIncomingBroadcastReceiver.getIntentEnded(appContext, bundle),
         )

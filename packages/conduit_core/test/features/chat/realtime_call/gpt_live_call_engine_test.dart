@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/gpt_live_call_engine.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -10,6 +11,8 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dar
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
+
+import 'own_answer_cases.dart';
 
 extension on GptLiveCallEngine {
   Future<void> giveBack() async {
@@ -101,7 +104,11 @@ final class _Turn implements DelegatedTurn {
   }
 
   @override
-  Stream<DelegatedTurnState> get changes => _changes.stream;
+  Stream<DelegatedTurnState> get changes => Stream.multi((listener) {
+    final subscription = _changes.stream.listen(listener.addSync);
+    // A broadcast stream's own cancel finishes outside fake time.
+    listener.onCancel = () async => unawaited(subscription.cancel());
+  });
 
   var closed = false;
 
@@ -644,6 +651,108 @@ void main() {
       check(failure).isA<RealtimeBridgeException>();
       check(engine.state.phase).equals(RealtimeCallPhase.ended);
     });
+  });
+
+  // GPT-Live can answer without opening a delegation (#2115), and says so in
+  // no event of its own.
+  group('an answer of the voice\'s own', () {
+    const quiet = Duration(seconds: 3);
+    const note = 'Create a note about the shelf';
+
+    void live(void Function(FakeAsync async) body) => fakeAsync((async) {
+      media = _Media();
+      host = _Host();
+      engine = GptLiveCallEngine(
+        media: media,
+        host: host,
+        clock: () => clock.now(),
+        closeTimeout: const Duration(milliseconds: 20),
+        open: (_, _) async => 'v=0\r\nanswer\r\n',
+      );
+      unawaited(engine.connect(engine.openAudio()));
+      async.flushMicrotasks();
+      media.receive({'type': 'session.started'});
+      async.flushMicrotasks();
+      body(async);
+      unawaited(engine.end());
+      async.elapse(const Duration(seconds: 1));
+      check(engine.state.answeredByVoice).isFalse();
+    });
+
+    void exchange(FakeAsync async, String asked, String reply) {
+      says(asked);
+      async.elapse(const Duration(seconds: 2));
+      voiceSays(reply);
+      async.elapse(quiet);
+    }
+
+    test('is told once both have been quiet for three seconds, until somebody '
+        'speaks', () {
+      live((async) {
+        says(note);
+        async.elapse(const Duration(seconds: 2));
+        voiceSays("I've created ");
+        voiceSays('the note.');
+        async.elapse(quiet - const Duration(milliseconds: 1));
+        check(engine.state.answeredByVoice).isFalse();
+        async.elapse(const Duration(milliseconds: 1));
+        check(engine.state.answeredByVoice).isTrue();
+        check(engine.state.assistantCaption).equals("I've created the note.");
+        check(host.requests).isEmpty();
+
+        says('Where is it?');
+        async.flushMicrotasks();
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    test('is taken back when the voice passes the words on after all', () {
+      live((async) {
+        exchange(async, note, 'On it.');
+        check(engine.state.answeredByVoice).isTrue();
+        delegates('del-1');
+        async.flushMicrotasks();
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    for (final (steps, own) in ownAnswerCases) {
+      test('is ${own ? 'told' : 'not told'} after '
+          '${steps.map((step) => step.name).join(', ')}', () {
+        live((async) {
+          for (final (i, step) in steps.indexed) {
+            if (step == CallStep.asks) async.elapse(const Duration(seconds: 2));
+            switch (step) {
+              case CallStep.asks:
+                says('Create note $i');
+              case CallStep.answers || CallStep.tells:
+                voiceSays('Done.');
+              case CallStep.beginsAnswer:
+                voiceSays('Still ');
+              case CallStep.endsAnswer:
+                voiceSays('on it.');
+              case CallStep.passesOn:
+                delegates('del-$i');
+              case CallStep.pauses:
+                engine.setPaused(true);
+                async.elapse(quiet);
+              case CallStep.finishes:
+                host.turns.last.move(
+                  DelegatedTurnState.completed,
+                  answer: 'Done.',
+                );
+            }
+            async.flushMicrotasks();
+            // What the voice has finished is told once both are quiet.
+            if (const {CallStep.answers, CallStep.tells}.contains(step)) {
+              async.elapse(quiet);
+            }
+          }
+          if (steps.last == CallStep.asks) async.elapse(quiet);
+          check(engine.state.answeredByVoice).equals(own);
+        });
+      });
+    }
   });
 
   group('chunkForCommentary', () {

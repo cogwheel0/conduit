@@ -1,0 +1,58 @@
+/// One event of a call, as either engine hears it.
+enum CallStep {
+  /// The user asks for something.
+  asks,
+
+  /// The voice answers the latest words by itself: "Done.", as the chat's
+  /// model does.
+  answers,
+
+  /// The same in two parts: "Still on it."
+  beginsAnswer,
+  endsAnswer,
+
+  /// The voice passes the latest words on.
+  passesOn,
+
+  /// The chat's model is done, with "Done.", and the voice says so.
+  finishes,
+  tells,
+
+  /// The user pauses the call.
+  pauses,
+}
+
+/// Whether the call says, after these events, that its voice answered by
+/// itself. The same for every kind of realtime call.
+const ownAnswerCases = <(List<CallStep>, bool)>[
+  ([.asks], false),
+  ([.asks, .answers], true),
+  ([.asks, .answers, .asks], false),
+  ([.asks, .answers, .asks, .beginsAnswer], false),
+  ([.asks, .answers, .asks, .passesOn], false),
+  // Nobody answered the first; the second counts for itself.
+  ([.asks, .asks, .answers], true),
+  // Cut off by a pause, and paused only afterwards.
+  ([.asks, .beginsAnswer, .pauses], false),
+  ([.asks, .beginsAnswer, .pauses, .endsAnswer], false),
+  ([.asks, .answers, .pauses], true),
+  ([.asks, .passesOn, .finishes, .tells], false),
+  // Asked while the chat works, however late the voice's reply ends.
+  ([.asks, .passesOn, .asks, .answers], false),
+  ([.asks, .passesOn, .asks, .answers, .finishes], false),
+  ([.asks, .passesOn, .asks, .answers, .finishes, .tells], false),
+  ([.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer], false),
+  (
+    [.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer, .tells],
+    false,
+  ),
+  // Asked while the result waits to be said.
+  ([.asks, .passesOn, .finishes, .asks, .answers], false),
+  ([.asks, .passesOn, .finishes, .asks, .answers, .tells], false),
+  // A new task, answered in the words of the last result.
+  ([.asks, .passesOn, .finishes, .tells, .asks, .answers], true),
+  ([.asks, .passesOn, .finishes, .tells, .asks, .answers, .asks], false),
+  // A second request in place of the first.
+  ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells], false),
+  ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells, .asks, .answers], true),
+];

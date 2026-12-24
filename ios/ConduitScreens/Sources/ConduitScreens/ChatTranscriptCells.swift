@@ -134,7 +134,7 @@
           install(label)
         case .files:
           let strip = view("files", FileStrip.init)
-          strip.show(block.files ?? [], trailing: false, actions: actions, strings: context.strings)
+          strip.show(block.drawnFiles, trailing: false, actions: actions, strings: context.strings)
           install(strip)
         case .changedFiles:
           let files = block.changedFiles ?? []

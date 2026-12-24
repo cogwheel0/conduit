@@ -749,6 +749,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         },
       );
+      if (committed) _releaseFailedResetHold(attemptRevision);
       // Rolled back after it was shown: what was shown before comes back.
       if (!committed && publicationAttempted) {
         _restoreRolledBackAuthPublication(
@@ -773,6 +774,13 @@ class AuthStateManager extends _$AuthStateManager {
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
+  }
+
+  /// A session is kept, not only shown: what a failed reset left shows
+  /// again, unless a newer attempt (another reset, say) is under way.
+  void _releaseFailedResetHold(int attemptRevision) {
+    if (_authAttemptSuperseded(attemptRevision)) return;
+    ref.read(failedResetHoldProvider.notifier).set(false);
   }
 
   /// For the extension in `auth_state_manager_sessions.dart`, which is
@@ -1553,6 +1561,7 @@ class AuthStateManager extends _$AuthStateManager {
         _canCommitAuth(canCommit);
     bool stopped() => _authAttemptSuperseded(attemptRevision) || !mayCommit();
     try {
+      await finishUnfinishedSignOut(wanted: () => !stopped());
       await _awaitBrowserRevocations();
       if (stopped()) return false;
       await _ensureApiServiceAvailable();
@@ -1970,6 +1979,7 @@ class AuthStateManager extends _$AuthStateManager {
     final failure = switch (error) {
       BrowserSignInException(:final failure) => failure,
       DioException() => browserSignInFailureForExchange(error),
+      OpenWebUiWebSignInException() => BrowserSignInFailure.signOutUnfinished,
       _ => BrowserSignInFailure.failed,
     };
     _logAuthenticationFailure(
@@ -2629,6 +2639,11 @@ class AuthStateManager extends _$AuthStateManager {
   /// about the saved servers as they are written over (see
   /// `OptimizedStorageService.selectUnauthenticatedServerConfig`).
   ///
+  /// An earlier sign-out unfinished on this device is finished first. When it
+  /// can't be, a [config] that carries a proxy's cookie is refused with
+  /// [OpenWebUiWebSignInFailure.signOutUnfinished], nothing written: the
+  /// cookie would be held back. Any other is selected, the hold kept.
+  ///
   /// Returns whether [config] was made active: false when it was declined,
   /// or put back after a newer attempt or [canCommit] overtook it.
   Future<bool> selectUnauthenticatedServerConfig(
@@ -2668,10 +2683,16 @@ class AuthStateManager extends _$AuthStateManager {
     }
 
     final storage = ref.read(optimizedStorageServiceProvider);
+    final needsCookie = carriesCapturedSession(config.customHeaders);
+    var refused = false;
     try {
+      await finishUnfinishedSignOut(wanted: () => !superseded());
       final selected = await storage.selectUnauthenticatedServerConfig(
         config,
-        canCommit: () => !superseded(),
+        // Asked under storage's lock, where no sign-out is part way.
+        canCommit: () =>
+            !superseded() &&
+            !(refused = needsCookie && signOutUnfinished),
         joins: joins,
         onWriting: claim,
         onRollbackUncertain: () {
@@ -2717,7 +2738,6 @@ class AuthStateManager extends _$AuthStateManager {
               'Server selection was superseded during publication.',
             );
           }
-          _clearIncompleteLogoutFenceAfterTokenlessCleanup();
         },
       );
       // Declined before anything was written ([joins] or [canCommit] said
@@ -2732,6 +2752,11 @@ class AuthStateManager extends _$AuthStateManager {
           attemptRevision: claimed,
           capturedSessionSafetyEpoch: capturedSessionSafetyEpoch,
           previousState: previousState,
+        );
+      }
+      if (!selected && refused) {
+        throw const OpenWebUiWebSignInException(
+          OpenWebUiWebSignInFailure.signOutUnfinished,
         );
       }
       return selected;
@@ -3095,7 +3120,10 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('apiKeyNotSupported');
       }
 
-      // Ensure API service is available
+      // A window's token comes late: its page did this as the window opened.
+      if (expectedServerConfig == null) {
+        await _finishSignOutFor(attemptRevision);
+      }
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {
@@ -3108,25 +3136,11 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('Invalid token format');
       }
       final storage = ref.read(optimizedStorageServiceProvider);
-      final expectedOwnership = expectedServerConfig == null
-          ? null
-          : await storage.captureServerSessionOwnership(
-              validatedConfig: expectedServerConfig,
-              requireActive: true,
-            );
-      final ownership = await _captureLoginServerOwnership(
+      final ownership = await _tokenOwnership(
         storage,
         api,
-        requireActive: true,
+        opened: expectedServerConfig,
       );
-      if (expectedServerConfig != null &&
-          (expectedOwnership == null ||
-              expectedOwnership.revision != ownership.revision ||
-              expectedOwnership.serverConfig.id != ownership.serverConfig.id)) {
-        throw Exception(
-          'SSO server configuration changed before token validation. Please retry.',
-        );
-      }
 
       // Validate by attempting to fetch user info
       try {
@@ -3241,6 +3255,7 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
+      await _finishSignOutFor(attemptRevision);
       // Ensure API service is available (active server/provider rebuild race)
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
@@ -3388,7 +3403,7 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
-      // Ensure API service is available
+      await _finishSignOutFor(attemptRevision);
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {
@@ -4339,7 +4354,10 @@ class AuthStateManager extends _$AuthStateManager {
           token: token,
           publish: publishSession,
         );
-        if (committed) DebugLogger.auth('Silent login successful');
+        if (committed) {
+          _releaseFailedResetHold(commitRevision);
+          DebugLogger.auth('Silent login successful');
+        }
         return committed;
       }
 
@@ -4361,6 +4379,7 @@ class AuthStateManager extends _$AuthStateManager {
         },
       );
       if (committed) {
+        _releaseFailedResetHold(commitRevision);
         DebugLogger.auth('Silent login successful');
       } else if (publicationAttempted) {
         // Rolled back after it was shown: what was shown before comes back.
@@ -5689,7 +5708,6 @@ class AuthStateManager extends _$AuthStateManager {
           'Authentication attempt was superseded by a publication listener.',
         );
       }
-      ref.read(failedResetHoldProvider.notifier).set(false);
     } catch (commitError, commitStackTrace) {
       // The callback may have partially updated Riverpod state. If publication
       // itself started a newer auth operation through a synchronous listener,

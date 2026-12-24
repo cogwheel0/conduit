@@ -468,6 +468,14 @@
   "voiceCallNoticeTranscriptionFailed": "Das war schwer zu verstehen. Bitte sag es noch einmal.",
   "voiceCallNoticeReplyIncomplete": "Die Antwort der Stimme wurde vorzeitig abgebrochen.",
   "voiceCallNoticeTranscriptNotSaved": "Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.",
+  "voiceCallAnsweredByVoice": "Von der Stimme beantwortet. {model} wurde nicht gefragt.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesprochen",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3183,6 +3191,8 @@
   "notificationWaitingTitle": "Wartet auf dich",
   "notificationWaitingDescription": "Benachrichtigen, wenn ein Chat deine Freigabe oder eine Antwort braucht. Hermes kann auch benachrichtigen, wenn Conduit geschlossen ist; andere Backends nur, solange es läuft.",
   "notificationTargetUnavailable": "Das Konto oder die Verbindung dieser Benachrichtigung ist nicht mehr auf diesem Gerät.",
+  "notificationDeviceChatGone": "Dieser Chat ist nicht mehr auf diesem Gerät.",
+  "notificationTemporaryChatGone": "Dieser Chat war temporär und ist nicht mehr verfügbar.",
   "notificationsEnabledDescription": "Benachrichtigungen erhalten, wenn die App im Hintergrund läuft und in der App.",
   "notificationsEnabledTitle": "Benachrichtigungen aktivieren",
   "notificationsPermissionDenied": "Benachrichtigungen sind in den Systemeinstellungen deaktiviert.",
@@ -5139,6 +5149,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Neue Benachrichtigung",
+  "appIntentStartVoiceCallTitle": "Sprachanruf starten",
+  "appIntentSendTextTitle": "An Conduit senden",
+  "appIntentSendLinkTitle": "Link an Conduit senden",
+  "appIntentSendImageTitle": "Bild an Conduit senden",
+  "appIntentAskDescription": "Startet einen Conduit-Chat mit optionaler Eingabe.",
+  "appIntentStartVoiceCallDescription": "Startet einen Live-Sprachanruf mit Conduit.",
+  "appIntentSendTextDescription": "Startet einen Conduit-Chat mit dem angegebenen Text.",
+  "appIntentSendLinkDescription": "Sendet eine URL zur Zusammenfassung oder Analyse an Conduit.",
+  "appIntentSendImageDescription": "Sendet ein Bild zur Analyse an Conduit.",
+  "appIntentPromptField": "Eingabe",
+  "appIntentTextField": "Text",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Bild",
+  "appIntentAskPrompt": "Was soll Conduit beantworten?",
+  "appIntentSendTextPrompt": "Was soll Conduit verarbeiten?",
+  "appIntentSendLinkPrompt": "Welchen Link soll Conduit analysieren?",
+  "appIntentSendImagePrompt": "Wähle ein Bild für Conduit aus.",
+  "appIntentAppNotReady": "App nicht bereit",
+  "appIntentOnlyImagesSupported": "Es werden nur Bilddateien unterstützt.",
+  "appIntentImageTooLarge": "Das Bild ist zu groß (maximal 20 MB).",
+  "appIntentOpeningChat": "Chat wird geöffnet",
+  "appIntentStartingVoiceCall": "Sprachanruf wird gestartet",
+  "appIntentSentText": "An Conduit gesendet",
+  "appIntentSentLink": "Link an Conduit gesendet",
+  "appIntentSentImage": "Bild an Conduit gesendet",
+  "appIntentUnableOpenChat": "Conduit-Chat kann nicht geöffnet werden",
+  "appIntentUnableStartVoiceCall": "Sprachanruf kann nicht gestartet werden",
+  "appIntentUnableSendText": "Text kann nicht gesendet werden",
+  "appIntentUnableSendLink": "Link kann nicht gesendet werden",
+  "appIntentUnableSendImage": "Bild kann nicht gesendet werden",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Modell wählen",
+  "iosClear": "Löschen",
+  "iosProfileCustomGender": "Eigenes Geschlecht",
+  "iosProfileDateOfBirth": "Geburtsdatum",
+  "iosDone": "Fertig",
+  "iosProfileEdit": "Profil bearbeiten",
+  "iosProfileGenderPreferNotToSay": "Keine Angabe",
+  "iosKeepServerDetails": "Serverdaten behalten",
+  "iosMessage": "Nachricht",
+  "iosDropdownNoOptions": "Dropdown-Optionen fehlen",
+  "iosProfileNoEmail": "Keine E-Mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Profil speichern",
+  "iosSelect": "Auswählen",
+  "iosSelectDateTitle": "Datum auswählen",
+  "iosStatusSearches": "Suchanfragen",
+  "iosStatusSources": "Quellen",
+  "iosDropdownUnavailable": "Natives Dropdown kann nicht angezeigt werden",
+  "iosProfileUpload": "Hochladen",
+  "iosPushFallbackBody": "Neue Mitteilung",
+  "iosWidgetDescription": "Schneller Zugriff auf Chat, Kamera, Fotos und Sprache.",
+  "voiceShortcut": "Sprache",
+  "homeWidgetClipboard": "Zwischenablage",
+  "iosRecordingAudio": "Audio wird aufgenommen",
+  "iosRecordingInterrupted": "Aufnahme unterbrochen",
+  "iosRecordingSecondsSaved": "Gesichert: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Aufnahme beenden",
+  "iosRecordingInterruptedDetail": "Aufnahme unterbrochen. Öffne Conduit, um das gesicherte Audio wiederherzustellen.",
+  "carPlayUpdateIos": "Für Conduit in CarPlay iOS aktualisieren",
+  "carPlayRequiresIos": "CarPlay erfordert iOS 26.4",
+  "carPlayStarting": "Conduit startet",
+  "carPlayStartingShort": "Startet",
+  "carPlayListening": "Conduit hört zu",
+  "carPlayListeningShort": "Hört zu",
+  "carPlayPaused": "Unterhaltung pausiert",
+  "carPlayOpenOnPhone": "Öffne Conduit auf dem iPhone",
+  "carPlayUnavailable": "Conduit nicht verfügbar",
+  "carPlayStart": "Starten",
+  "carPlayEnd": "Beenden",
+  "shareExtensionTimedOut": "Der Import wurde abgebrochen, bevor alle Anhänge geladen waren.",
+  "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Nur die ersten {count} geteilten Objekte wurden verarbeitet.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Für die geteilten Inhalte konnte kein Speicher reserviert werden.",
+  "shareExtensionImageOverLimit": "Das geteilte Bild überschreitet die Größenbeschränkung.",
+  "shareExtensionImageTooLarge": "Das geteilte Bild ist zu groß für den Import.",
+  "shareExtensionAttachmentFailedReason": "Geteilter Anhang konnte nicht importiert werden: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Die geteilte Datei konnte nicht importiert werden.",
+  "shareExtensionTextTooLarge": "Der geteilte Text ist zu lang für den Import.",
+  "shareExtensionTextUnreadable": "Der geteilte Text konnte nicht gelesen werden.",
+  "shareExtensionUrlTooLarge": "Die geteilte URL ist zu lang für den Import.",
+  "shareExtensionTotalOverLimit": "Die geteilten Anhänge überschreiten die zulässige Gesamtgröße.",
+  "shareExtensionFileOverLimit": "Datei überschreitet die Größenbeschränkung: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Import fehlgeschlagen: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Neue Antwort",
   "pushReplyFailedTitle": "Antwort fehlgeschlagen",
   "pushReplyFailedBody": "Die Antwort konnte nicht abgeschlossen werden.",

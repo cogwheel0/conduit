@@ -729,6 +729,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Each part of the page is an element of its own for a screen reader.
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(LibreChatSignInPage)),
+    )!;
+    expect(
+      find.bySemanticsLabel(l10n.libreChatAddAccountMessage),
+      findsOneWidget,
+    );
+
     await tester.tap(find.byKey(const Key('librechat-sign-in-accounts')));
     await tester.pumpAndSettle();
 

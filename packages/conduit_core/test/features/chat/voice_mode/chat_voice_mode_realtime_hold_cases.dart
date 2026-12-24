@@ -190,8 +190,17 @@ void _realtimeHoldCases() {
     await call.hold(false);
     final state = call.container.read(chatVoiceModeControllerProvider);
     check(state.phase).equals(ChatVoiceModePhase.error);
-    check(state.errorMessage).equals('Could not start the microphone.');
+    check(state.errorKind).equals(ChatVoiceModeError.inputUnavailable);
     check(call.bridge.wasClosed).isTrue();
+  });
+
+  test('started without a microphone, it says why', () async {
+    final call = _HeldCall();
+    call.audio.startError = StateError('in use');
+    await call.start();
+    final state = call.container.read(chatVoiceModeControllerProvider);
+    check(state.phase).equals(ChatVoiceModePhase.error);
+    check(state.errorKind).equals(ChatVoiceModeError.inputUnavailable);
   });
 
   test('held while it connects, it is up without a microphone', () async {
@@ -354,4 +363,120 @@ void _realtimeHoldCases() {
     check(state.errorMessage).equals('Voice connection closed.');
     check(call.callKit.endedCallIds).deepEquals(['call-1']);
   });
+}
+
+final class _RealtimeBridge implements RealtimeBridgeTransport {
+  final inbox = StreamController<Map<String, Object?>>();
+  final _closed = Completer<String?>();
+  String? refusal;
+  var opened = false;
+  final sent = <Map<String, Object?>>[];
+
+  /// Holds the connection open until it completes, or the call closes it.
+  Completer<void>? opening;
+
+  bool get wasClosed => _closed.isCompleted;
+
+  void drop(String why) => _closed.complete(why);
+
+  @override
+  Future<RealtimeBridgeReady> open() async {
+    opened = true;
+    final refusal = this.refusal;
+    if (refusal != null) {
+      if (!_closed.isCompleted) _closed.complete(refusal);
+      throw RealtimeBridgeException(refusal);
+    }
+    final opening = this.opening;
+    if (opening != null) {
+      await Future.any([opening.future, _closed.future]);
+      if (_closed.isCompleted) {
+        throw const RealtimeBridgeException('The call ended.');
+      }
+    }
+    return (model: 'gpt-realtime', voice: 'marin');
+  }
+
+  @override
+  Stream<Map<String, Object?>> get events => inbox.stream;
+
+  @override
+  void send(Map<String, Object?> command) => sent.add(command);
+
+  @override
+  Future<String?> get closed => _closed.future;
+
+  @override
+  Future<void> close() async {
+    if (!_closed.isCompleted) _closed.complete(null);
+  }
+}
+
+final class _RealtimeAudio implements RealtimePcmAudioPort {
+  var started = false;
+  var stopped = false;
+  bool? captureEnabled;
+
+  /// Completes once the call's audio has started.
+  final startedEvent = Completer<void>();
+
+  @override
+  Future<void> start() async {
+    final release = _releases;
+    await startGate?.future;
+    if (startError case final error?) throw error;
+    started = true;
+    open = release == _releases;
+    if (!startedEvent.isCompleted) startedEvent.complete();
+  }
+
+  Completer<void>? startGate;
+  var _releases = 0;
+
+  /// Whether the microphone and the speaker are open now.
+  var open = false;
+
+  Object? startError;
+
+  @override
+  Future<List<RealtimeRenderedItem>> release() async {
+    ++_releases;
+    open = false;
+    return const [];
+  }
+
+  @override
+  Stream<Uint8List> get captureFrames => const Stream.empty();
+
+  @override
+  Stream<RealtimePlaybackReport> get reports => const Stream.empty();
+
+  @override
+  Stream<String> get failures => const Stream.empty();
+
+  @override
+  void setCaptureEnabled(bool enabled) => captureEnabled = enabled;
+
+  @override
+  void enqueue({
+    required String responseId,
+    required String itemId,
+    required int contentIndex,
+    required Uint8List pcm,
+  }) {}
+
+  @override
+  void endResponse(String responseId) {}
+
+  @override
+  void setPlaybackPaused(bool paused) {}
+
+  @override
+  Future<List<RealtimeRenderedItem>> clear(int clearId) async => const [];
+
+  @override
+  Duration get outputLatency => Duration.zero;
+
+  @override
+  Future<void> stop() async => stopped = true;
 }

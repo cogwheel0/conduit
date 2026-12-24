@@ -6,6 +6,8 @@ import 'package:conduit/features/notifications/services/notification_tap_router.
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -26,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_time.dart';
+import 'support/chat_stubs.dart';
 
 OpenWebUiAccountEntry _entry(
   String id, {
@@ -255,11 +258,32 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void showTargetUnavailable() => calls.add('unavailable');
 
   @override
+  void showChatGone(ChatGone why) => calls.add('gone:${why.name}');
+
+  /// What is chosen; [chooseNext] is, once it has been asked for.
+  Object? _choice;
+  Object? chooseNext;
+
+  @override
+  Object? chatChoice() {
+    final now = _choice;
+    _choice = chooseNext;
+    return now;
+  }
+
+  @override
   void showError() => calls.add('error');
 
   @override
-  Future<void> openOpenWebUiChat(String chatId) async =>
-      calls.add('chat:$chatId');
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  }) async {
+    calls.add('chat:$chatId');
+    this.stillLatest = stillLatest;
+  }
+
+  bool Function()? stillLatest;
 
   @override
   void openChannel(String channelId, {String? threadId}) => calls.add(
@@ -322,6 +346,7 @@ void main() {
     List<PrimarySwitchResult> libreChatResults = const [],
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
+    AppDatabase? chats,
   }) {
     navigator = _RecordingNavigator();
     settled = _SettledAccount(activeAccountId);
@@ -354,6 +379,14 @@ void main() {
     container = ProviderContainer(
       overrides: [
         settledActiveAccountIdProvider.overrideWith(() => settled),
+        activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+        if (chats != null)
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            ChatDatabaseRepository(
+              openWebUiDatabase: chats,
+              directLocalDatabase: chats,
+            ),
+          ),
         openWebUiAccountsProvider.overrideWith(
           (ref) async => [
             for (final id in ['acct-1', 'acct-2'])
@@ -432,6 +465,67 @@ void main() {
         tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
       );
       check(navigator.calls).deepEquals(['chat:c1']);
+    });
+
+    // The chat list never holds a temporary chat, and no server is asked for
+    // one that was left.
+    test('a chat with a local id opens under the id it goes by now, or is '
+        'said to be gone', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.chatsDao.upsertServerChat(
+        rows: storedChatRows('kiln-log'),
+      );
+      await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+      Future<List<String>> opened(String chatId) async {
+        final router = build(
+          results: [OpenWebUiAccountChangeResult.alreadyActive],
+          chats: db,
+        );
+        await router.openTap(
+          tap(NotificationKind.chatCompletion, chatId, scope: 'owui:acct-1'),
+        );
+        return navigator.calls;
+      }
+
+      check(await opened('local:kiln')).deepEquals(['chat:kiln-log']);
+      check(await opened('local:s1:harbour')).deepEquals(['gone:temporary']);
+    });
+
+    test('a chat still being looked up does not open over one chosen, or '
+        'tapped, since', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      for (final id in ['local:kiln', 'local:tides']) {
+        await db.chatsDao.upsertServerChat(rows: storedChatRows(id));
+      }
+      Future<void> open(NotificationTapRouter router, String chatId) =>
+          router.openTap(
+            tap(NotificationKind.chatCompletion, chatId, scope: 'owui:acct-1'),
+          );
+      NotificationTapRouter router() => build(
+        results: List.filled(3, OpenWebUiAccountChangeResult.alreadyActive),
+        chats: db,
+      );
+
+      final chosen = router();
+      navigator.chooseNext = 'another chat';
+      await open(chosen, 'local:kiln');
+      check(navigator.calls).isEmpty();
+
+      final tapped = router();
+      await Future.wait([
+        open(tapped, 'local:kiln'),
+        open(tapped, 'local:tides'),
+      ]);
+      check(navigator.calls).deepEquals(['chat:local:tides']);
+
+      // The chat may still be loading when a channel's is tapped.
+      check(navigator.stillLatest!()).isTrue();
+      await tapped.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
+      check(navigator.stillLatest!()).isFalse();
     });
 
     test('another account is switched to, then the chat opens', () async {
@@ -948,6 +1042,14 @@ void main() {
   });
 
   group('Direct and push', () {
+    test('a Direct temporary chat that was left is said to be gone', () async {
+      final router = build();
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'local:harbour', scope: 'direct'),
+      );
+      check(navigator.calls).deepEquals(['gone:temporary']);
+    });
+
     test('a Direct reply opens its on-device conversation', () async {
       final router = build();
       await router.openTap(
