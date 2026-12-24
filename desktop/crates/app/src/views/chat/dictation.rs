@@ -339,22 +339,19 @@ pub fn notice_banner(
             .into_any_element(),
         );
     }
+    if notice.helped_by_audio_settings() {
+        actions.push(
+            Button::new(
+                "dictation-audio-settings",
+                l10n.desktop_audio_settings_button(),
+            )
+            .on_click(Rc::new(|_, _, cx| {
+                crate::open_settings(Some(crate::views::settings::Tab::Audio), cx)
+            }))
+            .into_any_element(),
+        );
+    }
     match notice {
-        Notice::NotOnThisMac(_)
-        | Notice::ServerUnavailable
-        | Notice::WhisperNeedsModel
-        | Notice::SpeechDenied => {
-            actions.push(
-                Button::new(
-                    "dictation-audio-settings",
-                    l10n.desktop_audio_settings_button(),
-                )
-                .on_click(Rc::new(|_, _, cx| {
-                    crate::open_settings(Some(crate::views::settings::Tab::Audio), cx)
-                }))
-                .into_any_element(),
-            );
-        }
         Notice::SaveFailed => {
             let store = store.clone();
             actions.push(

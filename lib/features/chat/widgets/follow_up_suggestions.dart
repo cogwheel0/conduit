@@ -4,6 +4,7 @@ import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
 import 'package:flutter/widgets.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 
@@ -128,10 +129,11 @@ class _FollowUpSuggestionRowState extends State<FollowUpSuggestionRow> {
     final theme = context.conduitTheme;
     final textScaler = MediaQuery.textScalerOf(context);
     final glyphSize = textScaler.scale(FollowUpSuggestionRow.glyphSize);
-    // A step under the reply's size, at regular weight.
-    final baseStyle = AppTypography.titleMediumStyle.copyWith(
-      fontWeight: FontWeight.w400,
-    );
+    // A step under the reply's size, at regular weight. The row measures its
+    // text in this style before drawing it, so Bold Text has to be in it.
+    final baseStyle = AppTypography.titleMediumStyle
+        .copyWith(fontWeight: FontWeight.w400)
+        .withBoldText(MediaQuery.boldTextOf(context));
     // Centre the glyph on the first line, so it stays with the start of a
     // suggestion that wraps.
     final firstLineHeight = textScaler.scale(

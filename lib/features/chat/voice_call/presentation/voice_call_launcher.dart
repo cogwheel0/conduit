@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../../shared/services/navigation_service.dart';
+import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
@@ -54,6 +55,7 @@ class VoiceCallLauncher {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+    _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
     // A LibreChat chat may have opened during the waits above; the
     // controller reads the open chat as it starts.

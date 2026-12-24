@@ -336,6 +336,19 @@ enum Tone {
     Danger,
 }
 
+/// Whether the schedule shows as written beside its words, as the core's
+/// `hermesScheduleNeedsRawDisplay` has it. The core gives a cadence only for
+/// what it could read: a cron expression, or an interval (`every 120m`), whose
+/// words say as much.
+fn needs_raw(job: &HermesJobDto) -> bool {
+    let interval = job
+        .schedule
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("every"));
+    job.cadence.is_some() && !job.schedule.trim().is_empty() && !interval
+}
+
 fn card(
     stores: &Stores,
     job: &HermesJobDto,
@@ -356,7 +369,8 @@ fn card(
         .and_then(|c| cadence_text(c, l))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| job.schedule.clone());
-    let raw = (schedule != job.schedule).then(|| job.schedule.clone());
+    // Without words for its cadence, the schedule is the text already.
+    let raw = (needs_raw(job) && schedule != job.schedule).then(|| job.schedule.clone());
     let toggle = {
         let stores = stores.clone();
         let id = id.clone();
@@ -886,6 +900,26 @@ mod tests {
             .hermes_admin
             .update(vcx, |a, cx| a.adopt_connections(list, cx));
         vcx.run_until_parked();
+    }
+
+    /// The cases the core's `hermesScheduleNeedsRawDisplay` runs too.
+    #[test]
+    fn the_core_shared_raw_schedule_cases() {
+        use crate::shared_cases::{bool_at, cases, same, verdict};
+
+        let results = cases("hermes_schedule_raw.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["schedule", "read", "raw"]);
+                let job: HermesJobDto = serde_json::from_value(json!({
+                    "id": "j1", "prompt": "Water", "schedule": f["schedule"],
+                    "cadence": bool_at(f, "read", false).then(|| json!({"kind": "daily"})),
+                }))
+                .unwrap();
+                (case.name.clone(), same(needs_raw(&job), f["raw"] == true))
+            })
+            .collect();
+        verdict("hermes_schedule_raw.json", results, &[]);
     }
 
     /// A Run Now answered after a newer poll does not put back its older
