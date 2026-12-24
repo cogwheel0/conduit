@@ -303,6 +303,22 @@ void _realtimeHoldCases() {
     });
   }
 
+  test('hung up behind a slow speaker change, a live call ends at once',
+      () async {
+    final call = _HeldCall();
+    await call.start();
+    final route = call.session.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(call.audio.stopped).isTrue();
+    route.complete();
+    await switching;
+    await stopping;
+    check(call.phase).equals(ChatVoiceModePhase.ended);
+  });
+
   test('a connection lost during a hold ends the call and says why', () async {
     final call = _HeldCall();
     await call.start();

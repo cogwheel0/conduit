@@ -1020,17 +1020,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _inBackground(_speech?.end(), 'speech');
   }
 
-  /// Stops a start under way before it goes further. A realtime voice still
-  /// connecting, or without its audio, ends now: its microphone and
-  /// connection must not wait for what is queued ahead of the stop.
+  /// Stops a start under way before it goes further. A realtime call ends now:
+  /// its microphone, voice and connection must not wait for what is queued
+  /// ahead of the stop.
   void _cancelStart() {
     ++_stopRequestGeneration;
     _cancelPendingStartReadiness();
     final realtime = _realtime;
     _realtimeAudio?.close();
-    if (realtime != null &&
-        (realtime.state.phase == RealtimeCallPhase.connecting ||
-            realtime.state.held)) {
+    if (realtime != null) {
       // Teardown awaits this same ending, and reports what it throws.
       unawaited(realtime.end().catchError((Object _) {}));
     }
