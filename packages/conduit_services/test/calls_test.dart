@@ -38,6 +38,8 @@ import 'support/scripted_openai.dart';
 /// the words go to the chat as a turn the windows see, the answer is said,
 /// and the call listens again; barge-in, pause and end.
 void main() {
+  /// How often a wait of the turns paused.
+  var pauses = 0;
   late Directory temporary;
   late CoreRuntime runtime;
   late ScriptedOpenAi provider;
@@ -76,6 +78,7 @@ void main() {
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
+        pauses++;
         return Future<void>(() {});
       },
     );
@@ -328,6 +331,9 @@ void main() {
       final stop = turns.stop(chatId).then((_) => stopped = true);
       await pumpEventQueue(times: 200);
       expect(stopped, isTrue, reason: 'Stop waited for the other work');
+      final asOf = pauses;
+      await pumpEventQueue(times: 200);
+      expect(pauses, asOf, reason: 'the stopped words still ask');
       working.complete();
       await Future.wait([work, stop, words]);
       expect(provider.requests, hasLength(asked));

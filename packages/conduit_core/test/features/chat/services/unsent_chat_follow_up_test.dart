@@ -632,6 +632,20 @@ void main() {
     check(app.container.read(contextAttachmentsProvider)).isEmpty();
   });
 
+  test('a message stored as its chat closes is sent', () async {
+    final app = start(online: false);
+    await durableSend(app.container, 'Any herons?', null);
+    final chatId = app.container.read(activeConversationProvider)!.id;
+    // What is stored is stored: that the scope is gone by then fails nothing.
+    await durableSend(
+      app.container,
+      'And egrets?',
+      null,
+      onCommitted: app.container.dispose,
+    );
+    check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
+  });
+
   const localId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
 
   /// The id the server gives folder [localId], made here with its draft open.
