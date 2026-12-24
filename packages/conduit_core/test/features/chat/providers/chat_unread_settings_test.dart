@@ -17,6 +17,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -37,7 +38,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -475,6 +476,7 @@ void main() {
     TailscaleRouter? router,
     void Function()? connecting,
     ProviderListenable<bool>? personalConnections,
+    List<Override> overrides = const [],
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -508,6 +510,7 @@ void main() {
           personalConnectionsOfferedProvider.overrideWith(
             (ref) => ref.watch(personalConnections),
           ),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -516,6 +519,89 @@ void main() {
     await container.read(activeServerProvider.future);
     container.read(chatMessagesProvider.notifier).setMessages(messages);
     return container;
+  }
+
+  // The composer's model is the first column's, the answer regenerated the
+  // second's.
+  for (final columnCan in [false, true]) {
+    test('Regenerate of a comparison\'s column asks for the features its own '
+        'model ${columnCan ? 'has' : 'lacks'}, not the composer\'s', () async {
+      Model model(String id, {required bool can}) => Model(
+        id: id,
+        name: id,
+        metadata: {
+          'info': {
+            'meta': {
+              'capabilities': {
+                'web_search': can,
+                'image_generation': can,
+                'code_interpreter': can,
+              },
+            },
+          },
+        },
+      );
+      final composer = model('model-1', can: !columnCan);
+      final column = model('model-2', can: columnCan);
+      final server = _Server([() async => _plain]);
+      final container = await open(
+        [
+          _question.copyWith(
+            metadata: const {
+              'models': ['model-1', 'model-2'],
+            },
+          ),
+          _message(_answerId, 'assistant', 'Seventeen').copyWith(
+            model: 'model-2',
+            metadata: const {kMessageModelIdxMetadataKey: 1},
+          ),
+        ],
+        server,
+        model: composer,
+        overrides: [
+          modelsProvider.overrideWithBuild((_, _) => [composer, column]),
+          webSearchEnabledProvider.overrideWithBuild((_, _) => true),
+          imageGenerationEnabledProvider.overrideWithBuild((_, _) => true),
+          codeInterpreterEnabledProvider.overrideWithBuild((_, _) => true),
+          backendConfigProvider.overrideWithBuild(
+            (_, _) => BackendConfig(
+              serverId: _server.id,
+              enableCodeInterpreter: true,
+              codeInterpreterEngine: 'jupyter',
+            ),
+          ),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const {
+              'features': {'code_interpreter': true},
+            },
+          ),
+        ],
+      );
+      await container.read(modelsProvider.future);
+      await container.read(backendConfigProvider.future);
+      await container.read(userPermissionsProvider.future);
+
+      await Future.any([
+        server.asked.future,
+        container.read(regenerateLastMessageProvider)(),
+      ]);
+      await pumpEventQueue();
+      final request = server.completions.single;
+      check(request['model']).equals('model-2');
+      final features = request['features'] as Map<String, dynamic>;
+      check({
+        for (final feature in [
+          'web_search',
+          'image_generation',
+          'code_interpreter',
+        ])
+          feature: features[feature] == true,
+      }).deepEquals({
+        'web_search': columnCan,
+        'image_generation': columnCan,
+        'code_interpreter': columnCan,
+      });
+    });
   }
 
   /// The tasks [turn] asks for on [server].

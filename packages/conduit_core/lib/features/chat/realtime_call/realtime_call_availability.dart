@@ -186,15 +186,16 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
     return _blocked(RealtimeCallBlock.unsupportedBackend);
   }
 
-  final config = ref.read(backendConfigProvider).value;
-  if (config?.enableRealtimeCall != true) {
+  final api = ref.read(apiServiceProvider);
+  final config = settledServerAnswer(ref.read(backendConfigProvider));
+  if (config?.enableRealtimeCall != true ||
+      config?.serverId != api?.serverConfig.id) {
     return _blocked(RealtimeCallBlock.serverRealtimeOff);
   }
   final permitted = await ref
       .read(chatCallPermittedProvider.future)
       .timeout(const Duration(seconds: 3), onTimeout: () => null);
   if (permitted != true) return _blocked(RealtimeCallBlock.callNotPermitted);
-  final api = ref.read(apiServiceProvider);
   final token = api?.authToken;
   if (api == null || token == null || TokenValidator.isApiKey(token)) {
     return _blocked(RealtimeCallBlock.noSessionToken);

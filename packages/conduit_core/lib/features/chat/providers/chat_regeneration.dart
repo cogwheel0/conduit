@@ -361,12 +361,13 @@ Future<void> _regenerateDirectMessage(
   required _ResolvedDirectRoute route,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
+  // Of the model that answers, which need not be the composer's.
   final enableWebSearch =
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+      webSearchAvailableFor(ref.read, route.model);
   final enableImageGeneration =
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+      imageGenerationAvailableFor(ref.read, route.model);
   final localMcpToolIds =
       (ref.read(selectedToolIdsProvider) as Iterable<String>)
           .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
@@ -1121,7 +1122,10 @@ Future<void> regenerateMessage(
       : _listedModel(ref, comparisonTarget.modelId);
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
-  final codeInterpreterAtRegenerationStart = _admitCodeInterpreter(ref);
+  final codeInterpreterAtRegenerationStart =
+      ref.read(codeInterpreterEnabledProvider) == true &&
+      selectedModelCandidate != null &&
+      _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
   final usesHermesAtRegenerationStart =
       !reviewerMode &&
       selectedModelCandidate != null &&
@@ -1501,14 +1505,14 @@ Future<void> regenerateMessage(
       }
     } catch (_) {}
 
-    // Feature toggles
+    // The composer's switches, as far as the model that answers has them.
     final webSearchEnabled =
         ref.read(webSearchEnabledProvider) &&
-        ref.read(webSearchAvailableProvider);
+        webSearchAvailableFor(ref.read, selectedModel);
     final imageGenerationEnabled = forceImageGeneration
         ? imageRetryAvailableFor(ref.read, selectedModel)
         : ref.read(imageGenerationEnabledProvider) &&
-              ref.read(imageGenerationAvailableProvider);
+              imageGenerationAvailableFor(ref.read, selectedModel);
 
     final modelItem = _buildLocalModelItem(
       selectedModel,

@@ -133,7 +133,11 @@ ServerSpeechProvider? serverSpeechProviderFor(
     );
   }
   final api = read(apiServiceProvider);
-  return api == null ? null : OpenWebUiServerSpeech(api);
+  if (api == null) return null;
+  return OpenWebUiServerSpeech(
+    api,
+    canTranscribe: read(openWebUiDictationSwitchedOnProvider),
+  );
 }
 
 /// Whether [model] is a Direct or Apple model run from this device, rather

@@ -229,6 +229,16 @@ extension ComposerRules {
 
   /// The page's composer while an answer runs, and its queue: what the busy
   /// rule offers is done here, and the queue's line and sheet are shown.
+  extension NativeChatPageController {
+    /// The app's dictation ended, and `text`, all that the draft holds, is to
+    /// be sent.
+    public func sendDictation(_ text: String) {
+      guard isViewLoaded else { return }
+      page.dictatedWords = text
+      page.sendDictated()
+    }
+  }
+
   extension ChatPageContentController {
     /// What the busy rule offers for the field and the tray now.
     var busyActions: BusyActions {
@@ -292,6 +302,17 @@ extension ComposerRules {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         handOff?(.voiceCall)
       }
+    }
+
+    /// Sends what a dictation left to be sent, as Return would, once the app
+    /// says that it is over.
+    func sendDictated() {
+      guard let words = dictatedWords,
+        let sends = ComposerRules.sendsDictated(
+          words, dictation: facts.dictation, field: composer.text, editing: editingQuestion != nil)
+      else { return }
+      dictatedWords = nil
+      if sends, !composer.isHidden { primary(returnKey: true) }
     }
 
     func steerTapped() {
