@@ -72,8 +72,10 @@ final class HermesConnectionForm {
 
 /// Whether [url], as typed, names another server than [savedUrl].
 bool hermesServerChanged(String savedUrl, String url) =>
-    HermesConfig.connectionOrigin(savedUrl) !=
-    HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl));
+    !sameNetworkOrigin(
+      HermesConfig.connectionOrigin(savedUrl),
+      HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl)),
+    );
 
 /// The draft [form] makes of [saved], the connection as stored: what a test
 /// probes and a save persists.

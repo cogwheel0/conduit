@@ -365,29 +365,8 @@ final class DirectConnectionProfile {
     return null;
   }
 
-  /// Returns a copy with all origin-bound secrets removed.
-  DirectConnectionProfile withoutSecrets({String? baseUrl}) =>
-      DirectConnectionProfile(
-        schemaVersion: schemaVersion,
-        id: id,
-        name: name,
-        adapterKey: adapterKey,
-        baseUrl: baseUrl ?? this.baseUrl,
-        openAiApiMode: openAiApiMode,
-        apiKeyAuthMode: apiKeyAuthMode,
-        apiVersion: apiVersion,
-        modelIdPrefix: modelIdPrefix,
-        tags: tags,
-        enabled: enabled,
-        manualModelIds: manualModelIds,
-        ollamaKeepAliveByModel: ollamaKeepAliveByModel,
-        ollamaThinkingByModel: ollamaThinkingByModel,
-        tailscaleRouting: tailscaleRouting,
-      );
-
   /// Retains bearer/custom-header edits but clears TLS trust and client-key
-  /// material. TLS settings require a separate future re-entry flow and must
-  /// never be inferred from bearer/header confirmation.
+  /// material, which must never be inferred from bearer/header confirmation.
   DirectConnectionProfile withoutTlsSettings() => DirectConnectionProfile(
     schemaVersion: schemaVersion,
     id: id,
@@ -409,18 +388,25 @@ final class DirectConnectionProfile {
   );
 
   /// Applies an edit while preventing credentials from silently moving to a
-  /// different origin. Callers may set [secretsConfirmedForNewOrigin] only
-  /// after the user has explicitly supplied/confirmed the replacement values.
+  /// different origin. Callers may set [secretsConfirmedForNewOrigin] (the key
+  /// and the headers) and [certificateConfirmedForNewOrigin] only after
+  /// the user has explicitly supplied/confirmed the replacement values, and
+  /// [next] then holds no saved one beside them.
   static DirectConnectionProfile secureUpdate({
     required DirectConnectionProfile previous,
     required DirectConnectionProfile next,
     bool secretsConfirmedForNewOrigin = false,
+    bool certificateConfirmedForNewOrigin = false,
   }) {
-    if (previous.origin == next.origin) {
+    if (sameNetworkOrigin(previous.origin, next.origin)) {
       return next;
     }
-    if (!secretsConfirmedForNewOrigin) return next.withoutSecrets();
-    return next.withoutTlsSettings();
+    final kept = secretsConfirmedForNewOrigin
+        ? next
+        : next.copyWith(apiKey: null, customHeaders: const {});
+    return certificateConfirmedForNewOrigin
+        ? kept.copyWith(allowSelfSignedCertificates: false)
+        : kept.withoutTlsSettings();
   }
 
   DirectConnectionProfile copyWith({
@@ -571,7 +557,7 @@ final class DirectConnectionProfile {
     }
     final scheme = uri.scheme.toLowerCase();
     final port = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
-    return '$scheme://${networkHost(uri.host.toLowerCase())}:$port';
+    return '$scheme://${uri.host.toLowerCase()}:$port';
   }
 
   /// URI used as Dio's exact request root. A trailing slash ensures relative

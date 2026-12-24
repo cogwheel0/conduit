@@ -243,6 +243,7 @@ final class DirectService {
             // Only a key typed again in this edit may move with the URL; the
             // core strips the stored ones otherwise.
             secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
+            certificateConfirmedForNewOrigin: _certificateConfirmed(edit),
           );
     } on DirectConnectionProfileConflictException {
       throw connectionChangedElsewhere;
@@ -557,10 +558,15 @@ final class DirectService {
       };
 
   /// Whether [edit] typed the key or the headers again, which is what lets
-  /// them move with a URL to a new origin. A client certificate typed for
-  /// the new place is not: the core keeps no TLS setting across origins.
+  /// them move with a URL to a new origin.
   static bool _secretsConfirmed(DirectConnectionEdit edit) =>
       edit.apiKey != null || typesHeaders(edit.customHeaders);
+
+  /// The same for the client certificate: a file picked in this edit.
+  static bool _certificateConfirmed(DirectConnectionEdit edit) =>
+      _picks(edit.certificatePem) || _picks(edit.privateKeyPem);
+
+  static bool _picks(String? pem) => pem?.trim().isNotEmpty ?? false;
 
   /// [edit] over [previous], or a new profile. Secrets follow the servers
   /// rule: null keeps, empty clears.
@@ -578,17 +584,34 @@ final class DirectService {
     _refuseIfChanged(edit, previous);
     final applied = _apply(edit, previous);
     // Somewhere else, only what was typed again goes along: a header typed
-    // again takes no saved key, and a key no saved header.
-    final moved = previous.origin != applied.origin
-        ? applied.copyWith(
+    // again takes no saved key, a key no saved header, and a certificate no
+    // saved private key.
+    final moved = sameNetworkOrigin(previous.origin, applied.origin)
+        ? applied
+        : applied.copyWith(
             apiKey: edit.apiKey == null ? null : applied.apiKey,
             customHeaders: mergeCustomHeaders(edit.customHeaders, null),
-          )
-        : applied;
+            mtlsCertificateChainPem: _picks(edit.certificatePem)
+                ? edit.certificatePem
+                : null,
+            mtlsCertificateLabel: _picks(edit.certificatePem)
+                ? edit.certificateLabel
+                : null,
+            mtlsPrivateKeyPem: _picks(edit.privateKeyPem)
+                ? edit.privateKeyPem
+                : null,
+            mtlsPrivateKeyLabel: _picks(edit.privateKeyPem)
+                ? edit.privateKeyLabel
+                : null,
+            mtlsPrivateKeyPassword: edit.privateKeyPassword == null
+                ? null
+                : applied.mtlsPrivateKeyPassword,
+          );
     return DirectConnectionProfile.secureUpdate(
       previous: previous,
       next: moved,
       secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
+      certificateConfirmedForNewOrigin: _certificateConfirmed(edit),
     );
   }
 

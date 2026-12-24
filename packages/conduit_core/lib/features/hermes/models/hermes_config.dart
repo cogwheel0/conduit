@@ -232,8 +232,7 @@ class HermesConfig {
       return null;
     }
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-    return '${uri.scheme.toLowerCase()}://'
-        '${networkHost(uri.host.toLowerCase())}:$port';
+    return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}:$port';
   }
 
   /// The origin of [value] when credentials sent to it travel unencrypted:
@@ -255,7 +254,7 @@ class HermesConfig {
   /// stay on this device, or the user agreed for this origin.
   bool get mayUsePlainHttp {
     final origin = plainHttpOrigin(baseUrl);
-    return origin == null || origin == plainHttpConsentOrigin;
+    return origin == null || sameNetworkOrigin(origin, plainHttpConsentOrigin);
   }
 
   /// Canonical request root used to detect endpoint changes.

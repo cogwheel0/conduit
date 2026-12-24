@@ -118,11 +118,10 @@ void main() {
           savedProfile: profile,
           baseUrl: typed,
         ),
-        'Direct, saved':
-            profile.origin !=
-            profile
-                .copyWith(baseUrl: networkAddress(typed, saved: saved))
-                .origin,
+        'Direct, saved': !sameNetworkOrigin(
+          profile.origin,
+          DirectConnectionProfile.originOf(networkAddress(typed, saved: saved)),
+        ),
       }).deepEquals({'Hermes': moved, 'Direct': moved, 'Direct, saved': moved});
     }
   });
@@ -138,6 +137,21 @@ void main() {
     ).config;
     check(draft(typed).mayUsePlainHttp).isTrue();
     check(draft('http://other.example:8080').mayUsePlainHttp).isFalse();
+  });
+
+  test('a connection saved with an international name keeps its identity and '
+      'its consent to plain http', () {
+    const saved = 'http://b%c3%bccher.example:8080';
+    check(HermesConfig.connectionEndpoint(typed)).equals('$saved/base');
+    check(
+      const HermesConfig(baseUrl: typed, plainHttpConsentOrigin: saved)
+          .mayUsePlainHttp,
+    ).isTrue();
+    // The same server, in the form lookups need.
+    check(
+      HermesConfig(baseUrl: network, plainHttpConsentOrigin: saved)
+          .mayUsePlainHttp,
+    ).isTrue();
   });
 
   test('a form refuses an address too long once converted, as the save '

@@ -80,6 +80,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
         clearHermesSessionThread,
         markingHermesSessionUnread,
         notificationsDeliveredNow;
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
 part 'hermes_connection_save.dart';
@@ -948,7 +949,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
     );
     if (headerError != null) throw ArgumentError(headerError);
     final previousBaseUrl = previous.baseUrl;
-    final originChanged = connectionOrigin(previousBaseUrl) != nextOrigin;
+    final originChanged = !sameNetworkOrigin(
+      connectionOrigin(previousBaseUrl),
+      nextOrigin,
+    );
     final endpointChanged =
         connectionEndpoint(previousBaseUrl) != connectionEndpoint(trimmedUrl);
     final nextMode = mode ?? previous.mode;
@@ -972,8 +976,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     final plainHttp = HermesConfig.plainHttpOrigin(trimmedUrl);
     final nextPlainHttpConsent =
         plainHttp != null &&
-            (plainHttpConsentOrigin == plainHttp ||
-                previous.plainHttpConsentOrigin == plainHttp)
+            (sameNetworkOrigin(plainHttpConsentOrigin, plainHttp) ||
+                sameNetworkOrigin(previous.plainHttpConsentOrigin, plainHttp))
         ? plainHttp
         : null;
     if (plainHttp != null && nextPlainHttpConsent == null) {

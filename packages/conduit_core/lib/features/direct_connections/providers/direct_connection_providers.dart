@@ -587,20 +587,24 @@ class DirectConnectionProfilesController
     return _store.load();
   }
 
-  /// Inserts/replaces a profile. An origin change clears credentials unless
-  /// [secretsConfirmedForNewOrigin] records an explicit user confirmation.
+  /// Inserts/replaces a profile by [DirectConnectionProfile.secureUpdate].
   Future<void> upsert(
     DirectConnectionProfile profile, {
     DirectConnectionProfile? expectedPrevious,
     bool secretsConfirmedForNewOrigin = false,
+    bool certificateConfirmedForNewOrigin = false,
   }) async {
     final resources = _captureMutationResources();
     await _serializeMutation(
       () => _upsert(
         profile,
         resources: resources,
-        expectedPrevious: expectedPrevious,
-        secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
+        save: () => resources.store.upsert(
+          profile,
+          expectedPrevious: expectedPrevious,
+          secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
+          certificateConfirmedForNewOrigin: certificateConfirmedForNewOrigin,
+        ),
       ),
     );
   }
@@ -608,8 +612,7 @@ class DirectConnectionProfilesController
   Future<void> _upsert(
     DirectConnectionProfile profile, {
     required _DirectProfileMutationResources resources,
-    DirectConnectionProfile? expectedPrevious,
-    bool secretsConfirmedForNewOrigin = false,
+    Future<List<DirectConnectionProfile>> Function()? save,
   }) async {
     _ensureMounted();
     profile.validate();
@@ -618,11 +621,7 @@ class DirectConnectionProfilesController
     final previous = index < 0 ? null : current[index];
     late final List<DirectConnectionProfile> persisted;
     try {
-      persisted = await resources.store.upsert(
-        profile,
-        expectedPrevious: expectedPrevious,
-        secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
-      );
+      persisted = await (save?.call() ?? resources.store.upsert(profile));
     } on DirectConnectionProfileConflictException catch (conflict) {
       _publishConflictWinner(
         previous: current,
@@ -739,10 +738,11 @@ class DirectConnectionProfilesController
       } else {
         settings[modelId] = setting.storageValue;
       }
+      final next = profile.copyWith(ollamaThinkingByModel: settings);
       await _upsert(
-        profile.copyWith(ollamaThinkingByModel: settings),
+        next,
         resources: resources,
-        expectedPrevious: profile,
+        save: () => resources.store.upsert(next, expectedPrevious: profile),
       );
     });
   }
