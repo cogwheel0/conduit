@@ -4,6 +4,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -115,10 +116,10 @@ final class _HermesWindowState extends State<_HermesWindow>
     WebViewCookieHelper.sharedStoreReady()
         .then((ready) async => ready && await gate.ready())
         .then((ready) {
-      if (!mounted) return;
-      if (ready) return setState(() => _gateOpen = true);
-      stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
-    });
+          if (!mounted) return;
+          if (ready) return setState(() => _gateOpen = true);
+          stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
+        });
   }
 
   void _signedIn() => Navigator.of(context).pop(true);

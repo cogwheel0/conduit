@@ -94,7 +94,8 @@ void main() {
     );
 
     check(loaded).equals(0);
-    check(outcome).not((it) => it.equals(HermesDashboardSignInOutcome.signedIn));
+    check(outcome)
+        .not((it) => it.equals(HermesDashboardSignInOutcome.signedIn));
   });
 
   // #2143: as the Flutter windows (sign_in_window_later_host_test.dart).
