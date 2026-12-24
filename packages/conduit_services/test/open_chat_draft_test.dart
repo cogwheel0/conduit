@@ -8,6 +8,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -98,7 +99,13 @@ void main() {
           timestamp: DateTime.utc(2026, 12, 12),
         ),
       ],
-      folderId: 'folder-kiln',
+      chat: Conversation(
+        id: 'local:kiln-notes',
+        title: '',
+        createdAt: DateTime.utc(2026, 12, 12),
+        updatedAt: DateTime.utc(2026, 12, 12),
+        folderId: 'folder-kiln',
+      ),
     );
     Future<String?> folder() async =>
         (await turns.readChat('local:kiln-notes')).folderId;
