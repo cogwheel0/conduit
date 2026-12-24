@@ -84,4 +84,20 @@ void main() {
       (responseId: 'resp-1', itemId: 'item-1', contentIndex: 0, samples: 2400),
     ]);
   });
+
+  test('a release closes the microphone without waiting for what was played',
+      () async {
+    final audio = MethodChannelRealtimePcmAudio();
+
+    final released = audio.release();
+    // Both are out before either is answered.
+    check([for (final call in calls) call.method]).deepEquals([
+      'clear',
+      'stop',
+    ]);
+
+    check(await released).single.has((item) => item.samples, 'samples').equals(
+      2400,
+    );
+  });
 }
