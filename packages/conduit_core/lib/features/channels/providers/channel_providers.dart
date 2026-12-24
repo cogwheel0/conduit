@@ -10,7 +10,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'channel_providers.g.dart';
 
@@ -156,9 +155,12 @@ class ChannelsList extends _$ChannelsList {
     return row.copyWith(unreadCount: 0);
   }
 
-  /// The connection has joined its channels' rooms, so the server takes
-  /// reads: reads the list again, to tell those it has not taken.
+  /// The connection has joined its channels' rooms: from now on it brings
+  /// every message, and the server takes reads. So the messages are read
+  /// again, as a page read earlier may lack some, and the list, to tell the
+  /// server the reads it has not taken.
   void onRoomsJoined() {
+    ref.invalidate(channelMessagesProvider);
     if (ref.read(newestShownInChannelsProvider).isEmpty) return;
     unawaited(refresh(quiet: true));
   }
@@ -358,10 +360,9 @@ class ChannelMessages extends _$ChannelMessages {
   /// room.
   SocketService? _liveOn;
 
-  /// The messages that arrived, changed or were deleted here since some may
-  /// have been missed: the newest page is no word on them. Null while [_whole].
-  Set<String>? _sinceGap;
-  bool _rereading = false;
+  /// When the latest reply heard of in one of the channel's threads was
+  /// posted: the page holds none.
+  int _replyHeardAt = 0;
 
   /// The live connection, once it is in the channels' rooms.
   SocketService? _joinedSocket() {
@@ -376,96 +377,54 @@ class ChannelMessages extends _$ChannelMessages {
   /// says whether what was shown is all.
   void _noteShown() {
     if (!_whole || state.isLoading || !state.hasValue) return;
-    if (!_raiseShown(state.requireValue)) return;
+    if (!_raiseShown(max(_newestOf(state.requireValue), _replyHeardAt))) return;
     unawaited(ref.read(channelsListProvider.notifier).refresh(quiet: true));
   }
 
   /// Takes [message] as seen as it arrives, if it is on screen, and with it
   /// the channel as read: only when none before it can have been missed.
-  /// Otherwise the newest page is read again, once, and tells.
+  /// Otherwise the list starts over from the newest page, once, and tells.
   void _noteArrived(ChannelMessage message) {
     final socket = _joinedSocket();
     if (socket == null || !identical(socket, _liveOn)) {
       _whole = false;
       _liveOn = null;
-      _sinceGap ??= <String>{};
       // One being read is read again for the message anyway, and a connection
       // that comes back reads it.
       if (socket == null || _buildRequestsInFlight != 0) return;
-      unawaited(_rereadNewest(socket));
+      unawaited(
+        Future<void>.microtask(() {
+          if (ref.mounted) ref.invalidateSelf();
+        }),
+      );
       return;
     }
-    if (!_raiseShown([message])) return;
+    if (!_raiseShown(message.createdAt ?? 0)) return;
     sendChannelRead(socket, channelId);
     ref.read(channelsListProvider.notifier).markRead(channelId);
   }
 
-  /// Reads the newest page again over [joined], for what was missed, and
-  /// keeps the older messages loaded. One that fails changes nothing: the
-  /// next message asks again.
-  Future<void> _rereadNewest(SocketService joined) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null || _rereading) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final generation = _requestGeneration;
-    _rereading = true;
-    try {
-      final page = [
-        for (final json in await api.getChannelMessages(
-          channelId,
-          limit: _pageSize,
-        ))
-          ChannelMessage.fromJson(json),
-      ];
-      if (!_ownsRequest(api, authSessionEpoch, generation)) return;
-      // Older ones being loaded were counted from the list as it was.
-      if (_loadMoreInFlight) {
-        _requestGeneration += 1;
-        _loadMoreInFlight = false;
-      }
-      final loaded = state.value ?? const <ChannelMessage>[];
-      final more = page.length == _pageSize;
-      final (:messages, :joins) = _withNewestPage(
-        loaded,
-        page,
-        _sinceGap!,
-        more: more,
-      );
-      if (!more || !joins) _hasMore = more;
-      _whole = true;
-      _sinceGap = null;
-      _liveOn = identical(_joinedSocket(), joined) ? joined : null;
-      state = AsyncValue.data(messages);
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'newest-page-failed',
-        scope: 'channels/messages',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    } finally {
-      _rereading = false;
-    }
-  }
-
   /// Takes a [reply] in one of the channel's threads as seen as it arrives,
   /// as [_noteArrived] does: Open WebUI counts it as read with the channel on
-  /// screen, whether or not its thread is open.
-  void noteReply(ChannelMessage reply) => _noteArrived(reply);
-
-  /// Whether [messages] are on screen and go further than what was shown.
-  bool _raiseShown(List<ChannelMessage> messages) {
-    if (!ref.read(shownChannelsProvider).containsValue(channelId)) return false;
-    final newest = messages.fold(
-      0,
-      (at, message) => max(at, message.createdAt ?? 0),
-    );
-    return raiseNewestShown(
-      ref.read(newestShownInChannelsProvider),
-      channelId,
-      newest,
-    );
+  /// screen, whether or not its thread is open. One that comes while the page
+  /// is read counts once the page is there.
+  void noteReply(ChannelMessage reply) {
+    _replyHeardAt = max(_replyHeardAt, reply.createdAt ?? 0);
+    _noteArrived(reply);
   }
+
+  static int _newestOf(List<ChannelMessage> messages) =>
+      messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
+
+  /// Whether the channel is on screen and [newest] goes further than what was
+  /// shown.
+  bool _raiseShown(int newest) =>
+      ref.read(shownChannelsProvider).containsValue(channelId) &&
+      raiseNewestShown(
+        ref.read(newestShownInChannelsProvider),
+        channelId,
+        newest,
+      );
 
   @override
   Future<List<ChannelMessage>> build(String channelId) async {
@@ -475,7 +434,6 @@ class ChannelMessages extends _$ChannelMessages {
     ref.listen(shownChannelsProvider, (_, _) => _noteShown());
     _whole = false;
     _liveOn = null;
-    _sinceGap = null;
     final joined = _joinedSocket();
     _hasMore = true;
     _loadMoreInFlight = false;
@@ -590,7 +548,6 @@ class ChannelMessages extends _$ChannelMessages {
       return;
     }
     _noteArrived(message);
-    _sinceGap?.add(message.id);
     _invalidatePendingFetchForMutation();
     state = AsyncValue.data(_insertNewestFirst(current, message));
   }
@@ -615,7 +572,6 @@ class ChannelMessages extends _$ChannelMessages {
     final existing = current[index];
     if (existing.user != null || sender == null) return;
     if (onlyFor != null && existing.userId != onlyFor) return;
-    _sinceGap?.add(existing.id);
     _invalidatePendingFetchForMutation();
     final next = List<ChannelMessage>.of(current);
     next[index] = existing.copyWith(user: sender);
@@ -636,7 +592,6 @@ class ChannelMessages extends _$ChannelMessages {
     final previous = current[index];
     updated = _keepingMetadataOfBareUpdate(previous, updated);
     if (previous == updated) return;
-    _sinceGap?.add(updated.id);
     _invalidatePendingFetchForMutation();
     final next = List<ChannelMessage>.of(current);
     next[index] = updated;
@@ -665,7 +620,6 @@ class ChannelMessages extends _$ChannelMessages {
 
   /// Removes a message from the list.
   void removeMessage(String messageId) {
-    _sinceGap?.add(messageId);
     final current = state.value ?? [];
     if (!current.any((message) => message.id == messageId)) return;
     _invalidatePendingFetchForMutation(includePagination: true);
@@ -946,44 +900,6 @@ List<ChannelMessage> _insertNewestFirst(
     message,
     ...messages.skip(insertIndex),
   ];
-}
-
-/// [loaded] with what the newest [page] brings, and whether the two join up.
-///
-/// Those of [loaded] past its last message in the page are older, and stay
-/// when the channel has [more] than the page. One before it that the page
-/// lacks was deleted. Where the page reaches none
-/// of [loaded], some between them are not known, so the older ones go: they
-/// load again from the page on. Of the messages in [since], what is here is
-/// newer than the page, and one of them in both joins nothing: it may have
-/// come after the ones missed.
-({List<ChannelMessage> messages, bool joins}) _withNewestPage(
-  List<ChannelMessage> loaded,
-  List<ChannelMessage> page,
-  Set<String> since, {
-  required bool more,
-}) {
-  final here = {for (final message in loaded) message.id: message};
-  final inPage = {for (final message in page) message.id};
-  final last = loaded.lastIndexWhere(
-    (message) => inPage.contains(message.id) && !since.contains(message.id),
-  );
-  var messages = [
-    for (final message in page)
-      if (!since.contains(message.id)) message else ?here[message.id],
-    if (more && last >= 0)
-      for (final message in loaded.skip(last + 1))
-        if (!inPage.contains(message.id)) message,
-  ];
-  final newest = page.firstOrNull?.createdAt ?? 0;
-  for (final message in loaded) {
-    if (since.contains(message.id) &&
-        !inPage.contains(message.id) &&
-        (message.createdAt ?? 0) > newest) {
-      messages = _insertNewestFirst(messages, message);
-    }
-  }
-  return (messages: messages, joins: last >= 0);
 }
 
 List<ChannelMessage> _appendUniqueOlder(

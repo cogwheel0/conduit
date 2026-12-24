@@ -236,110 +236,56 @@ void main() {
     });
   }
 
-  group('older messages loaded before some were missed', () {
+  group('with older messages loaded', () {
     final messages = channelMessagesProvider('c1');
 
-    /// Has all of 72 messages loaded, 'p0' to 'p69' on 'm1' and 'm2', while
-    /// the connection is not in the rooms yet.
-    Future<void> openAll() async {
+    /// Loads all of 72 messages, 'p0' to 'p69' on 'm1' and 'm2'.
+    Future<void> loadAll() async {
+      await container.read(messages.notifier).loadMore();
+      check(shown()).length.equals(72);
+    }
+
+    setUp(() {
       for (var i = 0; i < 70; i++) {
         server.post('p$i');
       }
-      await open();
-      await container.read(messages.notifier).loadMore();
-      check(shown()).length.equals(72);
-      server.socket.inRooms = true;
-    }
-
-    for (final (name, missed, loaded) in <(String, void Function(), int)>[
-      ('stay with the few missed', () => server.post('x'), 74),
-      ('stay but for one deleted', () => server.delete('p60'), 72),
-      (
-        'go when more than a page was missed',
-        () {
-          for (var i = 0; i < 50; i++) {
-            server.post('x$i');
-          }
-        },
-        50,
-      ),
-    ]) {
-      test(name, () async {
-        await openAll();
-        missed();
-        final asked = server.pages;
-        server.post('new');
-        arrive();
-        await pumpEventQueue();
-        // As the server has them, with none left out in between.
-        check(shown()).deepEquals(server.ids.take(loaded));
-        check(server.pages).equals(asked + 1);
-        check(server.unread).equals(0);
-
-        await container.read(messages.notifier).loadMore();
-        check(shown()).deepEquals(server.ids.take(loaded + 50));
-      });
-    }
-
-    test('stay, and what happened here meanwhile counts', () async {
-      await openAll();
-      final held = server.page = Completer<void>();
-      server.post('new');
-      arrive();
-      await pumpEventQueue();
-      final list = container.read(messages.notifier);
-      server.delete('p60');
-      list
-        ..removeMessage('p60')
-        ..updateMessage(
-          ChannelMessage.fromJson({
-            'id': 'p59',
-            'channel_id': 'c1',
-            'content': 'Edited',
-          }),
-        );
-      server.post('newer');
-      arrive();
-      held.complete();
-      await pumpEventQueue();
-      check(shown()).deepEquals(server.ids);
-      check(
-        container
-            .read(messages)
-            .requireValue
-            .singleWhere((message) => message.id == 'p59')
-            .content,
-      ).equals('Edited');
-      check(server.unread).equals(0);
     });
 
-    test('go when they were deleted from a channel of one page', () async {
+    test('the list starts over from the newest page when some may have been '
+        'missed, and the older ones load again from there', () async {
       await open();
+      await loadAll();
       server
         ..socket.inRooms = true
-        ..delete('m1')
+        ..delete('p60')
+        ..post('missed')
         ..post('new');
       arrive();
       await pumpEventQueue();
-      check(shown()).deepEquals(['new', 'm2']);
+      check(shown()).deepEquals(server.ids.take(50));
+      check(server.unread).equals(0);
+
+      await container.read(messages.notifier).loadMore();
+      check(shown()).deepEquals(server.ids);
     });
 
-    test('stay when the page fails, and the next message asks again', () async {
-      await openAll();
+    test('they stay when a post comes long after the connection joined the '
+        'rooms, though the page was read before that', () async {
+      await open();
       server.post('missed');
-      final held = server.page = Completer<void>();
-      server.post('new');
-      arrive();
-      held.completeError(TimeoutException('the page'));
+      server.socket.inRooms = true;
+      list().onRoomsJoined();
       await pumpEventQueue();
-      check(shown()).deepEquals(['new', ...server.ids.skip(2)]);
-      check(container.read(messages).hasError).isFalse();
+      check(shown()).deepEquals(server.ids.take(50));
 
-      server.page = null;
-      server.post('newer');
+      await container.read(messages.notifier).loadMore();
+      final asked = server.requests;
+      server.post('new');
       arrive();
       await pumpEventQueue();
       check(shown()).deepEquals(server.ids);
+      check(server.requests).equals(asked);
+      check(server.unread).equals(0);
     });
   });
 
@@ -432,15 +378,25 @@ void main() {
       // Missed: posted before the connection was in the rooms.
       server.post('m3');
       server.socket.inRooms = true;
+      final held = server.page = Completer<void>();
       server.reply('r1', to: 'm1');
       await pumpEventQueue();
-      check(shown()).deepEquals(['m3', 'm2', 'm1']);
-      check(server.unread).equals(4);
-
+      // One more while the page is being read.
       server.reply('r2', to: 'm1');
       await pumpEventQueue();
+      check(server.unread).equals(5);
+
+      held.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals(['m3', 'm2', 'm1']);
       check(server.unread).equals(0);
       check(badge()).equals(0);
+
+      final asked = server.requests;
+      server.reply('r3', to: 'm1');
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+      check(server.requests).equals(asked);
     });
   }
 
@@ -495,9 +451,6 @@ class _Server implements ApiService {
     for (final post in _posts)
       if (post['parent_id'] == null) post['id'] as String,
   ];
-
-  /// How often a page was asked for.
-  int pages = 0;
 
   /// Someone else answers [to] in its thread, over the live connection.
   void reply(String id, {required String to}) {
@@ -557,7 +510,6 @@ class _Server implements ApiService {
     int limit = 50,
   }) async {
     requests += 1;
-    pages += 1;
     final posts = _posts
         .where((post) => post['parent_id'] == null)
         .skip(skip)
