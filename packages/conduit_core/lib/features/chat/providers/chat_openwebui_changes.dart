@@ -127,41 +127,77 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   });
 }
 
-/// Deletes [messageIds] of Open WebUI chat [conversationId], made here, and
-/// all that is [shown] as deleted, from this device. The server is told once it
-/// has the chat ([UnsentChatDeletes.deleteUnsentMessages]). Gives the id the
-/// chat went by.
-Future<String> deleteUnsentOpenWebUiMessages(
+/// Deletes [messageIds] of Open WebUI chat [conversationId], and all that is
+/// [shown] as deleted, from this device, and has the outbox tell the server
+/// ([UnsentChatDeletes.deleteMessagesHere]). Null, and nothing done, for a chat
+/// that is not whole on this device or not the account's own: only the server
+/// can say whether that may be.
+///
+/// Gives the id the chat went by. Waits for the server's word when nothing else
+/// of the chat goes first. When it refuses, the messages it still has are back
+/// in the store, and `landed` names those of [messageIds] that are not.
+Future<({String id, List<String>? landed})?> deleteOpenWebUiMessagesHere(
   dynamic ref,
   String conversationId,
   List<String> messageIds, {
   required Set<String> shown,
 }) => OpenWebUiAccountHold.during(ref, (account) async {
   final database = account.database;
-  if (database == null) throw StateError('The chat is not stored.');
+  if (database == null) return null;
+  final chats = database.chatsDao;
   String? title;
+  int? queued;
   final id = await _inLockOfChat(
     _readProvider(ref, chatLocksProvider),
     database,
     ChatStorageIdentity.parse(conversationId).rawId,
     (rawId) async {
       account.require();
-      final chats = database.chatsDao;
-      await chats.deleteUnsentMessages(rawId, messageIds, shown: shown);
+      final chat = await chats.getChat(rawId);
+      final userId = _readProvider(ref, currentUserProvider2)?.id;
+      if (chat == null ||
+          !chat.bodySynced ||
+          isReadOnlySharedOwner(chat.userId, userId)) {
+        return null;
+      }
+      queued = await chats.deleteMessagesHere(
+        rawId,
+        messageIds,
+        shown: shown,
+        askedBy: userId,
+      );
       title = (await chats.getChat(rawId))?.title;
       return rawId;
     },
   );
-  if (!account.isCurrent) return id;
+  if (id == null) return null;
+  if (!account.isCurrent) return (id: id, landed: null);
   // Its first question names a chat not sent yet, and may be gone.
   if (title case final title?) {
     _readProvider(ref, conversationsProvider.notifier).showTitle(id, title);
   }
-  if (!id.startsWith('local:')) {
-    final sync = _readProvider(ref, syncEngineProvider.notifier);
-    unawaited(sync.drainNowForDatabase(database));
-  }
-  return id;
+  final seq = queued;
+  if (seq == null) return (id: id, landed: null);
+  final sync = _readProvider(ref, syncEngineProvider.notifier);
+  final refusals =
+      ref.read(messageDeleteRefusalsProvider) as MessageDeleteRefusals;
+  final refused = await refusals.during(seq, () async {
+    final drained = sync.drainNowForDatabase(database);
+    final first = (await database.outboxDao.activeForChat(id)).firstOrNull;
+    if (first?.seq != seq) return unawaited(drained);
+    await database.outboxDao.untilTried(first!, orUntil: drained);
+  });
+  if (!refused) return (id: id, landed: null);
+  final read = await sync.pullChatNow(id) != null;
+  final messages = database.messagesDao;
+  return (
+    id: id,
+    landed: [
+      for (final messageId in messageIds)
+        if (read && await messages.getMessage(id, messageId) == null)
+          messageId,
+    ],
+  );
 });
 
 /// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the

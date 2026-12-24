@@ -45,6 +45,8 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../../support/sending_engine.dart';
+
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
 
@@ -203,25 +205,6 @@ class _Api extends ApiService {
 
 /// The outbox drain and the remap announcements, which belong to the sync
 /// engine rather than to the queue.
-class _Engine extends SyncEngine {
-  final remaps = StreamController<RemapEvent>.broadcast(sync: true);
-  Object? drainError;
-  int drains = 0;
-
-  @override
-  SyncStatus build() => const SyncStatus();
-
-  @override
-  Stream<RemapEvent> get remapEvents => remaps.stream;
-
-  @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
-    drains += 1;
-    final error = drainError;
-    if (error != null) throw error;
-  }
-}
-
 class _Picked extends SelectedModel {
   _Picked(this.initial);
 
@@ -338,7 +321,7 @@ class _Session {
   final ProviderContainer container;
   final AppDatabase db;
   final _Api api;
-  final _Engine engine;
+  final SendingEngine engine;
   final ({
     NotifierProvider<_Holder<ApiService>, ApiService> api,
     NotifierProvider<_Holder<Object>, Object> epoch,
@@ -359,7 +342,7 @@ class _Session {
     addTearDown(db.close);
     await _seedChat(db, chatId);
     final api = _Api('server-a');
-    final engine = _Engine();
+    final engine = SendingEngine(api.deleteConversationMessage);
     final wires = (
       api: NotifierProvider<_Holder<ApiService>, ApiService>(
         () => _Holder<ApiService>(api),

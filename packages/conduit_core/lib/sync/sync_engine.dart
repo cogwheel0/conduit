@@ -40,6 +40,7 @@ import 'package:conduit_core/sync/deletion_reconcile.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/sync/message_delete_refusals.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
 
@@ -834,7 +835,11 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       return null;
     }
     return [
-      ChatAdapter(pull: pull, push: push),
+      ChatAdapter(
+        pull: pull,
+        push: push,
+        refusals: ref.read(messageDeleteRefusalsProvider),
+      ),
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }

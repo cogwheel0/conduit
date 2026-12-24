@@ -31,6 +31,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/message_delete_refusals.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
@@ -683,7 +684,7 @@ void main() {
     check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId, chatId]);
   });
 
-  group('in a chat its server has not made yet', () {
+  group('what is deleted', () {
     /// Everything of the server's chats, as text.
     String held() => jsonEncode([
       for (final chat in server.getChatList(includeFolders: true))
@@ -900,7 +901,7 @@ void main() {
             .read(chatLocksProvider)
             .runExclusive(
               localId,
-              () => db.chatsDao.deleteUnsentMessages(
+              () => db.chatsDao.deleteMessagesHere(
                 localId,
                 [gone],
                 shown: {gone},
@@ -1026,6 +1027,7 @@ void main() {
       client.deleteError = const SyncTerminalException(
         statusCode: 401,
         message: 'refused',
+        mayRecover: true,
       );
       final chatId = await deletedWhileMade(app);
       final [delete, request] = await db.select(db.outboxOps).get();
@@ -1056,6 +1058,152 @@ void main() {
       );
       check(onServer(chatId)).deepEquals(['Any herons?', 'And egrets?']);
       check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
+    });
+
+    /// A chat of two answered questions the server has.
+    Future<(_App, String)> stored() async {
+      final app = start(online: true, answering: server);
+      await written(app, ['Any herons?', 'And egrets?']);
+      await app.engine.drainNow();
+      await pumpEventQueue();
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      check(onServer(chatId)).deepEquals(['Any herons?', 'And egrets?']);
+      app.container.listen(messageDeleteRefusalsProvider, (_, _) {});
+      return (app, chatId);
+    }
+
+    void goOffline(_App app) {
+      app.online = false;
+      app.container.invalidate(isOnlineProvider);
+    }
+
+    for (final sends in [true, false]) {
+      test('a message deleted in a chat the server has does not come back with '
+          'the next ${sends ? 'message' : 'change of its name'}', () async {
+        final (app, chatId) = await stored();
+        check(await deleteQuestion(app, 'Any herons?'))
+            .equals(ChatMessageDeleteOutcome.deleted);
+        check(await asked(chatId)).deepEquals(['And egrets?']);
+        if (sends) {
+          await durableSend(app.container, 'And storks?', null);
+        } else {
+          await db.chatsDao.updateEnvelopeWithOutbox(
+            chatId,
+            title: const Value('Birds'),
+            enqueue: true,
+          );
+        }
+        await app.engine.drainNow();
+
+        final left = ['And egrets?', if (sends) 'And storks?'];
+        check(onServer(chatId)).deepEquals(left);
+        check(await asked(chatId)).deepEquals(left);
+      });
+    }
+
+    test('a message deleted offline in a chat the server has leaves the device '
+        'at once, and the server once it is reached', () async {
+      final (app, chatId) = await stored();
+      goOffline(app);
+      check(await deleteQuestion(app, 'Any herons?'))
+          .equals(ChatMessageDeleteOutcome.deleted);
+      check(await asked(chatId)).deepEquals(['And egrets?']);
+      check(onServer(chatId)).deepEquals(['Any herons?', 'And egrets?']);
+
+      app.goOnline();
+      await app.engine.drainNow();
+      check(onServer(chatId)).deepEquals(['And egrets?']);
+      check(await waiting()).isEmpty();
+    });
+
+    for (final late in [false, true]) {
+      test('a message the server refuses to delete ${late ? 'later' : 'at once'} '
+          'is kept, and that is said', () async {
+        final (app, chatId) = await stored();
+        final said = <String>[];
+        app.container.read(messageDeleteRefusalsProvider).late.listen(said.add);
+        client.deleteError = DioException.badResponse(
+          statusCode: 403,
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 403),
+        );
+        if (late) goOffline(app);
+        check(await deleteQuestion(app, 'Any herons?')).equals(
+          late
+              ? ChatMessageDeleteOutcome.deleted
+              : ChatMessageDeleteOutcome.persistFailed,
+        );
+        if (late) {
+          check(await asked(chatId)).deepEquals(['And egrets?']);
+          app.goOnline();
+          await app.engine.drainNow();
+        }
+        await pumpEventQueue();
+        check(
+          app.container
+              .read(chatMessagesProvider)
+              .where((m) => m.role == 'user')
+              .map((m) => m.content),
+        ).deepEquals(['Any herons?', 'And egrets?']);
+
+        check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
+        check(said).deepEquals([if (late) chatId]);
+        check(await waiting()).isEmpty();
+      });
+    }
+
+    for (final (why, asker, error) in [
+      (
+        'another account asked for it',
+        'someone-else',
+        DioException.badResponse(
+          statusCode: 403,
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 403),
+        ),
+      ),
+      (
+        'its chat is gone',
+        FakeOpenWebUiServer.userId,
+        const SyncTerminalException(statusCode: 401, message: 'refused'),
+      ),
+    ]) {
+      test('a delete refused later is not taken back, and nothing is said, when '
+          '$why', () async {
+        final (app, chatId) = await stored();
+        final said = <String>[];
+        app.container.read(messageDeleteRefusalsProvider).late.listen(said.add);
+        goOffline(app);
+        await deleteQuestion(app, 'Any herons?');
+        await db.customStatement(
+          'UPDATE outbox_ops SET payload = '
+          "replace(payload, '${FakeOpenWebUiServer.userId}', '$asker')",
+        );
+        client.deleteError = error;
+        app.goOnline();
+        await app.engine.drainNow();
+        await pumpEventQueue();
+
+        check(said).isEmpty();
+        check(await waiting()).deepEquals(['deleteMessages']);
+        check(await asked(chatId)).deepEquals(['And egrets?']);
+      });
+    }
+
+    // An administrator may delete there, and the server says who may.
+    test('a message in another account\'s chat is not taken from the device '
+        'before the server deletes it', () async {
+      final (app, chatId) = await stored();
+      await db.customStatement("UPDATE chats SET user_id = 'someone-else'");
+      app.web.asked.clear();
+      check(await deleteQuestion(app, 'Any herons?'))
+          .equals(ChatMessageDeleteOutcome.deleted);
+
+      check(app.web.asked.where((path) => path.contains('/messages/')))
+          .length
+          .equals(1);
+      check(await waiting()).isEmpty();
+      check(onServer(chatId)).deepEquals(['And egrets?']);
     });
 
     // Just before the request is made, with what was read before.
@@ -1094,7 +1242,7 @@ void main() {
         await app.web.settingsAsked.future;
         await app.container.read(chatLocksProvider).runExclusive(
           chatId,
-          () => db.chatsDao.deleteUnsentMessages(
+          () => db.chatsDao.deleteMessagesHere(
             chatId,
             [question],
             shown: {question},
@@ -1125,7 +1273,7 @@ void main() {
       app.container.read(chatMessagesProvider.notifier).setMessages(const []);
       await app.container.read(chatLocksProvider).runExclusive(
         chatId,
-        () => db.chatsDao.deleteUnsentMessages(
+        () => db.chatsDao.deleteMessagesHere(
           chatId,
           [shown.first.id],
           shown: {for (final message in shown) message.id},

@@ -170,24 +170,31 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   ref.read(conversationsProvider.notifier).recordActivity(updatedConversation);
 
   final api = ref.read(apiServiceProvider);
-  // Stored here under an id the server does not know yet.
-  final unsent =
-      isTemporaryChat(updatedConversation.id) &&
-      chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi;
-  if (!unsent && (api == null || isTemporaryChat(updatedConversation.id))) {
+  final isTemporary = isTemporaryChat(updatedConversation.id);
+  final mayBeStored = isTemporary
+      ? chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi
+      : api != null && conversationUsesOpenWebUiStorage(updatedConversation);
+  if (!mayBeStored && (api == null || isTemporary)) {
     return ChatMessageDeleteOutcome.deleted;
   }
   final deletedOnServer = <String>[];
   var chatId = updatedConversation.id;
   try {
-    if (unsent) {
-      chatId = await deleteUnsentOpenWebUiMessages(
-        ref,
-        chatId,
-        orderedIds,
-        shown: removedIds,
-      );
-    } else {
+    final here = mayBeStored
+        ? await deleteOpenWebUiMessagesHere(
+            ref,
+            chatId,
+            orderedIds,
+            shown: removedIds,
+          )
+        : null;
+    if (here != null) {
+      chatId = here.id;
+      if (here.landed case final landed?) {
+        deletedOnServer.addAll(landed);
+        throw StateError('the server kept a message');
+      }
+    } else if (!isTemporary) {
       for (final id in orderedIds) {
         await api.deleteConversationMessage(chatId, id);
         deletedOnServer.add(id);
@@ -225,7 +232,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     // The server may have made the chat meanwhile: it keeps its new id.
     final open = ref.read(activeConversationProvider) as Conversation?;
     final moved =
-        unsent &&
+        isTemporary &&
         isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
     final before = moved ? open! : activeConversation;
     final restoredConversation =

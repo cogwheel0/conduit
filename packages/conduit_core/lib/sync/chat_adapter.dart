@@ -1,11 +1,13 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
+import 'package:conduit_core/sync/message_delete_refusals.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
+import 'package:dio/dio.dart' show DioException;
 
 /// `sync_meta` key for the chat pull watermark (epoch SECONDS). R-09: NEVER
 /// read against the note `notes_pull_watermark` (nanoseconds).
@@ -28,12 +30,17 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// [pushOp]; the engine drives chat PULL through [PullSync.run] (not the
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
 class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
-  ChatAdapter({required PullSync pull, required PushSync push})
-    : _pull = pull,
-      _push = push;
+  ChatAdapter({
+    required PullSync pull,
+    required PushSync push,
+    MessageDeleteRefusals? refusals,
+  }) : _pull = pull,
+       _push = push,
+       _refusals = refusals;
 
   final PullSync _pull;
   final PushSync _push;
+  final MessageDeleteRefusals? _refusals;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -92,15 +99,30 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         await _push.pushDeleteChat(_requiredChatId(op, OutboxKind.deleteChat));
         break;
       case OutboxKind.deleteMessages:
-        final ids = decodeOutboxPayload(op.payload)[kDeleteMessagesIdsKey];
-        await _push.pushDeleteMessages(
-          _requiredChatId(op, OutboxKind.deleteMessages),
-          [
+        final payload = decodeOutboxPayload(op.payload);
+        final ids = payload[kDeleteMessagesIdsKey];
+        final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
+        try {
+          await _push.pushDeleteMessages(chatId, [
             if (ids is List)
               for (final id in ids)
                 if (id is String) id,
-          ],
-        );
+          ]);
+        } catch (error) {
+          final takenBack = switch (error) {
+            // Of a chat that is the account's, so it is there.
+            DioException(response: final answer?)
+                when _refusals != null && _isRefusal(answer.statusCode) =>
+              await _refusals.refused(
+                op.seq,
+                chatId,
+                askedBy: payload[kDeleteMessagesAskedKey],
+                bringBack: () => _pull.giveUpMessageDelete(op.seq, chatId),
+              ),
+            _ => false,
+          };
+          if (!takenBack) rethrow;
+        }
         break;
       case OutboxKind.folderUpsert:
         final payload = decodeOutboxPayload(op.payload);
@@ -144,6 +166,10 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         return;
     }
   }
+
+  /// Whether [status] says no, and will again: not that the server failed.
+  static bool _isRefusal(int? status) =>
+      const {400, 401, 403, 405, 422}.contains(status);
 
   String _requiredChatId(OutboxOp op, OutboxKind kind) {
     final chatId = op.chatId;

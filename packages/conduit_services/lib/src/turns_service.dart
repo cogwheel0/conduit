@@ -104,6 +104,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         tailscaleAlwaysRefusalMessage,
         ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
+import 'package:conduit_core/sync/message_delete_refusals.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -293,6 +294,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .remapEvents
         .where((event) => event.entityKind == 'chat')
         .listen((event) => _followRemap(event.fromId, event.toId));
+    _keptMessages = _container
+        .read(messageDeleteRefusalsProvider)
+        .late
+        .listen(_announce);
   }
 
   final ProviderContainer _container;
@@ -368,6 +373,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   late final List<ProviderSubscription<Object?>> _accountWatches;
   StreamSubscription<Object?>? _remaps;
+  StreamSubscription<Object?>? _keptMessages;
 
   /// Replaced, never changed in place: reading the app's open chat can close it
   /// (its account went), and with it its session, under a walk of this list.
@@ -3622,6 +3628,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_disposed) return;
     _disposed = true;
     await _remaps?.cancel();
+    await _keptMessages?.cancel();
     for (final watch in _accountWatches) {
       watch.close();
     }

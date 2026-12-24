@@ -12,7 +12,7 @@ import 'chats_dao.dart';
 import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
-/// Deletes in a chat made here. While its server id is not known the server is
+/// Deletes in a stored chat. While its server id is not known the server is
 /// told nothing, and may hold a copy all the same: a try to create the chat can
 /// have lost its reply. Such a copy comes with the next pull, as a chat of its
 /// own.
@@ -26,16 +26,17 @@ extension UnsentChatDeletes on ChatsDao {
   /// message follows the last one kept before it. The requests for the deleted
   /// answers go too, and the chat is created as what is left.
   ///
-  /// A chat that got its server id while the delete waited is changed the same
-  /// way, and the server's delete queued with it, ahead of the requests still
-  /// to be made: Open WebUI answers from the messages it has stored.
-  Future<void> deleteUnsentMessages(
+  /// For a chat with its server id the server's delete is queued with it, ahead
+  /// of the requests still to be made: Open WebUI answers from the messages it
+  /// has stored. Gives that op's seq. It names [askedBy], the account.
+  Future<int?> deleteMessagesHere(
     String chatId,
     List<String> messageIds, {
     required Set<String> shown,
+    String? askedBy,
   }) => transaction(() async {
     final chat = await getChat(chatId);
-    if (chat == null) return;
+    if (chat == null) return null;
     final rows = chatRowsFromDb(
       chat,
       await attachedDatabase.messagesDao.getForChat(chatId),
@@ -82,13 +83,14 @@ extension UnsentChatDeletes on ChatsDao {
     );
 
     final outbox = attachedDatabase.outboxDao;
+    int? queued;
     if (!chatId.startsWith('local:')) {
-      await outbox.enqueue(
+      queued = await outbox.enqueue(
         kind: OutboxKind.deleteMessages,
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
-          kDeleteMessagesAskedKey: true,
+          kDeleteMessagesAskedKey: askedBy ?? true,
         },
       );
     }
@@ -100,7 +102,7 @@ extension UnsentChatDeletes on ChatsDao {
                   t.kind.equals(OutboxKind.createChat.name),
             ))
             .getSingleOrNull();
-    if (create == null) return;
+    if (create == null) return queued;
     final hash = createChatContentHash(
       chatRowsFromDb(
         (await getChat(chatId))!,
@@ -117,6 +119,7 @@ extension UnsentChatDeletes on ChatsDao {
         nextAttemptAt: const Value(null),
       ),
     );
+    return queued;
   });
 
   /// The first question's words name a chat its server has not made yet. Once
