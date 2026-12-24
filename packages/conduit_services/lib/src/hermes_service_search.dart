@@ -84,11 +84,11 @@ extension HermesServiceSearch on HermesService {
     for (final (future, held) in [
       (
         hermesSessionsProvider.future,
-        () => _container.read(hermesSessionsProvider).value,
+        () => _container.read(hermesSessionsProvider),
       ),
       (
         hermesArchivedSessionsProvider.future,
-        () => _container.read(hermesArchivedSessionsProvider).value,
+        () => _container.read(hermesArchivedSessionsProvider),
       ),
     ]) {
       try {
@@ -96,11 +96,8 @@ extension HermesServiceSearch on HermesService {
       } on Object {
         // A read that failed (offline) leaves the rows the list last held,
         // which the windows still show: their titles match, while that
-        // list was this connection's (`_rowsOf` on the phone).
-        final rows = held();
-        if (rows != null && identical(hermesSessionListOwner(rows), service)) {
-          listed.addAll(rows);
-        }
+        // list was this connection's.
+        listed.addAll(hermesStillRead(service, held()) ?? const []);
       }
     }
     if (generation != _serverGeneration ||

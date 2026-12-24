@@ -694,6 +694,9 @@ void main() {
         voiceSays('the note.');
         async.elapse(quiet - const Duration(milliseconds: 1));
         check(engine.state.answeredByVoice).isFalse();
+        // They stay while it is not known yet who answered.
+        check(engine.state.assistantSpeaking).isFalse();
+        check(engine.state.assistantCaption).equals("I've created the note.");
         async.elapse(const Duration(milliseconds: 1));
         check(engine.state.answeredByVoice).isTrue();
         check(engine.state.assistantCaption).equals("I've created the note.");
@@ -715,40 +718,68 @@ void main() {
       });
     });
 
+    void plays(FakeAsync async, List<CallStep> steps) {
+      for (final (i, step) in steps.indexed) {
+        if (const {CallStep.asks, CallStep.beginsAsking}.contains(step)) {
+          async.elapse(const Duration(seconds: 2));
+        }
+        switch (step) {
+          case CallStep.asks || CallStep.beginsAsking:
+            says('Create note $i');
+          case CallStep.answersNothing:
+            voiceSays(' ');
+            async.elapse(quiet);
+          case CallStep.isAboutToTell:
+            // GPT-Live says nothing of it.
+            break;
+          case CallStep.endsAsking:
+            // GPT-Live transcribes as the user speaks.
+            break;
+          case CallStep.answers || CallStep.tells:
+            voiceSays('Done.');
+          case CallStep.beginsAnswer:
+            voiceSays('Still ');
+          case CallStep.endsAnswer:
+            voiceSays('on it.');
+          case CallStep.passesOn:
+            delegates('del-$i');
+          case CallStep.pauses:
+            engine.setPaused(true);
+            async.elapse(quiet);
+          case CallStep.holds:
+            engine.setHeld(true);
+            async.elapse(quiet);
+          case CallStep.finishes:
+            host.turns.last.move(
+              DelegatedTurnState.completed,
+              answer: 'Done.',
+            );
+        }
+        async.flushMicrotasks();
+        // What the voice has finished is told once both are quiet.
+        if (const {CallStep.answers, CallStep.tells}.contains(step)) {
+          async.elapse(quiet);
+        }
+      }
+      if (steps.last == CallStep.asks) async.elapse(quiet);
+    }
+
     for (final (steps, own) in ownAnswerCases) {
       test('is ${own ? 'told' : 'not told'} after '
           '${steps.map((step) => step.name).join(', ')}', () {
         live((async) {
-          for (final (i, step) in steps.indexed) {
-            if (step == CallStep.asks) async.elapse(const Duration(seconds: 2));
-            switch (step) {
-              case CallStep.asks:
-                says('Create note $i');
-              case CallStep.answers || CallStep.tells:
-                voiceSays('Done.');
-              case CallStep.beginsAnswer:
-                voiceSays('Still ');
-              case CallStep.endsAnswer:
-                voiceSays('on it.');
-              case CallStep.passesOn:
-                delegates('del-$i');
-              case CallStep.pauses:
-                engine.setPaused(true);
-                async.elapse(quiet);
-              case CallStep.finishes:
-                host.turns.last.move(
-                  DelegatedTurnState.completed,
-                  answer: 'Done.',
-                );
-            }
-            async.flushMicrotasks();
-            // What the voice has finished is told once both are quiet.
-            if (const {CallStep.answers, CallStep.tells}.contains(step)) {
-              async.elapse(quiet);
-            }
-          }
-          if (steps.last == CallStep.asks) async.elapse(quiet);
+          plays(async, steps);
           check(engine.state.answeredByVoice).equals(own);
+        });
+      });
+    }
+
+    for (final (steps, shown) in shownWordsCases) {
+      test('${shown ? 'some' : 'no'} words of the voice show after '
+          '${steps.map((step) => step.name).join(', ')}', () {
+        live((async) {
+          plays(async, steps);
+          check(engine.state.assistantCaption.isNotEmpty).equals(shown);
         });
       });
     }

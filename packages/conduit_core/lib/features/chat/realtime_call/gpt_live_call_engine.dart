@@ -133,8 +133,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Stream<RealtimeCallState> get states => _states.stream;
 
   void _update(RealtimeCallState next) {
-    _state = next;
-    if (!_states.isClosed) _states.add(next);
+    final last = _fragments.lastOrNull;
+    // Quiet ends the speech before it is known who answered.
+    final shown =
+        last != null &&
+        !last.user &&
+        (next.assistantSpeaking || next.ownReply || _wentToNobody);
+    _state = next.copyWith(assistantCaption: shown ? last.text.trim() : '');
+    if (!_states.isClosed) _states.add(_state);
   }
 
   @override
@@ -263,16 +269,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     } else {
       _fragments.add(_Fragment(user, delta, _clock()));
     }
-    final text = _fragments.last.text.trim();
     _update(
       user
           ? _state.copyWith(
-              userCaption: text,
+              userCaption: _fragments.last.text.trim(),
               userSpeaking: true,
               ownReply: false,
             )
           : _state.copyWith(
-              assistantCaption: text,
               assistantSpeaking: true,
               ownReply: false,
             ),
@@ -290,7 +294,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// Follows whether the voice answers by itself, which it says in no event.
   void _follow({required bool user, required bool begins}) {
     if (!user) {
-      _resultWaits = false;
+      // What it was already saying goes on first.
+      if (begins) _resultWaits = false;
     } else if (begins) {
       final running = _running;
       _wentToNobody =
@@ -298,7 +303,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     }
     _quietTimer?.cancel();
     _quietTimer = Timer(_delegationWait, () {
-      if (_wentToNobody && !_fragments.last.user) {
+      final last = _fragments.last;
+      if (_wentToNobody && !last.user && last.text.trim().isNotEmpty) {
         _update(_state.copyWith(ownReply: true));
       }
     });
@@ -506,6 +512,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // A reply cut off is no answer.
     _quietTimer?.cancel();
     _wentToNobody = false;
+    _update(_state);
     _send('session.instructions.append', {
       'delegation_id': null,
       'content': 'Stop speaking now and listen to the user.',
