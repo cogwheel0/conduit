@@ -2095,8 +2095,7 @@ void main() {
           isStreaming: true,
           isChatStreaming: true,
           showFollowUps: true,
-          onCopy: () {},
-          onRegenerate: () {},
+          onRegenerate: () => fail('refused while the stream closes'),
         ),
       );
       await tester.pumpAndSettle();
@@ -2105,6 +2104,7 @@ void main() {
       // appear even though the transport `isStreaming` flag has not flipped yet.
       expect(find.byKey(const ValueKey('actions')), findsOneWidget);
       expect(find.byType(FollowUpSuggestionBar), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.refresh), warnIfMissed: false);
     },
   );
 
