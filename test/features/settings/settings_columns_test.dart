@@ -298,7 +298,8 @@ void main() {
   });
 
   testWidgets("a page beside the list describes itself again in the device's "
-      'new language, one under it waits, and one with text typed stays', (
+      'new language, one under another waits, and a form or one with text '
+      'typed stays', (
     tester,
   ) async {
     void speak(String language) =>
@@ -313,18 +314,20 @@ void main() {
 
     speak('de');
     await tester.pumpAndSettle();
-    check(appeared).deepEquals(['test-form']);
+    check(appeared).isEmpty();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    check(appeared).deepEquals(['test-form', 'test-list']);
+    check(appeared).deepEquals(['test-list']);
 
-    await tester.tap(_row('test-form'));
-    await tester.pumpAndSettle();
+    await _openBeside(tester, 'test-note');
     appeared.clear();
+    speak('en');
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-note']);
     await tester.enterText(find.byType(EditableText), 'amber');
     speak('fr');
     await tester.pumpAndSettle();
-    check(appeared).isEmpty();
+    check(appeared).deepEquals(['test-note']);
   });
 
   testWidgets('another root row asks first when the page beside the list '

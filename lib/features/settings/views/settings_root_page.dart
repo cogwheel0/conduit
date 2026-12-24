@@ -215,8 +215,13 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
         .read(settingsPagesProvider.notifier)
         .register(
           // For another language, a page open now describes itself again,
-          // keeping what is typed on it.
-          sameAccount ? details.where((page) => !_isOpen(page.id)) : details,
+          // and Change Password, which keeps what the server said of it, as
+          // it is opened.
+          sameAccount
+              ? details.where(
+                  (page) => page.id != 'password' && !_isOpen(page.id),
+                )
+              : details,
         );
   }
 

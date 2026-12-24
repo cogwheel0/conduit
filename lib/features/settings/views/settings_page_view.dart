@@ -199,14 +199,23 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
   }
 
   /// Describes the page again in the new language. One under another page
-  /// is described as it comes back, and one that holds something unsaved is
-  /// left as it is, since describing it starts a new visit.
+  /// is described as it comes back. Describing can start a new visit, which
+  /// drops what is typed, what the page answered and what is still to come:
+  /// a form, and any page while a change is under way, stays as it is until
+  /// it is opened again.
   void _languageChanged() {
     if (!mounted) return;
     // Another page moves this one aside; a picker or question does not.
     final aside = ModalRoute.of(context)?.secondaryAnimation;
     if (aside != null && !aside.isDismissed) return;
-    if (!_move.holdsUnsaved(widget.detailId)) _appeared();
+    if (_controller.changesUnderWay ||
+        widget.detailId == 'password' ||
+        ref.read(settingsPagesProvider)[widget.detailId]?.discardPrompt !=
+            null ||
+        _move.holdsText(widget.detailId)) {
+      return;
+    }
+    _appeared();
   }
 
   void _appeared() {
@@ -219,6 +228,9 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
       ref.read(settingsPagesProvider.notifier).register([
         buildNativeLoadingDetail(l10n: l10n, id: widget.detailId, title: ''),
       ]);
+    }
+    if (l10n != null && widget.detailId == 'password') {
+      ref.read(settingsPagesProvider.notifier).wordPasswordForm(l10n);
     }
     ref
         .read(settingsControllerProvider)

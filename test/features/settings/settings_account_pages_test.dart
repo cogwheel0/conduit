@@ -343,6 +343,77 @@ void main() {
       check(tester.widget<EditableText>(field).controller.text).equals('amber');
     });
 
+    testWidgets('Change Password keeps its answer, and is in the new one once '
+        'opened again', (tester) async {
+      speak(tester, 'en');
+      final rig = await _pump(
+        tester,
+        home: const SettingsDetailPage(detailId: 'password'),
+      );
+      rig.pages.register([
+        buildNativePasswordDetail(
+          _l10n,
+          passwordChangeEnabled: true,
+          changed: true,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      final said = rig.page('password');
+      speak(tester, 'de');
+      await tester.pumpAndSettle();
+      check(identical(rig.page('password'), said)).isTrue();
+
+      // Left with its form in the old one, as after typing, and opened again.
+      final app = tester.state<NavigatorState>(find.byType(Navigator).first);
+      rig.pages.register([password]);
+      unawaited(
+        app.pushReplacement(
+          PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) =>
+                const SettingsDetailPage(detailId: 'password'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      check(rig.page('password')!.title).equals(german.changePasswordTitle);
+      check(rig.page('password')!.confirmActionId).isNotNull();
+    });
+
+    testWidgets('a page waits while a change is under way', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+      addTearDown(PreferencesStore.debugReset);
+      speak(tester, 'en');
+      final rig = await _pump(
+        tester,
+        home: const SettingsDetailPage(detailId: NativeSheetRoutes.appearance),
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        ],
+      );
+      final gate = rig.profile.passwordGate = Completer<void>();
+      for (final (id, value) in [
+        ('current-password', 'amber'),
+        ('new-password', 'basalt'),
+        ('confirm-password', 'basalt'),
+        (nativePasswordSaveActionId, null),
+      ]) {
+        await rig.change(id, value);
+      }
+      speak(tester, 'de');
+      await tester.pumpAndSettle();
+      String title() => rig.page(NativeSheetRoutes.appearance)!.title;
+      check(title()).equals(nativeAppearanceTitle(_l10n));
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      speak(tester, 'en');
+      await tester.pumpAndSettle();
+      speak(tester, 'de');
+      await tester.pumpAndSettle();
+      check(title()).equals(nativeAppearanceTitle(german));
+    });
+
     testWidgets('an open Appearance page is in the new one', (tester) async {
       SharedPreferences.setMockInitialValues({});
       PreferencesStore.debugOverride(await FlutterKeyValueStore.load());

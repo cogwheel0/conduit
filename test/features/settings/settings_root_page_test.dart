@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_columns.dart';
@@ -170,6 +171,12 @@ void main() {
     NativeSheetDetailConfig page(String id) =>
         container.read(settingsPagesProvider)[id]!;
     final open = page(NativeSheetRoutes.appearance);
+    // What the server said of it, which only asking again could.
+    final refused = buildNativePasswordDetail(
+      lookupAppLocalizations(const Locale('en')),
+      passwordChangeEnabled: false,
+    );
+    container.read(settingsPagesProvider.notifier).register([refused]);
     container
         .read(settingsColumnMoveProvider)
         .routeOpened(
@@ -182,6 +189,7 @@ void main() {
     final german = lookupAppLocalizations(const Locale('de'));
     check(page(NativeSheetRoutes.calendar).title).equals(german.calendarTitle);
     check(identical(page(open.id), open)).isTrue();
+    check(identical(page('password'), refused)).isTrue();
   });
 
   testWidgets('the root leaves Workspace out without access to it', (
