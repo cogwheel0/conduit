@@ -1,5 +1,5 @@
 import 'dart:async';
-
+import 'dart:io';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
@@ -7,8 +7,10 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
@@ -22,18 +24,24 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing/fake_user_settings_server.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +51,7 @@ void main() {
   const model = Model(id: 'alpha', name: 'Alpha');
 
   late List<String> sends;
+  late _Queue queue;
   late _DictatingVoiceInput voice;
   late ProviderContainer container;
 
@@ -53,6 +62,9 @@ void main() {
     bool notesOn = false,
     VoiceInputService? service,
     Map<String, dynamic>? chatPermissions,
+    bool autoSend = false,
+    ApiService? account,
+    Future<bool> Function(String text)? onPostDraft,
   }) async {
     sends = [];
     voice = _DictatingVoiceInput();
@@ -66,6 +78,14 @@ void main() {
         ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
+        if (account != null) ...[
+          apiServiceProvider.overrideWithValue(account),
+          composerBusyFactsProvider.overrideWithValue(_idle),
+        ] else ...[
+          dictationAutoSendProvider.overrideWith(() => _AutoSend(autoSend)),
+          composerBusyFactsProvider.overrideWith((ref) => ref.watch(_busy)),
+          chatDraftQueueProvider.overrideWith(() => queue = _Queue()),
+        ],
         if (chatPermissions == null)
           voiceInputAvailableProvider.overrideWith((ref) async => true)
         else
@@ -109,6 +129,7 @@ void main() {
           home: Scaffold(
             body: ModernChatInput(
               onSendMessage: sends.add,
+              onPostDraft: onPostDraft,
               onVoiceCall: chatPermissions == null ? null : () {},
               // As the chat page names it, so text given back reaches it.
               composerTextInsertionTargetId: chatComposerTextInsertionTargetId,
@@ -192,6 +213,179 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pumpAndSettle();
     expect(sends, ['A small garden. Add a blue pot.']);
+  });
+
+  for (final byStop in [true, false]) {
+    testWidgets('with Auto-Send, a dictation ended ${byStop ? 'by Stop' : 'by '
+        'itself'} is sent with what was typed', (tester) async {
+      await pump(tester, autoSend: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      await startDictation(tester);
+      if (byStop) {
+        voice.transcriptOnStop = 'Add a blue pot.';
+        await tester.tap(
+          find.byKey(const ValueKey('composer-dictation-stop-button')),
+        );
+      } else {
+        voice
+          ..say('Add a blue pot.')
+          ..end();
+      }
+      await tester.pumpAndSettle();
+      expect(sends, ['A small garden. Add a blue pot.']);
+      expect(composerText(tester), isEmpty);
+    });
+  }
+
+  testWidgets('with Auto-Send, words wait in the box after an error, when they '
+      'are not complete, for another chat or model, in a channel, under the '
+      'native page, and with nothing said', (tester) async {
+    final posts = <String>[];
+    for (final (what, act, kept) in <(String, void Function(), String)>[
+      ('nothing said', () => voice.end(), ''),
+      ('an error', () => voice.fail(StateError('noise')), 'Blue pots'),
+      ('not complete', () => voice.end(complete: false), 'Blue pots'),
+      (
+        'another model',
+        () {
+          container
+              .read(selectedModelProvider.notifier)
+              .set(const Model(id: 'beta', name: 'Beta'));
+          voice.end();
+        },
+        'Blue pots',
+      ),
+      ('a channel', () => voice.end(), 'Blue pots'),
+      ('the native page', () => voice.end(), 'Blue pots'),
+    ]) {
+      final page = what == 'the native page' ? _CoveringPage() : null;
+      await pump(
+        tester,
+        autoSend: true,
+        nativePage: page,
+        onPostDraft: what == 'a channel'
+            ? (text) async {
+                posts.add(text);
+                return true;
+              }
+            : null,
+      );
+      await startDictation(tester);
+      if (kept.isNotEmpty) voice.say(kept);
+      await tester.pump();
+      act();
+      await tester.pumpAndSettle();
+      expect(sends, isEmpty, reason: what);
+      expect(posts, isEmpty, reason: what);
+      expect(composerText(tester), kept, reason: what);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    }
+
+    await pump(tester, autoSend: true);
+    await startDictation(tester);
+    voice
+      ..transcriptOnStop = 'Blue pots'
+      ..stopGate = Completer<void>();
+    await tester.tap(
+      find.byKey(const ValueKey('composer-dictation-stop-button')),
+    );
+    await tester.pump();
+    container.read(activeConversationProvider.notifier).set(_stored('chat-b'));
+    voice.stopGate!.complete();
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+  });
+
+  testWidgets('with Auto-Send, a message whose file is still uploading waits in '
+      'the box, also while an answer runs', (tester) async {
+    for (final busy in [_idle, _answering]) {
+      await pump(tester, autoSend: true);
+      container.read(_busy.notifier).become(busy);
+      await startDictation(tester);
+      container.read(attachedFilesProvider.notifier).state = [
+        FileUploadState(
+          file: File('/synthetic/tray/reeds.png'),
+          fileName: 'reeds.png',
+          fileSize: 3,
+          progress: 0.5,
+          status: FileUploadStatus.uploading,
+        ),
+      ];
+      voice
+        ..say('Blue pots')
+        ..end();
+      // Its spinner never settles.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sends, isEmpty);
+      expect(composerText(tester), 'Blue pots');
+      expect(container.read(attachedFilesProvider), hasLength(1));
+      container.read(chatDraftQueueProvider);
+      expect(queue.queued, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('with Auto-Send, words wait in the box while the expanded editor '
+      'is open, which does not show them', (tester) async {
+    await pump(tester, autoSend: true);
+    await tester.enterText(
+      find.byType(TextField),
+      [for (var i = 0; i < 12; i++) 'Row $i of the bed'].join('\n'),
+    );
+    await startDictation(tester);
+    final typed = composerText(tester);
+    await tester.tap(find.byIcon(Icons.open_in_full));
+    await tester.pumpAndSettle();
+    voice
+      ..say('Add a blue pot.')
+      ..end();
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+    expect(typed, isNotEmpty);
+  });
+
+  testWidgets('each dictation asks the account for Auto-Send anew', (
+    tester,
+  ) async {
+    final server = FakeUserSettingsServer({
+      'ui': {'speechAutoSend': true},
+    });
+    final workers = WorkerManager();
+    addTearDown(workers.dispose);
+    await pump(
+      tester,
+      account: ApiService(
+        serverConfig: const ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://chat.example',
+        ),
+        workerManager: workers,
+        authToken: 'token',
+      )..dio.httpClientAdapter = server,
+    );
+    Future<void> dictate(String words) async {
+      await startDictation(tester);
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      voice
+        ..say(words)
+        ..end();
+      await tester.pumpAndSettle();
+    }
+
+    await dictate('Blue pots');
+    expect(sends, ['Blue pots']);
+    // Switched off on the web meanwhile.
+    server.settings = {
+      'ui': {'speechAutoSend': false},
+    };
+    await tester.enterText(find.byType(TextField), '');
+    await dictate('Red pots');
+    expect(sends, ['Blue pots']);
+    expect(composerText(tester), 'Red pots');
   });
 
   testWidgets('stop while recording keeps what was said', (tester) async {
@@ -1004,6 +1198,23 @@ class _DictatingVoiceInput extends VoiceInputService {
   /// A partial result while listening.
   void say(String text) => _run?.add(text);
 
+  /// The listen ends by itself, after a pause.
+  void end({bool complete = true}) {
+    _complete = complete;
+    unawaited(_run?.close());
+    _run = null;
+  }
+
+  void fail(Object error) {
+    _run?.addError(error);
+    end();
+  }
+
+  bool _complete = true;
+
+  @override
+  bool get heardToTheEnd => _complete;
+
   int cancelCalls = 0;
 
   @override
@@ -1116,6 +1327,63 @@ final class _Models extends Models {
 
   @override
   Future<List<Model>> build() async => listed;
+}
+
+final class _AutoSend extends DictationAutoSend {
+  _AutoSend(this.on);
+
+  final bool on;
+
+  @override
+  bool build() => on;
+}
+
+const ComposerBusyFacts _idle = (
+  answering: false,
+  stop: false,
+  queue: false,
+  hermes: ComposerBusyHermes.none,
+);
+const ComposerBusyFacts _answering = (
+  answering: true,
+  stop: true,
+  queue: true,
+  hermes: ComposerBusyHermes.none,
+);
+
+final _busy = NotifierProvider<_Busy, ComposerBusyFacts>(_Busy.new);
+
+class _Busy extends Notifier<ComposerBusyFacts> {
+  @override
+  ComposerBusyFacts build() => _idle;
+
+  void become(ComposerBusyFacts next) => state = next;
+}
+
+/// Takes what is queued, as while an answer runs.
+class _Queue extends ChatDraftQueueController {
+  final queued = <String>[];
+
+  @override
+  QueuedChatDraft? enqueue(String text) {
+    queued.add(text);
+    return null;
+  }
+}
+
+class _CoveringPage extends Fake implements NativeChatPageLink {
+  @override
+  NativeComposerPort? composer;
+  @override
+  bool get covered => true;
+  @override
+  bool composerNotice(
+    String message, {
+    String? action,
+    void Function()? onAction,
+  }) => true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 final class _Settings extends AppSettingsNotifier {
