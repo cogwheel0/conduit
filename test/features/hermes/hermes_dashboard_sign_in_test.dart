@@ -263,6 +263,60 @@ void main() {
     check(outcome).equals(HermesDashboardSignInOutcome.serversUnread);
   });
 
+  test('over the sheet, a page still asked about as the sign-in returns to '
+      'the dashboard is refused, and does not end it', () async {
+    final asked = Completer<void>();
+    final rule = Completer<bool>();
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides(const [
+          (
+            url: 'https://ai.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ]),
+      sync: WebViewProxySync<TailscaleRouter>((_, _) {
+        if (!asked.isCompleted) asked.complete();
+        return rule.future;
+      }),
+      takesRules: Future.value(true),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    final bridge = NativeSheetBridge.instance;
+    final answers = <bool?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+          message,
+        ) async {
+          final request = (message! as List).single as PlatformWebSignInRequest;
+          Future<bool?> ask(String url) =>
+              bridge.webSignInAllowsNavigation(request.sessionId, url);
+          answers.add(await ask('https://idp.example.org/authorize'));
+          final late = ask('https://ai.internal.lan/next');
+          await asked.future;
+          answers.add(await ask('https://hermes.example/'));
+          rule.complete(false);
+          answers
+            ..add(await late)
+            ..add(await ask('https://hermes.example/home'));
+          return <Object?>[false];
+        });
+
+    final outcome = await const HermesDashboardSignIn().signIn(
+      const HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+      ),
+    );
+    check(answers).deepEquals([true, true, false, true]);
+    check(outcome).equals(HermesDashboardSignInOutcome.notSignedIn);
+  });
+
   test('a page asked about while the sheet closes is not loaded', () async {
     final asked = Completer<void>();
     final judged = Completer<bool>();
