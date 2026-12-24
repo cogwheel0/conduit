@@ -231,7 +231,7 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
         ? null
         : NativeProfileRootAccount(
             displayName: _displayName(l10n, user),
-            email: settingsUserEmail(user) ?? l10n.noEmailLabel,
+            email: settingsUserEmail(user),
           );
     final card = readNativeAccountCard(ref.watch, l10n, account: account);
     final sections = buildNativeProfileRootSections(

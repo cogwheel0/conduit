@@ -288,7 +288,9 @@ class NativeProfileRootAccount {
   });
 
   final String displayName;
-  final String email;
+
+  /// Null without one; the card then says so in the language it is shown in.
+  final String? email;
 }
 
 /// The sections of the native Settings root, in the order the Flutter
@@ -2457,6 +2459,17 @@ List<NativeSheetOptionConfig> nativeLanguageDropdownOptions(
 
 /// Id of the Connection health page, which follows the connection live.
 const nativeSocketHealthDetailId = 'socket-health';
+
+/// The app's own pages with a field to type in: filling one again while it is
+/// on screen would lose what was typed.
+const nativePagesWithTypedText = {
+  NativeSheetRoutes.voice,
+  NativeSheetRoutes.voiceProvider,
+  'password',
+  'system-prompt',
+  'personalization-memory',
+  'memory-manage',
+};
 
 String nativeSocketHealthSummary(AppLocalizations l10n, SocketHealth? health) {
   if (health == null) return l10n.socketNotConnected;

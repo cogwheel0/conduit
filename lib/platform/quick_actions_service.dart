@@ -86,7 +86,8 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
   @override
   FutureOr<void> build() {
     if (kIsWeb) return Future<void>.value();
-    if (!Platform.isIOS && !Platform.isAndroid) {
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.android) {
       return Future<void>.value();
     }
 

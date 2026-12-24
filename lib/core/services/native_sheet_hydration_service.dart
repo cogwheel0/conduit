@@ -87,6 +87,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
+import 'native_sheet_swatches.dart';
 import '../../features/release_notes/data/release_links.dart';
 import '../../features/release_notes/data/release_notes_repository.dart';
 import '../../features/release_notes/release_notes_presenter.dart'
@@ -190,7 +191,7 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   return accountCardSummary(
     l10n,
     signedInName: account?.displayName,
-    signedInEmail: account?.email,
+    signedInEmail: account == null ? null : account.email ?? l10n.noEmailLabel,
     accounts: read(openWebUiAccountsProvider).value ?? const [],
     hermesConnections: read(hermesConnectionsProvider),
     hermesInUseId: read(hermesEnabledProvider)
@@ -387,7 +388,7 @@ class NativeSheetHydrationService {
   NativeSheetHydrationService(this._ref) {
     final sheetEvents = NativeSheetBridge.instance.events.listen((event) {
       if (event is NativeSheetDismissed) {
-        _appearanceDetailPresented = false;
+        _pageOnScreen = null;
         // A Notifications load still on its way has no page left to fill,
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
@@ -398,16 +399,18 @@ class NativeSheetHydrationService {
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     // The native sheet keeps the rows it was handed. When the language
     // changes, picked inside it or by the device, hand it rows built in the
-    // new one: the root, where it is picked, and Appearance when it was opened.
+    // new one: the root, where it is picked, and the page on screen.
     listenToAppLanguage(_ref, () {
-      if (!_appearanceDetailPresented && _profileRoot == null) return;
+      if (_pageOnScreen == null && _profileRoot == null) return;
       unawaited(_rehydrateAfterLocaleChange());
     });
   }
 
   final Ref _ref;
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
-  bool _appearanceDetailPresented = false;
+
+  /// The page opened last. One under it is filled again when it is back.
+  String? _pageOnScreen;
 
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
@@ -915,8 +918,16 @@ class NativeSheetHydrationService {
   Future<void> _rehydrateAfterLocaleChange() async {
     try {
       await WidgetsBinding.instance.endOfFrame;
-      if (_appearanceDetailPresented) {
-        await hydrateDetail(NativeSheetRoutes.appearance);
+      final ctx = NavigationService.context;
+      if (ctx == null || !ctx.mounted) return;
+      final l10n = AppLocalizations.of(ctx);
+      if (l10n == null) return;
+      final page = _pageOnScreen;
+      // A module starts a visit over when it fills its page, forms and all.
+      if (page != null &&
+          !nativePagesWithTypedText.contains(page) &&
+          !_ref.read(settingsPageModulesProvider).any((m) => m.ownsPage(page))) {
+        await _fillDetail(ctx, l10n, page);
       }
       await refreshProfileRoot();
     } catch (error, stackTrace) {
@@ -929,6 +940,7 @@ class NativeSheetHydrationService {
     }
   }
 
+  /// Page [detailId] came on screen: fills it in.
   Future<void> hydrateDetail(String detailId) async {
     final ctx = NavigationService.context;
     if (ctx == null || !ctx.mounted) return;
@@ -939,7 +951,15 @@ class NativeSheetHydrationService {
     if (detailId != nativeSocketHealthDetailId) {
       stopFollowing(nativeSocketHealthDetailId);
     }
+    _pageOnScreen = detailId;
+    await _fillDetail(ctx, l10n, detailId);
+  }
 
+  Future<void> _fillDetail(
+    BuildContext ctx,
+    AppLocalizations l10n,
+    String detailId,
+  ) async {
     for (final module in _ref.read(settingsPageModulesProvider)) {
       if (module.ownsPage(detailId)) {
         await module.hydrate(detailId, l10n);
@@ -1017,9 +1037,6 @@ class NativeSheetHydrationService {
         return;
       case NativeSheetRoutes.appearance:
       case NativeSheetRoutes.dataConnection:
-        if (detailId == NativeSheetRoutes.appearance) {
-          _appearanceDetailPresented = true;
-        }
         await _hydrateNativeSignalStyleSettingsDetails(ctx, l10n);
         return;
       case NativeSheetRoutes.aiMemory:
@@ -2257,6 +2274,7 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (_pageOnScreen == detailId) _pageOnScreen = null;
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;
@@ -2287,20 +2305,3 @@ class NativeSheetHydrationService {
     List<NativeSheetDetailConfig> detailSheets = const [],
   }) => _surface.applyDetail(detail, detailSheets: detailSheets);
 }
-
-/// The colour a palette row previews in Appearance, as ARGB: the palette's
-/// primary, its ink and buttons, drawn as one disc beside the palette's
-/// name (as Calendar marks a calendar), so Conduit reads as the monochrome
-/// it is and a coloured palette shows its hue.
-List<int> nativePaletteSwatches(TweakcnThemeVariant variant) => [
-  variant.primary.toARGB32(),
-];
-
-/// The colours a Color Scheme tile paints its miniature screen with, as
-/// ARGB: the palette's background, ink, fill and border in one appearance.
-List<int> nativeSchemePreviewSwatches(TweakcnThemeVariant variant) => [
-  variant.background.toARGB32(),
-  variant.foreground.toARGB32(),
-  variant.card.toARGB32(),
-  variant.border.toARGB32(),
-];

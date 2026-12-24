@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/text_to_speech_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -15,12 +16,14 @@ import 'package:conduit/platform/flutter_system_languages.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show systemLanguageTagsProvider;
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show appLanguageTagProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +33,8 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockOptimizedStorageService extends Mock
     implements OptimizedStorageService {}
+
+class _MockSocketService extends Mock implements SocketService {}
 
 /// Speech settings whose voices never finish loading.
 class _QuietTextToSpeechService extends Fake implements TextToSpeechService {
@@ -162,6 +167,97 @@ void main() {
     check(citationBackground.value).equals(true);
   });
 
+  testWidgets('the connection health page is still followed, in the new '
+      'language, after Appearance was opened before it', (tester) async {
+    NativeSheetBridge.instance.debugIsIOSOverride = true;
+    final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
+          message,
+        ) async {
+          patches.add(
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetApplyDetailPatchRequest,
+          );
+          return <Object?>[true];
+        });
+
+    final storage = _MockOptimizedStorageService();
+    when(storage.getThemeMode).thenReturn(null);
+    when(storage.getThemePaletteId).thenReturn(null);
+    when(storage.getLocaleCode).thenReturn(null);
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    when(() => storage.setLocaleCode(any())).thenAnswer((_) async {});
+    final health = StreamController<SocketHealth>.broadcast(sync: true);
+    addTearDown(health.close);
+    const lost = SocketHealth(
+      latencyMs: -1,
+      isConnected: false,
+      transport: 'unknown',
+      reconnectCount: 0,
+    );
+    final socket = _MockSocketService();
+    when(() => socket.currentHealth).thenReturn(lost);
+    when(() => socket.healthStream).thenAnswer((_) => health.stream);
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        modelsProvider.overrideWith(_NoModels.new),
+        socketServiceProvider.overrideWithValue(socket),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const _LocalizedRoot(),
+      ),
+    );
+    await tester.pump();
+
+    final service = container.read(nativeSheetHydrationServiceProvider);
+    final opened = service.hydrateDetail(NativeSheetRoutes.appearance);
+    await tester.pump();
+    await opened;
+    await service.hydrateDetail(nativeSocketHealthDetailId);
+
+    final english = lookupAppLocalizations(const Locale('en'));
+    final spanish = lookupAppLocalizations(const Locale('es'));
+    List<String> rows(AppLocalizations l10n, SocketHealth health) => [
+      for (final row in nativeSocketHealthItems(l10n, health)) row.title,
+    ];
+    List<List<String>> shown() => [
+      for (final patch in patches)
+        if (patch.detailId == nativeSocketHealthDetailId)
+          [for (final row in patch.items) row.title],
+    ];
+    check(rows(spanish, lost)).not((it) => it.deepEquals(rows(english, lost)));
+    patches.clear();
+    await container
+        .read(appLocaleProvider.notifier)
+        .setLocale(const Locale('es'));
+    await tester.pump();
+    await tester.pump();
+    check(shown()).isNotEmpty();
+    check(shown().last).deepEquals(rows(spanish, lost));
+
+    // What the connection says next still reaches the page.
+    patches.clear();
+    const next = SocketHealth(
+      latencyMs: 12,
+      isConnected: true,
+      transport: 'websocket',
+      reconnectCount: 0,
+    );
+    health.add(next);
+    await tester.pump();
+    check(shown()).deepEquals([rows(spanish, next)]);
+
+    // Another page on screen still ends it.
+    await service.hydrateDetail(NativeSheetRoutes.chats);
+    check(health.hasListener).isFalse();
+  });
+
   testWidgets('a language picked on the Settings root rebuilds the root in '
       'that language', (tester) async {
     NativeSheetBridge.instance.debugIsIOSOverride = true;
@@ -277,8 +373,11 @@ void main() {
       ),
     );
     await tester.pump();
-    container.read(nativeSheetHydrationServiceProvider)
-        .rememberProfileRoot(null);
+    final service = container.read(nativeSheetHydrationServiceProvider)
+      ..rememberProfileRoot(
+        const NativeProfileRootAccount(displayName: 'Ada', email: null),
+      );
+    await service.hydrateDetail(NativeSheetRoutes.notificationSettings);
 
     device.localesTestValue = const [Locale('es')];
     await tester.pump();
@@ -293,6 +392,13 @@ void main() {
         .singleWhere((row) => row.id == 'language');
     check(language.title).equals(spanish.appLanguage);
     check(language.value).equals('system');
+    check(
+      root.sections.first.items.first.subtitle,
+    ).equals(spanish.noEmailLabel);
+    final notifications = patches.lastWhere(
+      (p) => p.detailId == NativeSheetRoutes.notificationSettings,
+    );
+    check(notifications.title).equals(spanish.notificationsTitle);
 
     await container
         .read(appLocaleProvider.notifier)

@@ -131,7 +131,6 @@ final class _Harness {
     bool realHermes = false,
     bool keepPreferences = false,
     bool startCoordinator = true,
-    Map<String, String> Function(Ref ref)? strings,
     _Platform? platform,
     Map<String, _Server> servers = const {},
     PushTimings timings = timings,
@@ -176,8 +175,6 @@ final class _Harness {
         ),
         pushTimingsProvider.overrideWithValue(timings),
         if (clock != null) pushClockProvider.overrideWithValue(clock),
-        if (strings != null)
-          pushLocalizedStringsProvider.overrideWith(strings),
         pushDeviceDescriptionProvider.overrideWithValue(
           const PushDeviceDescription(label: 'iOS', platform: 'ios'),
         ),

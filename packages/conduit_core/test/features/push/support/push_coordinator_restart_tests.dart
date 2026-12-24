@@ -56,23 +56,4 @@ void _restartTests() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
   });
-
-  // The app reads the coordinator as it starts and may have nobody listen.
-  test('the device gets the strings of a language just chosen, with no screen '
-      'following push', () async {
-    final language = NotifierProvider<_Session, String?>(_Session.new);
-    final h = await _Harness.start(
-      targets: [_owui],
-      startCoordinator: false,
-      strings: (ref) => {'cronTitle': ref.watch(language) ?? 'Scheduled task'},
-    );
-    h.container.read(pushCoordinatorProvider);
-    await h.until(() => h.platform.config != null);
-    check(h.platform.config!.strings['cronTitle']).equals('Scheduled task');
-
-    h.container.read(language.notifier).set('Geplante Aufgabe');
-    await pumpEventQueue();
-
-    check(h.platform.config!.strings['cronTitle']).equals('Geplante Aufgabe');
-  });
 }

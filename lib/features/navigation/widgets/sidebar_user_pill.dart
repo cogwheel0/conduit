@@ -760,7 +760,7 @@ final class NativeSettingsSheet {
             ? null
             : NativeProfileRootAccount(
                 displayName: displayName,
-                email: settingsUserEmail(user) ?? l10n.noEmailLabel,
+                email: settingsUserEmail(user),
               );
         final generation = ++_nativeProfileSheetGeneration;
         final config = _buildNativeProfileSheetConfig(
