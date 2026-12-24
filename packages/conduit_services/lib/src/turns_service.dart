@@ -480,7 +480,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _PendingTurn pending, {
     bool Function(_Turn turn)? where,
   }) async {
-    pending.dropped = true;
+    if (!pending.dropped) pending.drop.complete();
     if (!session.scope.isDisposed) {
       try {
         await session.scope.container.read(stopGenerationSettledProvider)();
@@ -3525,7 +3525,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             }
           }
 
-          await _untilQuiet(session, ownPending: true);
+          // Stopped, they wait for nothing more: what holds the chat goes on.
+          await _untilQuiet(
+            session,
+            ownPending: true,
+            givenUp: session.pending?.drop.future,
+          );
           refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
@@ -6495,12 +6500,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session, {
     bool ownPending = false,
     Set<Future<void>>? waitedOut,
+    Future<void>? givenUp,
   }) async {
     if (session.scope.isDisposed) return;
     await untilChatQuietForTurn(
       session.scope.container,
       ownPending: ownPending,
       waitedOut: waitedOut,
+      givenUp: givenUp,
     );
   }
 

@@ -13,6 +13,7 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -408,12 +409,26 @@ void main() {
   });
 
   test('a second message sent while its chat is being created goes to the chat '
-      'the server made', () async {
+      'the server made, and takes its note with it', () async {
     client.holdCreate = Completer<void>();
     final app = start(online: true);
+    ChatSendPlaceholderHandle? shown;
+    // As the composer does whenever the open chat changes.
+    app.container.listen(
+      activeConversationProvider,
+      (_, _) => shown?.ownsActiveChat(app.container),
+    );
     final first = durableSend(app.container, 'Any herons?', null);
     await client.creating.future;
-    final second = durableSend(app.container, 'And egrets?', null);
+    app.container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'marsh', displayName: 'Marsh walk');
+    final second = durableSend(
+      app.container,
+      'And egrets?',
+      null,
+      onAssistantPlaceholderCreated: (handle) => shown = handle,
+    );
     await pumpEventQueue();
     client.holdCreate!.complete();
     await Future.wait([first, second]);
@@ -424,6 +439,21 @@ void main() {
     check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
     check(onServer(chatId)).unorderedEquals(['Any herons?', 'And egrets?']);
     check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId, chatId]);
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
+  });
+
+  test('a message stored as its chat closes is sent', () async {
+    final app = start(online: false);
+    await durableSend(app.container, 'Any herons?', null);
+    final chatId = app.container.read(activeConversationProvider)!.id;
+    // What is stored is stored: that the scope is gone by then fails nothing.
+    await durableSend(
+      app.container,
+      'And egrets?',
+      null,
+      onCommitted: app.container.dispose,
+    );
+    check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
   });
 
   group('what is deleted', () {

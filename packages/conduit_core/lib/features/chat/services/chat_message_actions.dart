@@ -322,8 +322,9 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// and nothing is sent ([ChatViewClosedException]).
 ///
 /// [isCancelled] says whether the user gave the edit up (Cancel, Stop). It is
-/// asked at that moment too ([ChatEditCancelledException]), and not after: a
-/// send that is under way ends as a stopped one does.
+/// asked at that moment too ([ChatEditCancelledException]), in a native Hermes
+/// chat again before its answer shows, and not after: a send that is under way
+/// ends as a stopped one does.
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
@@ -404,6 +405,8 @@ Future<bool> resendEditedUserMessage(
         ref,
         messageId: messageId,
         content: text,
+        // Once more before its answer shows: finding the cut can wait.
+        requireWanted: requireWanted,
       );
       taken();
       return true;
@@ -496,10 +499,10 @@ Future<bool> resendEditedUserMessage(
         (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
             .setMessages([
               // One changed since is newer than what was cut.
-              for (final (index, message) in page.indexed)
-                _sameButMetadata(message, cut[index])
-                    ? messages[index]
-                    : message,
+              if (page.isNotEmpty) ...[
+                ...page.take(page.length - 1),
+                _linkedAs(messages[page.length - 1], page.last),
+              ],
               ...messages.sublist(cut.length),
             ]);
       }
@@ -519,9 +522,14 @@ Future<bool> resendEditedUserMessage(
   }
 }
 
-/// The send itself links the message it answers to its question.
-bool _sameButMetadata(ChatMessage left, ChatMessage right) =>
-    left.copyWith(metadata: null) == right.copyWith(metadata: null);
+/// [message] with the links it had [before] a send linked it to its question.
+ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {
+  const key = 'childrenIds';
+  final links = before.metadata?[key];
+  final metadata = <String, dynamic>{...?message.metadata}..remove(key);
+  if (links != null) metadata[key] = links;
+  return message.copyWith(metadata: metadata.isEmpty ? null : metadata);
+}
 
 bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
   if (left.length != right.length) return false;
