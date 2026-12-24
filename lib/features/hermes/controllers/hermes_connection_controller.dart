@@ -38,7 +38,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
        _allowSelfSignedCertificates = initialConfig.allowSelfSignedCertificates,
        _tailscaleRouting = initialConfig.tailscaleRouting,
        _plainHttpConsentOrigin = initialConfig.plainHttpConsentOrigin,
-       _savedUrl = initialConfig.baseUrl,
+       _saved = initialConfig,
        _headers = FormHeaders(initialConfig.accessHeaders),
        super(connectionId: initialConfig.connectionId);
 
@@ -59,7 +59,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
 
   /// The origin the user agreed to send credentials to unencrypted.
   String? _plainHttpConsentOrigin;
-  String _savedUrl;
+  HermesConfig _saved;
   FormHeaders _headers;
 
   HermesConnectionNameSource get nameSource => _nameSource;
@@ -68,15 +68,23 @@ final class HermesConnectionController extends HermesConnectionWorkflow
   String get desktopProfile => _desktopProfile;
   bool get allowSelfSignedCertificates => _allowSelfSignedCertificates;
   ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
-  bool get _anotherServer => hermesServerChanged(_savedUrl, url.text);
+  bool get _anotherServer => hermesServerChanged(_saved.baseUrl, url.text);
 
   /// The access headers that go to the address typed.
   Map<String, String> get accessHeaders =>
       _headers.toSend(anotherServer: _anotherServer);
 
-  /// The saved ones that don't.
-  List<String> get headersNotSent =>
-      _headers.notSent(anotherServer: _anotherServer);
+  /// The saved ones that don't, and [token], the name of the session token's
+  /// field, when the gateway used one.
+  List<String> notSent(String token) => [
+    ..._headers.notSent(anotherServer: _anotherServer),
+    if (_anotherServer &&
+        _mode == HermesBackendMode.desktopGateway &&
+        _desktopAuthKind == HermesDesktopAuthKind.legacyToken &&
+        (_saved.desktopCredentials?.legacyToken ?? '').isNotEmpty &&
+        desktopLegacyToken.text.trim().isEmpty)
+      token,
+  ];
 
   /// Records the user's agreement to send credentials unencrypted to the
   /// draft URL's origin; editing the URL to another one asks again.
@@ -177,7 +185,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
   }
 
   void removeAccessHeader(String name) {
-    _headers.remove(name);
+    _headers.remove(name, anotherServer: _anotherServer);
     markDraftChanged(desktopCredentialsDirty: true, accessHeadersDirty: true);
   }
 
@@ -189,7 +197,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
 
   @override
   void resetPersistedFields(HermesConfig config) {
-    _savedUrl = config.baseUrl;
+    _saved = config;
     _headers = FormHeaders(config.accessHeaders);
     apiKey.clear();
     sessionKey.clear();

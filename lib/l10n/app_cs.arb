@@ -1303,7 +1303,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
-  "savedHeadersNotSent": "Hlavičky, které se na tento server neodesílají: {names}. Pokud je potřebuje, přidejte je znovu.",
+  "savedHeadersNotSent": "Na tento server se neodesílá a při uložení se odstraní: {names}. Pokud to server potřebuje, přidejte to znovu.",
   "allowSelfSignedCertificates": "Důvěřovat certifikátům podepsaným vlastním podpisem",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."

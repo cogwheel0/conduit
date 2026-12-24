@@ -166,12 +166,13 @@ void main() {
     check(draft.sessionKeyChanged).isTrue();
   });
 
-  test('origin change does not carry access headers to the new server', () {
+  test('origin change does not carry access headers or the session token', () {
     final saved = HermesConfig(
       enabled: true,
       baseUrl: 'https://one.example',
       mode: HermesBackendMode.desktopGateway,
       desktopCredentials: HermesDesktopCredentials(
+        legacyToken: 'old-origin-token',
         accessHeaders: {'CF-Access-Client-Secret': 'old-origin-secret'},
       ),
     );
@@ -185,8 +186,12 @@ void main() {
 
     check(controller.buildDraft(saved).config.accessHeaders).isEmpty();
 
-    check(controller.headersNotSent)
-        .deepEquals(['CF-Access-Client-Secret']);
+    check(controller.notSent('Token'))
+        .deepEquals(['CF-Access-Client-Secret', 'Token']);
+    // Neither holds up a save: the new gateway may need none.
+    check(controller.draftIsUsable(saved)).isTrue();
+    check(controller.buildDraft(saved).config.desktopCredentials?.legacyToken)
+        .isNull();
 
     controller.addAccessHeader('X-New-Origin', 'new-origin-secret');
     check(controller.buildDraft(saved).config.accessHeaders)
@@ -194,7 +199,8 @@ void main() {
 
     // Added again on purpose, with the value it had.
     controller.addAccessHeader('cf-access-client-secret', 'old-origin-secret');
-    check(controller.headersNotSent).isEmpty();
+    controller.desktopLegacyToken.text = 'new-origin-token';
+    check(controller.notSent('Token')).isEmpty();
     check(controller.buildDraft(saved).config.accessHeaders).deepEquals({
       'X-New-Origin': 'new-origin-secret',
       'cf-access-client-secret': 'old-origin-secret',
@@ -220,7 +226,7 @@ void main() {
     controller.url.text = 'https://two.example';
     controller.markUrlChanged();
     controller.addAccessHeader('X-Two', 'two-secret');
-    check(controller.headersNotSent).deepEquals(['X-One']);
+    check(controller.notSent('Token')).deepEquals(['X-One']);
 
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-Two': 'two-secret'});

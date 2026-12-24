@@ -1652,9 +1652,9 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
-  "savedHeadersNotSent": "Headers not sent to this server: {names}. Add them again if it needs them.",
+  "savedHeadersNotSent": "Not sent to this server, and removed when you save: {names}. Add them again if it needs them.",
   "@savedHeadersNotSent": {
-    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, which stay with the old server. They can be added again with Add Header.",
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, and of a saved session token (hermesLegacySessionToken), which are not sent to the new server and are removed for good by Save. They can be typed again.",
     "placeholders": {
       "names": {
         "type": "String",

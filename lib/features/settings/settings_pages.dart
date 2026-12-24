@@ -207,15 +207,15 @@ class SettingsSurface {
   }
 
   /// Asks before a connection is saved for another server without its saved
-  /// headers [names]: Done hands over the address and saves at once, so the
-  /// page had no time to say it.
+  /// headers and token [names]: Done hands over the address and saves at once,
+  /// so the page had no time to say it.
   Future<bool> confirmHeadersNotSent(
     AppLocalizations l10n,
     List<String> names,
   ) async =>
       names.isEmpty ||
       await ask(
-            title: l10n.customHeaders,
+            title: l10n.editDirectConnection,
             message: headersNotSent(l10n, names),
             actions: [
               NativeSheetAlertAction(

@@ -461,15 +461,12 @@ final class HermesAdminService {
           args: <String, String>{'reason': 'invalidUrl'},
           debugMessage: 'use a valid http(s) address',
         );
-      case HermesConnectionValidationIssue.credentialsReentryRequired
-          when form.mode == HermesBackendMode.responsesApi:
+      case HermesConnectionValidationIssue.credentialsReentryRequired:
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,
           args: <String, String>{'reason': 'keyRequired'},
           debugMessage: 'an API server needs its key',
         );
-      // The Mac has no words for a session token left behind yet.
-      case HermesConnectionValidationIssue.credentialsReentryRequired:
       case null:
         break;
     }

@@ -310,7 +310,7 @@
   "advancedSettings": "Erweiterte Einstellungen",
   "customHeaders": "Benutzerdefinierte Header",
   "customHeadersDescription": "Füge benutzerdefinierte HTTP-Header für Authentifizierung, API-Schlüssel oder spezielle Serveranforderungen hinzu.",
-  "savedHeadersNotSent": "Header, die nicht an diesen Server gesendet werden: {names}. Füge sie erneut hinzu, wenn er sie braucht.",
+  "savedHeadersNotSent": "Wird nicht an diesen Server gesendet und beim Speichern entfernt: {names}. Füge es erneut hinzu, wenn er es braucht.",
   "allowSelfSignedCertificates": "Selbstsignierten Zertifikaten vertrauen",
   "@allowSelfSignedCertificates": {
     "description": "Schalterbeschriftung zum Zulassen selbstsignierter TLS-Zertifikate für den konfigurierten Server."

@@ -73,7 +73,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
       title: l10n.hermesGatewayAccessHeaders,
       subtitle: headersNotSent(
         l10n,
-        _controller.headersNotSent,
+        _controller.notSent(l10n.hermesLegacySessionToken),
         l10n.hermesGatewayAccessHeadersHelp,
       ),
       leading: Icon(

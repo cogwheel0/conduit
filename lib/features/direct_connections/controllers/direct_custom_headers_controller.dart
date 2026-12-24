@@ -97,7 +97,7 @@ final class DirectCustomHeadersController {
 
   void remove(String name) {
     if (!headers.containsKey(name)) return;
-    _headers.remove(name);
+    _headers.remove(name, anotherServer: anotherServer());
     _markChanged();
   }
 

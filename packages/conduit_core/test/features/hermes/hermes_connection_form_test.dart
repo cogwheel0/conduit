@@ -100,26 +100,6 @@ void main() {
       );
     });
 
-    test('a session token left on another server must be typed again', () {
-      HermesConnectionValidationIssue? issue(String url, String token) =>
-          validateHermesConnectionForm(
-            saved,
-            HermesConnectionForm(
-              connectionId: 'c1',
-              url: url,
-              mode: HermesBackendMode.desktopGateway,
-              legacyToken: token,
-            ),
-          );
-      const other = 'https://other.example.test';
-      expect(
-        issue(other, ''),
-        HermesConnectionValidationIssue.credentialsReentryRequired,
-      );
-      expect(issue(other, 'typed'), isNull);
-      expect(issue('https://agent.example.test/elsewhere', ''), isNull);
-    });
-
     test('a Desktop Gateway needs no key', () {
       expect(
         validateHermesConnectionForm(

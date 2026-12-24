@@ -308,7 +308,7 @@
   "advancedSettings": "高級設置",
   "customHeaders": "自定義標頭",
   "customHeadersDescription": "爲身份驗證、API 金鑰或特殊伺服器要求添加自定義 HTTP 標頭。",
-  "savedHeadersNotSent": "不會傳送到此伺服器的標頭：{names}。如果需要，請重新新增。",
+  "savedHeadersNotSent": "不會傳送到此伺服器，並會在儲存時移除：{names}。如果需要，請重新新增。",
   "allowSelfSignedCertificates": "信任自簽名證書",
   "@allowSelfSignedCertificates": {
     "description": "允许信任配置服务器的自签名 TLS 证书的切换标签。"

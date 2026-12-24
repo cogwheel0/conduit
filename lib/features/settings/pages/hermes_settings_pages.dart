@@ -297,7 +297,7 @@ final class HermesConnectionPageState {
   final bool gatewayStopped;
   final int headerCount;
 
-  /// The saved headers the address typed doesn't get.
+  /// The saved headers and token the address typed doesn't get.
   final List<String> notSent;
   final ConnectionAttemptState attempt;
   final bool testing;
@@ -1569,7 +1569,7 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
       headerCount: controller.accessHeaders.length,
-      notSent: controller.headersNotSent,
+      notSent: controller.notSent(l10n.hermesLegacySessionToken),
       attempt: controller.attempt,
       testing: controller.operation == HermesConnectionOperation.testing,
       busy:
@@ -1642,7 +1642,7 @@ class HermesSettingsPages extends SettingsPageModule {
       key: key,
       mode: controller.mode,
       headers: controller.accessHeaders,
-      notSent: controller.headersNotSent,
+      notSent: controller.notSent(l10n.hermesLegacySessionToken),
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
       tailscaleInBuild: _ref
@@ -1720,7 +1720,13 @@ class HermesSettingsPages extends SettingsPageModule {
 
   Future<bool> _save(AppLocalizations l10n, String key, _Editor editor) async {
     final controller = editor.controller!;
-    if (!_baselineReady(editor) || !await _confirmPlainHttp(l10n, editor)) {
+    if (!_baselineReady(editor) ||
+        !await _confirmPlainHttp(l10n, editor) ||
+        controller.draftIsUsable(_saved(editor)) &&
+            !await _surface.confirmHeadersNotSent(
+              l10n,
+              controller.notSent(l10n.hermesLegacySessionToken),
+            )) {
       return false;
     }
     final saved = await controller.save(
@@ -1783,13 +1789,7 @@ class HermesSettingsPages extends SettingsPageModule {
       if (editor.variant == HermesEditorVariant.connect) {
         finished = await _connect(l10n, key, editor);
       } else {
-        finished =
-            (!controller.draftIsUsable(_saved(editor)) ||
-                await _surface.confirmHeadersNotSent(
-                  l10n,
-                  controller.headersNotSent,
-                )) &&
-            await _save(l10n, key, editor);
+        finished = await _save(l10n, key, editor);
       }
     } finally {
       editor.saving = false;

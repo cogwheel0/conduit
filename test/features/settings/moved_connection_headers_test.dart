@@ -54,6 +54,7 @@ Future<void> _moves(
   required String editor,
   required String advanced,
   required String Function(String field, [String? extra]) row,
+  bool signsIn = false,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -122,6 +123,18 @@ Future<void> _moves(
   await change('save');
   expect(_Surface.asked.last, _l10n.savedHeadersNotSent('X-Tenant'));
 
+  if (signsIn) {
+    await change('mode', HermesBackendMode.desktopGateway.name);
+    await change('auth', HermesDesktopAuthKind.dashboardCookie.name);
+    final before = _Surface.asked.length;
+    await change('sign-in-dashboard');
+    await change('sign-in-native');
+    expect(_Surface.asked.skip(before), [
+      _l10n.savedHeadersNotSent('X-Tenant'),
+      _l10n.savedHeadersNotSent('X-Tenant'),
+    ], reason: 'a sign-in saves first');
+  }
+
   await change('url', 'https://old.example');
   expect(shown(advanced), isNot(contains('X-Tenant.')));
   expect(shown(advanced), contains(row('header-remove', 'X-Tenant')));
@@ -175,6 +188,7 @@ void main() {
       editor: hermesConnectionPageId(_agent),
       advanced: '$hermesConnectionAdvancedPagePrefix$key',
       row: (field, [extra]) => hermesConnectionRowId(field, key, extra),
+      signsIn: true,
     );
   });
 

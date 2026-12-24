@@ -23,13 +23,22 @@ void main() {
     // The same value, added again on purpose, is not the saved one.
     headers.add('x-gate', 'saved', anotherServer: true);
     expectHeaders({'x-gate': 'saved'}, ['X-Tenant'], anotherServer: true);
+
+    // Typed for another server, a new value does not reach the saved one.
+    headers.add('X-Gate', 'typed', anotherServer: true);
+    expectHeaders({'X-Gate': 'typed'}, ['X-Tenant'], anotherServer: true);
     expectHeaders(
-      {'X-Tenant': 'ada', 'x-gate': 'saved'},
+      {'X-Gate': 'saved', 'X-Tenant': 'ada'},
       [],
       anotherServer: false,
     );
 
-    headers.remove('x-gate');
-    expectHeaders({}, ['X-Tenant'], anotherServer: true);
+    headers.remove('X-Gate', anotherServer: true);
+    expectHeaders({}, ['X-Gate', 'X-Tenant'], anotherServer: true);
+
+    headers.add('X-Gate', 'replaced', anotherServer: false);
+    headers.remove('X-Tenant', anotherServer: false);
+    expectHeaders({'X-Gate': 'replaced'}, [], anotherServer: false);
+    expectHeaders({'X-Gate': 'replaced'}, [], anotherServer: true);
   });
 }

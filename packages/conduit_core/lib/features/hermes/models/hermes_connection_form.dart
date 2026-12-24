@@ -153,8 +153,8 @@ HermesConnectionDraft buildHermesConnectionDraft(
 }
 
 /// Why [form] cannot be tested or saved against [saved], or null when it
-/// can: a URL Hermes cannot use, an API server with no key, or a key or session
-/// token left behind on another server, which must be typed again.
+/// can: a URL Hermes cannot use, or an API server with no key (a key left
+/// behind on another server must be typed again).
 HermesConnectionValidationIssue? validateHermesConnectionForm(
   HermesConfig saved,
   HermesConnectionForm form,
@@ -165,14 +165,8 @@ HermesConnectionValidationIssue? validateHermesConnectionForm(
     return HermesConnectionValidationIssue.invalidUrl;
   }
   final draft = buildHermesConnectionDraft(saved, form).config;
-  final tokenLeftBehind =
-      draft.mode == HermesBackendMode.desktopGateway &&
-      draft.desktopAuthKind == HermesDesktopAuthKind.legacyToken &&
-      (saved.desktopCredentials?.legacyToken ?? '').isNotEmpty &&
-      draft.desktopCredentials?.legacyToken == null;
-  if (tokenLeftBehind ||
-      draft.mode == HermesBackendMode.responsesApi &&
-          (draft.apiKey?.trim().isEmpty ?? true)) {
+  if (draft.mode == HermesBackendMode.responsesApi &&
+      (draft.apiKey?.trim().isEmpty ?? true)) {
     return HermesConnectionValidationIssue.credentialsReentryRequired;
   }
   return null;

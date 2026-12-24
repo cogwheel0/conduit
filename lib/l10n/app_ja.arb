@@ -1303,7 +1303,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
-  "savedHeadersNotSent": "このサーバーに送信されないヘッダー: {names}。必要な場合は、もう一度追加してください。",
+  "savedHeadersNotSent": "このサーバーには送信されず、保存すると削除されます: {names}。必要な場合は、もう一度追加してください。",
   "allowSelfSignedCertificates": "自己署名証明書を信頼",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
