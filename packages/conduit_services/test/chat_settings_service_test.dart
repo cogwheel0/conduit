@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show chatTurnHoldsProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
@@ -126,7 +128,8 @@ void main() {
       );
       addTearDown(remaps.close);
       final events = EventBus();
-      // Short pauses, as before a turn, pass at once; a long one caps a wait.
+      // Short pauses, as before a turn, pass at once. A long one only caps a
+      // wait on something else, and never comes.
       var now = DateTime.utc(2026, 11, 20, 9);
       turns = TurnsService(
         runtime.container,
@@ -135,7 +138,7 @@ void main() {
         now: () => now,
         pause: (duration) {
           if (duration >= const Duration(seconds: 1)) {
-            return Future<void>.delayed(duration);
+            return Completer<void>().future;
           }
           now = now.add(duration);
           return Future<void>.delayed(Duration.zero);
@@ -439,6 +442,28 @@ void main() {
       check((await sentWith(chatId)).$1).equals('Answer in Danish.');
     });
 
+    /// A change to [chatId]'s settings under way, until [gate] completes.
+    Future<({Future<void> ends})> heldChange(
+      String chatId,
+      Completer<void> gate,
+    ) async {
+      final began = Completer<void>();
+      final ends = turns.inTemporary(chatId, () {
+        began.complete();
+        return gate.future;
+      });
+      await began.future;
+      return (ends: ends);
+    }
+
+    /// Time enough for Save Chat to have made the chat, had it not waited.
+    Future<void> askedOften() async {
+      final api = runtime.container.read(apiServiceProvider)!;
+      for (var i = 0; i < 20; i++) {
+        await api.getUserSettings();
+      }
+    }
+
     Map<Object?, Object?> stored(String chatId) =>
         (owui.chats.stored[chatId]!['chat'] as Map)['params'] as Map;
 
@@ -459,11 +484,7 @@ void main() {
       });
       await pumpEventQueue();
       final saving = turns.saveTemporary(chatId);
-      // Time enough for it to have made the chat, had it not waited.
-      final api = runtime.container.read(apiServiceProvider)!;
-      for (var i = 0; i < 20; i++) {
-        await api.getUserSettings();
-      }
+      await askedOften();
       check(owui.chats.newChatAsked.isCompleted).isFalse();
       gate.complete();
       await changing;
@@ -473,6 +494,59 @@ void main() {
       check(turns.hasScope(chatId)).isFalse();
       check(turns.hasScope(saved)).isFalse();
     });
+
+    test('Save Chat waits for a change begun during the chat\'s first reply', () async {
+      final held = owui.chats.holdFirstWord = Completer<void>();
+      final chatId = (await turns.send(
+        const SendTurn(model: 'harbor-model', text: 'Hello', temporary: true),
+      )).chatId;
+      check(turns.temporary.contains(chatId)).isFalse();
+      final gate = Completer<void>();
+      final changing = await heldChange(chatId, gate);
+      held.complete();
+      await turns.settled(chatId);
+      while (!turns.temporary.contains(chatId)) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      // The change holds the chat's scope, which would close otherwise.
+      turns.forgetIdle(chatId);
+      check(turns.hasScope(chatId)).isTrue();
+      final saving = turns.saveTemporary(chatId);
+      await askedOften();
+      check(owui.chats.newChatAsked.isCompleted).isFalse();
+      gate.complete();
+      await changing.ends;
+      await saving;
+    });
+
+    for (final (name, deleteLate) in [
+      ('while Save Chat waits for a change', false),
+      ('as Save Chat reads it', true),
+    ]) {
+      test('a temporary chat deleted $name never goes to the server', () async {
+        final chatId = await temporaryChat();
+        final gate = Completer<void>();
+        final changing = await heldChange(chatId, gate);
+        final saving = turns.saveTemporary(chatId);
+        final gone = refused(saving, ConduitErrorCodes.notFound);
+        await askedOften();
+        if (deleteLate) {
+          // Its first look at the chat is over once the core holds it.
+          final holds = turns
+              .scopeOf(chatId)!
+              .listen(chatTurnHoldsProvider, (_, held) {
+                if (held.containsKey(chatId)) turns.temporary.delete(chatId);
+              });
+          addTearDown(holds.close);
+        } else {
+          turns.temporary.delete(chatId);
+        }
+        gate.complete();
+        await changing.ends;
+        await gone;
+        check(owui.chats.stored).isEmpty();
+      });
+    }
 
     test('a change to a chat\'s settings during Save Chat is refused, not '
         'answered as saved and lost', () async {

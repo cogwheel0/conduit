@@ -2902,6 +2902,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       claim = await _requireIdle(session, saving: true);
       await Future.wait([...session.changes]);
+      // Deleted during those waits, it never goes to the server.
+      _refuseDeleted(chatId);
       account.require('the temporary chat was read');
       refuseIfLeft();
       final messages = session.scope.messages;
@@ -2923,8 +2925,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final scope = _actOn(session);
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
-      final outcome = await saveTemporaryChat(scope);
-      if (outcome == TemporaryChatSaveOutcome.skipped) refuseIfLeft();
+      // Asked again as the request goes out.
+      final outcome = await saveTemporaryChat(
+        scope,
+        isCurrentOwner: () => !temporary.isDeleted(chatId),
+      );
+      if (outcome == TemporaryChatSaveOutcome.skipped) {
+        _refuseDeleted(chatId);
+        refuseIfLeft();
+      }
       final saved = session.scope.conversation;
       if (outcome != TemporaryChatSaveOutcome.saved ||
           saved == null ||
@@ -6198,7 +6207,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// is refused.
   Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
     _refuseDeleted(chatId);
-    if (!temporary.contains(chatId) && !appChatTemporary(chatId)) {
+    // From its first turn on: [temporary] has it only once that has ended.
+    final open = _sessionOf(chatId)?.scope;
+    if (!temporary.contains(chatId) &&
+        !appChatTemporary(chatId) &&
+        (open == null ||
+            open.isDisposed ||
+            !_isTemporaryConversation(open.conversation))) {
       return change();
     }
     final session = await _sessionFor(chatId);

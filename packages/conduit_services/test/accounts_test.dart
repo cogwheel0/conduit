@@ -361,6 +361,10 @@ void main() {
     );
     final theirs = answer('a1');
     final own = answer('a2', direct: true);
+    addTearDown(() async {
+      turns.temporary.clear();
+      await accounts.switchTo(AccountRef(accountId: adaAccount));
+    });
     final temporary = turns.temporary
       ..replace('local:mixed', [theirs, own], chat: null)
       // The account's answer deleted.
@@ -370,8 +374,6 @@ void main() {
     final switched = await accounts.switchTo(AccountRef(accountId: bobAccount));
     expect(switched.outcome, AccountChangeOutcome.done);
     expect(temporary.ids, ['local:direct']);
-    temporary.clear();
-    await accounts.switchTo(AccountRef(accountId: adaAccount));
   });
 
   test('an account mid-answer is not left unless told to', () async {
