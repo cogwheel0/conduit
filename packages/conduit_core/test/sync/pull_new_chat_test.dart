@@ -27,8 +27,8 @@ void main() {
   tearDown(() => db.close());
 
   // Open WebUI adds to what it was sent: since 0.12.4 who wrote a message.
-  for (final (what, change, isTheSame)
-      in <(String, void Function(Map<String, dynamic> chat), bool)>[
+  for (final (what, change, wasSent, isTheSame)
+      in <(String, void Function(Map<String, dynamic> chat), bool, bool)>[
         (
           'what the server adds to it, at any depth',
           (chat) {
@@ -43,12 +43,14 @@ void main() {
             }
           },
           true,
+          true,
         ),
         (
           'a clone of it',
           (chat) => chat
             ..['originalChatId'] = 'srv-original'
             ..['branchPointMessageId'] = 'heal-m2',
+          true,
           false,
         ),
         (
@@ -59,6 +61,7 @@ void main() {
             'content': 'And egrets?',
           },
           true,
+          true,
         ),
         (
           'other words in it',
@@ -67,6 +70,17 @@ void main() {
                       as Map)['content'] =
                   'Other words',
           true,
+          true,
+        ),
+        // Exported and imported: the ids stay, and nothing marks it.
+        (
+          'other words in it, before this one was sent',
+          (chat) =>
+              (((chat['history'] as Map)['messages'] as Map).values.first
+                      as Map)['content'] =
+                  'Other words',
+          false,
+          false,
         ),
       ]) {
     test('a new chat here and the server\'s, with $what, are '
@@ -109,6 +123,16 @@ void main() {
         blobRows: rows,
         contentHash: createChatContentHash(rows),
       );
+      if (wasSent) {
+        final create = (await db.outboxDao.pendingForChat(localId)).single;
+        await db.outboxDao.noteCreationSent(create.seq, (
+          messages: {
+            for (final message in rows.messages)
+              message.id: sentMessageHash(message.payload),
+          },
+          after: 0,
+        ));
+      }
       final made = jsonDecode(jsonEncode(blob)) as Map<String, dynamic>;
       change(made);
       server.seedChat(

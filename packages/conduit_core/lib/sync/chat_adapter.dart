@@ -82,11 +82,17 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
           contentHash: op.contentHash,
           seq: op.seq,
         );
-        if (chatId != null) await _pull.readIfUnread(chatId);
+        // Should it fail, the next update or pull reads it.
+        if (chatId != null) {
+          await _pull.readIfUnread(chatId).catchError((Object _) {});
+        }
         break;
       case OutboxKind.updateChat:
+        final chatId = _requiredChatId(op, OutboxKind.updateChat);
+        // It sends the whole history, so what others wrote comes first.
+        await _pull.readIfUnread(chatId);
         await _push.pushUpdateChat(
-          _requiredChatId(op, OutboxKind.updateChat),
+          chatId,
           edits: ChatUpdateEdits.decode(op.payload),
           opSeq: op.seq,
         );

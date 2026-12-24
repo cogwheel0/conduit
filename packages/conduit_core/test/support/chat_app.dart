@@ -164,6 +164,16 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Future<ChatOwnership> chatOwnership(String chatId) async =>
       ChatOwnership.owns;
 
+  /// Told as a chat was read.
+  void Function(String id)? onRead;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    final chat = await super.getChatRaw(id);
+    onRead?.call(id);
+    return chat;
+  }
+
   /// Holds back a chat's creation while set; [creating] says it was asked.
   Completer<void>? holdCreate;
   final creating = Completer<void>();

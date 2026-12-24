@@ -848,12 +848,13 @@ class PullSync {
   }
 
   /// Reads chat [chatId] when it was joined with no copy of the server's read
-  /// since, to merge what other devices did in it. A read that fails is left
-  /// to the next pull.
+  /// since, to merge what other devices did in it. Throws when that fails.
   Future<void> readIfUnread(String chatId) async {
     final chat = await _db.chatsDao.getChat(chatId);
-    if (chat == null || chat.serverUpdatedAt != null) return;
-    await pullChat(chatId).then((_) {}, onError: (Object _) {});
+    if (chat == null || !chat.bodySynced || chat.serverUpdatedAt != null) {
+      return;
+    }
+    await pullChat(chatId);
   }
 
   /// Full `ChatResponse` fetch; null on 404. Adapter seam.

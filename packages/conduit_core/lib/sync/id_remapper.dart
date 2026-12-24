@@ -64,10 +64,13 @@ String createChatContentHash(ChatRows rows) {
   return _hash(stable);
 }
 
-/// Fingerprint of a message as its creation sends it, without its children:
-/// one more reply does not change what a message says.
-String sentMessageHash(Map<String, dynamic> payload) =>
-    _hash({...payload}..remove('childrenIds'));
+/// Fingerprint of a message as its creation sends it, without its place: one
+/// more reply, or an earlier message deleted, does not change what it says.
+String sentMessageHash(Map<String, dynamic> payload) => _hash(
+  {...payload}
+    ..remove('childrenIds')
+    ..remove('parentId'),
+);
 
 /// What Open WebUI marks a clone or a fork of a chat with: the chat's id.
 const kCloneOfKey = 'originalChatId';
@@ -218,16 +221,16 @@ class IdRemapper {
           );
         }
         // While both were shown, something may have been done in the copy. What
-        // it has still to send comes along, with the name, folder and end it
-        // was given, unless they were changed here as well.
+        // it has still to send comes along, unless the same was changed here.
         unsentThere = [
           for (final message in serverMessages)
             if (message.dirty) message,
         ];
-        if ((unsentThere.isNotEmpty || await _isEdited(serverId)) &&
-            !await _isEdited(localId)) {
-          envelope = serverRow;
-        }
+        envelope = await _withEditsOf(
+          serverRow,
+          local,
+          wroteThere: unsentThere.isNotEmpty,
+        );
         // Replacing this row also invalidates every older source relation that
         // targeted its identity; otherwise those sources could redirect into
         // the new chat after an ABA-style server-id reuse.
@@ -267,7 +270,11 @@ class IdRemapper {
       // inFlight; after remap the drainer markDone()s it — harmless).
       await _rewriteOutboxChatId(localId, serverId);
       if (!asSent) {
-        await _keepUnsent(serverId, localMessages, sent);
+        final kept = await _keepUnsent(serverId, localMessages, sent);
+        for (final message in unsentThere) {
+          if (kept.contains(message.id)) continue;
+          await _db.into(_db.messages).insertOnConflictUpdate(message);
+        }
         // An update queued before edits were named means the whole chat. For
         // one that had no server id it means its messages: nothing else could
         // be changed in it then.
@@ -278,9 +285,6 @@ class IdRemapper {
                   t.payload.equals('{}'),
             ))
             .write(const OutboxOpsCompanion(payload: Value('{"v":2}')));
-      }
-      for (final message in unsentThere) {
-        await _db.into(_db.messages).insertOnConflictUpdate(message);
       }
       // (f) Record durable proof of this exact local->server relation in the
       // SAME transaction as the row/outbox rewrite. Recovery must never infer
@@ -304,8 +308,9 @@ class IdRemapper {
 
   /// Marks what of [messages], now chat [chatId]'s, says something else than
   /// was [sent], and has the server delete what was sent and is gone here.
-  /// With nothing known of what was sent, all of it is still to send.
-  Future<void> _keepUnsent(
+  /// With nothing known of what was sent, all of it is still to send. Answers
+  /// with the messages known to be changed or deleted here.
+  Future<Set<String>> _keepUnsent(
     String chatId,
     List<MessageRow> messages,
     Map<String, String>? sent,
@@ -331,7 +336,8 @@ class IdRemapper {
     }
     final here = {for (final message in messages) message.id};
     final gone = {...?sent?.keys}..removeAll(here);
-    if (gone.isEmpty) return;
+    final changed = sent == null ? const <String>{} : here.difference(clean);
+    if (gone.isEmpty) return changed;
     await _db.outboxDao.enqueue(
       kind: OutboxKind.deleteMessages,
       chatId: chatId,
@@ -339,6 +345,7 @@ class IdRemapper {
     );
     // Behind the delete: Open WebUI answers from the messages it has stored.
     await _db.outboxDao.requeueCompletionsWithout(chatId, gone);
+    return {...changed, ...gone};
   }
 
   /// What [create], an op of an earlier version, sent: its fingerprint says
@@ -356,8 +363,42 @@ class IdRemapper {
     };
   }
 
-  Future<bool> _isEdited(String chatId) async =>
-      (await _db.outboxDao.pendingChatEdits(chatId)).flags.isNotEmpty;
+  /// [local] with what was edited in [copy], another row of the same chat, and
+  /// not here. The copy's end counts as edited when it [wroteThere] as well.
+  Future<ChatRow> _withEditsOf(
+    ChatRow copy,
+    ChatRow local, {
+    required bool wroteThere,
+  }) async {
+    final there = (await _db.outboxDao.pendingChatEdits(copy.id)).flags;
+    final here = (await _db.outboxDao.pendingChatEdits(local.id)).flags;
+    bool only(String flag) => there.contains(flag) && !here.contains(flag);
+    final extra = jsonDecode(local.rawExtra) as Map<String, dynamic>;
+    final extraThere = jsonDecode(copy.rawExtra) as Map<String, dynamic>;
+    for (final (flag, key) in [
+      (kUpdateChatParamsEditKey, 'params'),
+      ('modelsEdit', 'models'),
+    ]) {
+      if (!only(flag)) continue;
+      extra.remove(key);
+      if (extraThere.containsKey(key)) extra[key] = extraThere[key];
+    }
+    final end =
+        only(kUpdateChatBranchEditKey) ||
+        wroteThere && !here.contains(kUpdateChatBranchEditKey);
+    return local.copyWith(
+      title: only('titleEdit') ? copy.title : null,
+      folderId: only('folderEdit')
+          ? Value(copy.folderId)
+          : const Value.absent(),
+      pinned: only('pinEdit') ? copy.pinned : null,
+      archived: only('archiveEdit') ? copy.archived : null,
+      currentMessageId: end
+          ? Value(copy.currentMessageId)
+          : const Value.absent(),
+      rawExtra: jsonEncode(extra),
+    );
+  }
 
   static Object? _cloneOf(ChatRow chat) =>
       (jsonDecode(chat.rawExtra) as Map)[kCloneOfKey];

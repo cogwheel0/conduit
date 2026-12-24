@@ -11,8 +11,13 @@ import 'sync_api_client.dart';
 /// Whether [server], a server's copy of a chat, is the one [create] made of
 /// [local]: it has one of the messages that were sent, whose ids were made on
 /// this device, and is no clone or fork, which keep them. An op of an earlier
-/// version does not say what it sent: then the messages here count.
+/// version does not say what it sent: once tried, the messages here count. An
+/// op with neither was not sent, unless the content is the very same: the chat
+/// may have been exported and imported, which keeps the ids too.
 bool isSentChat(ChatRows server, OutboxOp create, {ChatRows? local}) {
+  if (!creationWasTried(create)) {
+    return create.contentHash == createChatContentHash(server);
+  }
   final ids =
       sentCreationOf(create)?.messages.keys.toSet() ??
       {for (final message in local?.messages ?? const []) message.id};

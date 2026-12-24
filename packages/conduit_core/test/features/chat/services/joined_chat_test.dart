@@ -302,6 +302,25 @@ void main() {
           title: 'Any herons?',
         ),
         (
+          what: 'an earlier message deleted here and words changed elsewhere',
+          here: (app, _) => deleteQuestion(app, 'Any herons?'),
+          there: (id) => elsewhere(id, (_, messages) {
+            for (final MapEntry(:key, :value) in messages.entries) {
+              final Map message = value as Map;
+              if (message['content'] == 'And egrets?') {
+                message['content'] = 'And little egrets?';
+              }
+              // Open WebUI links a question once it is asked.
+              if (messages[message['parentId']] case final Map parent) {
+                parent['childrenIds'] = [key];
+              }
+            }
+          }),
+          says: ['And little egrets?'],
+          end: 'And little egrets?',
+          title: 'Any herons?',
+        ),
+        (
           what: 'a new name here and words changed elsewhere',
           here: (app, localId) async => renameOpenWebUiConversation(
             app.container,

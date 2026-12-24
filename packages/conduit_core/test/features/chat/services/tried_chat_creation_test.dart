@@ -7,7 +7,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -161,40 +161,101 @@ void main() {
     await isOne(localId);
   });
 
-  test('what is written into the copy a pull stored, before the reply arrives, '
-      'comes along', () async {
-    final app = start(online: false);
-    final localId = await written(app, ['Any herons?']);
-    client.holdReply = Completer<void>();
-    app.goOnline();
-    await due();
-    final draining = app.engine.drainOutbox();
-    await client.made.future;
-    await app.pull();
+  // While both are shown, the chat and the copy a pull stored of it.
+  for (final (what, words) in [
+    ('changed in the copy comes along', null),
+    ('changed in both is as in the chat', 'Three herons.'),
+  ]) {
+    test('what is $what, when the reply arrives', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      final answer = (await db.messagesDao.getForChat(localId))
+          .firstWhere((message) => message.role == 'assistant')
+          .id;
+      Future<void> edit(String chatId, String text, {String? title}) async {
+        await db.chatsDao.saveAnswerTextWithOutbox(
+          chatId,
+          answer,
+          text: text,
+          updatedAt: 7000,
+        );
+        await db.chatsDao.updateEnvelopeWithOutbox(
+          chatId,
+          title: Value.absentIfNull(title),
+          pinned: title == null ? const Value(true) : const Value.absent(),
+          enqueue: true,
+        );
+      }
+
+      client.holdReply = Completer<void>();
+      app.goOnline();
+      await due();
+      final draining = app.engine.drainOutbox();
+      await client.made.future;
+      await app.pull();
+      final id = server.getChatList().single['id'] as String;
+      await edit(id, 'Two herons.');
+      if (words != null) await edit(localId, words, title: 'Waders');
+      final reply = client.holdReply!;
+      client.holdReply = null;
+      reply.complete();
+      await draining;
+      for (var i = 0; i < 2; i++) {
+        await due();
+        await app.engine.drainNow();
+      }
+
+      check(client.createChatCalls).equals(1);
+      check(await waiting()).isEmpty();
+      final chat = (await db.select(db.chats).get()).single;
+      final stored = server.getChatById(id)!;
+      final messages =
+          ((stored['chat'] as Map)['history'] as Map)['messages'] as Map;
+      final title = words == null ? 'Any herons?' : 'Waders';
+      check((chat.title, chat.pinned)).equals((title, true));
+      check((stored['title'], stored['pinned'])).equals((title, true));
+      check((await db.messagesDao.getMessage(id, answer))!.content)
+          .equals(words ?? 'Two herons.');
+      check((messages[answer] as Map)['content'])
+          .equals(words ?? 'Two herons.');
+    });
+  }
+
+  test('a chat found again whose read then fails is read before a change of it '
+      'is sent', () async {
+    final (app, localId) = await replyLost();
     final id = server.getChatList().single['id'] as String;
-    final answer = (await db.messagesDao.getForChat(id))
-        .firstWhere((message) => message.role == 'assistant');
-    await db.chatsDao.saveAnswerTextWithOutbox(
-      id,
-      answer.id,
-      text: 'Two herons.',
-      updatedAt: 7000,
+    final chat = server.getChatById(id)!['chat'] as Map;
+    final history = chat['history'] as Map<String, dynamic>;
+    final question = (history['messages'] as Map).values.cast<Map>().firstWhere(
+      (message) => message['role'] == 'user',
     );
-    final reply = client.holdReply!;
-    client.holdReply = null;
-    reply.complete();
-    await draining;
+    question['content'] = 'Any grey herons?';
+    server.saveFromTask(id, {'history': history});
+    await renameOpenWebUiConversation(app.container, localId, 'Waders');
+    client.onRead = client.failChatIds.add;
+
+    await app.engine.drainOutbox();
     await due();
-    await app.engine.drainNow();
+    await app.engine.drainOutbox();
+
+    check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
+    check(client.updates).isEmpty();
+    check(await waiting()).contains('updateChat');
+
+    client
+      ..onRead = null
+      ..failChatIds.clear();
+    await due();
+    await app.engine.drainOutbox();
 
     check(client.createChatCalls).equals(1);
     await isOne(localId);
-    check((await db.messagesDao.getMessage(id, answer.id))!.content)
-        .equals('Two herons.');
-    final chat = server.getChatById(id)!['chat'] as Map;
-    check(((chat['history'] as Map)['messages'] as Map)[answer.id] as Map)
-        .has((message) => message['content'], 'content')
-        .equals('Two herons.');
+    check(server.getChatById(id)!['title']).equals('Waders');
+    check(onServer(id)).deepEquals(['Any grey herons?']);
+    check((await db.messagesDao.getMessage(id, question['id'] as String))!)
+        .has((message) => message.content, 'content')
+        .equals('Any grey herons?');
   });
 
   test(
