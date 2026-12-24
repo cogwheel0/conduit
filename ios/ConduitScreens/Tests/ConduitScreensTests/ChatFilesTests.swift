@@ -123,6 +123,27 @@ final class ChatFilesTests: XCTestCase {
     }
   }
 
+  /// A picture in the chat follows the same rule, by the type its address
+  /// says where it has none of its own.
+  func testAPictureInTheChatIsReadByTheSameRule() {
+    let data = Data("<svg/>".utf8)
+    for (name, type, address, opened) in [
+      ("image", nil, "image/svg+xml;base64", .words(data)),
+      ("image", "", "image/svg+xml;charset=utf-8;base64", .words(data)),
+      ("image", "image/svg+xml", "image/png;base64", .words(data)),
+      ("image", nil, "application/x-webarchive;base64", .failed),
+      ("ferry.webarchive", nil, "image/png;base64", .failed),
+      ("image", nil, "image/png;base64", .file(data, contentType: "image/png")),
+      ("image", "image/jpeg", "image/png;base64", .file(data, contentType: "image/jpeg")),
+      ("image", nil, ";base64", .file(data, contentType: "")),
+    ] as [(String, String?, String, ChatFiles.Opened)] {
+      let dataUrl = "data:\(address),PHN2Zy8+"
+      let file = ChatFileDto(name: name, image: true, contentType: type, dataUrl: dataUrl)
+      XCTAssertEqual(ChatFileWay(file), .inline(dataUrl: dataUrl))
+      XCTAssertEqual(ChatFiles.inline(file, data, dataUrl: dataUrl), opened, "\(name), \(type ?? "no type"), \(address)")
+    }
+  }
+
   /// A name on disk has room for 255 bytes: a longer one is cut between
   /// characters, and keeps its ending.
   func testALongNameIsCutToWhatADiskTakes() {
