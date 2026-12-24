@@ -118,6 +118,28 @@ void main() {
       expect((await stored()).customHeaders, {'X-Theirs': 'c', 'X-Mine': 'd'});
     });
 
+    test('moved here, takes nothing that was set elsewhere along', () async {
+      await direct.save(
+        untouched(filled).copyWith(
+          allowSelfSignedCertificates: true,
+          tailscaleRouting: 'always',
+          customHeaders: {'X-Theirs': 'c'},
+        ),
+      );
+      await direct.save(
+        untouched(filled).copyWith(
+          baseUrl: 'https://mine.example.org/v1',
+          apiKey: 'mine',
+        ),
+      );
+      final now = await stored();
+      expect(now.baseUrl, 'https://mine.example.org/v1');
+      expect(now.apiKey, 'mine');
+      expect(now.allowSelfSignedCertificates, isFalse);
+      expect(now.tailscaleRouting.storageValue, filled.tailscaleRouting);
+      expect(now.customHeaders, isEmpty);
+    });
+
     test('a key removed elsewhere does not come back', () async {
       await direct.save(untouched(filled).copyWith(apiKey: ''));
       await direct.save(untouched(filled).copyWith(name: 'Mine'));
@@ -135,6 +157,9 @@ void main() {
       final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
       await expectLater(direct.save(old), changedElsewhere);
       await expectLater(direct.test(old), changedElsewhere);
+      // Moved here too, to a third server.
+      final moved = old.copyWith(baseUrl: 'https://mine.example.org/v1');
+      await expectLater(direct.save(moved), changedElsewhere);
       final now = await stored();
       expect(now.baseUrl, 'https://elsewhere.example.net/v1');
       expect(now.apiKey, 'their-key');
@@ -228,6 +253,25 @@ void main() {
       });
     });
 
+    test('moved here, takes nothing that was set elsewhere along', () async {
+      await admin.saveConnection(
+        untouched(filled).copyWith(
+          allowSelfSignedCertificates: true,
+          tailscaleRouting: 'always',
+        ),
+      );
+      await admin.saveConnection(
+        untouched(
+          filled,
+        ).copyWith(baseUrl: 'https://mine.example.org', apiKey: 'mine'),
+      );
+      final now = await stored();
+      expect(now.baseUrl, 'https://mine.example.org');
+      expect(now.apiKey, 'mine');
+      expect(now.allowSelfSignedCertificates, isFalse);
+      expect(now.tailscaleRouting.storageValue, filled.tailscaleRouting);
+    });
+
     test('stays the kind of server another window made it', () async {
       await admin.saveConnection(
         untouched(filled).copyWith(mode: 'desktop', legacyToken: 'token'),
@@ -249,6 +293,9 @@ void main() {
       final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
       await expectLater(admin.saveConnection(old), changedElsewhere);
       await expectLater(admin.testConnection(old), changedElsewhere);
+      // Moved here too, to a third server.
+      final moved = old.copyWith(baseUrl: 'https://mine.example.org');
+      await expectLater(admin.saveConnection(moved), changedElsewhere);
       final now = await stored();
       expect(now.baseUrl, 'https://elsewhere.example.net');
       expect(now.apiKey, 'their-key');

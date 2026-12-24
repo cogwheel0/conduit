@@ -581,20 +581,18 @@ final class DirectService {
   ) {
     final filled = edit.filledWith;
     if (filled == null) return edit;
-    final now = _summarize(saved);
-    final baseUrl = urlUnlessChanged(
-      edit.baseUrl,
-      filled.baseUrl,
-      now.baseUrl,
-    );
-    if (baseUrl == now.baseUrl &&
-        DirectConnectionProfile.originOf(edit.baseUrl) != saved.origin) {
+    if (DirectConnectionProfile.originOf(filled.baseUrl) != saved.origin) {
       throw connectionMovedElsewhere;
     }
+    // Moved here: what was set elsewhere was meant for the saved server.
+    if (DirectConnectionProfile.originOf(edit.baseUrl) != saved.origin) {
+      return edit;
+    }
+    final now = _summarize(saved);
     return edit.copyWith(
       name: unlessChanged(edit.name, filled.name, now.name),
       kind: unlessChanged(edit.kind, filled.kind, now.kind),
-      baseUrl: baseUrl,
+      baseUrl: urlUnlessChanged(edit.baseUrl, filled.baseUrl, now.baseUrl),
       apiMode: unlessChanged(edit.apiMode, filled.apiMode, now.apiMode),
       apiVersion: unlessChanged(
         edit.apiVersion,

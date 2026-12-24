@@ -49,8 +49,8 @@ List<T> headerRowsUnlessChanged<T>(
   ];
 }
 
-/// The connection was moved to another server since the window was filled,
-/// and not here: what was typed was meant for the old one.
+/// The connection was moved to another server since the window was filled:
+/// what was typed, another address included, was meant for the old one.
 const RpcError connectionMovedElsewhere = RpcError(
   code: ConduitErrorCodes.conflict,
   debugMessage: 'the connection changed elsewhere; reopen it',
@@ -65,16 +65,16 @@ HermesConnectionEdit hermesEditOver(
 }) {
   final filled = edit.filledWith;
   if (filled == null) return edit;
-  final baseUrl = urlUnlessChanged(edit.baseUrl, filled.baseUrl, saved.baseUrl);
-  if (baseUrl == saved.baseUrl &&
-      HermesConfig.connectionOrigin(edit.baseUrl) !=
-          HermesConfig.connectionOrigin(saved.baseUrl)) {
+  final origin = HermesConfig.connectionOrigin(saved.baseUrl);
+  if (HermesConfig.connectionOrigin(filled.baseUrl) != origin) {
     throw connectionMovedElsewhere;
   }
+  // Moved here: what was set elsewhere was meant for the saved server.
+  if (HermesConfig.connectionOrigin(edit.baseUrl) != origin) return edit;
   final rows = edit.accessHeaders;
   return edit.copyWith(
     name: unlessChanged(edit.name, filled.name, null),
-    baseUrl: baseUrl,
+    baseUrl: urlUnlessChanged(edit.baseUrl, filled.baseUrl, saved.baseUrl),
     mode: unlessChanged(edit.mode, filled.mode, mode),
     desktopAuthKind: unlessChanged(
       edit.desktopAuthKind,
