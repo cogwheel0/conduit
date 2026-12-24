@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -89,26 +90,41 @@ void main() {
         'Direct': normalizeDirectBaseUrl(typed, direct(saved)),
         'Hermes': hermes(saved).baseUrl,
       }.entries.where((entry) => entry.value != expected)).isEmpty();
-      // Whether a form keeps the key goes by the address it will save.
-      check(
-        directConnectionOriginChanged(
-          savedProfile: direct(saved),
-          baseUrl: typed,
-        ),
-      ).equals(expected == network);
     }
-    // Another path at a saved one converts it: the form asks for the key.
-    check(
-      directConnectionOriginChanged(
-        savedProfile: direct(typed),
-        baseUrl: '$typed/v2',
-      ),
-    ).isTrue();
     check(LibreChatServer.normalizeBaseUrl(typed)).equals(network);
     // A saved LibreChat address, which is escaped, is read as it is.
     const escaped = 'http://b%C3%BCcher.example:8080/base';
     check(LibreChatServer.fromJson({'baseUrl': escaped})?.baseUrl)
         .equals(escaped);
+  });
+
+  test('a connection has moved when the address typed names another server', () {
+    final file = File('test/fixtures/connection_moved.json');
+    final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      final name = row['name'] as String;
+      final saved = row['saved'] as String;
+      final typed = row['typed'] as String;
+      final moved = row['moved'] as bool;
+      final profile = DirectConnectionProfile(
+        id: 'direct',
+        name: 'Demo',
+        adapterKey: 'openai',
+        baseUrl: saved,
+      );
+      check(because: name, {
+        'Hermes': hermesServerChanged(saved, typed),
+        'Direct': directConnectionOriginChanged(
+          savedProfile: profile,
+          baseUrl: typed,
+        ),
+        'Direct, saved':
+            profile.origin !=
+            profile
+                .copyWith(baseUrl: networkAddress(typed, saved: saved))
+                .origin,
+      }).deepEquals({'Hermes': moved, 'Direct': moved, 'Direct, saved': moved});
+    }
   });
 
   test('plain http agreed to for the typed address holds for the converted '

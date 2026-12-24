@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
@@ -230,7 +231,8 @@ class HermesConfig {
       return null;
     }
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-    return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}:$port';
+    return '${uri.scheme.toLowerCase()}://'
+        '${networkHost(uri.host.toLowerCase())}:$port';
   }
 
   /// The origin of [value] when credentials sent to it travel unencrypted:

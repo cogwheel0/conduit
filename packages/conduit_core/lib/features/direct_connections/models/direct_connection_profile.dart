@@ -5,6 +5,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_custom_he
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 
 enum DirectCredentialIssue {
@@ -570,7 +571,7 @@ final class DirectConnectionProfile {
     }
     final scheme = uri.scheme.toLowerCase();
     final port = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
-    return '$scheme://${uri.host.toLowerCase()}:$port';
+    return '$scheme://${networkHost(uri.host.toLowerCase())}:$port';
   }
 
   /// URI used as Dio's exact request root. A trailing slash ensures relative

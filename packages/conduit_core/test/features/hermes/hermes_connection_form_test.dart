@@ -45,6 +45,26 @@ void main() {
       expect(draft.desktopCredentialsChanged, isTrue);
     });
 
+    test('another server gets the headers of the form, and none left as '
+        'saved', () {
+      for (final dirty in [false, true]) {
+        final draft = buildHermesConnectionDraft(
+          saved.copyWith(
+            desktopCredentials: HermesDesktopCredentials(
+              accessHeaders: const {'X-Team': 'blue'},
+            ),
+          ),
+          HermesConnectionForm(
+            connectionId: 'c1',
+            url: 'https://other.example.test',
+            accessHeaders: const {'X-Team': 'blue'},
+            accessHeadersDirty: dirty,
+          ),
+        );
+        expect(draft.config.accessHeaders, dirty ? {'X-Team': 'blue'} : isEmpty);
+      }
+    });
+
     test('a typed legacy token replaces the saved one on the same server', () {
       final draft = buildHermesConnectionDraft(
         saved,

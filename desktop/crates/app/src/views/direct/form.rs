@@ -565,8 +565,9 @@ impl DirectView {
             .is_some_and(|c| forms::another_server(&typed, &c.base_url))
     }
 
-    /// The saved key and headers another server does not get: those not typed
-    /// again (the daemon's rule), named as the form names them.
+    /// The saved key, headers and certificate another server does not get:
+    /// those not typed again (the daemon's rule), named as the form names
+    /// them. The certificate goes even when a file is picked again.
     pub fn not_sent(&self, cx: &App) -> Vec<String> {
         let Some(saved) = self.editing.as_ref().filter(|_| self.moved(cx)) else {
             return vec![];
@@ -580,6 +581,7 @@ impl DirectView {
         let key = saved.has_api_key
             && self.auth != Auth::None
             && forms::text(&self.api_key, cx).is_empty();
+        let certificate = saved.certificate_label.is_some() && !self.clear_certificate;
         let headers = saved.custom_header_names.iter();
         key.then(|| cx.l10n().desktop_api_key())
             .into_iter()
@@ -588,6 +590,7 @@ impl DirectView {
                     .filter(|n| !self.clear_headers && !typed(n))
                     .cloned(),
             )
+            .chain(certificate.then(|| cx.l10n().mutual_tls_select_certificate()))
             .collect()
     }
 
@@ -880,6 +883,15 @@ impl DirectView {
         // The fields are labelled; no placeholders restating the labels.
         let name = forms::input("X-Custom-Header", false, window, cx);
         let value = forms::input("", true, window, cx);
+        // What is typed here can take a header out of [`Self::not_sent`].
+        for input in [&name, &value] {
+            let typed = cx.subscribe(input, |_, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            self._subscriptions.push(typed);
+        }
         self.headers.push(HeaderRow { name, value });
         if matches!(self.invalid, Some(Invalid::Header(_))) {
             self.invalid = None;

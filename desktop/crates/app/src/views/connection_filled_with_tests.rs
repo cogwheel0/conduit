@@ -2,11 +2,16 @@
 //! changed elsewhere, it says so and keeps what was typed. With another
 //! server's address, it names the saved secrets that stay behind.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     DirectConnectionList, DirectConnectionSummary, ErrorCode, HermesConnections, McpServerList,
     methods,
 };
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
 use serde_json::{Value, json};
 
@@ -347,7 +352,12 @@ fn a_direct_form_keeps_no_secret_it_saved(cx: &mut TestAppContext) {
         v.base_url.update(cx, |i, cx| {
             i.set_value("https://other.example.com/v1", window, cx)
         });
-        let left = [cx.l10n().desktop_api_key(), "X-Team".to_string()];
+        let l = cx.l10n();
+        let left = [
+            l.desktop_api_key(),
+            "X-Team".to_string(),
+            l.mutual_tls_select_certificate(),
+        ];
         assert_eq!(v.not_sent(cx), left, "the form says so");
         v.save(window, cx);
     });
@@ -477,6 +487,14 @@ fn a_hermes_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
             .update(cx, |i, cx| i.set_value("typed-token", window, cx));
     });
     assert_eq!(address("https://new.example.com", vcx), [team]);
+    // A token typed for a sign-in that does not use it is not sent.
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.auth = hermes_connection::Auth::Dashboard
+    });
+    assert_eq!(address("https://new.example.com", vcx), both);
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.auth = hermes_connection::Auth::Token
+    });
     on_sheet(&editor, vcx, |s, window, cx| {
         s.headers[0]
             .value
@@ -487,6 +505,40 @@ fn a_hermes_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
         s.token.update(cx, |i, cx| i.set_value("", window, cx));
     });
     assert!(address("https://agent.example.com", vcx).is_empty());
+}
+
+/// Types `text` into `input`: setting a value alone tells no one.
+fn type_over(input: &Entity<InputState>, text: &'static str, window: &mut Window, cx: &mut App) {
+    input.update(cx, |i, cx| {
+        i.set_value(text, window, cx);
+        cx.emit(InputEvent::Change);
+    });
+}
+
+/// An address half typed gets no header or token by itself: the profiles are
+/// read there only when asked for.
+#[gpui_kit::test]
+fn a_hermes_form_reads_no_profiles_of_another_server_unasked(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx);
+    let rest = |url: &'static str, vcx: &mut VisualTestContext| {
+        on_sheet(&editor, vcx, |s, window, cx| {
+            type_over(&s.url, url, window, cx);
+            type_over(&s.headers[0].value, "typed", window, cx);
+        });
+        vcx.executor().advance_clock(Duration::from_secs(2));
+        vcx.run_until_parked();
+        daemon.calls::<methods::HermesConnectionsProfiles>().len()
+    };
+    let opening = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    assert_eq!(rest("https://new.example.co", vcx), opening);
+    assert_eq!(rest("https://agent.example.com", vcx), opening + 1);
+    on_sheet(&editor, vcx, |s, window, cx| {
+        type_over(&s.url, "https://new.example.com", window, cx)
+    });
+    on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
+    let asked = daemon.calls::<methods::HermesConnectionsProfiles>();
+    assert_eq!(asked.len(), opening + 2);
+    assert_eq!(asked[opening + 1]["baseUrl"], "https://new.example.com");
 }
 
 #[gpui_kit::test]
@@ -500,12 +552,14 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
     let summary: DirectConnectionSummary = serde_json::from_value(json!({
         "id": "c1", "name": "Lab models", "kind": "openai",
         "baseUrl": "https://models.example.com/v1", "hasApiKey": true,
-        "customHeaderNames": ["X-Team", "X-Gate"],
+        "customHeaderNames": ["X-Team", "X-Gate"], "certificateLabel": "lab.pem",
     }))
     .unwrap();
     let (view, vcx) =
         cx.add_window_view(move |window, cx| DirectView::editing(stores, summary, window, cx));
     let key = vcx.update(|_, cx| cx.l10n().desktop_api_key());
+    let certificate = vcx.update(|_, cx| cx.l10n().mutual_tls_select_certificate());
+    let certificate = certificate.as_str();
     view.update_in(vcx, |v, window, cx| {
         fn go(v: &DirectView, url: &'static str, window: &mut Window, cx: &mut App) {
             v.base_url.update(cx, |i, cx| i.set_value(url, window, cx));
@@ -513,7 +567,10 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
         go(v, "https://models.example.com/v2", window, cx);
         assert!(v.not_sent(cx).is_empty());
         go(v, "https://new.example.com/v1", window, cx);
-        assert_eq!(v.not_sent(cx), [key.as_str(), "X-Team", "X-Gate"]);
+        assert_eq!(
+            v.not_sent(cx),
+            [key.as_str(), "X-Team", "X-Gate", certificate]
+        );
         // A new key takes no saved header along: they are still named.
         v.api_key
             .update(cx, |i, cx| i.set_value("typed-key", window, cx));
@@ -523,11 +580,24 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
             .update(cx, |i, cx| i.set_value("x-team", window, cx));
         row.value
             .update(cx, |i, cx| i.set_value("typed", window, cx));
-        assert_eq!(v.not_sent(cx), ["X-Gate"]);
+        assert_eq!(v.not_sent(cx), ["X-Gate", certificate]);
         v.clear_headers = true;
-        assert!(v.not_sent(cx).is_empty());
+        assert_eq!(v.not_sent(cx), [certificate]);
         v.clear_headers = false;
         go(v, "https://models.example.com/v1", window, cx);
         assert!(v.not_sent(cx).is_empty());
     });
+    // A header typed redraws the form, which names what is left.
+    let drawn = Rc::new(Cell::new(0));
+    let counted = drawn.clone();
+    vcx.update(|_, cx| cx.observe(&view, move |_, _| counted.set(counted.get() + 1)))
+        .detach();
+    vcx.run_until_parked();
+    let before = drawn.get();
+    view.update_in(vcx, |v, window, cx| {
+        let value = v.headers[0].value.clone();
+        type_over(&value, "", window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(drawn.get() > before, "typing a header redraws the form");
 }

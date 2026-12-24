@@ -5,7 +5,7 @@ use conduit_daemon::RpcError;
 use conduit_protocol::ErrorCode;
 use gpui_kit::{App, Context};
 
-use super::HermesConnectionSheet;
+use super::{Auth, HermesConnectionSheet};
 use crate::l10n::ActiveL10n as _;
 use crate::views::{forms, words};
 
@@ -21,19 +21,26 @@ impl HermesConnectionSheet {
         }
     }
 
+    /// Whether the address names another server than the saved one.
+    pub(super) fn moved(&self, cx: &App) -> bool {
+        let typed = forms::text(&self.url, cx);
+        self.existing
+            .as_ref()
+            .is_some_and(|c| forms::another_server(&typed, &c.base_url))
+    }
+
     /// The saved headers and session token another server does not get: those
     /// whose field is left blank, named as the form names them. The token goes
     /// whichever sign-in is chosen now.
     pub(crate) fn not_sent(&self, cx: &App) -> Vec<String> {
-        let url = forms::text(&self.url, cx);
-        let Some(saved) = self
-            .existing
-            .as_ref()
-            .filter(|c| forms::another_server(&url, &c.base_url))
-        else {
+        let Some(saved) = self.existing.as_ref().filter(|_| self.moved(cx)) else {
             return vec![];
         };
-        let token = saved.has_legacy_token && forms::text(&self.token, cx).is_empty();
+        // A token typed is sent only when the sign-in uses it.
+        let sent = self.desktop
+            && self.auth == Auth::Token
+            && !forms::text(&self.token, cx).is_empty();
+        let token = saved.has_legacy_token && !sent;
         self.headers
             .iter()
             .zip(&self.header_saved)

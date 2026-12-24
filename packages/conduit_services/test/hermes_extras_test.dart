@@ -299,6 +299,20 @@ void main() {
       ),
     );
     expect(row(moved, id).accessHeaderNames, ['X-Typed']);
+    // A new one needs its value there too.
+    await expectLater(
+      admin.saveConnection(
+        HermesConnectionEdit(
+          id: id,
+          baseUrl: api.baseUrl,
+          apiKey: api.key,
+          accessHeaders: const [HermesAccessHeaderEdit(name: 'X-New')],
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.args['header'], 'header', 'X-New'),
+      ),
+    );
     // Typed again, the same value goes along.
     final back = await admin.saveConnection(
       HermesConnectionEdit(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -347,10 +348,10 @@ final class HermesAdminService {
     _refuseIfChanged(edit, saved);
     final name = edit.name;
     final moved = hermesServerChanged(saved.baseUrl, edit.baseUrl);
-    final rows = edit.accessHeaders?.where((r) => !moved || r.value != null);
+    final rows = edit.accessHeaders;
     final headers = rows == null
         ? saved.accessHeaders
-        : _accessHeaders(rows, saved.accessHeaders);
+        : _accessHeaders(rows, saved.accessHeaders, moved: moved);
     final headersDirty =
         rows != null && (moved || !_sameHeaders(headers, saved.accessHeaders));
     return HermesConnectionForm(
@@ -388,19 +389,23 @@ final class HermesAdminService {
   }
 
   /// The headers [rows] make: a row without a value keeps the saved value
-  /// of the header it was. A list the core refuses is `invalidParams`
-  /// (`reason: accessHeader`, the `issue` and the `header`).
+  /// of the header it was, or is left out at another server. A list the core
+  /// refuses is `invalidParams` (`reason: accessHeader`, the `issue` and the
+  /// `header`).
   static Map<String, String> _accessHeaders(
-    Iterable<HermesAccessHeaderEdit> rows,
-    Map<String, String> saved,
-  ) {
+    List<HermesAccessHeaderEdit> rows,
+    Map<String, String> saved, {
+    required bool moved,
+  }) {
     String? savedValue(String name) => saved.entries
         .where((entry) => entry.key.toLowerCase() == name.toLowerCase())
         .firstOrNull
         ?.value;
     final headers = <String, String>{};
     for (final row in rows) {
-      final value = row.value ?? savedValue(row.savedName ?? row.name);
+      final kept = savedValue(row.savedName ?? row.name);
+      if (moved && row.value == null && kept != null) continue;
+      final value = row.value ?? kept;
       if (value == null) {
         throw RpcError(
           code: ConduitErrorCodes.invalidParams,
@@ -440,15 +445,9 @@ final class HermesAdminService {
     return headers;
   }
 
-  static bool _sameHeaders(Map<String, String> a, Map<String, String> b) {
-    if (a.length != b.length) return false;
-    final ak = a.keys.toList();
-    final bk = b.keys.toList();
-    for (var i = 0; i < ak.length; i++) {
-      if (ak[i] != bk[i] || a[ak[i]] != b[bk[i]]) return false;
-    }
-    return true;
-  }
+  /// In the same order too.
+  static bool _sameHeaders(Map<String, String> a, Map<String, String> b) =>
+      jsonEncode(a) == jsonEncode(b);
 
   /// The draft [edit] makes, or the reason it cannot be used: an address
   /// Hermes cannot use (`invalidUrl`), an API server without its key

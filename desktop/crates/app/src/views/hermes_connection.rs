@@ -572,8 +572,9 @@ impl HermesConnectionSheet {
         self.profiles = Profiles::default();
         // The API lists none: the read waits for a return to a Gateway,
         // which reads again whoever asks then (no asker is empty), even one
-        // that asks as the discarded read did.
-        if !self.desktop {
+        // that asks as the discarded read did. At another server it waits for
+        // Refresh Profiles: an address half typed gets no header or token.
+        if !self.desktop || self.moved(cx) {
             self.profiles_asked = Some(String::new());
             return;
         }

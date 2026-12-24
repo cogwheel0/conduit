@@ -550,14 +550,43 @@ pub fn host_of(url: &str) -> String {
         .unwrap_or_else(|| url.to_string())
 }
 
-/// Whether the address `typed` names another server than the one `saved`.
+/// Whether the address `typed` names another server than the one `saved`: the
+/// core's rule, held to its cases (`connection_moved.json`).
 pub fn another_server(typed: &str, saved: &str) -> bool {
-    let origin = |u: &str| {
-        url::Url::parse(u)
-            .ok()
-            .map(|u| u.origin().ascii_serialization())
-    };
     normalize_url(typed).is_some_and(|t| origin(&t) != origin(saved))
+}
+
+/// The scheme, host and port of `address` as the daemon compares them. `url`
+/// also reads `127.1` as `127.0.0.1`, which the daemon takes for two hosts.
+fn origin(address: &str) -> Option<(String, String, u16)> {
+    let (scheme, rest) = address.trim().split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (host, port) = match authority.rsplit_once(':') {
+        // Not the colons of an IPv6 address.
+        Some((host, port)) if !port.contains(']') => (host, port),
+        _ => (authority, ""),
+    };
+    let port = match port {
+        "" if scheme == "https" => 443,
+        "" => 80,
+        port => port.parse().ok()?,
+    };
+    Some((scheme, lookup_name(host), port))
+}
+
+/// An international `host` in the form lookups need, as the core's
+/// `networkHost` writes it. One with letters a browser would fold or compose
+/// (full-width ones, an accent typed on its own) stays: it is another server.
+fn lookup_name(host: &str) -> String {
+    use url::quirks::{domain_to_ascii, domain_to_unicode};
+    if !host.is_ascii() {
+        let name = domain_to_ascii(host);
+        if !name.is_empty() && domain_to_unicode(&name) == host.to_lowercase() {
+            return name;
+        }
+    }
+    host.to_ascii_lowercase()
 }
 
 /// What a form says of the saved secrets `names` another server does not get.
@@ -924,6 +953,23 @@ mod tests {
         });
         // The field draws with its error, the hint under the empty input.
         vcx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// The core's shared cases of a connection that names another server.
+    #[test]
+    fn the_core_shared_connection_moved_cases() {
+        use crate::shared_cases::{bool_at, cases, same, str_at, verdict};
+        let file = "connection_moved.json";
+        let results = cases(file)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["saved", "typed", "moved"]);
+                let (saved, typed) = (str_at(f, "saved").unwrap(), str_at(f, "typed").unwrap());
+                let got = another_server(typed, saved);
+                (case.name.clone(), same(got, bool_at(f, "moved", false)))
+            })
+            .collect();
+        verdict(file, results, &[]);
     }
 
     #[test]
