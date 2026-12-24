@@ -16,6 +16,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         modelByIdOrSelected,
         reasoningEffortOptedIn;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show isSettingsUnreadError;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -295,7 +297,7 @@ QueuedCompletionDto queuedCompletionDto(
   // Stripped before trimming: a refusal with no words ends in a prefix's
   // own space.
   final error =
-      display.settingsUnread ||
+      isSettingsUnreadError(raw) ||
           raw == 'offline' ||
           raw == kTimedDeferral ||
           (raw?.startsWith(kUntimedDeferral) ?? false) ||

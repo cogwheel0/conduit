@@ -7176,6 +7176,7 @@ void main() {
           'params': {'temperature': 0.8, 'seed': 99},
         };
 
+        final signIn = Object();
         Future<ProviderContainer> admit({
           required _WireCompletionApi api,
           required String chatId,
@@ -7195,6 +7196,7 @@ void main() {
             extraOverrides: [
               isOnlineProvider.overrideWithValue(online),
               currentUserProvider2.overrideWithValue(account),
+              openWebUiAuthSessionEpochProvider.overrideWithValue(signIn),
               openWebUiUserSettingsCacheProvider.overrideWithValue(cache),
             ],
           );
@@ -7327,8 +7329,8 @@ void main() {
         );
 
         test(
-          'offline with nothing seen for the account is admitted with none, '
-          'and never gains them at replay',
+          'offline with nothing seen for the account, they are read as the '
+          'turn goes out',
           () async {
             final cache = OpenWebUiUserSettingsCache();
             await admit(
@@ -7358,14 +7360,14 @@ void main() {
               storedParams: {'seed': 2},
             );
 
-            final baseline =
-                completionOf(await pendingOps(chatId)).chatSettings!.baseline!;
-            check(baseline.globalParams).isEmpty();
-            check(baseline.systemMessage).isNull();
+            // Stored as every released app reads "not known": by leaving it out.
+            final stored = completionOf(await pendingOps(chatId)).chatSettings!;
+            check(stored.toJson().keys).not((it) => it.contains('baseline'));
+            check(stored.baseline).isNull();
 
             await replayQueued(container, chatId);
-            check(api.sentParams).deepEquals({'seed': 2});
-            check(api.sentSystem).isNull();
+            check(api.sentParams).deepEquals({'temperature': 0.9, 'seed': 2});
+            check(api.sentSystem).equals('Account two');
           },
         );
 
@@ -7401,20 +7403,7 @@ void main() {
           () async {
             await _seedChat(db, chatId);
             final api = _WireCompletionApi();
-            // Both accounts are known to the device, with different defaults.
-            final cache = OpenWebUiUserSettingsCache()
-              ..remember('wire-server\u0000${_accountA.id}', {
-                'ui': {
-                  'params': {'temperature': 0.2},
-                  'system': 'A private prompt',
-                },
-              })
-              ..remember('wire-server\u0000${_accountB.id}', {
-                'ui': {
-                  'params': {'temperature': 0.8},
-                  'system': 'B private prompt',
-                },
-              });
+            final cache = OpenWebUiUserSettingsCache();
             final messages = <ChatMessage>[_user('u0', 'earlier')];
             final container = _container(
               db: db,
@@ -7438,6 +7427,13 @@ void main() {
               ],
             );
             addTearDown(container.dispose);
+
+            cache.remember(openWebUiSettingsOwnerKey(container, api)!, {
+              'ui': {
+                'params': {'temperature': 0.2},
+                'system': 'A private prompt',
+              },
+            });
 
             // A sends. durableSend runs up to its first await (the empty
             // attachment preparation) before control returns here; B signs in
@@ -7497,8 +7493,7 @@ void main() {
               .isEmpty();
           final ops = await pendingOps(created.id);
           check(completionOf(ops).chatSettings!.params).isEmpty();
-          check(completionOf(ops).chatSettings!.baseline!.systemMessage)
-              .isNull();
+          check(completionOf(ops).chatSettings!.baseline).isNull();
         },
       );
 

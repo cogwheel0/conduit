@@ -6,21 +6,36 @@ part of 'optimized_storage_service.dart';
 /// page's notice on Open WebUI 0.14.2 and later). Neither is an ownership
 /// change, and neither holds a credential.
 extension _AccountFacts on OptimizedStorageService {
-  /// [accountId] proved to be [userId]'s: signed in again, so its last
-  /// sign-in is this one, and the pasted-token fact goes.
+  /// [accountId] proved to be [userId]'s. A kept session shown again proves
+  /// it too, so this says nothing about how the account last signed in.
   Future<void> _bindAccountUser(String accountId, String userId) {
     final normalized = userId.trim();
     if (normalized.isEmpty) return Future<void>.value();
     return _updateAccount(
       accountId,
-      (account) =>
-          account.userId == normalized && !account.lastSignedInWithPastedToken
+      (account) => account.userId == normalized
           ? null
-          : account.copyWith(
-              userId: normalized,
-              lastSignedInWithPastedToken: false,
-            ),
+          : account.copyWith(userId: normalized),
     );
+  }
+
+  /// A session the server just accepted was stored for [accountId], so its
+  /// last sign-in is that one. The session stands even when this fails.
+  Future<void> _forgetClearedPastedTokenUnlocked(String accountId) async {
+    try {
+      await _updateAccountUnlocked(
+        accountId,
+        (account) => account.lastSignedInWithPastedToken
+            ? account.copyWith(lastSignedInWithPastedToken: false)
+            : null,
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'pasted-token-fact-kept',
+        scope: 'storage/optimized',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   }
 
   Future<void> _notePastedTokenSignInCleared(String accountId) =>
@@ -41,7 +56,14 @@ extension _AccountFacts on OptimizedStorageService {
   Future<void> _updateAccount(
     String accountId,
     OpenWebUiAccount? Function(OpenWebUiAccount account) change,
-  ) => _synchronizedServerConfigsRead(() async {
+  ) => _synchronizedServerConfigsRead(
+    () => _updateAccountUnlocked(accountId, change),
+  );
+
+  Future<void> _updateAccountUnlocked(
+    String accountId,
+    OpenWebUiAccount? Function(OpenWebUiAccount account) change,
+  ) async {
     final registry = await _registryForWriteUnlocked();
     final account = registry.account(accountId);
     final changed = account == null ? null : change(account);
@@ -51,5 +73,5 @@ extension _AccountFacts on OptimizedStorageService {
       authorizeReads: !_serverConfigsReadSuppressed,
       ownershipChanged: false,
     );
-  });
+  }
 }
