@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
+import 'support/window.dart';
 
 /// An answer stopped before its first word has none for the server's copy to
 /// show: the chat's next message does not wait to see any there.
@@ -26,6 +27,9 @@ void main() {
   late TurnsService turns;
   late QueuedCompletionsService queued;
   late StepClock clock;
+
+  /// Run in the moment a server is given to save a stopped answer.
+  void Function()? meanwhile;
 
   setUp(() async {
     // Waited for only by what looks for an answer the stored copy lacks.
@@ -51,6 +55,8 @@ void main() {
               ),
             },
           )
+          // One answer of a comparison is an admin's to stop.
+          ..role = 'admin'
           ..models = const ['kettle-model'];
     addTearDown(owui.close);
     events = EventBus();
@@ -92,7 +98,15 @@ void main() {
       runtime.container,
       events,
       now: clock.now,
-      pause: clock.pause,
+      pause: (duration) {
+        final run = meanwhile;
+        if (duration != const Duration(seconds: 1) || run == null) {
+          return clock.pause(duration);
+        }
+        meanwhile = null;
+        run();
+        return Future<void>.value();
+      },
       queued: queued,
     );
     addTearDown(turns.dispose);
@@ -249,10 +263,10 @@ void main() {
     test('words of a stopped answer that only the server had are read before '
         'the next message, ${late ? 'also when saved after' : 'saved with'} '
         'its answer to the stop', () async {
-      if (late) TurnsService.syncRetryDelays = const <Duration>[Duration.zero];
       const chatId = 'chat-larder';
       await askSlow(chatId);
       final chats = owui.chats..textOfStopped = (text: 'The', late: late);
+      if (late) meanwhile = () {};
       final answered = chats.holdStop = Completer<void>();
       final stopping = clock.during(turns.stop(chatId));
       await until(() => !turns.queueGet(chatId).answering);
@@ -272,4 +286,109 @@ void main() {
       expect(savedOfStopped(chats.lastSave!), 'The');
     });
   }
+
+  /// Asks two models in [chatId], and returns once a word of the second's
+  /// answer is here, and none of the first's.
+  Future<SendTurnAccepted> compare(String chatId) async {
+    final chats = owui.chats
+      ..seed(chatId, userId: 'user-ada')
+      ..comparesByHand = true
+      ..taskStarted = Completer<void>();
+    final sent = await clock.during(
+      turns.send(
+        SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          compareModels: const <String>['kettle-model', 'kettle-model'],
+          text: 'Which cup?',
+        ),
+      ),
+    );
+    await clock.during(chats.taskStarted.future);
+    final heard = Completer<void>();
+    events.attach('probe', (e) {
+      if (e.event == ConduitEvents.turnDelta &&
+          e.payload['messageId'] == chats.compared[1] &&
+          !heard.isCompleted) {
+        heard.complete();
+      }
+    });
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    chats.say(chatId, chats.compared[1], {'content': 'The'});
+    await clock.during(heard.future);
+    return sent;
+  }
+
+  /// Stops the first answer alone: there is nothing to stop until its task
+  /// is known here, which the request's own answer tells.
+  Future<void> stopFirst(String chatId) async {
+    final first = owui.chats.compared[0];
+    while (!await clock.during(turns.stopAnswer(chatId, first))) {
+      await clock.during(pumpEventQueue());
+    }
+  }
+
+  /// Stores the first answer in [chatId] as finished with [text], as Open
+  /// WebUI does with a stopped one.
+  void finishFirst(String chatId, String text) {
+    final row = owui.chats.stored[chatId]!
+      ..update('updated_at', (at) => (at as int) + 1);
+    final history = (row['chat'] as Map)['history'] as Map;
+    ((history['messages'] as Map)[owui.chats.compared[0]] as Map).addAll(
+      <String, Object>{'content': text, 'done': true},
+    );
+  }
+
+  /// Ends the second answer, and sends the chat's next message.
+  Future<void> endAndAskOn(String chatId) async {
+    final chats = owui.chats..comparesByHand = false;
+    chats.say(chatId, chats.compared[1], {
+      'done': true,
+      'content': 'The blue cup.',
+    });
+    await until(() => !turns.isRunning(chatId));
+    await clock.during(
+      turns.send(
+        SendTurn(chatId: chatId, model: 'kettle-model', text: 'And a saucer?'),
+      ),
+    );
+    await until(() => !turns.isRunning(chatId));
+    expect(asked(), <String>['Which cup?', 'And a saucer?']);
+  }
+
+  for (final elsewhere in [false, true]) {
+    test('a first answer stopped before its first word'
+        '${elsewhere ? ' on another device' : ''} does not hold up the '
+        'message after its comparison', () async {
+      const chatId = 'chat-dresser';
+      await compare(chatId);
+      final first = owui.chats.compared[0];
+      if (elsewhere) {
+        finishFirst(chatId, '');
+        owui.chats.cancel(chatId, first, const []);
+      } else {
+        await stopFirst(chatId);
+        finishFirst(chatId, '');
+      }
+      await endAndAskOn(chatId);
+    });
+  }
+
+  test(
+    'words of a stopped first answer that the server saves late are read '
+    'before the next message, though it is stored here as finished',
+    () async {
+      const chatId = 'chat-shelf';
+      await compare(chatId);
+      final chats = owui.chats;
+      final sent = chats.chatSaved = Completer<String>();
+      await stopFirst(chatId);
+      await clock.during(sent.future);
+      meanwhile = () => finishFirst(chatId, 'The');
+      await endAndAskOn(chatId);
+      expect(meanwhile, isNull);
+      final saved = (chats.lastSave!['history'] as Map)['messages'] as Map;
+      expect((saved[chats.compared[0]] as Map)['content'], 'The');
+    },
+  );
 }

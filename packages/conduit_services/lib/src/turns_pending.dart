@@ -92,12 +92,14 @@ extension _StoppedTurns on TurnsService {
 
   /// Settles [turn], stopped with no word here. The server may never have one
   /// either, so none is waited for; but it may have some that did not get
-  /// here, and the chat's next save, sent without them, wipes them from a
-  /// server older than Open WebUI 0.12. It has saved them when it answers the
-  /// stop, or, with several workers, a moment later: the chat is read then,
-  /// and once more unless its copy says the answer is finished.
+  /// here, and the chat's next save, sent without them, can wipe them there.
+  /// It has saved them when it answers the stop, or, with several workers, a
+  /// moment later: so the chat is read once the server says the answer is
+  /// finished, or has been given that moment.
   Future<void> _settleStopped(_ChatSession session, _Turn turn) async {
     final switches = _container.read(accountSwitchCountProvider);
+    bool over() =>
+        _disposed || _container.read(accountSwitchCountProvider) != switches;
     // The core notes its stop in the same turn as it ends the answer, after.
     await Future<void>.value();
     if (!session.scope.isDisposed) {
@@ -106,29 +108,47 @@ extension _StoppedTurns on TurnsService {
         TurnsService._settleTimeout,
       );
     }
-    if (_disposed) return;
-    await _settle(session, turn, failed: true, asOf: switches);
-    String chatId() => session.scope.isDisposed
-        ? turn.chatId
-        : (session.scope.conversation?.id ?? turn.chatId);
-    bool over() =>
-        _disposed || _container.read(accountSwitchCountProvider) != switches;
-    if (session.root || turn.clientOwned || over()) return;
-    if (await _storedFinished(chatId(), turn.messageId)) return;
-    await Future<void>.delayed(TurnsService.syncRetryDelays.first);
-    if (!over()) await _announceWhenSynced(chatId, switches: switches);
+    if (!session.root &&
+        !turn.clientOwned &&
+        !over() &&
+        !await _serverFinished(session, turn)) {
+      await _pause(const Duration(seconds: 1));
+    }
+    if (!_disposed) await _settle(session, turn, failed: true, asOf: switches);
   }
 
-  /// Whether the stored copy says answer [id] is finished, or has none.
-  Future<bool> _storedFinished(String chatId, String id) => _synced(() async {
-    try {
-      final store = _container.read(appDatabaseProvider)?.messagesDao;
-      final row = await store?.getMessage(chatId, id);
-      return row == null || (jsonDecode(row.payload) as Map)['done'] == true;
-    } on Object {
-      return true;
-    }
-  });
+  /// Whether the server's own copy says [turn]'s answer is finished, or has
+  /// none. The row stored here cannot tell: the core finishes a comparison's
+  /// stopped answer there itself.
+  Future<bool> _serverFinished(_ChatSession session, _Turn turn) =>
+      _synced(() async {
+        final chatId = session.scope.isDisposed
+            ? turn.chatId
+            : (session.scope.conversation?.id ?? turn.chatId);
+        if (TemporaryChats.isTemporary(chatId)) return true;
+        var finished = false;
+        try {
+          await _container
+              .read(syncEngineProvider.notifier)
+              .fetchChatNow(
+                chatId,
+                storeIf: (chat) {
+                  if (chat case {
+                    'chat': {
+                      'history': {'messages': final Map<Object?, Object?> all},
+                    },
+                  }) {
+                    final answer = all[turn.messageId];
+                    finished = answer is! Map || answer['done'] == true;
+                  }
+                  return false;
+                },
+              );
+        } on Object {
+          // Not said: given its moment.
+        }
+        return finished;
+      });
 }
 
 /// Another column's answer of a Compare Models turn, streamed beside the

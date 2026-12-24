@@ -250,15 +250,18 @@ final class FakeOwuiChats {
 
   /// The answers of such comparisons, in slot order.
   final List<String> compared = <String>[];
+  final Map<String, String> _comparedTasks = <String, String>{};
 
   /// The server writes on in answer [messageId] of a comparison: [data] is
-  /// what its `chat:completion` carries, and is stored as Open WebUI does.
+  /// what its `chat:completion` carries, and is stored as Open WebUI does;
+  /// `done`, it ends the answer's task.
   void say(String chatId, String messageId, Map<String, dynamic> data) {
     final history =
         (stored[chatId]!['chat'] as Map)['history'] as Map<String, dynamic>;
     final message =
         (history['messages'] as Map)[messageId] as Map<String, dynamic>;
     message.addAll(data);
+    if (data['done'] == true) _running.remove(_comparedTasks[messageId]);
     _touch(chatId);
     _event(chatId, messageId, <String, dynamic>{
       'type': 'chat:completion',
@@ -1078,7 +1081,7 @@ final class FakeOwuiChats {
           final before = row['chat'] as Map<String, dynamic>;
           lastSave = chat;
           row['chat'] = <String, dynamic>{...before, ...chat};
-          _keepUnfinishedAnswers(before, row['chat'] as Map<String, dynamic>);
+          keepUnfinishedAnswers(before, row['chat'] as Map<String, dynamic>);
           if (chat['title'] case final String title) row['title'] = title;
           row['updated_at'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
           final saved = chatSaved;
@@ -1178,6 +1181,7 @@ final class FakeOwuiChats {
           _running[task] = chat;
           tasks.add(task);
           compared.add(answerId);
+          _comparedTasks[answerId] = task;
         }
         if (!taskStarted.isCompleted) taskStarted.complete();
         return json(<String, dynamic>{
@@ -1277,38 +1281,6 @@ final class FakeOwuiChats {
       return json(await body());
     }
     return false;
-  }
-
-  /// `update_chat_by_id`'s guard (Open WebUI 0.13.2 and 0.13.4,
-  /// `models/chats.py`): an assistant message stored as not done, or sent
-  /// as not done, keeps its stored copy, whatever a save sends; the stored
-  /// copy is kept as it is, so a task still writing it goes on doing so.
-  static void _keepUnfinishedAnswers(
-    Map<String, dynamic> before,
-    Map<String, dynamic> saved,
-  ) {
-    final stored = (before['history'] as Map?)?['messages'] as Map?;
-    final history = saved['history'];
-    if (stored == null ||
-        history is! Map ||
-        identical(history, before['history'])) {
-      return;
-    }
-    final messages = <String, dynamic>{
-      ...?(history['messages'] as Map?)?.cast<String, dynamic>(),
-    };
-    for (final MapEntry(:key, :value) in stored.entries) {
-      final sent = messages[key];
-      if (value is Map &&
-          value['role'] == 'assistant' &&
-          (value['done'] == false || (sent is Map && sent['done'] == false))) {
-        messages[key as String] = value;
-      }
-    }
-    saved['history'] = <String, dynamic>{
-      ...history.cast<String, dynamic>(),
-      'messages': messages,
-    };
   }
 
   /// A chat's stop with no task of [userId]'s running there, as Open WebUI
