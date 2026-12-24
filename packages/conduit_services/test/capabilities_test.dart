@@ -123,6 +123,7 @@ void main() {
               endpoints: libre?['endpoints'] as Map<String, dynamic>? ?? {},
             ),
           ),
+          temporaryChatEnforcedProvider.overrideWithValue(on('temporaryOnly')),
           tetherDevicesProvider.overrideWith(_Devices.new),
         ],
       );
@@ -158,6 +159,7 @@ void main() {
       overrides: [
         accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
         tetherDevicesProvider.overrideWith(_Devices.new),
       ],
     );
@@ -189,6 +191,7 @@ void main() {
         activeServerProvider.overrideWith((ref) async => null),
         tetherDevicesProvider.overrideWith(_Devices.new),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
         backendConfigProvider.overrideWith(() => _FollowingConfig(config)),
         accountFeaturesProvider.overrideWith((ref) {
           ref.watch(due);
