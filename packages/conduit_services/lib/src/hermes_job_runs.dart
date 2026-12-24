@@ -75,7 +75,6 @@ final class HermesJobRuns {
       name: job.name,
       prompt: job.prompt,
       schedule: job.schedule,
-      scheduleText: describeHermesCronSchedule(job.schedule),
       cadence: hermesCadenceDto(parseHermesCronSchedule(job.schedule)),
       enabled: job.enabled,
       lastStatus: job.lastStatus,

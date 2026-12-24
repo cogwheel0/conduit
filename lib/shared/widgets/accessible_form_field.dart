@@ -153,6 +153,9 @@ class AccessibleFormField extends StatelessWidget {
               suffixIcon: suffixIcon,
               prefixIcon: prefixIcon,
               errorText: context.usesCupertinoChrome ? null : errorText,
+              // Material cuts an error to one line unless told how many; no
+              // translation gets near this many, even at the largest text.
+              errorMaxLines: 20,
               errorStyle: AppTypography.small.copyWith(
                 color: context.conduitTheme.error,
               ),
