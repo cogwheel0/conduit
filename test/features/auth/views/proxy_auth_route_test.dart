@@ -1,5 +1,6 @@
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_route.dart';
+import 'package:conduit/features/auth/utils/sign_in_windows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -63,13 +64,13 @@ void main() {
     await _frames(tester);
     final page = find.byType(ProxyAuthPage);
     expect(page, findsOneWidget);
-    final state = tester.state(page);
+    final state = tester.state(find.byType(SignInWindows));
 
     router.refresh();
     await _frames(tester);
 
     expect(page, findsOneWidget);
-    expect(tester.state(page), same(state));
+    expect(tester.state(find.byType(SignInWindows)), same(state));
     router.pop();
     await _frames(tester);
     expect(find.text('home'), findsOneWidget);
