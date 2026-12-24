@@ -1269,7 +1269,8 @@ public final class TranscriptModel {
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
     // One still to come keeps the chat's earlier answers as they are.
-    let chatStreaming = Self.owed(stored, live: live)
+    let told = messageFacts.chatId == chatId ? messageFacts.answering : nil
+    let chatStreaming = Self.owed(stored, live: live, writing: told)
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {

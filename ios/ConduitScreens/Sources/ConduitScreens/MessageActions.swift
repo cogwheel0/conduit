@@ -239,16 +239,23 @@ public struct MessageFacts: Equatable, Sendable {
   public var readAloudUsable: Bool
   /// The question being edited in the composer.
   public var editing: String?
+  /// Whether a reply is being written in the chat `chatId`, as the app says
+  /// (the core's `isChatStreamingProvider`); nil when it doesn't.
+  public var answering: Bool?
+  public var chatId: String?
 
   public init(
     deletes: Bool = true, inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
-    readAloud: ReadAloud = .idle, readAloudUsable: Bool = true, editing: String? = nil
+    readAloud: ReadAloud = .idle, readAloudUsable: Bool = true, editing: String? = nil,
+    answering: Bool? = nil, chatId: String? = nil
   ) {
     self.deletes = deletes
     self.inlineActions = inlineActions
     self.readAloudMessageId = readAloudMessageId
     self.readAloud = readAloud
     self.readAloudUsable = readAloudUsable
+    self.answering = answering
+    self.chatId = chatId
     self.editing = editing
   }
 }
