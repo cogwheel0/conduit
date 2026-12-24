@@ -17,6 +17,10 @@ part 'notes_dao.g.dart';
 /// localization-free; the UI can re-derive/badge from `isConflictCopy`.
 const String kNoteConflictCopySuffix = ' (conflict copy)';
 
+/// The `serverUpdatedAt` of a note whose delete was taken back
+/// ([NotesDao.undeleteRefused]): what the server holds is not known.
+const int kNoteServerStateUnknown = 0;
+
 /// Exactly the fields the notes-list UI uses (REQ §10.2 parity): metadata plus
 /// a bounded markdown preview. The full `data` blob can be large and is not
 /// materialized into Dart for list rows.
@@ -272,13 +276,18 @@ LIMIT 1
           // is reconciled out-of-band, never via this watermark merge). A
           // note seen for the first time has no mirror: it takes the
           // server's pin, or a note pinned elsewhere would arrive unpinned.
+          // Nor has one whose delete was taken back ([undeleteRefused]).
           final serverRow = serverToNoteRow(
             serverRaw,
             readAccounts: readAccounts,
           );
+          final pinUnknown =
+              existing == null ||
+              existing.serverUpdatedAt == kNoteServerStateUnknown &&
+                  !existing.dirtyPinned;
           await into(notes).insertOnConflictUpdate(
             serverRow.copyWith(
-              isPinned: existing == null
+              isPinned: pinUnknown
                   ? serverRow.isPinned
                   : Value(existing.isPinned),
               dirtyPinned: existing == null
@@ -674,24 +683,26 @@ LIMIT 1
     });
   }
 
-  /// Puts back a note whose delete the server refused, as it holds it now
-  /// ([serverRaw]), and drops the delete. An edit from before the delete was
-  /// given up with it, so nothing here counts as newer. Caller holds the note
-  /// lock.
-  Future<void> restoreRefusedDelete(
-    Map<String, dynamic> serverRaw, {
-    String? readerId,
-  }) {
-    final id = serverRaw['id'] as String;
+  /// Takes back the delete of [id] the server refused: the note, its search
+  /// rows too, is there as before, and its ops are gone. Returns it, or null
+  /// when it is not deleted here. Caller holds the note lock.
+  ///
+  /// The delete cleared the marks of an edit or a pin the server never got,
+  /// so what it holds is unknown: at time 0 every answer is newer, and an
+  /// edit made from now on still counts.
+  Future<NoteRow?> undeleteRefused(String id) {
     return transaction(() async {
-      await (update(notes)..where((t) => t.id.equals(id))).write(
-        const NotesCompanion(
-          deleted: Value(false),
-          serverUpdatedAt: Value(null),
-        ),
+      final row = await getNote(id);
+      if (row == null || !row.deleted) return null;
+      final back = row.copyWith(
+        deleted: false,
+        serverUpdatedAt: const Value(kNoteServerStateUnknown),
       );
       await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
-      await mergeServerNote(serverRaw: serverRaw, readerId: readerId);
+      // Put in again, not updated: that is what search indexes.
+      await (delete(notes)..where((t) => t.id.equals(id))).go();
+      await into(notes).insert(back);
+      return back;
     });
   }
 

@@ -90,8 +90,10 @@ class NoteAdapter
   );
 
   @override
-  Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
-      _push.settleRefusedDeletes();
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    await _push.takeBackRefusedDeletes();
+    return false;
+  }
 
   @override
   Future<void> pushOp(OutboxOp op) async {
