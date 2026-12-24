@@ -318,11 +318,11 @@ class SecureCredentialStorage {
   /// mistaken for "that server has no session", which would silently demand a
   /// fresh sign-in for a server that is in fact still signed in.
   Future<String?> getServerToken(String serverId) =>
-      _secureStorage.read(key: _serverTokenKey(serverId));
+      _readSignIn(_serverTokenKey(serverId));
 
   Future<void> deleteServerToken(String serverId) async {
     try {
-      await _secureStorage.delete(key: _serverTokenKey(serverId));
+      await _deleteSignIn(_serverTokenKey(serverId));
     } catch (e) {
       DebugLogger.error(
         'delete-server-token-failed',
@@ -356,11 +356,12 @@ class SecureCredentialStorage {
   Future<Set<String>> vaultedServerIds() async {
     final all = await _secureStorage.readAll();
     return <String>{
-      for (final key in all.keys)
-        if (key.startsWith(_serverTokenPrefix))
-          key.substring(_serverTokenPrefix.length)
-        else if (key.startsWith(_serverCredentialsPrefix))
-          key.substring(_serverCredentialsPrefix.length),
+      for (final MapEntry(:key, :value) in all.entries)
+        if (value.isNotEmpty)
+          if (key.startsWith(_serverTokenPrefix))
+            key.substring(_serverTokenPrefix.length)
+          else if (key.startsWith(_serverCredentialsPrefix))
+            key.substring(_serverCredentialsPrefix.length),
     };
   }
 
@@ -395,13 +396,46 @@ class SecureCredentialStorage {
 
   /// Strict: a platform failure is not "this account has no saved sign-in".
   Future<String?> getServerCredentialsPayload(String serverId) =>
-      _secureStorage.read(key: _serverCredentialsKey(serverId));
+      _readSignIn(_serverCredentialsKey(serverId));
 
   Future<void> deleteServerCredentials(String serverId) =>
-      _secureStorage.delete(key: _serverCredentialsKey(serverId));
+      _deleteSignIn(_serverCredentialsKey(serverId));
 
   Future<void> deleteAllServerCredentials() =>
       _deleteAllWithPrefix(_serverCredentialsPrefix);
+
+  /// Deletes [key]'s sign-in. A refusal is none when nothing is left there,
+  /// one emptied ([_deleteOrEmpty]) included.
+  Future<void> _deleteSignIn(String key) async {
+    try {
+      await _secureStorage.delete(key: key);
+    } catch (_) {
+      if (await _readSignIn(key) != null) rethrow;
+    }
+  }
+
+  /// Deletes [key]'s sign-in, read as [value], or, refused, empties it: an
+  /// account signed out must not come back with what the device kept. Throws
+  /// the refusal when neither worked. Asks for no entry again: a read that
+  /// is never answered would keep the clean-up from the next account.
+  Future<void> _deleteOrEmpty(String key, String value) async {
+    try {
+      await _secureStorage.delete(key: key);
+    } catch (error, stackTrace) {
+      if (value.isEmpty) return;
+      try {
+        await _secureStorage.write(key: key, value: '');
+      } catch (_) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    }
+  }
+
+  /// [key]'s sign-in; one emptied ([_deleteOrEmpty]) is none.
+  Future<String?> _readSignIn(String key) async {
+    final value = await _secureStorage.read(key: key);
+    return value == null || value.isEmpty ? null : value;
+  }
 
   /// One key that cannot be deleted does not stop the others: the first
   /// failure is thrown once all were tried.
@@ -409,10 +443,10 @@ class SecureCredentialStorage {
     final all = await _secureStorage.readAll();
     Object? firstError;
     StackTrace? firstStackTrace;
-    for (final key in all.keys) {
+    for (final MapEntry(:key, :value) in all.entries) {
       if (!key.startsWith(prefix)) continue;
       try {
-        await _secureStorage.delete(key: key);
+        await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {
         firstError ??= error;
         firstStackTrace ??= stackTrace;
@@ -528,14 +562,13 @@ class SecureCredentialStorage {
   /// sign-in session".
   Future<String?> getBrowserSignInSession(String accountId) async {
     final key = _browserSignInSessionKey(accountId);
-    if (key == null) return null;
-    return _secureStorage.read(key: key);
+    return key == null ? null : _readSignIn(key);
   }
 
   Future<void> deleteBrowserSignInSession(String accountId) async {
     final key = _browserSignInSessionKey(accountId);
     if (key == null) return;
-    await _secureStorage.delete(key: key);
+    await _deleteSignIn(key);
   }
 
   /// Every stored browser sign-in session, by account id.
@@ -543,7 +576,8 @@ class SecureCredentialStorage {
     final all = await _secureStorage.readAll();
     return <String, String>{
       for (final entry in all.entries)
-        if (entry.key.startsWith(_browserSignInSessionPrefix))
+        if (entry.key.startsWith(_browserSignInSessionPrefix) &&
+            entry.value.isNotEmpty)
           entry.key.substring(_browserSignInSessionPrefix.length): entry.value,
     };
   }
@@ -557,15 +591,17 @@ class SecureCredentialStorage {
     final all = await _secureStorage.readAll();
     Object? firstError;
     StackTrace? firstStackTrace;
-    for (final key in all.keys) {
+    for (final MapEntry(:key, :value) in all.entries) {
       if (!key.startsWith(_browserSignInSessionPrefix)) continue;
       try {
-        await _secureStorage.delete(key: key);
+        await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {
         firstError ??= error;
         firstStackTrace ??= stackTrace;
         continue;
       }
+      // Emptied before, it was told of then.
+      if (value.isEmpty) continue;
       onDeleted?.call(key.substring(_browserSignInSessionPrefix.length));
     }
     if (firstError != null) {

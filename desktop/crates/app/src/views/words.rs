@@ -143,18 +143,23 @@ pub fn sign_in_rpc_error(error: &RpcError, l10n: &L10n) -> String {
         return tailscale_always_refusal(error, l10n)
             .unwrap_or_else(|| l10n.desktop_couldnt_reach_server());
     }
-    if error
-        .args
-        .get("reason")
-        .is_some_and(|it| it == "signOutUnfinished")
-    {
-        return l10n.earlier_sign_in_not_cleared();
+    if let Some(unfinished) = sign_out_unfinished(error, l10n) {
+        return unfinished;
     }
     sign_in_error(error.code.as_str(), l10n)
 }
 
+/// What is said when an earlier sign-out is unfinished on this computer and
+/// what it left can't be cleared; none for any other error.
+fn sign_out_unfinished(error: &RpcError, l10n: &L10n) -> Option<String> {
+    (error.args.get("reason")? == "signOutUnfinished").then(|| l10n.earlier_sign_in_not_cleared())
+}
+
 /// A failed connect or server check.
 pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
+    if let Some(unfinished) = sign_out_unfinished(error, l10n) {
+        return unfinished;
+    }
     if let Some(refused) = tailscale_always_refusal(error, l10n) {
         return refused;
     }

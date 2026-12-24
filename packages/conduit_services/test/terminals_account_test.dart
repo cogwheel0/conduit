@@ -319,6 +319,17 @@ void main() {
       server.modelIds.clear();
       await terminals.attach(const TerminalAttach(serverId: 'per-model'));
       check(server.modelIds).deepEquals(['nova-new', 'nova-new']);
+
+      // A file a reply of another model shows is on that model's machine.
+      server.modelIds.clear();
+      await terminals.attach(
+        const TerminalAttach(
+          serverId: 'per-model',
+          scopeId: 'chat-lighthouse',
+          modelId: 'nova-reply',
+        ),
+      );
+      check(server.modelIds).deepEquals(['nova-reply', 'nova-reply']);
     });
 
     test('a port preview of a machine is refused where the server has no '

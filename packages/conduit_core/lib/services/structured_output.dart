@@ -1,9 +1,12 @@
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import '../features/visualizations/visualization_call.dart'
     show kRenderVisualizationToolId;
 import '../features/visualizations/visualization_dispatch.dart';
 import '../utils/structured_json.dart';
+import '../utils/undisguised_name.dart';
 import '../utils/unicode_prefix.dart';
 
 /// Typed representation of Open WebUI structured `output` items.
@@ -286,53 +289,117 @@ final RegExp _openWebUiFilePath = RegExp(r'^/api/v1/files/([\w-]+)/content$');
 /// The files a model showed in the chat with Open WebUI's `display_file` tool
 /// (0.12.5+), in [output] order, each once, as entries of a message's file
 /// list. The tool tells the model the user already sees the file, so it must
-/// be shown with the reply. A terminal's file opens in the terminal pane
-/// instead and is not among them.
+/// be shown with the reply. A terminal's files are [displayedTerminalFiles].
 List<Map<String, dynamic>> displayedChatFiles(List<dynamic>? output) {
-  if (output == null || output.isEmpty) return const [];
-  final results = <String, Map<String, dynamic>>{};
+  final files = <String, Map<String, dynamic>>{};
+  for (final (_, result) in _displayFileResults(output)) {
+    final file = _displayedChatFile(result);
+    if (file != null) files.putIfAbsent(file['id'] as String, () => file);
+  }
+  return files.values.toList();
+}
+
+/// The files a model showed from a terminal with `display_file`, in [output]
+/// order, each once, at the page it was last shown at. They show whatever
+/// the result's `displayed` says: a file shown inline comes with no
+/// `terminal:display_file` event, and a reopened chat has none to replay.
+List<ShownTerminalFile> displayedTerminalFiles(List<dynamic>? output) {
+  final files = <(String, String), ShownTerminalFile>{};
+  for (final (call, result) in _displayFileResults(output)) {
+    final file = _displayedTerminalFile(call, result);
+    if (file != null) files[(file.serverId, file.path)] = file;
+  }
+  return files.values.toList();
+}
+
+/// A terminal's file a model showed with a reply.
+///
+/// All of it is a tool's word, so it is only ever looked up: [serverId]
+/// among the account's own terminals, [path] by the terminal it names. The
+/// address (`machine_url`) and chat (`session_id`) the result also carries
+/// are left out on purpose, as nothing may be sent where a result says.
+@immutable
+final class ShownTerminalFile {
+  const ShownTerminalFile({
+    required this.serverId,
+    required this.path,
+    this.contentType,
+    this.page,
+  });
+
+  /// The terminal's `selectionId`: a server's terminal's id, or the URL of
+  /// one of the account's own.
+  final String serverId;
+  final String path;
+  final String? contentType;
+
+  /// For a document, the 1-based page to open at.
+  final int? page;
+
+  /// The path's last part, never the name the result gives: a chip must not
+  /// name another file than the one it opens.
+  String get name {
+    final parts = path
+        .split(RegExp(r'[/\\]'))
+        .where((part) => part.isNotEmpty);
+    final name = undisguisedName(parts.isEmpty ? path : parts.last);
+    // A name of blanks would leave the chip empty.
+    return name.trim().isEmpty ? '_' * name.length : name.trim();
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShownTerminalFile &&
+      other.serverId == serverId &&
+      other.path == path &&
+      other.contentType == contentType &&
+      other.page == page;
+
+  @override
+  int get hashCode => Object.hash(serverId, path, contentType, page);
+}
+
+/// Each `display_file` call in [output] that showed a file which exists, with
+/// its decoded result.
+Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _displayFileResults(
+  List<dynamic>? output,
+) sync* {
+  if (output == null || output.isEmpty) return;
+  final results = <String, Map<dynamic, dynamic>>{};
   for (final item in output) {
     if (item is Map && item['type'] == 'function_call_output') {
       final callId = item['call_id']?.toString() ?? item['id']?.toString();
-      if (callId != null) results[callId] = _coerceJsonMap(item);
+      if (callId != null) results[callId] = item;
     }
   }
-  final files = <Map<String, dynamic>>[];
-  final seen = <String>{};
-  for (final item in output) {
-    if (item is! Map || item['type'] != 'function_call') continue;
-    final call = _coerceJsonMap(item);
-    final callId = call['call_id']?.toString() ?? call['id']?.toString();
-    final file = _displayedChatFile(call, results[callId]);
-    if (file != null && seen.add(file['id'] as String)) files.add(file);
+  for (final call in output) {
+    if (call is! Map ||
+        call['type'] != 'function_call' ||
+        call['name'] != 'display_file') {
+      continue;
+    }
+    final item = results[call['call_id']?.toString() ?? call['id']?.toString()];
+    if (item == null) continue;
+    final result = _jsonValue(
+      _toolResultText(item['output'] ?? item['content']),
+    );
+    if (result is Map &&
+        result['type'] == 'file' &&
+        result['exists'] != false) {
+      yield (call, result);
+    }
   }
-  return files;
 }
 
-/// The file one `display_file` call showed, from its result: an Open WebUI
-/// file that exists, as a message file entry. Null for any other call or
-/// result.
-Map<String, dynamic>? _displayedChatFile(
-  Map<String, dynamic> call,
-  Map<String, dynamic>? result,
-) {
-  if (result == null || call['name'] != 'display_file') return null;
-  final parsed = _jsonValue(
-    _toolResultText(result['output'] ?? result['content']),
-  );
-  if (parsed is! Map ||
-      parsed['type'] != 'file' ||
-      parsed['exists'] == false ||
-      parsed['source'] != 'open_webui') {
-    return null;
-  }
-  final path = parsed['path'];
+/// An Open WebUI file as a message file entry, or null for another result.
+Map<String, dynamic>? _displayedChatFile(Map<dynamic, dynamic> result) {
+  if (result['source'] != 'open_webui') return null;
+  final path = result['path'];
   final match = path is String ? _openWebUiFilePath.firstMatch(path) : null;
   if (match == null) return null;
   final id = match.group(1)!;
-  final name = parsed['name'];
-  final rawType = parsed['content_type'] ?? parsed['mime_type'];
-  final contentType = rawType is String ? rawType : null;
+  final name = result['name'];
+  final contentType = _displayedContentType(result);
   return <String, dynamic>{
     'type': (contentType?.startsWith('image/') ?? false) ? 'image' : 'file',
     'id': id,
@@ -340,6 +407,38 @@ Map<String, dynamic>? _displayedChatFile(
     'name': name is String && name.isNotEmpty ? name : id,
     'content_type': ?contentType,
   };
+}
+
+ShownTerminalFile? _displayedTerminalFile(
+  Map<dynamic, dynamic> call,
+  Map<dynamic, dynamic> result,
+) {
+  if (result['source'] != 'open_terminal') return null;
+  // `terminal_selector` before Open WebUI 0.13.5.
+  final serverId = result['machine_selector'] ?? result['terminal_selector'];
+  final path = [
+    result['full_path'],
+    result['path'],
+  ].whereType<String>().where((path) => path.trim().isNotEmpty).firstOrNull;
+  if (serverId is! String || serverId.trim().isEmpty || path == null) {
+    return null;
+  }
+  final arguments = call['arguments'];
+  final asked = arguments is String ? _jsonValue(arguments) : arguments;
+  final page = int.tryParse(
+    '${result['page'] ?? (asked is Map ? asked['page'] : null)}',
+  );
+  return ShownTerminalFile(
+    serverId: serverId,
+    path: path,
+    contentType: _displayedContentType(result),
+    page: page != null && page > 0 ? page : null,
+  );
+}
+
+String? _displayedContentType(Map<dynamic, dynamic> result) {
+  final type = result['content_type'] ?? result['mime_type'];
+  return type is String ? type : null;
 }
 
 String _toolResultText(Object? output) {

@@ -1,6 +1,12 @@
 import ConduitProtocol
 import Foundation
 
+extension MessageBlockDto {
+  /// The files the page draws: a terminal's is left out while the page
+  /// cannot open one.
+  var drawnFiles: [ChatFileDto] { (files ?? []).filter { $0.terminal == nil } }
+}
+
 /// What the chat page does with a message's file, from what the wire says
 /// of it (`ChatFileDto`; the services decide which files have anything to
 /// load).

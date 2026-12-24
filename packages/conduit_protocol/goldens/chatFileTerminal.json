@@ -1,0 +1,10 @@
+{
+  "name": "tides.pdf",
+  "image": false,
+  "contentType": "application/pdf",
+  "terminal": {
+    "serverId": "box",
+    "path": "/home/demo/tides.pdf",
+    "page": 2
+  }
+}
