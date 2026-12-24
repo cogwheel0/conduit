@@ -15,6 +15,15 @@ class _ThreadSheet {
 
 /// The thread a tapped notification asks the page to open.
 extension _ChannelThreadTarget on _ChannelPageState {
+  /// Reads again what this page did not get: the channel, unless its details
+  /// and [messages] were read last, and the thread it is to open.
+  void _readAgain(AsyncValue<Object?> messages) {
+    if (!_details.isRead || !messages.isRead) unawaited(_loadChannel());
+    if (_threadTarget case final parentId?) {
+      unawaited(_openThreadOnArrival(parentId));
+    }
+  }
+
   /// Opens [ChannelPage.openThreadId] when this update brought a new target:
   /// another thread, another tap ([ChannelPage.openThreadTap]), or another
   /// channel. The router keeps a channel page up across those (its key is the
@@ -23,7 +32,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
   void _openNewThreadTarget(ChannelPage oldWidget) {
     final parentId = widget.openThreadId;
     if (parentId == null) {
-      if (oldWidget.openThreadId != null) _threadTargetGeneration += 1;
+      if (oldWidget.openThreadId != null) {
+        _threadTargetGeneration += 1;
+        _threadTarget = null;
+      }
       return;
     }
     if (parentId == oldWidget.openThreadId &&
@@ -41,7 +53,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// another replaces it.
   void _openThread(ChannelMessage message) {
     _threadTargetGeneration += 1;
-    _threadTargetMissed = null;
+    _threadTarget = null;
     if (usesPersistentTabletSidebar(context)) {
       ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
       _showThreadParent(message);
@@ -101,7 +113,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// and a thread sheet open or asked for closes.
   void _forgetThreadTargets() {
     _threadTargetGeneration += 1;
-    _threadTargetMissed = null;
+    _threadTarget = null;
     _dropThreadSheet();
   }
 
@@ -135,21 +147,26 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// the page moved to another channel, account or target meanwhile.
   Future<void> _openThreadOnArrival(String parentId) async {
     final generation = ++_threadTargetGeneration;
-    _threadTargetMissed = null;
+    _threadTarget = parentId;
     final channelId = widget.channelId;
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     try {
       final root = await readThreadRoot(api, channelId, parentId);
-      if (root == null ||
-          generation != _threadTargetGeneration ||
+      if (generation != _threadTargetGeneration ||
           !_ownsChannelRequest(api, authSessionEpoch, channelId)) {
         return;
       }
-      _openThread(root);
+      _threadTarget = null;
+      if (root != null) _openThread(root);
     } catch (error) {
-      if (generation == _threadTargetGeneration) _threadTargetMissed = parentId;
+      // Any other one is read again once the connection is back.
+      if (mounted &&
+          generation == _threadTargetGeneration &&
+          channelRefusedHere(ref.read, error)) {
+        _threadTarget = null;
+      }
       DebugLogger.warning(
         'thread-open-failed',
         scope: 'channels/page',

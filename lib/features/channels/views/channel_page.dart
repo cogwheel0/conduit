@@ -107,11 +107,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
   int _channelLoadGeneration = 0;
-  bool _channelLookupFailed = false;
+  AsyncValue<void> _details = const AsyncLoading();
   int _threadTargetGeneration = 0;
 
-  /// The thread to open on arrival that could not be read.
-  String? _threadTargetMissed;
+  /// The thread to open on arrival, until it is read.
+  String? _threadTarget;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
   bool _channelReloadScheduled = false;
@@ -302,7 +302,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<void> _loadChannel() async {
     final channelId = widget.channelId;
     final generation = ++_channelLoadGeneration;
-    if (_channelLookupFailed) setState(() => _channelLookupFailed = false);
+    final failed = _details.hasError;
+    _details = const AsyncLoading();
+    if (failed) setState(() {});
     ref.invalidate(channelMessagesProvider(channelId));
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -314,6 +316,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         return;
       }
       final channel = Channel.fromJson(json);
+      _details = const AsyncData(null);
       ref.read(activeChannelProvider.notifier).set(channel);
       ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
       // Reset-on-visit: clear the local unread badge to match the server-side
@@ -327,7 +330,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         stackTrace: s,
       );
       if (mounted && generation == _channelLoadGeneration) {
-        setState(() => _channelLookupFailed = true);
+        setState(() => _details = AsyncError(e, s));
+        if (channelRefusedHere(ref.read, e)) {
+          ref.read(activeChannelProvider.notifier).clear();
+        }
       }
     }
   }
@@ -960,7 +966,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ),
       // As the composer decides: only while posting is allowed.
       if (channelAcceptsPostsHere(ref.read, widget.channelId) ??
-          _channelLookupFailed)
+          _details.hasError)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.reply,
           sfSymbol: 'arrowshape.turn.up.left',
@@ -1533,11 +1539,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         onMenu: _toggleDrawer,
         iconColor: tintColor,
       ),
-      title: _buildChannelTitlePill(
-        context,
-        channel ?? watchListedChannel(ref, widget.channelId),
-        maxWidth: maxTitleWidth,
-      ),
+      title: _buildChannelTitlePill(context, channel, maxWidth: maxTitleWidth),
       actions: actions,
       cupertinoTrailing: useNativeActionGroup
           ? ConduitNativeToolbarActionGroup(actions: nativeActions)
@@ -1548,16 +1550,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   Widget _buildScaffold(BuildContext context, ConduitThemeExtension theme) {
     final l10n = AppLocalizations.of(context)!;
-    final channel = ref.watch(activeChannelProvider);
+    final channel = _channelReloadScheduled
+        ? null
+        : watchKnownChannel(ref, widget.channelId);
     final messages = channelMessagesProvider(widget.channelId);
     final messagesAsync = ref.watch(messages);
     final own = ref.read(messages.notifier).holdsOwnMessages;
     ref.listen(isOnlineProvider, (_, online) {
-      if (!online) return;
-      if (_channelLookupFailed || !own) unawaited(_loadChannel());
-      if (_threadTargetMissed case final parentId?) {
-        unawaited(_openThreadOnArrival(parentId));
-      }
+      if (online) _readAgain(messagesAsync);
     });
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
@@ -1578,7 +1578,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                       child: ChannelReadState(
                         read: messagesAsync,
                         own: own,
-                        onRetry: () => unawaited(_loadChannel()),
+                        empty: messagesAsync.value?.isEmpty ?? true,
+                        onRetry: () => _readAgain(messagesAsync),
                         loading: const Center(
                           child: AdaptiveProgressIndicator(),
                         ),
@@ -1855,7 +1856,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,
                 overflowButtonBuilder: _buildAttachmentButton,
-                lookupFailed: _channelLookupFailed,
+                lookupFailed: _details.hasError,
                 replyTo: _replyToMessage,
                 onClearReply: _clearReplyTo,
               ),

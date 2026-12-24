@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
@@ -8,6 +10,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -29,9 +32,11 @@ final _session = NotifierProvider<_Session, Object>(_Session.new);
 void main() {
   late _Server server;
   late ProviderContainer container;
+  late Map<String, dynamic> permissions;
 
   setUp(() async {
     server = _Server();
+    permissions = const {};
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(server),
@@ -41,6 +46,7 @@ void main() {
         socketServiceProvider.overrideWithValue(null),
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         currentUserProvider.overrideWith((ref) async => null),
+        userPermissionsProvider.overrideWith((ref) async => permissions),
         isAuthenticatedProvider2.overrideWith((ref) => ref.watch(_signedIn)),
       ],
     );
@@ -121,19 +127,26 @@ void main() {
     tester,
   ) async {
     const gone = "This channel or message isn't available to you.";
-    for (final (status, page, signedIn, said) in [
-      (404, false, true, gone),
-      (403, false, true, gone),
-      (401, false, true, gone),
-      (401, true, true, null),
-      (401, false, false, null),
-      (500, false, true, null),
+    for (final (status, page, signedIn, channels, said) in [
+      (404, false, true, true, gone),
+      (403, false, true, true, gone),
+      (401, false, true, false, gone),
+      // A token that ran out, in the same words.
+      (401, false, true, true, null),
+      (401, true, true, false, null),
+      (401, false, false, false, null),
+      (500, false, true, true, null),
     ]) {
+      permissions = {
+        'features': {'channels': channels},
+      };
+      container.invalidate(userPermissionsProvider);
       server.refusal = (status: status, page: page);
       container.read(_signedIn.notifier).set(signedIn);
       container.invalidate(channelMessagesProvider);
       await open(tester);
-      final reason = '$status, page: $page, signed in: $signedIn';
+      final reason =
+          '$status, page: $page, signed in: $signedIn, channels: $channels';
       expect(
         find.text(said ?? 'Something went wrong. Please try again.'),
         findsOneWidget,
@@ -146,6 +159,83 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
     }
+  });
+
+  testWidgets('what the account may no longer read goes from the page', (
+    tester,
+  ) async {
+    await open(tester);
+    server.refusal = (status: 403, page: false);
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    expect(find.text('Low tide at six.'), findsNothing);
+    expect(
+      find.text("This channel or message isn't available to you."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an empty channel says when it could not be read again', (
+    tester,
+  ) async {
+    server.messages = const [];
+    await open(tester);
+    expect(find.text(_why), findsNothing);
+    server.down = true;
+    container.invalidate(channelMessagesProvider);
+    await settle(tester);
+    expect(find.text(_why), findsOneWidget);
+  });
+
+  testWidgets('the bar names this channel, not the one open before, nor one '
+      "of another account's list", (tester) async {
+    await container.read(channelsListProvider.future);
+    container
+        .read(activeChannelProvider.notifier)
+        .set(const Channel(id: 'c2', name: 'marsh', userCount: 7));
+    connect(false);
+    await open(tester);
+    expect(find.text('harbour'), findsOneWidget);
+    expect(find.text('marsh'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('channel-page-members-button')),
+      findsNothing,
+    );
+
+    container.read(_session.notifier).change();
+    await settle(tester);
+    expect(find.text('harbour'), findsNothing);
+  });
+
+  testWidgets('once the connection is back, what was still being read is read '
+      'again, and so is what failed under older messages', (tester) async {
+    server.hold = Completer<void>();
+    await open(tester, thread: 'root');
+    connect(false);
+    await settle(tester);
+    server.hold = null;
+    connect(true);
+    await settle(tester);
+    expect(find.byType(ThreadPanel), findsOneWidget);
+
+    final (:channel, :thread) = server.reads;
+    connect(false);
+    container
+      ..invalidate(channelMessagesProvider)
+      ..invalidate(threadMessagesProvider);
+    // Past the tries it makes by itself.
+    await tester.pump(const Duration(minutes: 1));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(seconds: 10));
+    }
+    expect(find.text('Low tide at six.'), findsWidgets);
+    final before = server.reads;
+    connect(true);
+    await settle(tester);
+    check(server.reads.channel).isGreaterThan(before.channel);
+    check(server.reads.thread).isGreaterThan(before.thread);
+    check(before.channel).isGreaterThan(channel);
+    check(before.thread).isGreaterThan(thread);
   });
 
   testWidgets('a message sent without a connection stays in the box, and the '
@@ -225,6 +315,13 @@ final class _Server extends ApiService {
 
   bool down = false;
   bool threadDown = false;
+  List<Map<String, dynamic>> messages = [_message('root', 'Low tide at six.')];
+
+  /// Holds back the first message of a thread while set.
+  Completer<void>? hold;
+
+  /// How often each was asked for.
+  ({int channel, int thread}) reads = (channel: 0, thread: 0);
 
   /// The status it answers a read of the channel with, and whether that is a
   /// web page.
@@ -254,6 +351,7 @@ final class _Server extends ApiService {
     int skip = 0,
     int limit = 50,
   }) async {
+    reads = (channel: reads.channel + 1, thread: reads.thread);
     if (refusal case (:final status, :final page)) {
       throw DioException.badResponse(
         statusCode: status,
@@ -269,14 +367,17 @@ final class _Server extends ApiService {
         ),
       );
     }
-    return _answer([_message('root', 'Low tide at six.')]);
+    return _answer(messages);
   }
 
   @override
   Future<Map<String, dynamic>?> getChannelMessage(
     String channelId,
     String messageId,
-  ) async => _answer(_message(messageId, 'Low tide at six.'));
+  ) async {
+    await hold?.future;
+    return _answer(_message(messageId, 'Low tide at six.'));
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getMessageThread(
@@ -284,8 +385,12 @@ final class _Server extends ApiService {
     String messageId, {
     int skip = 0,
     int limit = 50,
-  }) async =>
-      _answer([_message(messageId, 'Low tide at six.')], refused: threadDown);
+  }) async {
+    reads = (channel: reads.channel, thread: reads.thread + 1);
+    return _answer([
+      _message(messageId, 'Low tide at six.'),
+    ], refused: threadDown);
+  }
 
   @override
   Future<Map<String, dynamic>> postChannelMessage(

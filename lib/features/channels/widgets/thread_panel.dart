@@ -180,7 +180,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final threadAsync = ref.watch(thread);
     final own = ref.read(thread.notifier).holdsOwnMessages;
     ref.listen(isOnlineProvider, (_, online) {
-      if (online && !own) ref.invalidate(thread);
+      if (online && !threadAsync.isRead) ref.invalidate(thread);
     });
     final accepts = channelAcceptsPostsHere(ref.watch, widget.channelId);
     // Private app replies in this thread, as Open WebUI's thread view keeps
@@ -233,6 +233,9 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                         ChannelReadState(
                           read: threadAsync,
                           own: own,
+                          empty: !(threadAsync.value ?? const []).any(
+                            (m) => m.id != widget.parentMessage.id,
+                          ),
                           onRetry: () => ref.invalidate(thread),
                           loading: _ThreadStatus(
                             bottomPadding: repliesBottomPadding,
