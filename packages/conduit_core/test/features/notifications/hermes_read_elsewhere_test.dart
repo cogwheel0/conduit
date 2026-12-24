@@ -1,0 +1,204 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// A Hermes session read on another device, and the alerts of its replies.
+void main() {
+  late _Port port;
+  late _Gateway gateway;
+  late FakeAppLifecycle lifecycle;
+  late ProviderContainer container;
+
+  setUp(() {
+    port = _Port();
+    gateway = _Gateway();
+    lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
+    container = ProviderContainer(
+      overrides: [
+        deliveredNotificationsPortProvider.overrideWithValue(port),
+        appLifecycleProvider.overrideWithValue(lifecycle),
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(_service)),
+        _service.overrideWith(() => _Service(gateway)),
+      ],
+    );
+    addTearDown(container.dispose);
+  });
+
+  Future<void> start() async {
+    container.listen(hermesRepliesReadElsewhereProvider, (_, _) {});
+    await pumpEventQueue();
+  }
+
+  Future<void> comeBack() async {
+    lifecycle
+      ..emit(AppLifecyclePhase.paused)
+      ..emit(AppLifecyclePhase.resumed);
+    await pumpEventQueue();
+  }
+
+  test('a session read elsewhere loses the replies it had by then, and keeps '
+      'what may be newer', () async {
+    gateway.sessions = [
+      {'id': 's1', 'last_read_at': 200.9},
+      {'id': 'marked-unread', 'last_read_at': 0.0},
+      {'id': 'untracked', 'last_read_at': null},
+      {'id': 'older-gateway'},
+    ];
+    port
+      ..shown.addAll({
+        for (final id in ['before', 'same-second', 'after', 'waiting'])
+          id: 'hermes:home|hermes:s1',
+        for (final id in ['marked-unread', 'untracked', 'older-gateway'])
+          id: 'hermes:home|hermes:$id',
+        'not-listed': 'hermes:home|hermes:s9',
+        'other-connection': 'hermes:work|hermes:s1',
+      })
+      ..builtAt.addAll({
+        for (final id in port.shown.keys)
+          if (id != 'waiting') id: 100,
+        'same-second': 200,
+        'after': 300,
+      });
+    await start();
+    check(port.shown.keys).unorderedEquals([
+      'same-second',
+      'after',
+      'waiting',
+      'marked-unread',
+      'untracked',
+      'older-gateway',
+      'not-listed',
+      'other-connection',
+    ]);
+  });
+
+  test('the sessions are asked for on a return to the app, and only while a '
+      'reply of this connection is shown', () async {
+    port
+      ..shown.addAll({
+        'chat': 'owui:acct-a|chat:c1',
+        'waiting': 'hermes:home|hermes:s1',
+      })
+      ..builtAt['chat'] = 100;
+    await start();
+    await comeBack();
+    check(gateway.asked).equals(0);
+
+    port
+      ..shown['reply'] = 'hermes:home|hermes:s1'
+      ..builtAt['reply'] = 100;
+    gateway.sessions = [
+      {'id': 's1', 'last_read_at': 200.0},
+    ];
+    await comeBack();
+    check(gateway.asked).equals(1);
+    check(port.shown.keys).unorderedEquals(['chat', 'waiting']);
+  });
+
+  for (final (what, change) in <(String, void Function())>[
+    (
+      'another connection is in use',
+      () {
+        container.read(_service.notifier).use(_Gateway(connectionId: 'work'));
+      },
+    ),
+    ('the request fails', () => gateway.failure = TimeoutException('list')),
+  ]) {
+    test('nothing goes when $what by the answer', () async {
+      port
+        ..shown['reply'] = 'hermes:home|hermes:s1'
+        ..builtAt['reply'] = 100;
+      gateway
+        ..sessions = [
+          {'id': 's1', 'last_read_at': 200.0},
+        ]
+        ..answer = Completer<void>();
+      await start();
+      change();
+      gateway.answer!.complete();
+      await pumpEventQueue();
+      check(port.shown).isNotEmpty();
+    });
+  }
+
+  test('the API server, which says no read time, is not asked', () async {
+    port
+      ..shown['reply'] = 'hermes:home|hermes:s1'
+      ..builtAt['reply'] = 100;
+    gateway.mode = HermesBackendMode.responsesApi;
+    await start();
+    check(gateway.asked).equals(0);
+  });
+}
+
+final class _Port extends NoDeliveredNotifications {
+  final shown = <String, String>{};
+  final builtAt = <String, int>{};
+
+  @override
+  Future<List<DeliveredNotification>> delivered() async => [
+    for (final MapEntry(key: id, value: thread) in shown.entries)
+      (id: id, thread: thread),
+  ];
+
+  @override
+  Future<Map<String, int>> replyTimes() async => {...builtAt};
+
+  @override
+  Future<void> cancel(List<String> ids) async =>
+      shown.removeWhere((id, _) => ids.contains(id));
+}
+
+final class _Gateway implements HermesBackendService {
+  _Gateway({this.connectionId = 'home'});
+
+  final String connectionId;
+  HermesBackendMode mode = HermesBackendMode.desktopGateway;
+  List<Map<String, dynamic>> sessions = [];
+  int asked = 0;
+  Object? failure;
+  Completer<void>? answer;
+
+  @override
+  HermesConfig get config =>
+      HermesConfig(connectionId: connectionId, mode: mode);
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async {
+    asked += 1;
+    await answer?.future;
+    if (failure case final failure?) throw failure;
+    return sessions;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+final _service = NotifierProvider<_Service, HermesBackendService?>(
+  () => _Service(null),
+);
+
+final class _Service extends Notifier<HermesBackendService?> {
+  _Service(this.initial);
+
+  final HermesBackendService? initial;
+
+  @override
+  HermesBackendService? build() => initial;
+
+  void use(HermesBackendService service) => state = service;
+}
