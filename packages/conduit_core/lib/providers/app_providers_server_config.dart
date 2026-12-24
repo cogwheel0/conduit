@@ -81,6 +81,7 @@ final class OpenWebUiAccountEntry {
     required this.summary,
     required this.isActive,
     required this.hasSession,
+    this.servers = const [],
   });
 
   final OpenWebUiAccount account;
@@ -93,7 +94,13 @@ final class OpenWebUiAccountEntry {
   /// sign-in was never finished.
   final bool hasSession;
 
+  /// Every saved server, for [serverName].
+  final List<OpenWebUiServer> servers;
+
   String get id => account.id;
+
+  /// What [server] is called, told from the others saved.
+  String get serverName => serverDisplayName(server, others: servers);
 }
 
 /// Every saved Open WebUI account, in the order they were added.
@@ -116,6 +123,7 @@ final openWebUiAccountsProvider = FutureProvider<List<OpenWebUiAccountEntry>>((
           summary: summaries[account.id] ?? const OpenWebUiAccountSummary(),
           isActive: account.id == activeId,
           hasSession: withSession.contains(account.id),
+          servers: registry.servers,
         ),
   ];
 });

@@ -338,6 +338,39 @@ void main() {
   });
 
   // HTTP fails in tests: the check reaches no server.
+  testWidgets('saved servers at one host are told apart by their ports', (
+    tester,
+  ) async {
+    final servers = [
+      for (final port in [3000, 8080])
+        OpenWebUiServer(
+          id: 'lab-$port',
+          name: '10.0.0.9',
+          endpoints: [
+            OpenWebUiEndpoint(id: 'lab-$port', url: 'http://10.0.0.9:$port'),
+          ],
+        ),
+    ];
+    await pumpSheet(
+      tester,
+      const AddAccountRequest(),
+      platform: TargetPlatform.android,
+      accounts: [
+        for (final server in servers)
+          OpenWebUiAccountEntry(
+            account: OpenWebUiAccount(id: server.id, serverId: server.id),
+            server: server,
+            summary: const OpenWebUiAccountSummary(),
+            isActive: false,
+            hasSession: true,
+          ),
+      ],
+    );
+    for (final port in [3000, 8080]) {
+      expect(find.text('Continue with 10.0.0.9:$port'), findsOne);
+    }
+  });
+
   testWidgets('a new server is checked in the sheet, which says there when '
       'it does not answer', (tester) async {
     await pumpSheet(tester, const AddAccountRequest());

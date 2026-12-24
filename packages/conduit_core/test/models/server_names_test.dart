@@ -1,0 +1,166 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_names.dart';
+import 'package:test/test.dart';
+
+typedef _Server = ({String? name, List<String> urls});
+
+/// A server's name, if it has one, and its addresses.
+_Server _at(String url, {String? name, String? also}) =>
+    (name: name, urls: [url, ?also]);
+
+/// What each saved server is called wherever servers are listed.
+void main() {
+  List<OpenWebUiServer> saved(List<_Server> servers) => [
+    for (final (index, server) in servers.indexed)
+      OpenWebUiServer(
+        id: 'server-$index',
+        name: server.name ?? '',
+        endpoints: [
+          for (final (route, url) in server.urls.indexed)
+            OpenWebUiEndpoint(id: 'route-$index-$route', url: url),
+        ],
+      ),
+  ];
+
+  for (final (what, servers, names) in <(String, List<_Server>, List<String>)>[
+    (
+      'the host of its first address',
+      [_at('http://10.0.0.2:3000', also: 'https://b.io')],
+      ['10.0.0.2'],
+    ),
+    // Connecting named the server after the address it was reached at, and
+    // that name outlived the address.
+    (
+      'the address it has, not the one it was named after',
+      [
+        _at('http://100.64.0.7:8080', name: '100.64.0.3'),
+        _at('http://[fd7a:115c:a1e0::7]:8080', name: 'fd7a:115c:a1e0::3'),
+      ],
+      ['100.64.0.7', 'fd7a:115c:a1e0::7'],
+    ),
+    (
+      'one of its addresses it was named after',
+      [
+        _at(
+          'http://192.168.1.5:3000',
+          also: 'https://chat.example.com',
+          name: 'chat.example.com',
+        ),
+      ],
+      ['chat.example.com'],
+    ),
+    (
+      'a name that is no host, whatever the addresses',
+      [
+        _at('http://10.0.0.2:3000', name: 'Home Lab'),
+        _at('http://10.0.0.2:8080', name: 'Home'),
+      ],
+      ['Home Lab', 'Home'],
+    ),
+    (
+      'the port too, where another has the same host',
+      [
+        _at('http://10.0.0.2:3000', name: '10.0.0.2'),
+        _at('http://10.0.0.2:8080', name: '10.0.0.2'),
+        _at('https://chat.example.com', name: 'chat.example.com'),
+      ],
+      ['10.0.0.2:3000', '10.0.0.2:8080', 'chat.example.com'],
+    ),
+    (
+      'the host alone, where the other on it has a name of its own',
+      [
+        _at('http://10.0.0.2:3000', name: 'Home Lab'),
+        _at('http://10.0.0.2:8080', name: '10.0.0.2'),
+      ],
+      ['Home Lab', '10.0.0.2'],
+    ),
+    (
+      'the port of the address it is named after',
+      [
+        _at(
+          'https://chat.example.com',
+          also: 'http://10.0.0.2:3000',
+          name: '10.0.0.2',
+        ),
+        _at('http://10.0.0.2:8080'),
+      ],
+      ['10.0.0.2:3000', '10.0.0.2:8080'],
+    ),
+    (
+      'the scheme\'s port, and an IPv6 host in brackets',
+      [
+        _at('http://nas.example'),
+        _at('https://nas.example'),
+        _at('http://[fd00::2]:3000'),
+        _at('http://[fd00::2]:8080'),
+      ],
+      ['nas.example:80', 'nas.example:443', '[fd00::2]:3000', '[fd00::2]:8080'],
+    ),
+  ]) {
+    test('a server is called $what', () {
+      final all = saved(servers);
+      check([
+        for (final server in all) serverDisplayName(server, others: all),
+      ]).deepEquals(names);
+    });
+  }
+
+  test('a server is known only by its address when its name is a host', () {
+    check([
+      for (final server in saved([
+        _at('http://127.0.0.1', name: '127.0.0.1'),
+        _at('https://chat.example.com'),
+        _at('http://10.0.0.2', name: 'Home Lab'),
+      ]))
+        serverIsKnownOnlyByAddress(server),
+    ]).deepEquals([true, true, false]);
+  });
+
+  for (final (what, servers, names) in <(String, List<_Server>, List<String>)>[
+    (
+      'its title, also for two accounts on it',
+      [
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+      ],
+      ['LibreChat', 'LibreChat'],
+    ),
+    (
+      'its host, where another has the same title or it has none',
+      [
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('https://chat.example.com', name: 'LibreChat'),
+        _at('https://librechat.example.com'),
+      ],
+      ['10.0.0.2', 'chat.example.com', 'librechat.example.com'],
+    ),
+    (
+      'its host and port, where that is the same too',
+      [
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('http://10.0.0.2:3081', name: 'LibreChat'),
+        _at('http://10.0.0.2:3082', name: 'Lab'),
+      ],
+      ['10.0.0.2:3080', '10.0.0.2:3081', 'Lab'],
+    ),
+  ]) {
+    test('a LibreChat server is called $what', () {
+      final accounts = [
+        for (final (index, server) in servers.indexed)
+          LibreChatAccount(
+            id: '${LibreChatAccount.idPrefix}$index',
+            server: LibreChatServer(baseUrl: server.urls.single),
+            userId: 'user-$index',
+            serverTitle: server.name,
+          ),
+      ];
+      check([
+        for (final account in accounts)
+          libreChatServerName(account, accounts: accounts),
+      ]).deepEquals(names);
+    });
+  }
+}

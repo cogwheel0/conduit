@@ -14,6 +14,7 @@ import 'package:conduit_core/models/openwebui_registry.dart'
     show OpenWebUiRegistry, isCapturedSessionHeader;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart' as backend;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -189,7 +190,7 @@ final class AccountsService {
       final connection = config == null
           ? ServerSummary(
               id: entry.id,
-              name: entry.server.name,
+              name: entry.serverName,
               url: endpoint.url,
               isActive: entry.isActive,
               hasStoredSession: entry.hasSession,
@@ -198,7 +199,7 @@ final class AccountsService {
               config,
               activeId: entry.isActive ? entry.id : '',
               hasStoredSession: entry.hasSession,
-            );
+            ).copyWith(name: entry.serverName);
       final summary = entry.summary;
       final user = entry.isActive && activeUser != null
           ? AccountUser(
@@ -297,9 +298,7 @@ final class AccountsService {
           return LibreChatAccountSummary(
             id: account.id,
             baseUrl: account.server.baseUrl,
-            title: (account.serverTitle?.trim().isNotEmpty ?? false)
-                ? account.serverTitle!.trim()
-                : account.host,
+            title: libreChatServerName(account, accounts: sorted),
             user: name.isEmpty && account.email == null
                 ? null
                 : AccountUser(

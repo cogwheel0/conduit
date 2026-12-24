@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
@@ -610,7 +609,7 @@ void main() {
     ).isTrue();
 
     final listed = await container.read(openWebUiAccountsProvider.future);
-    check(serverDisplayName(listed.single.server)).equals('100.64.0.7');
+    check(listed.single.serverName).equals('100.64.0.7');
   });
 }
 
