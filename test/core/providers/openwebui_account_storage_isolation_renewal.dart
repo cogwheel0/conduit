@@ -176,13 +176,21 @@ void _renewalTests() {
     });
 
     for (final samePerson in [true, false]) {
-      test('the chats that waited for an approval are '
+      test('the chats that waited for an approval, and their alerts, are '
           '${samePerson ? 'kept for the same person' : 'forgotten for another'}'
           ' signing in again', () async {
         final harness = await _harness();
         final approvals = harness.container.read(
           pendingApprovalChatIdsProvider.notifier,
-        )..set('account-a-chat', pending: true);
+        );
+        final changes = <WaitingPromptChange>[];
+        harness.container
+            .read(waitingPromptChangesProvider)
+            .stream
+            .listen(changes.add);
+        harness.container.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+        approvals.set('account-a-chat', pending: true);
+        final opened = changes.single as WaitingPromptOpened;
 
         harness.auth.publish(
           const AuthState(status: AuthStatus.tokenExpired, error: 'expired'),
@@ -204,6 +212,11 @@ void _renewalTests() {
             .equals(OpenWebUiDatabaseAccessPhase.open);
         check(approvals.unanswered)
             .deepEquals(samePerson ? {'account-a-chat'} : <String>{});
+        // With no chat listed for them, nothing asks the server.
+        check([
+          for (final change in changes.whereType<WaitingPromptSettled>())
+            change.key,
+        ]).deepEquals(samePerson ? [] : [opened.key]);
       });
     }
   });

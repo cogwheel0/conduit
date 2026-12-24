@@ -131,6 +131,7 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
 
   /// Each chat an event says no longer waits, also when the set had already
   /// left it out (a clear dropped it), which changes nothing to listen to.
+  /// And each one [forgetDropped] forgets.
   Stream<String> get answered => _answered.stream;
 
   int _seq = 0;
@@ -141,8 +142,13 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   /// dropped, which answers nothing, until the server speaks of them again.
   Set<String> get unanswered => {...state, ..._dropped};
 
-  /// Forgets what a clear dropped: another account came into use.
-  void forgetDropped() => _dropped.clear();
+  /// Forgets what a clear dropped, and ends its alerts: another account or
+  /// person came into use, who may have no chat to ask the server about.
+  void forgetDropped() {
+    final gone = [..._dropped];
+    _dropped.clear();
+    if (!_answered.isClosed) gone.forEach(_answered.add);
+  }
 
   /// Whether the set holds a list the server gave ([setAll] with `since`)
   /// since it was last cleared, not only the events heard before it.
