@@ -16,8 +16,8 @@ import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
 
-/// The file a chip names. A terminal made per model has another for each.
-typedef _Chip = ({String server, String path, String? model});
+/// Where a chip is: the answer and its version, and the file it names.
+typedef _Chip = ({String answer, int version, String server, String path});
 
 /// One tap on a chip. Another tap is another opening, also on the same chip,
 /// and one from a reply that has gone is nobody's.
@@ -105,12 +105,20 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     _chips = null;
   }
 
-  _Chip _chipOf(ShownTerminalFile file) =>
-      (server: file.serverId, path: file.path, model: _shown.model);
+  _Chip _chipOf(ShownTerminalFile file) => (
+    answer: widget.message.id,
+    version: widget.versionIndex,
+    server: file.serverId,
+    path: file.path,
+  );
 
-  /// The chip [opening] is for, when it was tapped here.
+  /// The chip [opening] is for, when it is one shown here.
   _Chip? _openingHere(_Opening? opening) =>
-      identical(opening?.reply, this) ? opening?.chip : null;
+      identical(opening?.reply, this) &&
+          opening?.chip.answer == widget.message.id &&
+          opening?.chip.version == widget.versionIndex
+      ? opening?.chip
+      : null;
 
   Future<void> _open(ShownTerminalFile file) async {
     final chip = _chipOf(file);
@@ -120,7 +128,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     final service = ref.read(terminalServiceProvider);
     final scope = ref.read(terminalSessionScopeIdProvider);
     openings.begin(opening);
-    // Not over a file tapped later, an answer that doesn't show this one, or
+    // Not over a file tapped later, another answer in this one's place, or
     // another account's or chat's page.
     bool current() =>
         mounted &&
@@ -137,7 +145,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         service,
         file,
         sessionScopeId: scope,
-        modelId: chip.model,
+        modelId: _shown.model,
       );
       if (!current()) return;
       if (server == null) {

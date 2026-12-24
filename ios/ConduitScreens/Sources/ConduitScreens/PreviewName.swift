@@ -62,8 +62,10 @@ enum PreviewName {
       ext = preferred
       stem = base
     }
-    stem = String(stem.prefix(120))
-    return ext.isEmpty ? stem : "\(stem).\(ext.prefix(16))"
+    ext = ext.isEmpty ? "" : ".\(ext.prefix(16))"
+    // A name on disk has room for 255 bytes, not characters.
+    while !stem.isEmpty, stem.utf8.count + ext.utf8.count > 255 { stem.removeLast() }
+    return stem + ext
   }
 
   private static func clean(_ name: String) -> String {

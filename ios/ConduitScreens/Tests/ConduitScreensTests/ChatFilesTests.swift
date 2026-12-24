@@ -89,6 +89,21 @@ final class ChatFilesTests: XCTestCase {
     }
   }
 
+  /// A name on disk has room for 255 bytes: a longer one is cut between
+  /// characters, and keeps its ending.
+  func testALongNameIsCutToWhatADiskTakes() {
+    let kana = String(repeating: "\u{6F6E}", count: 83)
+    for (name, kept) in [
+      ("\(kana).png.pdf", "\(kana).p.pdf"),
+      ("\(kana)\(kana).pdf", "\(kana).pdf"),
+      ("\(kana).png", "\(kana).png"),
+    ] {
+      let file = PreviewName.file(name, contentType: nil, fallback: "File")
+      XCTAssertEqual(file, kept)
+      XCTAssertLessThanOrEqual(file.utf8.count, 255)
+    }
+  }
+
   /// Read as bytes: a page as its text, a PDF as itself, and one not shown
   /// here fails.
   func testATerminalsBytesAreShownByThatRule() async {
@@ -147,30 +162,6 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(replaced, .ignored)
   }
 
-  /// Out of sight for a while, as its answer's other version shows: the file
-  /// is read on, and opens when an answer draws it again by then.
-  func testAFileBackInSightWhenItArrivesOpens() async {
-    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
-    host.hold(Methods.TerminalAttach.self)
-    host.hold(Methods.TerminalRead.self)
-    defer {
-      host.unhold(Methods.TerminalAttach.self)
-      host.unhold(Methods.TerminalRead.self)
-    }
-    var drawn = false
-    let files = files()
-    let tap = Task { await files.open(tides, drawn: { drawn }) }
-    let attaching = await host.untilHeld(Methods.TerminalAttach.self)
-    XCTAssertTrue(attaching)
-    host.release(Methods.TerminalAttach.self)
-    let reading = await host.untilHeld(Methods.TerminalRead.self)
-    XCTAssertTrue(reading)
-    drawn = true
-    host.release(Methods.TerminalRead.self)
-    let opened = await tap.value
-    XCTAssertEqual(opened, .words(Data("High water".utf8)))
-  }
-
   /// A PDF is one file whatever page of it is named, also while it arrives.
   func testAnotherPageOfAFileIsTheSameFile() async {
     answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
@@ -227,8 +218,7 @@ final class ChatFilesTests: XCTestCase {
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
-      [.server(id: "file-tides"), .server(id: "file-heron"),
-       .inline(dataUrl: "data:image/png;base64,iVBORw0KGgo="), .standardPage, .nameOnly, .nameOnly,
+      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
        .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png", modelId: nil)])
   }
 
@@ -350,7 +340,7 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertNil(files.opening)
   }
 
-  /// The bytes asked for while another chat or answer shows, or another account signs
+  /// The bytes asked for while another chat shows, or another account signs
   /// in, are not shown; nor once the page left (its task is cancelled).
   func testAReplyAfterTheChatOrAccountChangedIsIgnored() async {
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
@@ -359,11 +349,9 @@ final class ChatFilesTests: XCTestCase {
     defer { host.unhold(path: path) }
 
     /// Opens the report with its fetch held, does `meanwhile`, lets it go.
-    func open(
-      drawn: @escaping () -> Bool = { true }, meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void
-    ) async -> ChatFiles.Opened? {
+    func open(meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void) async -> ChatFiles.Opened? {
       host.hold(path: path)
-      let opening = Task { await files.open(report, drawn: drawn) }
+      let opening = Task { await files.open(report) }
       let held = await host.untilHeld(path: path)
       XCTAssertTrue(held)
       meanwhile(opening)
@@ -377,9 +365,6 @@ final class ChatFilesTests: XCTestCase {
       host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
     }
     XCTAssertEqual(otherAccount, .ignored)
-    var drawn = true
-    let undrawn = await open(drawn: { drawn }) { _ in drawn = false }
-    XCTAssertEqual(undrawn, .ignored)
     let ended = await open { _ in
       files.forget()
       XCTAssertNil(files.opening)
@@ -396,8 +381,6 @@ final class ChatFilesTests: XCTestCase {
     let files = files()
     let none = await files.open(report)
     XCTAssertEqual(none, .failed)
-    let gone = await files.open(report, drawn: { false })
-    XCTAssertEqual(gone, .ignored, "nothing is said of a file no longer in sight")
     XCTAssertTrue(host.fetches.isEmpty)
 
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))

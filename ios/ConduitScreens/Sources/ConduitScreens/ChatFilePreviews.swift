@@ -23,9 +23,6 @@
     let files: ChatFiles?
     /// The one preview, up or on its way: UIKit holds it.
     private weak var preview: FilePreviewController?
-    /// A file that came while an earlier preview was still on its way or
-    /// going: shown once that one has gone.
-    private var waiting: (() -> Void)?
     private let previewFiles = PreviewFiles()
     /// The fetch out. `previewFiles.turn` says which opening it is for.
     private var task: Task<Void, Never>?
@@ -38,37 +35,33 @@
     /// Whether `file` is being fetched, or its preview is on its way: its chip
     /// shows it.
     func isOpening(_ file: ChatFileDto) -> Bool {
-      if let preview, preview.isStarting, previewFiles.current == preview.source?.file,
-        ChatFileWay(preview.shows) == ChatFileWay(file)
-      {
-        return true
-      }
+      if let preview, preview.isStarting, ChatFileWay(preview.shows) == ChatFileWay(file) { return true }
       guard let opening = files?.opening else { return false }
       return opening == ChatFileWay(file)
     }
 
-    /// One at a time, the last one tapped. Once it has come it shows if
-    /// `drawn`: an answer on screen draws this very file.
-    func open(_ file: ChatFileDto, drawn: @escaping () -> Bool) {
+    /// One at a time, the last one tapped. Once one has been read, its
+    /// preview is on its way, and a tap does nothing until it is up.
+    func open(_ file: ChatFileDto) {
+      if let preview, preview.isStarting || preview.isGoing { return }
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
-        guard !isOpening(file) else { return }
         let turn = begin()
-        show(file, data, name: file.name, contentType: file.contentType, turn: turn, drawn: drawn)
+        show(file, data, name: file.name, contentType: file.contentType, turn: turn)
       case .server, .terminal:
         guard let files else { return stepAside() }
         guard !isOpening(file) else { return }
         let turn = begin()
         task = Task { [weak self] in
-          let opened = await files.open(file, drawn: drawn)
+          let opened = await files.open(file)
           guard let self, self.previewFiles.turn == turn else { return }
           self.task = nil
           switch opened {
           case .file(let data, let contentType, let name)?:
-            self.show(file, data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn, drawn: drawn)
+            self.show(file, data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn)
           case .words(let data)?:
-            self.show(file, data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn, drawn: drawn)
+            self.show(file, data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn)
           case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
           case .ignored?, nil: break
           }
@@ -88,7 +81,6 @@
       // One read already, waiting on a closing sheet, is not written then,
       // and one whose preview is on its way goes.
       previewFiles.leave()
-      waiting = nil
       task?.cancel()
       task = nil
       files?.forget()
@@ -110,32 +102,21 @@
       let refused = !cameUp && previewFiles.current == file
       previewFiles.ended(file)
       files?.onChange?()
-      let next = waiting
-      waiting = nil
-      // Not in the middle of a dismissal, nor of a controller's end.
+      guard refused else { return }
+      // Not in the middle of a controller's end.
       DispatchQueue.main.async { [weak self] in
-        if refused, let self { self.say(self.strings.nativeChatPageFileNotOpened) }
-        next?()
+        guard let self else { return }
+        self.say(self.strings.nativeChatPageFileNotOpened)
       }
     }
 
-    /// Shows `data` for the opening of `turn`, if `drawn`. With `only`,
-    /// one Quick Look has no view for says so instead of showing its icon.
+    /// Shows `data` for the opening of `turn`. With `only`, one Quick Look has
+    /// no view for says so instead of showing its icon.
     private func show(
-      _ shows: ChatFileDto, _ data: Data, name: String, contentType: String?, only: Bool = false, turn: Int, drawn: @escaping () -> Bool
+      _ shows: ChatFileDto, _ data: Data, name: String, contentType: String?, only: Bool = false, turn: Int
     ) {
-      guard drawn() else { return }
       // The page is not on screen: nothing is written that could not show.
       guard let host, host.viewIfLoaded?.window != nil else { return }
-      let again = { [weak self] () -> Void in
-        self?.show(shows, data, name: name, contentType: contentType, only: only, turn: turn, drawn: drawn)
-      }
-      // The one before is still on its way, or going: UIKit would take only
-      // one of the two.
-      if let preview, preview.isStarting || preview.isGoing {
-        waiting = again
-        return
-      }
       // A sheet opened while the file arrived (an embed, a diff): the file
       // shows over it, as asked, rather than being dropped unsaid. Over a
       // preview already up it is not shown: one at a time.
@@ -145,7 +126,9 @@
       // A sheet still closing over it: UIKit would refuse the preview, so it
       // waits for that dismissal to end, then tries again.
       if let closing = presenter.presentedViewController, let coordinator = closing.transitionCoordinator {
-        coordinator.animate(alongsideTransition: nil) { _ in again() }
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+          self?.show(shows, data, name: name, contentType: contentType, only: only, turn: turn)
+        }
         return
       }
       let file: PreviewFiles.File
@@ -194,10 +177,11 @@
     var onGone: ((_ cameUp: Bool) -> Void)?
     /// Asked for, and not up yet. One that takes longer than Quick Look ever
     /// does keeps no other from being shown.
-    var isStarting: Bool { !isUp && !isGoing && Self.isRecent(asked) }
-    var isGoing: Bool { going.map(Self.isRecent) ?? false }
+    var isStarting: Bool { !isUp && onGone != nil && asked.timeIntervalSinceNow > -10 }
+    /// Told to go, and not gone yet.
+    var isGoing: Bool { toldToGo && onGone != nil }
     private let asked = Date()
-    private var going: Date?
+    private var toldToGo = false
     private var isUp = false
 
     init(shows: ChatFileDto, source: PreviewSource) {
@@ -212,15 +196,13 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    private static func isRecent(_ date: Date) -> Bool { date.timeIntervalSinceNow > -10 }
-
     func cameUp() { isUp = true }
 
     /// Takes it off the screen. One on its way is left to come up, and is told
     /// to go then: nothing calls it off before.
     func goAway() {
       if presentingViewController == nil, !isUp { return }
-      going = Date()
+      toldToGo = true
       guard let presenter = presentingViewController, !isBeingDismissed else { return gone() }
       presenter.dismiss(animated: false) { [weak self] in self?.gone() }
     }
@@ -233,7 +215,7 @@
 
     override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
-      // Another file, or another chat's page, was asked for since.
+      // Another chat shows since, or the page has stopped.
       if !isUp, !isWanted() { view.isHidden = true }
     }
 

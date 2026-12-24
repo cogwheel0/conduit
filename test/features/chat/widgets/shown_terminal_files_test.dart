@@ -318,9 +318,8 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('a file opens only while the version shown has it', (
-    tester,
-  ) async {
+  testWidgets('a file does not open over another version of the reply, whose '
+      'own open meanwhile', (tester) async {
     const other = '/srv/other.html';
     final held = terminals.held[_page] = Completer<void>();
     Future<void> show(int version) => pumpReplies(tester, [
@@ -338,47 +337,6 @@ void main() {
     await tester.tap(find.text('other.html'));
     await tester.pumpAndSettle();
     expect(find.text(other), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-
-    // Back before it was read, it opens.
-    final late = terminals.held[_page] = Completer<void>();
-    await show(-1);
-    await tester.tap(find.text('tides.html'));
-    await tester.pump();
-    await show(0);
-    await show(-1);
-    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
-    late.complete();
-    await tester.pumpAndSettle();
-    expect(find.text(_page), findsOneWidget);
-  });
-
-  testWidgets('a file read for one model does not open in the answer another '
-      'one gave instead', (tester) async {
-    for (final (model, opens) in [('tide-1', true), ('tide-2', false)]) {
-      final held = terminals.held[_page] = Completer<void>();
-      await pumpReplies(tester, [
-        reply({_page: 'box'}, model: 'tide-1'),
-      ]);
-      await tester.tap(find.text('tides.html'));
-      await tester.pump();
-      // Regenerated: the same message shows a new answer, with this file.
-      await pumpReplies(tester, [
-        reply({_page: 'box'}, model: model, earlier: {_page: 'box'}),
-      ]);
-      expect(
-        find.byType(AdaptiveProgressIndicator),
-        opens ? findsOneWidget : findsNothing,
-      );
-      held.complete();
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), opens ? findsOneWidget : findsNothing);
-      if (opens) {
-        await tester.tap(find.text('Close'));
-        await tester.pumpAndSettle();
-      }
-    }
   });
 
   testWidgets('a PDF opens at the page named last, also while it was '

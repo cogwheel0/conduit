@@ -1,18 +1,6 @@
 import ConduitProtocol
 
 extension TranscriptModel {
-  /// Whether a row on screen draws `file`: a question, or the answer or
-  /// version its row shows now.
-  func draws(_ file: ChatFileWay) -> Bool {
-    rows.contains { row in
-      let drawn = row.parts.flatMap { part -> [ChatFileDto] in
-        guard case .block(let block) = part, block.kind == .files else { return [] }
-        return block.files ?? []
-      }
-      return (row.files + drawn).contains { ChatFileWay($0) == file }
-    }
-  }
-
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

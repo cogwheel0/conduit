@@ -875,9 +875,7 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        openFile: { [weak self, weak model] file in
-          self?.filePreviews?.open(file) { model?.draws(ChatFileWay(file)) ?? false }
-        },
+        openFile: { [weak self] file in self?.filePreviews?.open(file) },
         fileOpening: { [weak self] file in self?.filePreviews?.isOpening(file) ?? false },
         regenerate: { [weak self] in self?.regenerate(rowId) },
         followUp: { [weak self] text in self?.onFollowUp?(text) },

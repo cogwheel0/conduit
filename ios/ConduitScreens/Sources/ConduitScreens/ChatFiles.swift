@@ -5,9 +5,8 @@ import Foundation
 /// of it (`ChatFileDto`; the services decide which files have anything to
 /// load).
 enum ChatFileWay: Equatable {
-  /// An image the chat holds inline, by its `data:` address: its picture,
-  /// opened in Quick Look.
-  case inline(dataUrl: String)
+  /// An image the chat holds inline: its picture, opened in Quick Look.
+  case inline
   /// A file an Open WebUI server holds: fetched through the host for the
   /// account in use, opened in Quick Look.
   case server(id: String)
@@ -28,8 +27,8 @@ enum ChatFileWay: Equatable {
       self = .nameOnly
     } else if let terminal = file.terminal {
       self = .terminal(serverId: terminal.serverId, path: terminal.path, modelId: terminal.modelId)
-    } else if file.image, let dataUrl = file.dataUrl, dataUrl.hasPrefix("data:") {
-      self = .inline(dataUrl: dataUrl)
+    } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
+      self = .inline
     } else if let id = file.id, !id.isEmpty {
       self = .server(id: id)
     } else if file.image || file.contentType?.lowercased().hasPrefix("image/") == true {
@@ -95,8 +94,8 @@ final class ChatFiles {
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
     case failed
-    /// Asked for a chat or account the page no longer shows, drawn nowhere on
-    /// it any more, before a later tap, or cancelled (the page left): nothing is shown or said.
+    /// Asked for a chat or account the page no longer shows, before a later
+    /// tap, or cancelled (the page left): nothing is shown or said.
     case ignored
   }
 
@@ -130,8 +129,7 @@ final class ChatFiles {
   }
 
   /// Nil when nothing was sent: no file to fetch, or it is arriving.
-  /// `drawn` says whether an answer on screen draws `file` once it has come.
-  func open(_ file: ChatFileDto, drawn: () -> Bool = { true }) async -> Opened? {
+  func open(_ file: ChatFileDto) async -> Opened? {
     let way = ChatFileWay(file)
     guard opening != way else { return nil }
     switch way {
@@ -156,7 +154,7 @@ final class ChatFiles {
     }
     if case .terminal(let serverId, let path, let modelId) = way {
       let read = await readTerminal(serverId, path, modelId: modelId, name: file.name, still: still)
-      return still() && drawn() ? read : .ignored
+      return still() ? read : .ignored
     }
     guard case .server(let id) = way else { return nil }
     do {
@@ -168,12 +166,12 @@ final class ChatFiles {
         guard still() else { return .ignored }
         if let accountId { account = (changes, accountId) }
       }
-      guard let accountId else { return still() && drawn() ? .failed : .ignored }
+      guard let accountId else { return .failed }
       let bytes = try await client.fetch(Routes.file(serverId: accountId, fileId: id))
-      guard still(), drawn() else { return .ignored }
+      guard still() else { return .ignored }
       return .file(bytes.body, contentType: bytes.contentType)
     } catch {
-      guard still(), drawn() else { return .ignored }
+      guard still() else { return .ignored }
       // Refused, perhaps for an account no longer in use: the host does not
       // repeat an account change the page missed while its session was
       // down, so the next tap reads the account in use again.
