@@ -9,6 +9,7 @@ import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
@@ -53,6 +54,8 @@ void main() {
     bool notesOn = false,
     VoiceInputService? service,
     Map<String, dynamic>? chatPermissions,
+    bool autoSend = false,
+    Future<bool> Function(String text)? onPostDraft,
   }) async {
     sends = [];
     voice = _DictatingVoiceInput();
@@ -66,6 +69,7 @@ void main() {
         ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
+        dictationAutoSendProvider.overrideWith(() => _AutoSend(autoSend)),
         if (chatPermissions == null)
           voiceInputAvailableProvider.overrideWith((ref) async => true)
         else
@@ -109,6 +113,7 @@ void main() {
           home: Scaffold(
             body: ModernChatInput(
               onSendMessage: sends.add,
+              onPostDraft: onPostDraft,
               onVoiceCall: chatPermissions == null ? null : () {},
               // As the chat page names it, so text given back reaches it.
               composerTextInsertionTargetId: chatComposerTextInsertionTargetId,
@@ -192,6 +197,88 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pumpAndSettle();
     expect(sends, ['A small garden. Add a blue pot.']);
+  });
+
+  for (final byStop in [true, false]) {
+    testWidgets('with Auto-Send, a dictation ended ${byStop ? 'by Stop' : 'by '
+        'itself'} is sent with what was typed', (tester) async {
+      await pump(tester, autoSend: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      await startDictation(tester);
+      if (byStop) {
+        voice.transcriptOnStop = 'Add a blue pot.';
+        await tester.tap(
+          find.byKey(const ValueKey('composer-dictation-stop-button')),
+        );
+      } else {
+        voice
+          ..say('Add a blue pot.')
+          ..end();
+      }
+      await tester.pumpAndSettle();
+      expect(sends, ['A small garden. Add a blue pot.']);
+      expect(composerText(tester), isEmpty);
+    });
+  }
+
+  testWidgets('with Auto-Send, words wait in the box after an error, when they '
+      'are not complete, for another chat or model, in a channel, under the '
+      'native page, and with nothing said', (tester) async {
+    final posts = <String>[];
+    for (final (what, act, kept) in <(String, void Function(), String)>[
+      ('nothing said', () => voice.end(), ''),
+      ('an error', () => voice.fail(StateError('noise')), 'Blue pots'),
+      ('not complete', () => voice.end(complete: false), 'Blue pots'),
+      (
+        'another model',
+        () {
+          container
+              .read(selectedModelProvider.notifier)
+              .set(const Model(id: 'beta', name: 'Beta'));
+          voice.end();
+        },
+        'Blue pots',
+      ),
+      ('a channel', () => voice.end(), 'Blue pots'),
+      ('the native page', () => voice.end(), 'Blue pots'),
+    ]) {
+      final page = what == 'the native page' ? _CoveringPage() : null;
+      await pump(
+        tester,
+        autoSend: true,
+        nativePage: page,
+        onPostDraft: what == 'a channel'
+            ? (text) async {
+                posts.add(text);
+                return true;
+              }
+            : null,
+      );
+      await startDictation(tester);
+      if (kept.isNotEmpty) voice.say(kept);
+      await tester.pump();
+      act();
+      await tester.pumpAndSettle();
+      expect(sends, isEmpty, reason: what);
+      expect(posts, isEmpty, reason: what);
+      expect(composerText(tester), kept, reason: what);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    }
+
+    await pump(tester, autoSend: true);
+    await startDictation(tester);
+    voice
+      ..transcriptOnStop = 'Blue pots'
+      ..stopGate = Completer<void>();
+    await tester.tap(
+      find.byKey(const ValueKey('composer-dictation-stop-button')),
+    );
+    await tester.pump();
+    container.read(activeConversationProvider.notifier).set(_stored('chat-b'));
+    voice.stopGate!.complete();
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
   });
 
   testWidgets('stop while recording keeps what was said', (tester) async {
@@ -959,6 +1046,23 @@ class _DictatingVoiceInput extends VoiceInputService {
   /// A partial result while listening.
   void say(String text) => _run?.add(text);
 
+  /// The listen ends by itself, after a pause.
+  void end({bool complete = true}) {
+    _complete = complete;
+    unawaited(_run?.close());
+    _run = null;
+  }
+
+  void fail(Object error) {
+    _run?.addError(error);
+    end();
+  }
+
+  bool _complete = true;
+
+  @override
+  bool get heardToTheEnd => _complete;
+
   int cancelCalls = 0;
 
   @override
@@ -1071,6 +1175,30 @@ final class _Models extends Models {
 
   @override
   Future<List<Model>> build() async => listed;
+}
+
+final class _AutoSend extends DictationAutoSend {
+  _AutoSend(this.on);
+
+  final bool on;
+
+  @override
+  bool build() => on;
+}
+
+class _CoveringPage extends Fake implements NativeChatPageLink {
+  @override
+  NativeComposerPort? composer;
+  @override
+  bool get covered => true;
+  @override
+  bool composerNotice(
+    String message, {
+    String? action,
+    void Function()? onAction,
+  }) => true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 final class _Settings extends AppSettingsNotifier {

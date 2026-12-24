@@ -50,6 +50,22 @@ void main() {
     expect(picker.value, 'maple');
   });
 
+  test('Auto-Send is there for either engine, off and dimmed while its state '
+      'is not known', () {
+    for (final engine in SttPreference.values) {
+      for (final on in [null, false, true]) {
+        final row = buildNativeAudioSheetParts(
+          l10n,
+          AppSettings(sttPreference: engine),
+          autoSend: on,
+        ).mainSections
+            .expand((section) => section.items)
+            .singleWhere((item) => item.id == 'stt-auto-send');
+        expect((row.value, row.disabled), (on ?? false, on == null));
+      }
+    }
+  });
+
   test('the native About page links the open source licenses', () {
     final items = buildNativeAboutItems(
       l10n,

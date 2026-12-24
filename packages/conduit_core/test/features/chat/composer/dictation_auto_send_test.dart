@@ -134,6 +134,48 @@ void main() {
       modelId: modelId,
       service: service ?? spokenFor.service,
     );
+    test('is not sent when the box did not take its last words', () async {
+      var taken = true;
+      final run = ComposerDictation(
+        origin: spokenFor.draft,
+        base: 'Tomorrow:',
+        baseText: 'Tomorrow:',
+        apply: (_, _, _) async => taken,
+        target: spokenFor,
+      );
+      await run.write('any herons', (text) => text);
+      taken = false;
+      await run.write('any herons, or egrets?', (text) => text);
+      check(
+        run.sends(
+          spokenFor,
+          text: 'Tomorrow: any herons',
+          complete: true,
+          autoSend: true,
+        ),
+      ).isFalse();
+    });
+
+    test('is not sent while there is no model to send to', () async {
+      final nobody = (
+        draft: spokenFor.draft,
+        conversation: conversation,
+        modelId: null as String?,
+        service: null as ModelService?,
+      );
+      final run = ComposerDictation(
+        origin: spokenFor.draft,
+        base: '',
+        baseText: '',
+        apply: (_, _, _) async => true,
+        target: nobody,
+      );
+      await run.write('Any herons?', (text) => text);
+      check(
+        run.sends(nobody, text: 'Any herons?', complete: true, autoSend: true),
+      ).isFalse();
+    });
+
     for (final (what, now) in [
       ('chat', elsewhere(to: draft(chatId: 'c2'))),
       ('account or sign-in', elsewhere(to: draft(signIn: Object()))),
@@ -192,6 +234,7 @@ void main() {
       Model? model = account,
       Conversation? chat,
       List<Model>? listed,
+      Model? fallback,
       bool configured = true,
       HttpClientAdapter? adapter,
     }) {
@@ -216,7 +259,7 @@ void main() {
           reviewerModeProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => _Models(listed)),
           directModelDiscoveryProvider.overrideWith(() => _Discovery(listed)),
-          defaultModelProvider.overrideWith((ref) async => null),
+          defaultModelProvider.overrideWith((ref) async => fallback),
           activeServerProvider.overrideWith((ref) async {
             ref.watch(_serverReads);
             return configured ? config : null;
@@ -253,6 +296,8 @@ void main() {
 
         await container.read(dictationAutoSendProvider.notifier).set(false);
         check(on(container)).isFalse();
+        check(await container.read(dictationAutoSendProvider.notifier).known())
+            .equals(false);
         check(server.settings['ui'] as Map)
             .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
         check(here(container)).isFalse();
@@ -288,6 +333,9 @@ void main() {
           check(on(container)).isFalse();
           await pumpEventQueue();
           check(on(container)).isFalse();
+          check(
+            await container.read(dictationAutoSendProvider.notifier).known(),
+          ).isNull();
           await check(
             container.read(dictationAutoSendProvider.notifier).set(false),
           ).throws<StateError>();
@@ -393,6 +441,15 @@ void main() {
         true,
       ),
       (
+        "a connection's of this device, with a model of the account's picked "
+            'in it and still looked for',
+        rigChat,
+        account,
+        null,
+        true,
+        true,
+      ),
+      (
         "a connection's of this device, its model gone",
         opened(null, ChatStorageKind.directLocal),
         null,
@@ -425,6 +482,22 @@ void main() {
         check(server.log).length.equals(asked);
       });
     }
+
+    test('words are spoken for the model that the send would use', () async {
+      const other = Model(id: 'egret', name: 'Egret');
+      final container = open(
+        model: account,
+        chat: accountChat,
+        listed: [other],
+        fallback: other,
+      );
+      await container.read(modelsProvider.future);
+      await container.read(defaultModelProvider.future);
+      // The account is asked whether it only hides the chat's own model.
+      await pumpEventQueue();
+      final target = dictationTarget(container.read);
+      check(target.modelId).not((it) => it.equals(account.id));
+    });
 
     for (final (what, model, configured, primary) in [
       (

@@ -7,11 +7,14 @@ import 'package:conduit/core/router/app_router.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/features/chat/services/text_to_speech_service.dart';
 import 'package:conduit/main.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatWakelockCoordinatorProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -80,6 +83,28 @@ const _ada = User(
   email: 'ada@example.com',
   role: 'user',
 );
+
+/// Its platform voices would never answer here.
+class _NoVoices extends Fake implements TextToSpeechService {
+  @override
+  bool get deviceEngineAvailable => true;
+}
+
+class _AutoSend extends DictationAutoSend {
+  bool refuses = false;
+
+  @override
+  bool build() => false;
+
+  @override
+  Future<bool?> known() async => state;
+
+  @override
+  Future<void> set(bool on) async {
+    if (refuses) throw StateError('refused');
+    state = on;
+  }
+}
 
 class _SignedInUser extends Notifier<User?> {
   @override
@@ -298,6 +323,37 @@ void main() {
       }
     },
   );
+
+  testWidgets('Auto-Send is saved, and one the server does not take goes back '
+      'on the page', (tester) async {
+    final patches = _recordPatches();
+    final autoSend = _AutoSend();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendProvider.overrideWith(() => autoSend),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    await openPage(tester, container, 'voice');
+    Future<(Object?, bool)> change(bool on) async {
+      patches.clear();
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(id: 'stt-auto-send', value: on),
+      );
+      await tester.pumpAndSettle();
+      final row = patches
+          .singleWhere((patch) => patch.detailId == 'voice')
+          .sections
+          .expand((section) => section.items)
+          .singleWhere((item) => item.id == 'stt-auto-send');
+      return (row.value, row.disabled ?? false);
+    }
+
+    check(await change(true)).equals((true, false));
+    autoSend.refuses = true;
+    check(await change(false)).equals((true, false));
+  });
 
   testWidgets('the native Advanced toggle saves its boolean, and Chats, '
       'showing it already, is not sent again', (tester) async {

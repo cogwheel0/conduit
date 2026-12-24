@@ -17,6 +17,7 @@ import '../../features/chat/services/voice_input_service.dart'
         localVoiceRecognitionAvailableProvider,
         serverVoiceRecognitionAvailableProvider;
 
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -1651,10 +1652,10 @@ class NativeSheetHydrationService {
   }) async {
     final appSettings = _ref.read(appSettingsProvider);
     final providerOnly = detailId == NativeSheetRoutes.voiceProvider;
-    var ttsVoices = const <Map<String, dynamic>>[];
-    if (!providerOnly) {
-      ttsVoices = await _loadNativeTtsVoices(appSettings);
-    }
+    final ttsVoices = providerOnly
+        ? const <Map<String, dynamic>>[]
+        : await _loadNativeTtsVoices(appSettings);
+    final autoSend = _ref.read(dictationAutoSendProvider.notifier);
     final nativeAudio = buildNativeAudioSheetParts(
       l10n,
       appSettings,
@@ -1665,15 +1666,13 @@ class NativeSheetHydrationService {
               .toList(growable: false),
       serverOffersVoiceChoice:
           _ref.read(serverSpeechProviderProvider)?.offersVoiceChoice ?? false,
+      autoSend: providerOnly ? null : await autoSend.known(),
       // The provider's page shows no engines.
       availability: providerOnly
           ? const NativeVoiceEngineAvailability()
           : readNativeVoiceEngineAvailability(_ref.read),
     );
-    if (providerOnly) {
-      await _applyNativeDetail(nativeAudio.voiceProviderDetail);
-      return;
-    }
+    if (providerOnly) return _applyNativeDetail(nativeAudio.voiceProviderDetail);
     final pages = [
       NativeSheetDetailConfig(
         id: NativeSheetRoutes.voice,

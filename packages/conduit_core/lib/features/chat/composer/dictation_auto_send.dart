@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show UsesModel, chatModelNow;
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/models/interface_settings.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -41,7 +42,7 @@ typedef DictationTarget = ({
 });
 
 DictationTarget dictationTarget(ComposerDraftRead read) {
-  final model = read(selectedModelProvider);
+  final model = _nextModel(read);
   return (
     draft: read(composerDraftContextProvider),
     conversation: read(chatPicksSessionProvider.notifier).conversation,
@@ -64,18 +65,28 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   );
 });
 
-/// Whether the next message of the open chat, or of a new one, goes to an Open
-/// WebUI account, signed in yet or not: by the model the send would use, a
-/// pick by hand included ([chatModelNow]). While that is not known, an open
-/// chat's saved model says it, and with no chat the Chats tab's account, if
-/// there is one or may be.
-bool _isAccountChat(FeatureAvailabilityReader read) {
+/// The model the next message of the open chat goes to, or of a new one, as the
+/// send finds it ([chatModelNow]), or picked by hand and still looked for. Null
+/// while nobody can say, or when nothing may be sent.
+Model? _nextModel(FeatureAvailabilityReader read) {
   final chat = read(activeConversationProvider);
   // For a watcher: a pick is read from its notifier.
   read(isManualModelSelectionProvider);
-  if (chatModelNow(read, chat) case UsesModel(:final model?)) {
+  return switch (chatModelNow(read, chat)) {
+    UsesModel(:final model) => model,
+    _ => read(isManualModelSelectionProvider.notifier).pickIn(chat),
+  };
+}
+
+/// Whether the next message goes to an Open WebUI account, signed in yet or
+/// not: by [_nextModel]. While that is not known, an open chat's saved model
+/// says it, and with no chat the Chats tab's account, if there is one or may
+/// be.
+bool _isAccountChat(FeatureAvailabilityReader read) {
+  if (_nextModel(read) case final model?) {
     return answeredByOpenWebUi(read, model);
   }
+  final chat = read(activeConversationProvider);
   if (chat != null) {
     return conversationUsesOpenWebUiStorage(chat) &&
         ModelService.saved(chat.model?.trim() ?? '', chat).isOpenWebUi;
@@ -106,6 +117,20 @@ class DictationAutoSend extends Notifier<bool> {
     final account = ref.watch(_accountInterfaceSettingsProvider);
     return currentServerAnswer(account)?[InterfaceSwitch.speechAutoSend] ??
         false;
+  }
+
+  /// The switch as Settings shows it, once it is known: null when the
+  /// account's can't be read.
+  Future<bool?> known() async {
+    if (!_isAccountChat(ref.read)) return state;
+    try {
+      final account = await ref
+          .read(_accountInterfaceSettingsProvider.future)
+          .timeout(const Duration(seconds: 3));
+      return account?[InterfaceSwitch.speechAutoSend];
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Switches it where it is read from, and completes once it is read back.

@@ -26,6 +26,7 @@ import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -700,6 +701,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   Widget? _cachedComposerGlassBackdrop;
   bool _pendingFocus = false;
   bool _isRecording = false;
+  ProviderSubscription<bool>? _autoSendSub;
 
   ComposerRecordingSession? _recordingSession;
   ComposerDraftContext? _transcribingRecordingOwner;
@@ -6308,6 +6310,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!widget.enabled || _startingVoice) return;
     _startingVoice = true;
     final generation = ++_voiceStartGeneration;
+    // Kept up to date from here on: an account's setting takes a request.
+    _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
     final run = _dictation = ComposerDictation(
@@ -6316,6 +6320,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       baseText: _controller.text,
       apply: (owner, expected, next) async =>
           await _draftBinding?.applyDictation(owner, expected, next) == true,
+      target: dictationTarget(ref.read),
     );
     if (mounted) setState(() {});
     try {
@@ -6382,8 +6387,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
+              _autoSend(run);
             },
             onError: (Object error) async {
+              run.noteFailure();
               final saved = await recording.noteFailure(error);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
@@ -6433,6 +6440,23 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _startingVoice = false;
       if (mounted) setState(() {});
     }
+  }
+
+  /// Sends what [run] wrote, as Return would, when Auto-Send is on. Not in a
+  /// channel, where others read it, as on the web, nor under the native page.
+  void _autoSend(ComposerDictation run) {
+    if (_isDeactivated ||
+        widget.onPostDraft != null ||
+        (widget.nativePage?.covered ?? false)) {
+      return;
+    }
+    final sends = run.sends(
+      dictationTarget(ref.read),
+      text: _controller.text,
+      complete: _voiceInputService.heardToTheEnd,
+      autoSend: ref.read(dictationAutoSendProvider),
+    );
+    if (sends) _sendMessage();
   }
 
   /// The native page's Cancel: nothing of the dictation is kept. No words
