@@ -41,8 +41,10 @@ final class _Link {
 
 /// One terminal server in one scope, as a window refers to it.
 final class _Handle {
-  _Handle(this.server, this.scopeId, this.features);
+  _Handle(this.account, this.server, this.scopeId, this.features);
 
+  /// The account session it was attached under.
+  final Object account;
   final TerminalServerInfo server;
   final String scopeId;
   final TerminalServerFeatures features;
@@ -53,6 +55,16 @@ final class _Handle {
   /// The events sockets keeping the watched directory and the ports live
   /// (`terminal.watch`): files first, then ports. Empty until watched.
   final List<TerminalEventsWatcher> watchers = <TerminalEventsWatcher>[];
+
+  /// The directory last asked to be watched, also while nothing could be.
+  String? watched;
+
+  void stopWatching() {
+    for (final watcher in watchers) {
+      watcher.stop();
+    }
+    watchers.clear();
+  }
 
   /// What others opened through this handle and end with it
   /// ([TerminalsService.whileAttached]): a Computer view's relay.
@@ -67,10 +79,7 @@ final class _Handle {
       }
     }
     releases.clear();
-    for (final watcher in watchers) {
-      watcher.stop();
-    }
-    watchers.clear();
+    stopWatching();
     for (final preview in previews.values) {
       await preview.close();
     }
@@ -110,6 +119,9 @@ final class TerminalsService {
   final EventBus? _events;
   final Future<String> Function(String? chatId)? _modelFor;
   late final ProviderSubscription<Object?> _accountWatch;
+
+  /// From the first `terminal.watch` on.
+  ProviderSubscription<TerminalService?>? _serviceWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
   final Random _random = Random.secure();
 
@@ -260,7 +272,7 @@ final class TerminalsService {
       );
     }
     final handle = _newKey();
-    _handles[handle] = _Handle(server, scope, features);
+    _handles[handle] = _Handle(session, server, scope, features);
     final opening = terminalPortOpening(
       isDirect: server.isDirect,
       portProxy: portProxy,
@@ -437,16 +449,46 @@ final class TerminalsService {
   /// `terminal.changed`. A server without the `events` feature is never
   /// asked; the window then refreshes on demand.
   TerminalWatching watch(TerminalWatch request) {
+    // A read tells the listeners of a change at once: an account that changed
+    // just now takes its handles, and new settings start the watches anew,
+    // here and not further down.
+    _session();
+    _container.read(terminalServiceProvider);
     final h = _handle(request.handle);
     final path = ensureTerminalDirectoryPath(request.path);
     if (!h.features.events) return const TerminalWatching();
+    h.watched = path;
+    _serviceWatch ??= _container.listen<TerminalService?>(
+      terminalServiceProvider,
+      (_, service) => _watchAnew(service),
+    );
     if (h.watchers.isNotEmpty) {
       h.watchers.first.watchPath(path);
       return TerminalWatching(live: h.watchers.any((w) => w.active));
     }
+    return TerminalWatching(live: _startWatching(request.handle, h, path));
+  }
+
+  /// The server's settings changed: every watch ends, and goes on with
+  /// [service], which the terminal itself connects with from now on.
+  void _watchAnew(TerminalService? service) {
+    // Before the loop: an account that changed just now takes its handles.
+    final session = _session();
+    for (final MapEntry(key: handle, value: h) in _handles.entries) {
+      h.stopWatching();
+      final path = h.watched;
+      if (service == null || path == null) continue;
+      // Another account's: it goes with its own ([_closeHandles]).
+      if (identical(h.account, session)) _startWatching(handle, h, path);
+    }
+  }
+
+  /// Opens [h]'s watches with the service in use now, and says whether one
+  /// could be.
+  bool _startWatching(String handle, _Handle h, String path) {
     final link = _link();
     final token = _token(h.server);
-    if (token == null && h.server.isSystem) return const TerminalWatching();
+    if (token == null && h.server.isSystem) return false;
     // Read at each connection: a reconnect after a renewal signs in with it.
     Map<String, dynamic> auth() => buildTerminalWebSocketAuthPayload(
       h.server,
@@ -467,7 +509,7 @@ final class TerminalsService {
           authPayload: auth,
           path: path,
           ports: ports,
-          onEvent: (event) => _changed(request.handle, event),
+          onEvent: (event) => _changed(handle, event),
         );
     h.watchers
       ..add(watcher(path: path))
@@ -479,7 +521,7 @@ final class TerminalsService {
     // Neither could be opened at all (an unreadable client certificate): the
     // next watch starts over.
     if (!live) h.watchers.clear();
-    return TerminalWatching(live: live);
+    return live;
   }
 
   void _changed(String handle, TerminalEvent event) {
@@ -729,6 +771,7 @@ final class TerminalsService {
   Future<void> dispose() async {
     _disposed = true;
     _accountWatch.close();
+    _serviceWatch?.close();
     await _closeHandles();
   }
 
