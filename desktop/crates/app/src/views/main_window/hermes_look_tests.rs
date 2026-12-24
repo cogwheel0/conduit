@@ -7,6 +7,7 @@ use serde_json::json;
 use super::*;
 use crate::stores::event_tests::unreachable;
 use crate::stores::rpc::fake::FakeDaemon;
+use crate::views::sidebar_model::AreaHint;
 
 /// They are read again as the sidebar opens on them and as the window comes
 /// to the front, one read at a time; not by themselves, and not while the
@@ -142,4 +143,53 @@ fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
     assert!(!failed(vcx));
     fail(vcx);
     assert!(failed(vcx));
+
+    // Behind a search the lists are not on screen; back from it they are.
+    let before = asked();
+    stores
+        .chat_list
+        .update(vcx, |c, cx| c.set_query("tide", cx));
+    vcx.run_until_parked();
+    vcx.deactivate_window();
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    assert_eq!(asked(), before, "asked behind a search");
+    stores.chat_list.update(vcx, |c, cx| c.set_query("", cx));
+    vcx.run_until_parked();
+    assert_eq!(asked(), next(before));
+}
+
+/// Try Again reads what failed, once, however often it is clicked.
+#[gpui_kit::test]
+fn try_again_reads_what_failed_once(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesBotsList>(
+        serde_json::from_value(json!({"available": true, "bots": []})).unwrap(),
+    );
+    daemon.returns::<methods::HermesRoomsList>(
+        serde_json::from_value(json!({"available": true, "failed": true, "rooms": []})).unwrap(),
+    );
+    let (stores, _, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    stores
+        .hermes_rooms
+        .update(vcx, |h, cx| h.set_wanted(true, cx));
+    vcx.run_until_parked();
+    let asked = || {
+        (
+            daemon.calls::<methods::HermesBotsList>().len(),
+            daemon.calls::<methods::HermesRoomsList>().len(),
+        )
+    };
+    let before = asked();
+    let held = daemon.hold::<methods::HermesRoomsList>();
+    for hint in [
+        AreaHint::RoomsFailed,
+        AreaHint::BotsFailed,
+        AreaHint::RoomsFailed,
+    ] {
+        vcx.update(|_, cx| stores.try_area_again(Area::Hermes, hint, cx));
+        vcx.run_until_parked();
+    }
+    assert_eq!(asked(), (before.0, before.1 + 1));
+    held.release();
 }

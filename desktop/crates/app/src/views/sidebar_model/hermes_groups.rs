@@ -130,10 +130,28 @@ mod tests {
                 "Scout",
                 "[Rooms]",
                 "Daily standup",
-                "[Conversations]",
                 "Failed",
+                "[Conversations]",
                 "Tide tables"
             ]
+        );
+        // Above the pinned too, and with Conversations closed: it speaks for
+        // the bots and rooms, so it must not be out of sight.
+        let pinned: HermesSessions = serde_json::from_value(serde_json::json!({
+            "sessions": [
+                {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables", "pinned": true}
+            ]
+        }))
+        .unwrap();
+        let closed = [HermesGroup::Conversations.key().to_string()].into();
+        assert_eq!(
+            shown(&AreaLists {
+                hermes: Some(&pinned),
+                failed: &[Area::Hermes],
+                collapsed: Some(&closed),
+                ..Default::default()
+            }),
+            ["Failed", "Tide tables", "[Conversations]"]
         );
         // Never read: the headings alone carry the message.
         let unread = AreaLists {

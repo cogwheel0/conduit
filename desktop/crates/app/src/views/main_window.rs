@@ -438,10 +438,11 @@ impl MainWindow {
     }
 
     /// Reads what of Hermes's lists failed as the sidebar comes to show
-    /// them: opened, or turned to Hermes's side.
+    /// them: opened, turned to Hermes's side, or back from a search.
     fn follow_hermes(&mut self, cx: &mut Context<Self>) {
         let sidebar = self.sidebar.read(cx);
         let shows = self.layout.read(cx).state.sidebar_visible
+            && !self.stores.chat_list.read(cx).is_searching()
             && sidebar.areas(cx).contains(&Area::Hermes)
             && sidebar
                 .shown_history(cx)

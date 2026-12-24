@@ -1157,6 +1157,15 @@ fn hermes_rows<Tz: TimeZone>(
         .collect();
     // Bots and Rooms first, as on the phone.
     out.extend(hermes_groups::hermes_groups(lists));
+    // Conversations that could not be read: above all of them still known,
+    // the pinned too, where no closed heading hides it.
+    let failed = missing == AreaHint::Failed;
+    if failed {
+        out.push(SidebarItem::AreaHint {
+            area,
+            hint: missing,
+        });
+    }
     let pinned: Vec<&HermesSessionDto> = lists
         .hermes
         .map(|h| h.sessions.iter().filter(|s| s.pinned).collect())
@@ -1176,6 +1185,7 @@ fn hermes_rows<Tz: TimeZone>(
     });
     if open {
         match lists.hermes {
+            None if failed => {}
             None => out.push(SidebarItem::AreaHint {
                 area,
                 hint: missing,
@@ -1184,14 +1194,6 @@ fn hermes_rows<Tz: TimeZone>(
                 let recent: Vec<&HermesSessionDto> =
                     hermes.sessions.iter().filter(|s| !s.pinned).collect();
                 let hidden_runs = hermes.hidden_scheduled_runs.max(0) as usize;
-                // A reload that failed: said above the sessions still known.
-                let failed = missing == AreaHint::Failed;
-                if failed {
-                    out.push(SidebarItem::AreaHint {
-                        area,
-                        hint: missing,
-                    });
-                }
                 if !recent.is_empty() {
                     for (bucket, sessions) in hermes_dated(&recent, now) {
                         let section = Section::HermesDate(bucket);
@@ -2706,7 +2708,7 @@ mod tests {
         assert_eq!(rows(None, &[], false), ["[Conversations]", "Loading"]);
         assert_eq!(
             rows(None, &[Area::Hermes], false),
-            ["[Conversations]", "Failed"]
+            ["Failed", "[Conversations]"]
         );
         let empty = HermesSessions::default();
         assert_eq!(rows(Some(&empty), &[], false), ["[Conversations]", "Empty"]);

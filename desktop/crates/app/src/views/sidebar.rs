@@ -2292,10 +2292,7 @@ impl SidebarView {
             SidebarItem::AreaHint { area, hint } => {
                 let text = area_hint_text(*area, *hint, &l);
                 let retry = !matches!(hint, AreaHint::Loading | AreaHint::Empty);
-                let group = matches!(hint, AreaHint::BotsFailed | AreaHint::RoomsFailed);
-                // The conversations' message speaks for the bots and rooms.
-                let groups = group || (*area, *hint) == (Area::Hermes, AreaHint::Failed);
-                let area = *area;
+                let (area, hint) = (*area, *hint);
                 div()
                     .id(ElementId::Name(
                         format!("hint-{}-{}", area.id(), format!("{hint:?}").to_lowercase()).into(),
@@ -2313,8 +2310,7 @@ impl SidebarView {
                     .child(div().flex_1().min_w_0().truncate().child(text))
                     // As the phone's archived row: Try Again.
                     .when(retry, |d| {
-                        let areas = self.stores.areas.downgrade();
-                        let rooms = self.stores.hermes_rooms.downgrade();
+                        let stores = self.stores.clone();
                         d.child(
                             conduit_components::views::kit::Button::new(
                                 ElementId::Name(format!("retry-{}", area.id()).into()),
@@ -2322,12 +2318,7 @@ impl SidebarView {
                             )
                             .ghost()
                             .on_click(Rc::new(move |_, _, cx| {
-                                if !group {
-                                    let _ = areas.update(cx, |a, cx| a.refresh(area, cx));
-                                }
-                                if groups {
-                                    let _ = rooms.update(cx, |r, cx| r.refresh(cx));
-                                }
+                                stores.try_area_again(area, hint, cx);
                             })),
                         )
                     })

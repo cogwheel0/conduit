@@ -81,6 +81,7 @@ use accounts::{AccountsEvent, AccountsStore};
 use areas::AreasStore;
 use chat_list::ChatListStore;
 use connection::{ConnectionEvent, ConnectionStore};
+use navigation::Area;
 use navigation::NavigationStore;
 use palette::PaletteStore;
 use router::RouterStore;
@@ -88,6 +89,8 @@ use sections::SectionsStore;
 use session::{SessionEvent, SessionStore};
 use toasts::ToastStore;
 use ui_requests::UiRequestsStore;
+
+use crate::views::sidebar_model::AreaHint;
 
 /// A stamp for a read's answer (or a store forgetting one), in one order
 /// across the stores: which of two stores' answers is the newer.
@@ -378,6 +381,22 @@ impl Stores {
             .update(cx, |a, cx| a.read_failed_hermes_again(cx));
         self.hermes_rooms
             .update(cx, |h, cx| h.read_failed_lists_again(cx));
+    }
+
+    /// Try Again on `area`'s message `hint`. Of Hermes's lists, what failed
+    /// and isn't being read already: a healthy one is left alone.
+    pub fn try_area_again(&self, area: Area, hint: AreaHint, cx: &mut App) {
+        match (area, hint) {
+            // The conversations' message speaks for the bots and rooms.
+            (Area::Hermes, AreaHint::Failed) => self.look_at_hermes(cx),
+            (Area::Hermes, AreaHint::BotsFailed | AreaHint::RoomsFailed) => self
+                .hermes_rooms
+                .update(cx, |h, cx| h.read_failed_lists_again(cx)),
+            (Area::Hermes, _) => self
+                .areas
+                .update(cx, |a, cx| a.read_failed_hermes_again(cx)),
+            _ => self.areas.update(cx, |a, cx| a.refresh(area, cx)),
+        }
     }
 
     /// A chat's id moved (`route.remap`): what shows it follows, the page
