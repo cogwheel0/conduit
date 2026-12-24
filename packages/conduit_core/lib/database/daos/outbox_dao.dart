@@ -599,6 +599,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
   }
 
+  static Expression<bool> _mayHaveReached($OutboxOpsTable t, OutboxKind kind) =>
+      t.attempts.isBiggerOrEqualValue(kind == OutboxKind.noteCreate ? 1 : 0);
+
   /// Looks up a PENDING create op carrying [contentHash] (§7.3 crash heal).
   /// Used by pull-merge paths to find a local create that reached the server but
   /// crashed before its remap, and to complete that instead of a duplicate.
@@ -618,9 +621,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 t.kind.equals(kind.name) &
                 t.contentHash.equals(contentHash) &
                 t.status.equals(OutboxStatus.pending) &
-                t.attempts.isBiggerOrEqualValue(
-                  kind == OutboxKind.noteCreate ? 1 : 0,
-                ),
+                _mayHaveReached(t, kind),
           )
           ..orderBy([(t) => OrderingTerm.asc(t.seq)])
           ..limit(1))
@@ -657,19 +658,18 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// content-hash computation when no pending create of [kind] could match.
   Future<bool> hasPendingCreateContentHashes({
     OutboxKind kind = OutboxKind.createChat,
-  }) async {
-    final row =
-        await (select(outboxOps)
-              ..where(
-                (t) =>
-                    t.kind.equals(kind.name) &
-                    t.contentHash.isNotNull() &
-                    t.status.equals(OutboxStatus.pending),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return row != null;
-  }
+  }) async =>
+      await (select(outboxOps)
+            ..where(
+              (t) =>
+                  t.kind.equals(kind.name) &
+                  t.contentHash.isNotNull() &
+                  t.status.equals(OutboxStatus.pending) &
+                  _mayHaveReached(t, kind),
+            )
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
 
   /// Manual-retry affordance (A2): re-arms a parked op for an immediate
   /// attempt. attempts is reset to 0 so the user gets a fresh N=5 budget;

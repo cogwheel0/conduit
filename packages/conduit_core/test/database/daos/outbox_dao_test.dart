@@ -1492,9 +1492,10 @@ void main() {
         chatId: 'local:n',
         contentHash: 'note-hash',
       );
-      check(
-        await dao.hasPendingCreateContentHashes(kind: OutboxKind.noteCreate),
-      ).isTrue();
+      const note = OutboxKind.noteCreate;
+      check(await dao.hasPendingCreateContentHashes(kind: note)).isFalse();
+      await db.customUpdate('UPDATE outbox_ops SET attempts = 1');
+      check(await dao.hasPendingCreateContentHashes(kind: note)).isTrue();
     });
   });
 

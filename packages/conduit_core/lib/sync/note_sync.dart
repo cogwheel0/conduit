@@ -150,17 +150,6 @@ class NotePullSync {
       await _db.outboxDao.markDone(op.seq);
       return false;
     }
-    // The note here under its server id would take the place of the edited one.
-    if (await _db.notesDao.getNote(serverId) != null &&
-        await remapper.noteEditWaits(localId)) {
-      await _db.outboxDao.markDeferred(
-        op.seq,
-        error: 'edited since the note came',
-        nextAttemptAt: 0,
-      );
-      return false;
-    }
-
     DebugLogger.log(
       'note-create-crash-heal',
       scope: 'sync/notes',
@@ -168,10 +157,22 @@ class NotePullSync {
     );
 
     try {
-      await _locks.runExclusive(localId, () async {
+      return await _locks.runExclusive(localId, () async {
+        // The note here under its server id would take the place of the
+        // edited one.
+        if (await _db.notesDao.getNote(serverId) != null &&
+            await remapper.waitingNoteEdit(localId) != null) {
+          await _db.outboxDao.markDeferred(
+            op.seq,
+            error: 'edited since the note came',
+            nextAttemptAt: op.nextAttemptAt ?? 0,
+          );
+          return false;
+        }
         await remapper.remapNote(
           localId: localId,
           serverId: serverId,
+          serverTitle: serverRaw['title'],
           serverCreatedAt: serverCreatedAt,
           serverUpdatedAt: serverUpdatedAt,
         );
@@ -183,6 +184,7 @@ class NotePullSync {
         // The server note exists, so the claimed create is satisfied. Drop it
         // after remap so the drainer cannot POST a duplicate.
         await _db.outboxDao.markDone(op.seq);
+        return true;
       });
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -199,7 +201,6 @@ class NotePullSync {
       );
       Error.throwWithStackTrace(error, stackTrace);
     }
-    return true;
   }
 
   /// Full server-shaped note fetch (`GET /notes/{id}`); null on 404/not-ours.
@@ -326,6 +327,7 @@ class NotePushSync {
         await _remapper.remapNote(
           localId: localId,
           serverId: serverId,
+          serverTitle: resp['title'],
           serverCreatedAt: serverCreatedAt,
           serverUpdatedAt: serverUpdatedAt,
         );

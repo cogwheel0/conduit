@@ -13,6 +13,8 @@ import '../database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'sync_entity_adapter.dart' show decodeOutboxPayload;
+
 const _outboxStatusesRewrittenOnChatRemap = <String>[
   'pending',
   'inFlight',
@@ -464,9 +466,12 @@ class IdRemapper {
   ///
   /// R-09: [serverCreatedAt]/[serverUpdatedAt] are raw NANOSECONDS and are
   /// copied verbatim — no unit conversion anywhere on the note path.
+  /// [serverTitle] is the server's title of the note: a waiting edit always
+  /// carries one, changed or not.
   Future<void> remapNote({
     required String localId,
     required String serverId,
+    Object? serverTitle,
     required int serverCreatedAt,
     required int serverUpdatedAt,
   }) async {
@@ -500,7 +505,8 @@ class IdRemapper {
       // serverId FTS rows on insert.
       await _insertNoteCopy(
         from: local,
-        edited: await noteEditWaits(localId),
+        edit: await waitingNoteEdit(localId),
+        serverTitle: serverTitle,
         newId: serverId,
         serverCreatedAt: serverCreatedAt,
         serverUpdatedAt: serverUpdatedAt,
@@ -528,12 +534,17 @@ class IdRemapper {
 
   // ---- note helpers ----
 
-  /// Whether an edit of note [id] waits to be sent after its create.
-  Future<bool> noteEditWaits(String id) async =>
-      (await _db.outboxDao.pendingForChat(
-        id,
-        domainKind: OutboxKind.noteUpdate,
-      )).any((op) => op.kind == OutboxKind.noteUpdate.name);
+  /// The patch of an edit of note [id] that waits to be sent after its create.
+  Future<Map<String, dynamic>?> waitingNoteEdit(String id) async {
+    final ops = await _db.outboxDao.pendingForChat(
+      id,
+      domainKind: OutboxKind.noteUpdate,
+    );
+    final edit = ops
+        .where((op) => op.kind == OutboxKind.noteUpdate.name)
+        .lastOrNull;
+    return edit == null ? null : decodeOutboxPayload(edit.payload);
+  }
 
   Future<NoteRow?> _getNote(String id) {
     return (_db.select(
@@ -543,7 +554,8 @@ class IdRemapper {
 
   Future<void> _insertNoteCopy({
     required NoteRow from,
-    required bool edited,
+    required Map<String, dynamic>? edit,
+    required Object? serverTitle,
     required String newId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
@@ -563,8 +575,8 @@ class IdRemapper {
             // Create acknowledged: clear the title/data dirty axes, unless an
             // edit made since waits behind it. Keep the pin axis dirty if it
             // was — a pending pin still owes its /pin push.
-            dirtyTitle: Value(edited && from.dirtyTitle),
-            dirtyData: Value(edited && from.dirtyData),
+            dirtyTitle: Value(edit != null && from.title != serverTitle),
+            dirtyData: Value(edit?.containsKey('data') ?? false),
             dirtyPinned: Value(from.dirtyPinned),
             deleted: Value(from.deleted),
             rawExtra: Value(from.rawExtra),
