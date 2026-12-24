@@ -4,6 +4,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -337,6 +338,23 @@ void main() {
     await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
 
     check(taps).equals(2);
+
+    final pill = find.semantics.byLabel('Sourdough plan, GPT-5 Mini');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(
+      pill,
+      isSemantics(
+        label: 'Sourdough plan, GPT-5 Mini',
+        isButton: true,
+        isEnabled: true,
+        isFocusable: true,
+        isFocused: true,
+        hasTapAction: true,
+      ),
+    );
+    tester.semantics.tap(pill);
+    check(taps).equals(3);
     semantics.dispose();
   });
 

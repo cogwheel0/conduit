@@ -24,22 +24,24 @@ ConduitToolbarClusterItem _item(
   ),
 );
 
-ConduitToolbarClusterItem _menu(String id) => ConduitToolbarClusterItem(
-  id: id,
-  fallbackIcon: Icons.more_horiz,
-  action: ConduitNativeToolbarAction(
-    iosSymbol: 'ellipsis',
-    accessibilityLabel: id,
-    menuItems: [
-      ConduitNativeToolbarMenuItem(label: 'Rename', onSelected: () {}),
-      ConduitNativeToolbarMenuItem(
-        label: 'Delete',
-        isDestructive: true,
-        onSelected: () {},
+ConduitToolbarClusterItem _menu(String id, {bool enabled = true}) =>
+    ConduitToolbarClusterItem(
+      id: id,
+      fallbackIcon: Icons.more_horiz,
+      action: ConduitNativeToolbarAction(
+        iosSymbol: 'ellipsis',
+        accessibilityLabel: id,
+        enabled: enabled,
+        menuItems: [
+          ConduitNativeToolbarMenuItem(label: 'Rename', onSelected: () {}),
+          ConduitNativeToolbarMenuItem(
+            label: 'Delete',
+            isDestructive: true,
+            onSelected: () {},
+          ),
+        ],
       ),
-    ],
-  ),
-);
+    );
 
 Widget _host(
   List<ConduitToolbarClusterItem> items, {
@@ -223,32 +225,49 @@ void main() {
     testWidgets('actions that are not native tell their press and focus on '
         '${platform.name}', (tester) async {
       PlatformUiCapabilities.debugPlatformOverride = platform;
-      await tester.pumpWidget(
-        _host([_item('new-chat'), _item('off', enabled: false), _menu('more')]),
-      );
-      await tester.pump();
+      Future<void> tab() async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpWidget(
+        _host([
+          _item('off', enabled: false),
+          _menu('off-menu', enabled: false),
+        ]),
+      );
       await tester.pump();
-      expect(
-        find.semantics.byLabel('new-chat'),
-        isSemantics(
-          label: 'new-chat',
-          isButton: true,
-          isEnabled: true,
-          isFocusable: true,
-          isFocused: true,
-          hasTapAction: true,
-        ),
-      );
-      expect(
-        find.semantics.byLabel('more'),
-        isSemantics(isButton: true, isEnabled: true, hasTapAction: true),
-      );
-      expect(
-        find.semantics.byLabel('off'),
-        isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
-      );
+      await tab();
+      for (final id in ['off', 'off-menu']) {
+        expect(
+          find.semantics.byLabel(id),
+          isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_host([_item('new-chat'), _menu('more')]));
+      await tester.pump();
+      for (final id in ['new-chat', 'more']) {
+        await tab();
+        expect(
+          find.semantics.byLabel(id),
+          isSemantics(
+            label: id,
+            isButton: true,
+            isEnabled: true,
+            isFocusable: true,
+            isFocused: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
     });
   }
 
