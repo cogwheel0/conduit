@@ -408,6 +408,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 /// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
 /// waiting for what holds it up. So does one [behind] an earlier request of the
 /// chat, whatever that one does: it goes out once that answer has ended.
+/// A refused change it waits behind [runsAgain] with a newer one of the chat.
 ///
 /// A pending op the server has accepted never shows: its answer is being
 /// written there, and Retry and Cancel are for one still to go out.
@@ -416,6 +417,7 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   required bool isOnline,
   OutboxOp? blockedBy,
   bool behind = false,
+  bool runsAgain = false,
 }) {
   final id = _assistantMessageIdFromPayload(op.payload);
   if (id == null) return null;
@@ -442,6 +444,7 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
     phase: phase,
     parentGone: parentGone,
     changeRefused:
+        !runsAgain &&
         blockedBy?.status == OutboxStatus.failed &&
         blockedBy?.kind != OutboxKind.requestCompletion.name,
     isOffline: lastError == 'offline' || !isOnline,
@@ -528,6 +531,15 @@ _queuedCompletionDisplayEntries(
 }) sync* {
   final stuck = <String, OutboxOp>{};
   final asked = <String>{};
+  // The last update of each chat still to be sent. It takes the refused ones
+  // before it along (`OutboxUpdateEdits.refusedUpdatesBefore`).
+  final updates = <String, int>{
+    for (final op in ops)
+      if (op.chatId case final chatId?
+          when op.kind == OutboxKind.updateChat.name &&
+              op.status != OutboxStatus.failed)
+        chatId: op.seq,
+  };
   for (final op in ops) {
     final chatId = op.chatId;
     final blocker = chatId == null ? null : stuck[chatId];
@@ -537,6 +549,9 @@ _queuedCompletionDisplayEntries(
         isOnline: isOnline,
         blockedBy: blocker,
         behind: chatId != null && !asked.add(chatId),
+        runsAgain:
+            blocker?.kind == OutboxKind.updateChat.name &&
+            (updates[chatId] ?? 0) > blocker!.seq,
       );
       // A stopped one is not sent again: nothing to retry or cancel.
       if (shown != null && !requestCompletionStopped(op.payload)) {
