@@ -29,7 +29,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use futures_util::{Sink, SinkExt as _, StreamExt as _};
+use futures_util::{Sink, SinkExt as _, Stream, StreamExt as _};
 use rand::Rng as _;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -670,8 +670,17 @@ impl Connection {
                 };
             }
         };
-        let (mut sink, mut stream) = ws.split();
+        let (sink, stream) = ws.split();
+        self.talk(port, sink, stream).await
+    }
 
+    async fn talk<S, R, E>(&mut self, port: u16, mut sink: S, mut stream: R) -> End
+    where
+        S: Sink<Message> + Unpin,
+        S::Error: std::fmt::Display,
+        R: Stream<Item = Result<Message, E>> + Unpin,
+        E: std::fmt::Display,
+    {
         // Handshake: the first frame of every session.
         let hs_id = self.id();
         let params = self.config.handshake_params();
@@ -735,33 +744,17 @@ impl Connection {
         }
 
         let mut inflight: HashMap<u64, Inflight> = HashMap::new();
-        if let Some(sub) = self.subscription.clone() {
-            let id = self.id();
-            if bounded(
-                self.config.ping_timeout,
-                sink.send(Self::request_frame(id, "events.subscribe", &sub)),
-            )
-            .await
-            .is_err()
-            {
-                return End::Lost {
-                    error: "closed while subscribing".into(),
-                    connected: false,
-                };
-            }
-            inflight.insert(id, Inflight::Subscribe);
-        }
-        self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
-        self.gap_before_subscription = false;
-        for v in early {
-            if let Some(reply) = self.on_message(v, &mut inflight, &mut last_seq, &mut None)
-                && bounded(self.config.ping_timeout, sink.send(reply))
-                    .await
-                    .is_err()
-            {
-                return self.lost(inflight, "closed".into());
-            }
+        if let Err(error) = self
+            .begin(&mut sink, &mut inflight, &mut last_seq, handshake, early)
+            .await
+        {
+            // No session yet: a peer that takes the handshake alone, each
+            // time, is given up on. No call has gone out.
+            return End::Lost {
+                error,
+                connected: false,
+            };
         }
 
         // Everything that waited for a session goes now.
@@ -962,6 +955,38 @@ impl Connection {
         self.delayed = later;
         self.queue.extend(due.into_iter().map(|(_, call)| call));
         self.flush_queue(sink, inflight).await
+    }
+
+    /// Starts a session: the frames that came before the handshake's reply
+    /// are handled before anything is written, so a socket that breaks loses
+    /// none of them.
+    async fn begin<S>(
+        &mut self,
+        sink: &mut S,
+        inflight: &mut HashMap<u64, Inflight>,
+        last_seq: &mut i64,
+        handshake: Handshake,
+        early: Vec<Value>,
+    ) -> Result<(), String>
+    where
+        S: Sink<Message> + Unpin,
+        S::Error: std::fmt::Display,
+    {
+        self.set_state(ConnectionState::Connected(handshake));
+        self.gap_before_subscription = false;
+        let mut frames: Vec<Message> = early
+            .into_iter()
+            .filter_map(|v| self.on_message(v, inflight, last_seq, &mut None))
+            .collect();
+        if let Some(sub) = self.subscription.clone() {
+            let id = self.id();
+            inflight.insert(id, Inflight::Subscribe);
+            frames.insert(0, Self::request_frame(id, "events.subscribe", &sub));
+        }
+        for frame in frames {
+            bounded(self.config.ping_timeout, sink.send(frame)).await?;
+        }
+        Ok(())
     }
 
     /// Handles one inbound frame; returns a frame to send back, if any.
@@ -1187,6 +1212,63 @@ mod tests {
         assert!(!caught_up(&json!(900)));
         assert!(!caught_up(&first["id"]));
         assert!(caught_up(&second["id"]));
+    }
+
+    /// The daemon's `shell.openUrl` among them is sent only once.
+    #[tokio::test]
+    async fn events_from_before_the_handshake_are_heard_though_the_socket_breaks() {
+        let (events, mut heard) = mpsc::unbounded_channel();
+        let mut conn = connection();
+        conn.events = events;
+        conn.subscription = Some(json!({"events": [], "scopes": []}));
+        let event = |seq: i64, name: &str| {
+            json!({"jsonrpc": "2.0", "method": "event", "params": {
+                "event": name, "seq": seq, "payload": {}
+            }})
+        };
+        // The first write, the subscription, fails.
+        let early = vec![event(2, "auth.changed"), event(3, "shell.openUrl")];
+        let mut sink = FakeSink {
+            fail_flush_at: Some(0),
+            ..Default::default()
+        };
+        let (mut inflight, mut last_seq) = (HashMap::new(), 0);
+        let handshake = Handshake::from_value(json!({}));
+        let sent = conn.begin(&mut sink, &mut inflight, &mut last_seq, handshake, early);
+        assert!(sent.await.is_err());
+        let seqs: Vec<i64> = std::iter::from_fn(|| heard.try_recv().ok())
+            .filter_map(|e| match e {
+                ClientEvent::Event(e) => Some(e.seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seqs, [2, 3]);
+    }
+
+    /// A peer that takes the handshake and nothing after it is no session:
+    /// the tries count on, and the window hears that it failed.
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_takes_only_the_handshake_is_no_session() {
+        let mut conn = connection();
+        conn.subscription = Some(json!({"events": [], "scopes": []}));
+        let protocol = conn.config.protocol_version.clone();
+        let reply = json!({"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": protocol}});
+        let replies =
+            futures_util::stream::iter([Ok::<_, String>(Message::text(reply.to_string()))])
+                .chain(futures_util::stream::pending());
+        let mut sink = FakeSink {
+            stall_flush_at: Some(1),
+            ..Default::default()
+        };
+        let end = conn.talk(4242, &mut sink, Box::pin(replies)).await;
+        assert!(matches!(
+            end,
+            End::Lost {
+                connected: false,
+                ..
+            }
+        ));
+        assert_eq!(sink.frames.len(), 2);
     }
 
     /// A connection whose endpoint and command senders stay open.
