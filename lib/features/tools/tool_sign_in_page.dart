@@ -232,6 +232,8 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
         error.failure == ToolSignInFailure.superseded) {
       return _close();
     }
+    // What still waits in this sign-in touches nothing any more.
+    _attempt++;
     _cancelShown();
     _wipeOwnStore();
     setState(() {

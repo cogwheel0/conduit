@@ -806,7 +806,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   final Map<
     String,
     ({
-      bool Function(String url) allowsNavigation,
+      FutureOr<bool> Function(String url) allowsNavigation,
       bool Function(String url) checksPage,
     })
   >
@@ -823,7 +823,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     required String checkScript,
     required String checkUrl,
     required String loadFailedMessage,
-    required bool Function(String url) allowsNavigation,
+    required FutureOr<bool> Function(String url) allowsNavigation,
     required bool Function(String url) checksPage,
     String cancelLabel = 'Cancel',
     String reloadLabel = 'Reload',
@@ -864,7 +864,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     final session = _webSignIns[sessionId];
     if (session == null) return false;
     try {
-      return session.allowsNavigation(url);
+      return await session.allowsNavigation(url);
     } catch (error, stackTrace) {
       // Refused: a navigation that cannot be judged is not loaded.
       _logNativeSheetBridgeError(

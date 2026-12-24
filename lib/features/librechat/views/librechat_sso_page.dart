@@ -21,11 +21,12 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../auth/utils/sign_in_windows.dart';
 
 /// Signs in to a LibreChat server through one of its single sign-on
 /// providers in a web view. Pops with the session's cookies, or null when it
 /// did not finish.
-class LibreChatSsoPage extends StatefulWidget {
+class LibreChatSsoPage extends StatelessWidget {
   const LibreChatSsoPage({
     super.key,
     required this.server,
@@ -56,54 +57,53 @@ class LibreChatSsoPage extends StatefulWidget {
   );
 
   @override
-  State<LibreChatSsoPage> createState() => _LibreChatSsoPageState();
+  Widget build(BuildContext context) =>
+      SignInWindows(builder: (window) => _LibreChatSsoWindow(window, this));
 }
 
-class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
+class _LibreChatSsoWindow extends StatefulWidget {
+  const _LibreChatSsoWindow(this.window, this.page);
+
+  final SignInWindow window;
+  final LibreChatSsoPage page;
+
+  @override
+  State<_LibreChatSsoWindow> createState() => _LibreChatSsoWindowState();
+}
+
+class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
+    with SignInWindowState<_LibreChatSsoWindow> {
+  @override
+  SignInWindow get window => widget.window;
+
   bool _ready = false;
   bool _finishing = false;
   bool _loading = true;
-
-  /// The web view's earlier session could not be cleared, or the Tailscale
-  /// rule the page needs is not in force; nothing loads.
-  bool _cleanupFailed = false;
-
-  /// Where the sign-in went on to and was stopped, as this device can't open
-  /// that host the way it must.
-  String? _stoppedAt;
 
   /// LibreChat's OAuth callback has loaded: the next page of LibreChat's is
   /// where the sign-in finished.
   bool _providerReturned = false;
 
   late final Uri _base = libreChatSsoBase(
-    widget.server.baseUrl,
-    widget.info.serverDomain,
+    widget.page.server.baseUrl,
+    widget.page.info.serverDomain,
   );
 
-  late final Uri _start = Uri.parse('$_base${widget.provider.path}');
+  late final Uri _start = Uri.parse('$_base${widget.page.provider.path}');
 
   late final List<Uri> _origins = [_base];
 
-  late final TailscaleWebViewGate _gate;
-
-  /// The web session was cleared for this sign-in: a Retry after only the
-  /// Tailscale rule was not in force asks for that again, clearing nothing.
-  bool _sessionCleared = false;
+  TailscaleWebViewGate? _gate;
 
   @override
   void initState() {
     super.initState();
-    _gate = TailscaleWebViewGate(
-      widget.server.baseUrl,
-      widget.server.tailscaleRouting,
-    );
-    unawaited(_prepare());
+    if (window.stopped == null) unawaited(_prepare());
   }
 
   @override
   void dispose() {
-    _gate.dispose();
+    _gate?.dispose();
     super.dispose();
   }
 
@@ -111,36 +111,22 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// cannot be had, the page stays closed: an earlier user's session could
   /// otherwise sign this one in.
   Future<void> _prepare() async {
-    if (_cleanupFailed) setState(() => _cleanupFailed = false);
-    _stoppedAt = null;
-    final cleared =
-        _sessionCleared || await (widget.prepareSession ?? _clearWebSession)();
-    _sessionCleared = cleared;
-    // A page the Tailscale rule must cover never loads without it.
-    final ready = cleared && await _gate.ready();
-    if (!mounted) return;
+    final gate = _gate = TailscaleWebViewGate(
+      widget.page.server.baseUrl,
+      widget.page.server.tailscaleRouting,
+    );
+    final cleared = await (widget.page.prepareSession ?? _clearWebSession)();
     if (!cleared) {
       DebugLogger.warning(
         'librechat-sso-cleanup-failed',
         scope: 'librechat/sso',
       );
     }
-    setState(() {
-      _ready = ready;
-      _cleanupFailed = !ready;
-    });
-  }
-
-  void _stopAt(String host) {
-    if (!mounted || _finishing) return;
-    setState(() {
-      _stoppedAt = host;
-      _cleanupFailed = true;
-      _ready = false;
-      _loading = true;
-      _providerReturned = false;
-      _sessionCleared = false;
-    });
+    // A page the Tailscale rule must cover never loads without it.
+    final ready = cleared && await gate.ready();
+    if (!mounted) return;
+    if (!ready) return stop((l10n) => l10n.ssoAuthFailed);
+    setState(() => _ready = true);
   }
 
   static Future<bool> _clearWebSession() async {
@@ -153,9 +139,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     InAppWebViewController controller,
     NavigationAction action,
   ) async {
-    if (await _gate.stops(action, _stopAt)) {
-      return NavigationActionPolicy.CANCEL;
-    }
+    final stopped = await _gate?.stops(action, (host) {
+      if (!_finishing) stop((l10n) => l10n.signInNeedsTailscale(host));
+    });
+    if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
     final url = action.request.url;
     if (url == null || _finishing) return NavigationActionPolicy.ALLOW;
     switch (libreChatSsoNavigation(url, serverOrigins: _origins)) {
@@ -165,7 +152,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
         _providerReturned = true;
         return NavigationActionPolicy.ALLOW;
       case LibreChatSsoNavigation.appPage:
-        return await _finishIfSignedIn()
+        return await _finishIfSignedIn() || !mounted
             ? NavigationActionPolicy.CANCEL
             : NavigationActionPolicy.ALLOW;
       case LibreChatSsoNavigation.fail:
@@ -177,7 +164,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// A redirect a platform did not offer for interception still lands here
   /// as it starts loading.
   void _onLoadStart(InAppWebViewController controller, WebUri? url) {
-    if (url == null || _finishing) return;
+    if (url == null || _finishing || !mounted) return;
     switch (libreChatSsoNavigation(url, serverOrigins: _origins)) {
       case LibreChatSsoNavigation.allow:
         return;
@@ -201,15 +188,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     final providerReturned = _providerReturned;
     final cookies = await _sessionCookies();
     if (_finishing) return true;
-    // Left while the cookies were read (Cancel, or system Back, which pops
-    // the page without [_close] and leaves it mounted until its exit
-    // finishes): the web view's cookies may be a later sign-in's by now, and
-    // are not this page's to clear.
-    if (!mounted ||
-        _closed ||
-        !(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return false;
-    }
+    // Over while the cookies were read (stopped, or left): the web view's
+    // cookies may be a later sign-in's by now, and are not this window's to
+    // clear.
+    if (!_open) return false;
     if (!providerReturned && !cookies.hasRefreshToken) return false;
     _finishing = true;
     DebugLogger.auth('librechat-sso-finished', scope: 'librechat/sso');
@@ -231,13 +213,15 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
 
   bool _closed = false;
 
+  /// Whether this window may still act, and its page is the one on screen.
+  bool get _open =>
+      mounted && !_closed && (ModalRoute.of(context)?.isCurrent ?? false);
+
   /// Leaves the page, once: a sign-in finishing after Cancel (its cookies
   /// were still being read) must not pop the page underneath as well.
   void _close(LibreChatCookies? cookies) {
     // System Back may have popped the page already, bypassing this.
-    if (!mounted || _closed || !(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return;
-    }
+    if (!_open) return;
     _closed = true;
     Navigator.of(context).pop(cookies);
   }
@@ -255,13 +239,13 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final label = widget.provider.label;
+    final label = widget.page.provider.label;
     return ConnectionWebAuthScaffold(
       title: label ?? l10n.libreChatTitle,
       onBack: () => _close(null),
       backLabel: l10n.cancel,
-      body: _cleanupFailed
-          ? _cleanupFailedState(l10n)
+      body: window.stopped != null
+          ? _stoppedState(l10n, window.stopped!)
           : !_ready || !isWebViewSupported
           ? _loadingState(l10n)
           : Stack(
@@ -280,10 +264,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
                     if (mounted) setState(() => _loading = false);
                   },
                   onReceivedError: (_, request, _) {
-                    // Not for the navigation [_stopAt] cancelled.
-                    if ((request.isForMainFrame ?? false) && _ready) {
-                      _close(null);
-                    }
+                    if (request.isForMainFrame ?? false) _close(null);
                   },
                 ),
                 if (_loading) _loadingState(l10n),
@@ -292,7 +273,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     );
   }
 
-  Widget _cleanupFailedState(AppLocalizations l10n) {
+  Widget _stoppedState(AppLocalizations l10n, String why) {
     final theme = context.conduitTheme;
     return ColoredBox(
       key: const Key('librechat-sso-cleanup-failed'),
@@ -305,10 +286,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                switch (_stoppedAt) {
-                  final host? => l10n.signInNeedsTailscale(host),
-                  null => l10n.ssoAuthFailed,
-                },
+                why,
                 textAlign: TextAlign.center,
                 style: AppTypography.bodyMediumStyle.copyWith(
                   color: theme.textPrimary,
@@ -319,7 +297,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
                 key: const Key('librechat-sso-retry'),
                 text: l10n.retry,
                 isFullWidth: true,
-                onPressed: () => unawaited(_prepare()),
+                onPressed: window.startOver,
               ),
               const SizedBox(height: Spacing.sm),
               ConduitButton(

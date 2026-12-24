@@ -9,6 +9,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/connection_components.dart';
+import '../../auth/utils/sign_in_windows.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -18,7 +19,7 @@ import '../services/hermes_dashboard_webview_policy.dart';
 
 /// Dashboard-owned sign-in. Passwords and identity-provider credentials remain
 /// inside the WebView and are never captured by Conduit.
-final class HermesDashboardAuthPage extends StatefulWidget {
+final class HermesDashboardAuthPage extends StatelessWidget {
   const HermesDashboardAuthPage({super.key, required this.config});
 
   final HermesConfig config;
@@ -35,23 +36,36 @@ final class HermesDashboardAuthPage extends StatefulWidget {
   }
 
   @override
-  State<HermesDashboardAuthPage> createState() =>
-      _HermesDashboardAuthPageState();
+  Widget build(BuildContext context) => SignInWindows(
+    builder: (window) => _HermesWindow(window: window, config: config),
+  );
 }
 
-final class _HermesDashboardAuthPageState
-    extends State<HermesDashboardAuthPage> {
+final class _HermesWindow extends StatefulWidget {
+  const _HermesWindow({required this.window, required this.config});
+
+  final SignInWindow window;
+  final HermesConfig config;
+
+  @override
+  State<_HermesWindow> createState() => _HermesWindowState();
+}
+
+final class _HermesWindowState extends State<_HermesWindow>
+    with SignInWindowState<_HermesWindow> {
+  @override
+  SignInWindow get window => widget.window;
+
   InAppWebViewController? _controller;
   bool _loading = true;
   bool _leftDashboard = false;
   bool _returnedToDashboard = false;
   bool _checking = false;
   bool _documentStartChecked = false;
-  String? _error;
   Set<String>? _cookieBaseline;
   late final int _cookieGeneration;
   late final HermesDashboardWebViewPolicy _policy;
-  late final TailscaleWebViewGate _gate;
+  TailscaleWebViewGate? _gate;
   bool _gateOpen = false;
 
   Uri get _root => hermesDashboardRoot(widget.config.baseUrl);
@@ -61,15 +75,12 @@ final class _HermesDashboardAuthPageState
   @override
   void initState() {
     super.initState();
-    _gate = TailscaleWebViewGate(
-      widget.config.baseUrl,
-      widget.config.tailscaleRouting,
-    );
-    _openGate();
     _policy = HermesDashboardWebViewPolicy(
       root: _root,
       accessHeaders: widget.config.accessHeaders,
     );
+    if (window.stopped != null) return;
+    _openGate();
     HermesDashboardWebViewPolicy.documentStartScriptsSupported().then(
       (supported) {
         _policy.documentStartScripts = supported;
@@ -93,33 +104,24 @@ final class _HermesDashboardAuthPageState
   }
 
   /// A page the Tailscale rule must cover never loads without it: the
-  /// failure shows instead, and Refresh asks again.
+  /// window ends instead, and Refresh starts over.
   void _openGate() {
-    _gate.ready().then((ready) {
+    final gate = _gate = TailscaleWebViewGate(
+      widget.config.baseUrl,
+      widget.config.tailscaleRouting,
+    );
+    gate.ready().then((ready) {
       if (!mounted) return;
-      setState(() {
-        _gateOpen = ready;
-        _error = ready
-            ? null
-            : AppLocalizations.of(context)!.hermesDashboardSignInLoadFailed;
-      });
+      if (ready) return setState(() => _gateOpen = true);
+      stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
     });
   }
 
-  void _stopAt(String host) {
-    if (!mounted) return;
-    setState(() {
-      _error = AppLocalizations.of(context)!.signInNeedsTailscale(host);
-      _gateOpen = false;
-      _controller = null;
-      _leftDashboard = false;
-      _returnedToDashboard = false;
-    });
-  }
+  void _signedIn() => Navigator.of(context).pop(true);
 
   @override
   void dispose() {
-    _gate.dispose();
+    _gate?.dispose();
     _policy.close();
     super.dispose();
   }
@@ -141,11 +143,8 @@ final class _HermesDashboardAuthPageState
     onBack: () => Navigator.of(context).pop(false),
     onRefresh: !_policy.supported
         ? null
-        : !_gateOpen && _error != null
-        ? () {
-            setState(() => _error = null);
-            _openGate();
-          }
+        : window.stopped != null
+        ? window.startOver
         : _controller == null
         ? null
         : () => _controller!.loadUrl(
@@ -166,8 +165,8 @@ final class _HermesDashboardAuthPageState
               ),
             ),
           )
-        : !_gateOpen && _error != null
-        ? Center(child: Text(_error!))
+        : window.stopped != null
+        ? Center(child: Text(window.stopped!))
         : _cookieBaseline == null || !_documentStartChecked || !_gateOpen
         ? const Center(child: CircularProgressIndicator.adaptive())
         : Stack(
@@ -188,12 +187,7 @@ final class _HermesDashboardAuthPageState
                     _policy.interceptSubresource(request),
                 onWebViewCreated: (controller) => _controller = controller,
                 onLoadStart: (_, _) {
-                  if (mounted) {
-                    setState(() {
-                      _loading = true;
-                      _error = null;
-                    });
-                  }
+                  if (mounted) setState(() => _loading = true);
                 },
                 onLoadStop: (controller, url) async {
                   if (!mounted) return;
@@ -216,7 +210,7 @@ final class _HermesDashboardAuthPageState
                         retainedNames: kHermesDashboardRetainedCookieNames,
                       );
                       if (!mounted) return;
-                      Navigator.of(this.context).pop(true);
+                      _signedIn();
                     }
                   } finally {
                     _checking = false;
@@ -224,21 +218,19 @@ final class _HermesDashboardAuthPageState
                 },
                 onReceivedError: (_, request, error) {
                   if (request.isForMainFrame != true || !mounted) return;
-                  // The navigation [_stopAt] cancelled.
-                  if (!_gateOpen) return;
                   DebugLogger.warning(
                     'webview-load-failed',
                     scope: 'hermes/desktop/auth',
                     data: {'errorType': error.type.toString()},
                   );
-                  setState(() {
-                    _loading = false;
-                    _error = AppLocalizations.of(context)!
-                        .hermesDashboardSignInLoadFailed;
-                  });
+                  stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
                 },
                 shouldOverrideUrlLoading: (controller, action) async {
-                  if (await _gate.stops(action, _stopAt)) {
+                  final stopped = await _gate?.stops(
+                    action,
+                    (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+                  );
+                  if (stopped != false || !mounted) {
                     return NavigationActionPolicy.CANCEL;
                   }
                   if (action.isForMainFrame != true) {
@@ -299,13 +291,6 @@ final class _HermesDashboardAuthPageState
                   child: ColoredBox(
                     color: Color(0xAAFFFFFF),
                     child: Center(child: CircularProgressIndicator.adaptive()),
-                  ),
-                ),
-              if (_error != null)
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: Center(child: Text(_error!)),
                   ),
                 ),
             ],

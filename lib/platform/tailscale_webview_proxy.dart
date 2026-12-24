@@ -290,16 +290,20 @@ final class TailscaleWebViewGate {
     void Function(String host) onPage,
   ) async {
     final url = action.request.url;
-    if (url == null || !(url.isScheme('http') || url.isScheme('https'))) {
-      return false;
-    }
+    if (url == null || !await stopsAddress(url)) return false;
+    if (action.isForMainFrame) onPage(url.host);
+    return true;
+  }
+
+  /// [stops] for a web view that is not Flutter's, which tells an address
+  /// alone.
+  Future<bool> stopsAddress(Uri url) async {
+    if (!(url.isScheme('http') || url.isScheme('https'))) return false;
     if (url.host.isEmpty || !await _refuses(url)) return false;
     DebugLogger.warning(
       'webview-later-host-stopped',
       scope: 'tailscale/webview',
-      data: {'frame': !action.isForMainFrame},
     );
-    if (action.isForMainFrame) onPage(url.host);
     return true;
   }
 
@@ -312,10 +316,19 @@ final class TailscaleWebViewGate {
 
 /// Whether the web view rule for [router] names [host]: what it refuses
 /// while the node is not ready, or sends through the node once it is, less
-/// what it leaves out. A domain names its host and the hosts under it.
+/// what it leaves out. For iOS a domain names its host and the hosts under
+/// it; for Android the host alone, and only a wildcard those under it.
 bool _ruleCovers(TailscaleRouter router, String host) {
   // Held back, a page with no rule in force could go on to any host.
   if (router.webViewsHeldBack) return true;
+  final rule = webViewRuleDomains(router);
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return rule.androidProxied!.any(
+      (domain) => domain.startsWith('*.')
+          ? host.endsWith(domain.substring(1))
+          : host == domain || '[$host]' == domain,
+    );
+  }
   bool names(String domain) {
     final name = domain.startsWith('*.') ? domain.substring(1) : domain;
     return name.startsWith('.')
@@ -323,7 +336,6 @@ bool _ruleCovers(TailscaleRouter router, String host) {
         : host == name || host.endsWith('.$name');
   }
 
-  final rule = webViewRuleDomains(router);
   return rule.match.any(names) && !rule.excluded.any(names);
 }
 

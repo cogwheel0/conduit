@@ -870,6 +870,36 @@ void main() {
       }
     });
 
+    // An iOS rule for a host names the hosts under it too, Android's does not:
+    // no more is stopped than the rule would have covered.
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      test('covers what the rule would on ${platform.name}', () {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final iOS = platform == TargetPlatform.iOS;
+        for (final (url, stops) in [
+          ('https://ai.internal.lan/', true),
+          ('https://AI.internal.lan./', true),
+          ('https://login.ai.internal.lan/', iOS),
+          ('https://xai.internal.lan/', false),
+          ('https://nas.tail1234.ts.net/', true),
+          ('https://[fd7a:115c:a1e0::5]/', true),
+        ]) {
+          fakeAsync((time) {
+            final gate = TailscaleWebViewGate(
+              'https://own.example.com',
+              ServerTailscaleRouting.auto,
+              router: withAlways(),
+              sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+            );
+            expect(stopping(time, gate, url).$1(), stops, reason: url);
+            gate.dispose();
+            time.flushMicrotasks();
+          });
+        }
+      });
+    }
+
     test('its own server set to Always is stopped too once no rule is in '
         'force, and every host while the servers are held back', () {
       fakeAsync((time) {

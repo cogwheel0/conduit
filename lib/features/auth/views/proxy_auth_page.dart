@@ -20,6 +20,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import '../utils/sign_in_windows.dart';
 import 'proxy_auth_result.dart';
 
 export 'proxy_auth_result.dart';
@@ -34,24 +35,6 @@ bool isTrustedProxyCredentialCaptureUrl({
 @visibleForTesting
 String proxyCookieLookupUrl(String serverUrl) =>
     webViewCookieLookupUrl(serverUrl);
-
-/// Runs the retry path appropriate for the current WebView lifecycle.
-///
-/// A failed pre-WebView cleanup leaves no controller to reload, so retry must
-/// repeat initialization. Once a controller exists, reloading preserves the
-/// current platform view and its proxy-auth session.
-@visibleForTesting
-Future<void> refreshProxyAuthWebView<Controller>({
-  required Controller? controller,
-  required Future<void> Function() initialize,
-  required Future<void> Function(Controller controller) reload,
-}) async {
-  if (controller == null) {
-    await initialize();
-    return;
-  }
-  await reload(controller);
-}
 
 /// Returns whether the proxy auth page should complete and pop.
 ///
@@ -300,13 +283,25 @@ final class ProxyAuthCaptureQueue {
 ///
 /// The user will then be redirected to the normal sign-in flow, where the
 /// proxy cookies will be injected into API requests.
-class ProxyAuthPage extends ConsumerStatefulWidget {
+class ProxyAuthPage extends StatelessWidget {
   final ProxyAuthConfig config;
 
   const ProxyAuthPage({super.key, required this.config});
 
   @override
-  ConsumerState<ProxyAuthPage> createState() => _ProxyAuthPageState();
+  Widget build(BuildContext context) => SignInWindows(
+    builder: (window) => _ProxyWindow(window: window, config: config),
+  );
+}
+
+class _ProxyWindow extends ConsumerStatefulWidget {
+  const _ProxyWindow({required this.window, required this.config});
+
+  final SignInWindow window;
+  final ProxyAuthConfig config;
+
+  @override
+  ConsumerState<_ProxyWindow> createState() => _ProxyWindowState();
 }
 
 /// Immutable ownership proof for one main-frame navigation document.
@@ -538,7 +533,11 @@ final class ProxyAuthHistoryUpdateQueue {
   }
 }
 
-class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
+class _ProxyWindowState extends ConsumerState<_ProxyWindow>
+    with SignInWindowState<_ProxyWindow> {
+  @override
+  SignInWindow get window => widget.window;
+
   InAppWebViewController? _controller;
   bool _isLoading = true;
   bool _cookiesCaptured = false;
@@ -546,16 +545,15 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   final _historyUpdateQueue = ProxyAuthHistoryUpdateQueue();
   final _documentFence = ProxyAuthDocumentFence();
   bool _automaticCaptureRequiresJwt = false;
-  String? _error;
   bool _isOnTargetServer = false;
   bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
-  bool _sessionCleared = false;
   bool _finished = false;
 
   @override
   void initState() {
     super.initState();
+    if (window.stopped != null) return;
     // A sign-in window still closing wipes nothing of this page's.
     if (!widget.config.storeIsOpeners) WebViewCookieHelper.claimSignInStore();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -565,12 +563,8 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
 
   @override
   void dispose() {
-    _documentFence.invalidate();
-    _captureQueue.reset();
-    _historyUpdateQueue.reset();
     _gate?.dispose();
-    _controller = null;
-    _finish(null);
+    if (!window.replaced) _finish(null);
     super.dispose();
   }
 
@@ -612,11 +606,10 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
 
   Future<void> _initializeWebView() async {
     if (!isWebViewSupported) {
-      return _shut(AppLocalizations.of(context)!.proxyAuthPlatformNotSupported);
+      return stop((l10n) => l10n.proxyAuthPlatformNotSupported);
     }
-    if (_error != null) setState(() => _error = null);
     final serverUrl = widget.config.serverConfig.url;
-    final gate = _gate ??= TailscaleWebViewGate(
+    final gate = _gate = TailscaleWebViewGate(
       serverUrl,
       widget.config.serverConfig.tailscaleRouting,
     );
@@ -626,19 +619,20 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     );
 
     // Keeps a proxy session, unless this is for another account.
-    var cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
-    if (cleared && !_sessionCleared && widget.config.freshSession) {
+    bool wanted() => mounted;
+    var cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared(
+      wanted: wanted,
+    );
+    if (cleared && widget.config.freshSession) {
       cleared =
-          await WebViewCookieHelper.clearCookies() &&
-          await WebViewCookieHelper.clearWebsiteData();
+          await WebViewCookieHelper.clearCookies(wanted: wanted) &&
+          await WebViewCookieHelper.clearWebsiteData(wanted: wanted);
     }
-    if (cleared) _sessionCleared = true;
     final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
-      final l10n = AppLocalizations.of(context)!;
-      return _shut(
-        cleared
+      return stop(
+        (l10n) => cleared
             ? l10n.pleaseCheckConnection
             : widget.config.storeIsOpeners
             ? l10n.webSignInNotFinished
@@ -646,29 +640,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       );
     }
 
-    setState(() {
-      _controller = null;
-      _shouldRenderWebView = true;
-      _isLoading = true;
-      _error = null;
-      _cookiesCaptured = false;
-      _isOnTargetServer = false;
-    });
-  }
-
-  /// Closes the window and says [why]; Retry starts over.
-  void _shut(String why) => setState(() {
-    _error = why;
-    _controller = null;
-    _isLoading = false;
-    _shouldRenderWebView = false;
-  });
-
-  void _stopAt(String host) {
-    if (!mounted) return;
-    _invalidateCaptureQueue();
-    _sessionCleared = false;
-    _shut(AppLocalizations.of(context)!.signInNeedsTailscale(host));
+    setState(() => _shouldRenderWebView = true);
   }
 
   Future<void> _loadInitialServerPage(InAppWebViewController controller) async {
@@ -682,7 +654,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (mounted) _shut(AppLocalizations.of(context)!.pleaseCheckConnection);
+      stop((l10n) => l10n.pleaseCheckConnection);
     }
   }
 
@@ -702,7 +674,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     );
     setState(() {
       _isLoading = true;
-      _error = null;
       _isOnTargetServer = isOnTargetServer;
     });
   }
@@ -740,10 +711,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         _captureQueue.reset();
       }
       if (!_isLoading) {
-        setState(() {
-          _isLoading = true;
-          _error = null;
-        });
+        setState(() => _isLoading = true);
       }
       return;
     }
@@ -763,12 +731,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
 
     final committedDocument = _documentFence.committedDocument;
     if (committedDocument == null) return;
-    if (_isLoading || _error != null) {
-      setState(() {
-        _isLoading = false;
-        _error = null;
-      });
-    }
+    if (_isLoading) setState(() => _isLoading = false);
     if (_isOnTargetServer) {
       await _checkIfOpenWebUI(committedDocument);
     }
@@ -840,22 +803,14 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       if (!mounted || !_documentFence.ownsActiveDocument(pendingDocument)) {
         return;
       }
-      setState(() {
-        _error = AppLocalizations.of(context)!.proxyServerVerificationFailed;
-        _isLoading = false;
-      });
-      return;
+      return stop((l10n) => l10n.proxyServerVerificationFailed);
     }
     if (!mounted) return;
     if (currentUrl == null) {
       if (!_documentFence.ownsActiveDocument(pendingDocument)) {
         return;
       }
-      setState(() {
-        _error = AppLocalizations.of(context)!.proxyServerVerificationFailed;
-        _isLoading = false;
-      });
-      return;
+      return stop((l10n) => l10n.proxyServerVerificationFailed);
     }
     if (isLoading) {
       DebugLogger.log(
@@ -879,11 +834,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     }
     final document = _documentFence.committedDocument;
     if (document == null) {
-      setState(() {
-        _error = AppLocalizations.of(context)!.proxyServerVerificationFailed;
-        _isLoading = false;
-      });
-      return;
+      return stop((l10n) => l10n.proxyServerVerificationFailed);
     }
     DebugLogger.auth(
       'Proxy auth page finished: ${webViewOriginForLog(url)}',
@@ -908,10 +859,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         'Proxy auth callback reported an OAuth error',
         scope: 'auth/proxy',
       );
-      setState(() {
-        _error = error;
-      });
-      return;
+      return stop((_) => error);
     }
 
     final serverUrl = widget.config.serverConfig.url;
@@ -1024,9 +972,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             stackTrace: captureStackTrace,
             data: {'errorType': captureError.runtimeType.toString()},
           );
-          setState(() {
-            _error = AppLocalizations.of(context)!.proxyManualSignInRequired;
-          });
+          stop((l10n) => l10n.proxyManualSignInRequired);
         }
       } else {
         DebugLogger.auth(
@@ -1473,12 +1419,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       },
     );
 
-    if ((request.isForMainFrame ?? false) && _shouldRenderWebView) {
-      setState(() {
-        _error = error.description;
-        _isLoading = false;
-      });
-    }
+    if (request.isForMainFrame ?? false) stop((_) => error.description);
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -1490,7 +1431,11 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       'Proxy auth navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/proxy',
     );
-    return await _gate?.stops(request, _stopAt) ?? false
+    final stopped = await _gate?.stops(
+      request,
+      (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+    );
+    return stopped != false || !mounted
         ? NavigationActionPolicy.CANCEL
         : NavigationActionPolicy.ALLOW;
   }
@@ -1502,24 +1447,15 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     _invalidateCaptureQueue();
 
     try {
-      await refreshProxyAuthWebView<InAppWebViewController>(
-        controller: _controller,
-        initialize: _initializeWebView,
-        reload: (controller) async {
-          if (!mounted) return;
-          setState(() {
-            _isLoading = true;
-            _error = null;
-            _cookiesCaptured = false;
-            _isOnTargetServer = false;
-          });
-          _automaticCaptureRequiresJwt = false;
-
-          if (!mounted) return;
-          await controller.loadUrl(
-            urlRequest: URLRequest(url: WebUri(widget.config.serverConfig.url)),
-          );
-        },
+      // The page again, in the same window: its proxy session stays.
+      setState(() {
+        _isLoading = true;
+        _cookiesCaptured = false;
+        _isOnTargetServer = false;
+      });
+      _automaticCaptureRequiresJwt = false;
+      await _controller!.loadUrl(
+        urlRequest: URLRequest(url: WebUri(widget.config.serverConfig.url)),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -1528,7 +1464,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (mounted) _shut(AppLocalizations.of(context)!.pleaseCheckConnection);
+      stop((l10n) => l10n.pleaseCheckConnection);
     }
   }
 
@@ -1544,10 +1480,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         stackTrace: stackTrace,
         data: {'errorType': error.runtimeType.toString()},
       );
-      if (!mounted) return;
-      setState(() {
-        _error = AppLocalizations.of(context)!.proxyManualSignInRequired;
-      });
+      stop((l10n) => l10n.proxyManualSignInRequired);
     }
   }
 
@@ -1564,7 +1497,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         backLabel: l10n.back,
         onBack: () => context.pop(),
         onRefresh: _controller == null ? null : _refresh,
-        bottomChrome: _error == null && _shouldRenderWebView
+        bottomChrome: _shouldRenderWebView
             ? _buildHelpBanner(l10n)
             : null,
         body: _buildBody(l10n),
@@ -1573,9 +1506,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   }
 
   Widget _buildBody(AppLocalizations l10n) {
-    if (_error != null) {
-      return _buildErrorState(l10n);
-    }
+    if (window.stopped case final why?) return _buildErrorState(l10n, why);
 
     if (!_shouldRenderWebView || !isWebViewSupported) {
       return _buildLoadingState(l10n);
@@ -1717,7 +1648,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     );
   }
 
-  Widget _buildErrorState(AppLocalizations l10n) {
+  Widget _buildErrorState(AppLocalizations l10n, String why) {
     return Padding(
       padding: const EdgeInsets.all(Spacing.pagePadding),
       child: Center(
@@ -1739,7 +1670,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             ),
             const SizedBox(height: Spacing.sm),
             Text(
-              _error ?? '',
+              why,
               style: context.conduitTheme.bodyMedium?.copyWith(
                 color: context.conduitTheme.textSecondary,
               ),
@@ -1749,7 +1680,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             ConduitButton(
               text: l10n.retry,
               icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-              onPressed: _refresh,
+              onPressed: window.startOver,
             ),
             const SizedBox(height: Spacing.md),
             ConduitButton(

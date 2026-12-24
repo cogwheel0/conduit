@@ -10,7 +10,6 @@ import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -402,6 +401,21 @@ void main() {
     expect(sentence, findsOneWidget);
     expect(find.byType(InAppWebView), findsNothing);
     check(_SignIns.cancelled).deepEquals(['attempt-1']);
+
+    // One it was finishing: whatever becomes of it, the page says this.
+    await tester.tap(find.text(l10n.retry));
+    await settle(tester);
+    final held = _SignIns.hold = Completer<void>();
+    _SignIns.failure = StateError('refused');
+    await navigate('$_callback?code=c&state=s');
+    await tester.pump();
+    await navigate(later);
+    held.complete();
+    await settle(tester);
+    expect(sentence, findsOneWidget);
+    check(selected()).isEmpty();
+    _SignIns.hold = null;
+    _SignIns.failure = null;
 
     await tester.tap(find.text(l10n.retry));
     await settle(tester);

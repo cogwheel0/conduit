@@ -301,6 +301,8 @@ class _OpenWebUiWebSignInPageState
   void _fail(OpenWebUiWebSignInFailure? failure, {String? why}) {
     // Left: leaving wiped the store, and a page opened since may own it.
     if (!mounted || _left) return;
+    // What still waits in this sign-in touches nothing any more.
+    _attempts.callOff();
     final l10n = AppLocalizations.of(context)!;
     // Whatever the window held of the server goes now, not when it is left.
     unawaited(_wipeStore());
