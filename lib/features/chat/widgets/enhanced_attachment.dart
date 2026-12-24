@@ -3,9 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/skeleton_loader.dart';
 
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show isDeviceDocumentId;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -19,10 +23,16 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'package:conduit_core/services/worker_manager.dart';
 
 class EnhancedAttachment extends ConsumerStatefulWidget {
   final String attachmentId;
+
+  /// What the message says of the file (its name, its size). It shows until
+  /// the server has answered, and when the server can't.
+  final Object? file;
   final bool isMarkdownFormat;
   final BoxConstraints? constraints;
   final bool isUserMessage;
@@ -31,6 +41,7 @@ class EnhancedAttachment extends ConsumerStatefulWidget {
   const EnhancedAttachment({
     super.key,
     required this.attachmentId,
+    this.file,
     this.isMarkdownFormat = false,
     this.constraints,
     this.isUserMessage = false,
@@ -42,10 +53,49 @@ class EnhancedAttachment extends ConsumerStatefulWidget {
 }
 
 class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
+  /// The server's answer.
   Map<String, dynamic>? _fileInfo;
   bool _isLoading = true;
-  String? _error;
+  bool _failed = false;
   String? _localFilePath;
+
+  /// What the message says of the file: its own words, and the server's record
+  /// it may carry.
+  List<Map<String, dynamic>> get _known => [
+    if (widget.file case final Map<dynamic, dynamic> file) ...[
+      Map<String, dynamic>.from(file),
+      if (file['file'] case final Map<dynamic, dynamic> record)
+        Map<String, dynamic>.from(record),
+    ],
+  ];
+
+  /// Set for a web page or a video on the web, which is no file.
+  WebReference? get _reference => webReferenceOf({
+    'url': widget.attachmentId,
+    ..._known.firstOrNull ?? const <String, dynamic>{},
+  });
+
+  /// The name the row shows.
+  String? get _name => chatFileName(_fileInfo) ?? chatFileName(widget.file);
+
+  /// The name the file has when it is given to another app: its own, whose
+  /// ending says what it is.
+  String get _sharedName => [?_fileInfo, ..._known]
+      .map((record) => '${record['filename'] ?? record['name'] ?? ''}')
+      .firstWhere((name) => name.isNotEmpty, orElse: () => 'file');
+
+  int? get _size => [?_fileInfo, ..._known].map(_sizeOf).nonNulls.firstOrNull;
+
+  /// Whether the name can show before the server has answered. A picture's or
+  /// a video's place is kept for what is drawn there.
+  bool get _namedAlready =>
+      _name != null &&
+      !_known.any(
+        (record) =>
+            isImageFile(record) ||
+            isImageFileRecord(record) ||
+            _isVideoFile(record),
+      );
 
   @override
   void initState() {
@@ -64,14 +114,15 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
         });
         return;
       }
+      if (isDeviceDocumentId(widget.attachmentId) || _reference != null) {
+        _isLoading = false;
+        return;
+      }
 
       final api = ref.read(apiServiceProvider);
       if (api is! ApiService) {
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _error = 'Service unavailable';
-        });
+        _isLoading = false;
+        _failed = _name == null;
         return;
       }
 
@@ -86,7 +137,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load attachment';
+        // A tap can have failed before this did.
+        _failed = _failed || _name == null;
         _isLoading = false;
       });
     }
@@ -106,9 +158,9 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     return isVideoFile({...info, 'content_type': _contentTypeOf(info)});
   }
 
-  int? _sizeOf(Map<String, dynamic>? info) {
-    final meta = info?['meta'];
-    final size = (meta is Map ? meta['size'] : null) ?? info?['size'];
+  int? _sizeOf(Map<dynamic, dynamic> info) {
+    final meta = info['meta'];
+    final size = (meta is Map ? meta['size'] : null) ?? info['size'];
     return size is num ? size.toInt() : null;
   }
 
@@ -121,10 +173,15 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       if (api is! ApiService) return null;
 
       final content = await api.getFileContent(widget.attachmentId);
-      final filename = (_fileInfo?['filename'] ?? _fileInfo?['name'] ?? 'file')
-          .toString();
-      final dir = await getTemporaryDirectory();
-      final filePath = '${dir.path}/$filename';
+      // Never a path: the name is a server's or another person's.
+      final filename = _sharedName.split(RegExp(r'[/\\]')).last;
+      // In a folder of its own: two files can have the same name.
+      final id = sha256.convert(utf8.encode(widget.attachmentId));
+      final dir = await Directory(
+        '${(await getTemporaryDirectory()).path}/attachment-$id',
+      ).create(recursive: true);
+      final filePath =
+          '${dir.path}/${const {'', '.', '..'}.contains(filename) ? 'file' : filename}';
 
       final worker = ref.read(workerManagerProvider);
       try {
@@ -145,20 +202,17 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       _localFilePath = filePath;
       return _localFilePath;
     } catch (e) {
-      setState(() {
-        _error = 'Failed to prepare file';
-      });
+      if (mounted) setState(() => _failed = true);
       return null;
     }
   }
 
   Future<void> _shareFile() async {
+    if (_failed) setState(() => _failed = false);
     final path = await _ensureLocalFile();
     if (path == null) return;
-    final filename = (_fileInfo?['filename'] ?? _fileInfo?['name'] ?? 'file')
-        .toString();
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(path, name: filename)]),
+      ShareParams(files: [XFile(path, name: _sharedName)]),
     );
   }
 
@@ -228,12 +282,19 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
+    if (_isLoading && !_namedAlready) {
       return _buildLoadingState(context);
     }
 
-    if (_error != null) {
+    final l10n = AppLocalizations.of(context)!;
+    final name = _name;
+    // As tall as its words need: they grow with the text size.
+    final cardConstraints = widget.constraints?.copyWith(
+      maxHeight: double.infinity,
+    );
+    if (_failed && name == null) {
       return Container(
+        constraints: cardConstraints,
         padding: const EdgeInsets.all(Spacing.sm),
         decoration: BoxDecoration(
           color: context.conduitTheme.surfaceContainer,
@@ -244,7 +305,7 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
           ),
         ),
         child: Text(
-          _error!,
+          l10n.attachmentLoadFailed,
           style: AppTypography.labelMediumStyle.copyWith(
             color: context.conduitTheme.error,
           ),
@@ -273,19 +334,21 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
         filenameHint: (_fileInfo?['filename'] ?? _fileInfo?['name'])
             ?.toString(),
         contentType: _contentTypeOf(_fileInfo),
-        sizeBytes: _sizeOf(_fileInfo),
+        sizeBytes: _sizeOf(_fileInfo ?? const {}),
       );
     }
 
-    final filename = (_fileInfo?['filename'] ?? _fileInfo?['name'] ?? 'File')
-        .toString();
-    final size = _fileInfo?['size'];
-    final sizeLabel = size is num ? _formatSize(size.toInt()) : null;
+    final reference = _reference;
+    final keptHere = isDeviceDocumentId(widget.attachmentId);
+    final filename =
+        reference?.title ?? name ?? (keptHere ? l10n.document : l10n.file);
+    final size = _size;
+    final sizeLabel = size == null ? null : _formatSize(size);
     final lowerName = filename.toLowerCase();
-    final fileExtension = lowerName.contains('.')
+    final fileExtension = reference == null && lowerName.contains('.')
         ? lowerName.split('.').last
         : '';
-    final List<String> metaParts = [];
+    final List<String> metaParts = [?reference?.address?.host];
     if (fileExtension.isNotEmpty) {
       metaParts.add('.${fileExtension.toUpperCase()}');
     }
@@ -295,7 +358,7 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     final metaLabel = metaParts.join(' • ');
 
     final card = Container(
-      constraints: widget.constraints,
+      constraints: cardConstraints,
       padding: const EdgeInsets.all(Spacing.md),
       decoration: BoxDecoration(
         color: context.conduitTheme.cardBackground,
@@ -308,7 +371,10 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(_fileIconFor(filename), style: AppTypography.headlineLargeStyle),
+          Text(
+            reference == null ? _fileIconFor(filename) : '🔗',
+            style: AppTypography.headlineLargeStyle,
+          ),
           const SizedBox(width: Spacing.sm),
           Flexible(
             child: Column(
@@ -324,7 +390,14 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (metaLabel.isNotEmpty)
+                if (_failed)
+                  Text(
+                    l10n.attachmentLoadFailed,
+                    style: AppTypography.labelMediumStyle.copyWith(
+                      color: context.conduitTheme.error,
+                    ),
+                  )
+                else if (metaLabel.isNotEmpty)
                   Text(
                     metaLabel,
                     style: AppTypography.labelMediumStyle.copyWith(
@@ -340,6 +413,30 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       ),
     );
 
+    if (reference != null) {
+      final address = reference.address;
+      return Semantics(
+        container: true,
+        link: address != null,
+        label: {filename, ?address?.host}.join(', '),
+        excludeSemantics: true,
+        onTap: address == null ? null : () => _open(address),
+        child: GestureDetector(
+          onTap: address == null ? null : () => _open(address),
+          child: card,
+        ),
+      );
+    }
+
+    if (keptHere || ref.watch(apiServiceProvider) == null) {
+      return Semantics(
+        container: true,
+        label: {filename, l10n.document, ?sizeLabel}.join(', '),
+        excludeSemantics: true,
+        child: card,
+      );
+    }
+
     return Semantics(
       button: true,
       child: GestureDetector(
@@ -352,6 +449,9 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       ),
     );
   }
+
+  void _open(Uri address) =>
+      launchExternalLink('$address', scope: 'chat/attachment');
 
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';

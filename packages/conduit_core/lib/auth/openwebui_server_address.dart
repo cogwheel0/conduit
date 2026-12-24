@@ -710,6 +710,22 @@ final class ServerAddressDraft {
     privateKeyPassword = '';
   }
 
+  /// The connection the draft describes, at [url].
+  ServerConfig configAt(String url) => ServerConfig(
+    id: const Uuid().v4(),
+    name: serverNameFromUrl(url),
+    url: url,
+    customHeaders: Map.of(headers),
+    isActive: true,
+    allowSelfSignedCertificates: allowSelfSigned,
+    mtlsCertificateChainPem: certificatePem,
+    mtlsCertificateLabel: certificateLabel,
+    mtlsPrivateKeyPem: privateKeyPem,
+    mtlsPrivateKeyLabel: privateKeyLabel,
+    mtlsPrivateKeyPassword: normalizedPrivateKeyPassword,
+    tailscaleRouting: tailscaleRouting,
+  );
+
   /// What the draft holds, to tell whether it was edited.
   Object get contents => (
     url,
@@ -1072,20 +1088,7 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       routeAt: routeAt,
       saved: draft.from?.url,
     );
-    final config = ServerConfig(
-      id: const Uuid().v4(),
-      name: serverNameFromUrl(url),
-      url: url,
-      customHeaders: Map.of(draft.headers),
-      isActive: true,
-      allowSelfSignedCertificates: draft.allowSelfSigned,
-      mtlsCertificateChainPem: draft.certificatePem,
-      mtlsCertificateLabel: draft.certificateLabel,
-      mtlsPrivateKeyPem: draft.privateKeyPem,
-      mtlsPrivateKeyLabel: draft.privateKeyLabel,
-      mtlsPrivateKeyPassword: draft.normalizedPrivateKeyPassword,
-      tailscaleRouting: draft.tailscaleRouting,
-    );
+    final config = draft.configAt(url);
     final registry = await storage.getOpenWebUiRegistryStrict();
     final activeId = await storage.getEffectiveActiveServerId();
     final checkConfig = withKeptAddressCookie(
