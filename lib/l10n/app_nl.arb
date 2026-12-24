@@ -3182,6 +3182,7 @@
   "assistantSummarizePage": "Pagina samenvatten",
   "assistantAskAboutPage": "Vraag stellen over pagina",
   "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportTimedOut": "Conduit wacht niet langer op de gedeelde bestanden. Ze kunnen nog aankomen, dus kijk in je chat voordat je ze opnieuw deelt.",
   "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
   "@shareImportOnlyFirst": {
     "placeholders": {

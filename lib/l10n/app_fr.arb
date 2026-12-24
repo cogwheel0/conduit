@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Résumer la page",
   "assistantAskAboutPage": "Poser une question sur la page",
   "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
+  "shareImportTimedOut": "Conduit n’attend plus les fichiers partagés. Ils peuvent encore arriver : vérifiez votre conversation avant de les partager à nouveau.",
   "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
   "@shareImportOnlyFirst": {
     "placeholders": {
