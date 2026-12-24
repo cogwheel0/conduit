@@ -57,17 +57,6 @@ void main() {
           'ownsTrack': true,
         };
       case 'createDataChannel':
-        scheduleMicrotask(() {
-          messenger.handlePlatformMessage(
-            'FlutterWebRTC/dataChannelEventpeerchannel',
-            const StandardMethodCodec().encodeSuccessEnvelope({
-              'event': 'dataChannelStateChanged',
-              'id': 1,
-              'state': 'open',
-            }),
-            (_) {},
-          );
-        });
         return {'id': 1, 'flutterId': 'channel'};
       case 'createOffer' || 'getLocalDescription':
         return {'sdp': 'v=0', 'type': 'offer'};
@@ -124,6 +113,15 @@ void main() {
     await media.openMicrophone();
     await media.createOffer();
     await media.acceptAnswer('v=0');
+    await messenger.handlePlatformMessage(
+      'FlutterWebRTC/dataChannelEventpeerchannel',
+      const StandardMethodCodec().encodeSuccessEnvelope({
+        'event': 'dataChannelStateChanged',
+        'id': 1,
+        'state': 'open',
+      }),
+      (_) {},
+    );
     await pumpEventQueue();
     check(calls).isEmpty();
 
