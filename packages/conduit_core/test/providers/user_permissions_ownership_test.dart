@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -108,6 +110,16 @@ const _policyDenies = <String, dynamic>{
   'chat': {'controls': false},
 };
 
+/// Every feature an account can have switched off, off.
+const _allOff = <String, dynamic>{
+  'features': {'image_generation': false},
+  'chat': {'stt': false, 'call': false},
+};
+
+final _resolvedCall = FutureProvider<VoiceCallEligibility>(
+  resolveVoiceCallEligibility,
+);
+
 void main() {
   late ApiService api;
   late _PermissionsAdapter adapter;
@@ -136,6 +148,12 @@ void main() {
         currentUserProvider2.overrideWith((ref) => ref.watch(_accountProvider)),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_epochProvider),
+        ),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'tide', name: 'Tide'),
+        ),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
         ),
       ],
     );
@@ -259,6 +277,72 @@ void main() {
 
     await expectLater(prepared, throwsA(isA<DioException>()));
     expect(adapter.calls, 0);
+  });
+
+  group('what one account has switched off is not hidden from the next', () {
+    List<bool> offered(ProviderContainer c) => [
+      c.read(imageGenerationAvailableProvider),
+      c.read(openWebUiImageGenerationSwitchedOnProvider),
+      c.read(dictationAllowedProvider),
+      c.read(voiceCallAllowedProvider),
+    ];
+    const none = [false, false, false, false];
+    const all = [true, true, true, true];
+
+    Future<ProviderContainer> accountA() async {
+      adapter.bodies['Bearer token-a'] = _allOff;
+      final c = container();
+      await c.read(userPermissionsProvider.future);
+      expect(offered(c), none);
+      return c;
+    }
+
+    test('while its own permissions are read, nor when they fail', () async {
+      final c = await accountA();
+      final gate = adapter.gates['Bearer token-b'] = Completer<void>();
+      adapter.failing.add('Bearer token-b');
+      switchToB(c);
+      expect(offered(c), all);
+      await adapter.arrival('Bearer token-b');
+      expect(offered(c), all);
+
+      gate.complete();
+      await expectLater(
+        c.read(userPermissionsProvider.future),
+        throwsA(isA<DioException>()),
+      );
+      expect(offered(c), all);
+    });
+
+    test('and its own answer then counts', () async {
+      final c = await accountA();
+      adapter.bodies['Bearer token-b'] = _allOff;
+      switchToB(c);
+      expect(offered(c), all);
+      await c.read(userPermissionsProvider.future);
+      expect(offered(c), none);
+    });
+
+    for (final allowed in [true, false]) {
+      test('a call from outside waits for the answer that '
+          '${allowed ? 'allows' : 'refuses'} it', () async {
+        final c = await accountA();
+        adapter.bodies['Bearer token-b'] = {
+          'chat': {'call': allowed},
+        };
+        final gate = adapter.gates['Bearer token-b'] = Completer<void>();
+        switchToB(c);
+        var answered = false;
+        final call = c.read(_resolvedCall.future).whenComplete(() {
+          answered = true;
+        });
+        await adapter.arrival('Bearer token-b');
+        await pumpEventQueue();
+        expect(answered, isFalse);
+        gate.complete();
+        expect((await call).canStart, allowed);
+      });
+    }
   });
 
   group('a failed read is not a successful empty answer', () {
