@@ -2977,9 +2977,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             createdAt: message.createdAt,
             orderIndex: orderIndex,
             payload: jsonEncode(
-              withStoredContextSummary(
-                withStoredTetherRecord(
-                  withStoredMessageMeta(message.payload, existing?.payload),
+              withGoneFieldsNamed(
+                withStoredContextSummary(
+                  withStoredTetherRecord(
+                    withStoredMessageMeta(message.payload, existing?.payload),
+                    existing?.payload,
+                  ),
                   existing?.payload,
                 ),
                 existing?.payload,
