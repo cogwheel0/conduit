@@ -28,6 +28,7 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::views::terminal::names::{spelled_out_name, undisguised_name};
 
 /// A file row's menu command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,8 +442,8 @@ impl FilesView {
             &input,
             window,
             |this, _, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { .. } => this.commit_edit(window, cx),
-                InputEvent::Blur => this.commit_edit(window, cx),
+                InputEvent::PressEnter { .. } => this.commit_edit(true, window, cx),
+                InputEvent::Blur => this.commit_edit(false, window, cx),
                 _ => {}
             },
         );
@@ -459,7 +460,8 @@ impl FilesView {
         }
     }
 
-    fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// `submitted` with Return, rather than by a click elsewhere.
+    fn commit_edit(&mut self, submitted: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editing) = self.editing.take() else {
             return;
         };
@@ -475,10 +477,10 @@ impl FilesView {
                 let Some(entry) = self.entry(&path).cloned() else {
                     return;
                 };
-                if entry.name == name {
+                let destination = format!("{}{}", self.path, name);
+                if !renames(&entry, &name, &destination, submitted) {
                     return;
                 }
-                let destination = format!("{}{}", self.path, name);
                 self.selected = Some(if entry.directory {
                     as_dir(&destination)
                 } else {
@@ -513,7 +515,7 @@ impl FilesView {
         };
         let l = cx.l10n().clone();
         let spec = SheetSpec::new(
-            l.desktop_terminal_delete_title(&entry.name),
+            l.desktop_terminal_delete_title(&spelled_out_name(last_of(&entry.path))),
             l.desktop_terminal_delete_message(),
             l.delete(),
             l.cancel(),
@@ -802,7 +804,7 @@ impl Render for FilesView {
                 div()
                     .id(SharedString::from(format!("terminal-crumb-{i}")))
                     .role(Role::Link)
-                    .aria_label(SharedString::from(path.clone()))
+                    .aria_label(SharedString::from(undisguised_name(&path)))
                     .px(px(5.))
                     .h(px(22.))
                     .flex()
@@ -820,7 +822,7 @@ impl Render for FilesView {
                                 cx.listener(move |f, _, _, cx| f.navigate(target.clone(), cx)),
                             )
                     })
-                    .child(SharedString::from(super::viewer::undisguised_name(&name))),
+                    .child(SharedString::from(undisguised_name(&name))),
             );
         }
         let this = cx.entity().downgrade();
@@ -1141,9 +1143,43 @@ fn file_row(
     d.into_any_element()
 }
 
+/// The last part of `path`, a file's or a folder's.
+fn last_of(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+}
+
+/// Whether an edit that ends with `name` moves `entry` to `destination`. The
+/// name offered is the one shown, without the characters that disguise it:
+/// submitting it takes them out, a click elsewhere leaves the file alone.
+fn renames(entry: &TerminalEntry, name: &str, destination: &str, submitted: bool) -> bool {
+    destination != entry.path.trim_end_matches('/') && (submitted || name != entry.name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disguised_file_is_renamed_to_the_name_offered_when_submitted() {
+        let entry = |name: &str, path: &str| TerminalEntry {
+            name: name.into(),
+            path: path.into(),
+            directory: path.ends_with('/'),
+            size: None,
+            modified_at_ms: None,
+        };
+        let disguised = entry("report_gnp.exe", "/srv/report\u{202e}gnp.exe");
+        let clean = "/srv/report_gnp.exe";
+        assert!(renames(&disguised, "report_gnp.exe", clean, true));
+        assert!(!renames(&disguised, "report_gnp.exe", clean, false));
+        assert!(renames(&disguised, "a.exe", "/srv/a.exe", false));
+        let plain = entry("notes", "/srv/notes/");
+        assert!(!renames(&plain, "notes", "/srv/notes", true));
+        assert_eq!(last_of("/srv/notes/"), "notes");
+    }
 
     #[test]
     fn paths_split_into_crumbs_and_parents() {

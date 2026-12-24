@@ -9,16 +9,22 @@ const String kHermesBotChatTitle = 'Bot Chat';
 
 extension _HermesDesktopBots on HermesDesktopApiService {
   /// The Bot Mode roster: only profiles carrying `ui_meta['hermes-bots']`.
-  /// Empty when the gateway predates Bot Mode (no `bot_mode_protocol` flag),
-  /// which is how the sidebar section stays hidden.
+  /// Empty when the gateway predates Bot Mode (no `bot_mode_protocol` flag, or
+  /// no `profiles.list` at all), which is how the sidebar section stays hidden.
   Future<List<HermesBot>> _listBots() async {
     await _ensureConnected();
-    final result = _object(
-      await _rpc.request<Object?>(
-        'profiles.list',
-        params: const {'include_sessions': true},
-      ),
-    );
+    final Map<String, dynamic> result;
+    try {
+      result = _object(
+        await _rpc.request<Object?>(
+          'profiles.list',
+          params: const {'include_sessions': true},
+        ),
+      );
+    } on HermesDesktopRpcException catch (error) {
+      if (error.code == -32601) return const [];
+      rethrow;
+    }
     return HermesBot.rosterFromProfilesList(
       result,
       preferCanonicalRoot: _canonical,

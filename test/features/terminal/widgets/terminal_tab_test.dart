@@ -1106,6 +1106,44 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('bad'), findsOneWidget);
     });
+
+    testWidgets('a disguised name shows without its disguise, and the '
+        'question before deleting spells it out', (tester) async {
+      TerminalFileEntry entry(String name) => TerminalFileEntry(
+        name: name,
+        path: '/workspace/$name',
+        isDirectory: false,
+      );
+      final service = _FakeTerminalService(
+        servers: <TerminalServerInfo>[
+          TerminalServerInfo(
+            kind: TerminalServerKind.direct,
+            selectionId: 'https://terminal.example',
+            baseUrl: Uri.parse('https://terminal.example'),
+          ),
+        ],
+        entries: [entry('report\u202Egnp.exe'), entry('report_gnp.exe')],
+        ports: const <TerminalListeningPort>[],
+      );
+      await tester.pumpWidget(_buildHarness(service));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TerminalTab)),
+      );
+      container
+          .read(terminalSidebarPanelProvider.notifier)
+          .setPanel(TerminalSidebarPanel.files);
+      await tester.pumpAndSettle();
+      expect(find.text('report_gnp.exe'), findsNWidgets(2));
+
+      await tester.tap(
+        find.byIcon(Icons.more_horiz_rounded).at(1),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      expect(find.text('report[U+202E]gnp.exe'), findsOneWidget);
+    });
   });
 }
 

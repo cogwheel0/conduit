@@ -3734,6 +3734,7 @@ pub fn queued_words(
             l10n.chat_queued_pending_title(),
             l10n.chat_queued_pending_message(),
         ),
+        Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }

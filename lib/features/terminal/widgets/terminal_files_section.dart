@@ -115,6 +115,7 @@ class TerminalFilesSection extends StatelessWidget {
 
   Widget _buildPathCard(BuildContext context, AppLocalizations l10n) {
     final theme = context.conduitTheme;
+    final pathStyle = AppTypography.codeStyle.copyWith(color: theme.codeText);
     final canInteract = selectedServer != null;
     final parentPath = parentTerminalPath(currentPath);
     final canGoUp = canInteract && parentPath != currentPath;
@@ -146,14 +147,18 @@ class TerminalFilesSection extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: Spacing.xs),
-                SelectableText(
-                  sanitizeUtf16(undisguisedName(currentPath)),
-                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                  style: AppTypography.codeStyle.copyWith(
-                    color: theme.codeText,
+                // A path not shown as it is would be copied as another one.
+                if (undisguisedName(currentPath) case final shown
+                    when shown != currentPath)
+                  Text(sanitizeUtf16(shown), style: pathStyle)
+                else
+                  SelectableText(
+                    sanitizeUtf16(currentPath),
+                    magnifierConfiguration:
+                        nativeIosTextMagnifierConfiguration,
+                    style: pathStyle,
+                    contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
                   ),
-                  contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
-                ),
               ],
             ),
           ),
@@ -305,7 +310,9 @@ class TerminalFilesSection extends StatelessWidget {
         final confirmed = await ThemedDialogs.confirm(
           context,
           title: l10n.delete,
-          message: sanitizeUtf16(entry.displayName),
+          message: sanitizeUtf16(
+            spelledOutName(entry.name.trim().isEmpty ? entry.path : entry.name),
+          ),
           isDestructive: true,
         );
         if (confirmed && context.mounted) {
