@@ -42,7 +42,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
-import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -58,6 +57,7 @@ import '../../../shared/widgets/utility_components.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
 import '../services/server_address_wording.dart';
+import '../services/sign_in_field_wording.dart';
 import '../../profile/widgets/account_actions.dart'
     show
         abandonAddedAccount,
@@ -554,9 +554,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Check what validation would return
-    final validationResult = InputValidationService.validateUrl(urlValue);
+    final addressProblem = validateServerAddressInput(urlValue);
     DebugLogger.log(
-      'URL validation result: ${validationResult ?? "valid"}',
+      'URL validation result: ${addressProblem?.name ?? "valid"}',
       scope: 'auth/connection',
     );
 
@@ -800,18 +800,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
-    // Build updated headers with proxy cookies
-    var updatedHeaders = Map<String, String>.from(tempConfig.customHeaders);
-    if (result.cookies != null && result.cookies!.isNotEmpty) {
-      updatedHeaders = mergeCapturedProxyCookiesIntoHeaders(
-        headers: updatedHeaders,
-        capturedCookies: result.cookies!,
-      );
-      DebugLogger.log(
-        'Merged ${result.cookies!.length} freshly captured proxy cookies',
-        scope: 'auth/connection',
-      );
-    }
+    final updatedHeaders = withCapturedProxyCookies(
+      tempConfig.customHeaders,
+      result.cookies ?? const {},
+    );
 
     // Create an updated cookie-scoped config. A discovered JWT is supplied
     // only to the operation-scoped API client below; it is never embedded in a
@@ -1438,14 +1430,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             hint: l10n.serverUrlHint,
             controller: _urlController,
             focusNode: _urlFocusNode,
-            validator: (value) {
-              final v = value ?? _urlController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) =>
-                    InputValidationService.validateUrl(val, required: true),
-              ])(v);
-            },
+            validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             autocorrect: false,
@@ -1521,14 +1507,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               // saved servers, and a hidden tab's field would take it.
               autofocus: !_editingRoutes && !_embedded,
               autofillHints: const [AutofillHints.url],
-              validator: (value) {
-                final v = value ?? _urlController.text;
-                return InputValidationService.combine([
-                  InputValidationService.validateRequired,
-                  (val) =>
-                      InputValidationService.validateUrl(val, required: true),
-                ])(v);
-              },
+              validator: (value) =>
+                serverAddressFieldError(value ?? _urlController.text, l10n),
               onSubmitted: (_) => _connectToServer(),
             ),
             AuthGroupedRow(

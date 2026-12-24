@@ -32,6 +32,7 @@ void main() {
         reachFailed: '',
         tailscaleAlwaysNotConnected: '',
         tailscaleAlwaysNotInBuild: '',
+        tailscaleAlwaysNoRoute: '',
         saveConflict: '',
         saveFailed: '',
         unavailable: '',
@@ -76,6 +77,7 @@ void main() {
           unreachable: '',
           tailscaleAlwaysNotConnected: '',
           tailscaleAlwaysNotInBuild: '',
+          tailscaleAlwaysNoRoute: '',
           persistenceFailed: '',
           activationFailed: '',
         );
@@ -124,6 +126,7 @@ void _refusedProbes() {
     unreachable: 'unreachable',
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
+    tailscaleAlwaysNoRoute: 'no route',
     persistenceFailed: '',
     activationFailed: '',
   );
@@ -176,6 +179,7 @@ void _refusedProbes() {
     reachFailed: 'reach failed',
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
+    tailscaleAlwaysNoRoute: 'no route',
     saveConflict: '',
     saveFailed: '',
     unavailable: '',

@@ -127,6 +127,7 @@ extension ConduitStrings {
         "readOnly": .text("Jen pro čtení"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už není k dispozici. Vyberte jiný model a zkuste to znovu."),
         "nativeChatPageSelectText": .text("Vybrat text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -227,8 +228,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
+        "settingsUnread": .text("Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
         "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
@@ -739,6 +742,7 @@ extension ConduitStrings {
         "readOnly": .text("Schreibgeschützt"),
         "temporaryChat": .text("Temporärer Chat"),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
+        "chatBackendModelUnavailable": .text("Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut."),
         "nativeChatPageSelectText": .text("Text auswählen"),
         "nativeChatPageFormula": .text("Formel"),
         "nativeChatPageDiagram": .text("Diagramm"),
@@ -839,8 +843,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
+        "settingsUnread": .text("Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut."),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
+        "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
         "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
         "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
         "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
@@ -1351,6 +1357,7 @@ extension ConduitStrings {
         "readOnly": .text("Solo lectura"),
         "temporaryChat": .text("Chat temporal"),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
+        "chatBackendModelUnavailable": .text("Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo."),
         "nativeChatPageSelectText": .text("Seleccionar texto"),
         "nativeChatPageFormula": .text("Fórmula"),
         "nativeChatPageDiagram": .text("Diagrama"),
@@ -1451,8 +1458,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
         "channelSendError": .text("No se pudo enviar el mensaje"),
+        "settingsUnread": .text("No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo."),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
+        "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
         "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
         "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
         "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
@@ -1963,6 +1972,7 @@ extension ConduitStrings {
         "readOnly": .text("Lecture seule"),
         "temporaryChat": .text("Chat temporaire"),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
+        "chatBackendModelUnavailable": .text("Ce modèle n'est plus disponible. Choisissez un autre modèle, puis réessayez."),
         "nativeChatPageSelectText": .text("Sélectionner le texte"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagramme"),
@@ -2063,8 +2073,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
         "channelSendError": .text("Impossible d'envoyer le message"),
+        "settingsUnread": .text("Impossible de lire vos réglages sur le serveur, aucune réponse n'a donc été demandée. Réessayez."),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
+        "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
         "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
         "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
         "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
@@ -2575,6 +2587,7 @@ extension ConduitStrings {
         "readOnly": .text("Sola lettura"),
         "temporaryChat": .text("Chat temporanea"),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
+        "chatBackendModelUnavailable": .text("Questo modello non è più disponibile. Scegli un altro modello, poi riprova."),
         "nativeChatPageSelectText": .text("Seleziona testo"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagramma"),
@@ -2675,8 +2688,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
         "channelSendError": .text("Impossibile inviare il messaggio"),
+        "settingsUnread": .text("Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova."),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
+        "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
         "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
         "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
         "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
@@ -3187,6 +3202,7 @@ extension ConduitStrings {
         "readOnly": .text("読み取り専用"),
         "temporaryChat": .text("一時チャット"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
+        "chatBackendModelUnavailable": .text("このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。"),
         "nativeChatPageSelectText": .text("テキストを選択"),
         "nativeChatPageFormula": .text("数式"),
         "nativeChatPageDiagram": .text("図"),
@@ -3287,8 +3303,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
         "channelSendError": .text("メッセージの送信に失敗しました"),
+        "settingsUnread": .text("サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
+        "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
         "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
         "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
         "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
@@ -3799,6 +3817,7 @@ extension ConduitStrings {
         "readOnly": .text("읽기 전용"),
         "temporaryChat": .text("임시 채팅"),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
+        "chatBackendModelUnavailable": .text("이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
         "nativeChatPageSelectText": .text("텍스트 선택"),
         "nativeChatPageFormula": .text("수식"),
         "nativeChatPageDiagram": .text("다이어그램"),
@@ -3899,8 +3918,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
         "channelSendError": .text("메시지를 보내지 못했습니다"),
+        "settingsUnread": .text("서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요."),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
+        "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
         "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
         "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
         "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
@@ -4411,6 +4432,7 @@ extension ConduitStrings {
         "readOnly": .text("Alleen-lezen"),
         "temporaryChat": .text("Tijdelijke chat"),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
+        "chatBackendModelUnavailable": .text("Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw."),
         "nativeChatPageSelectText": .text("Tekst selecteren"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -4511,8 +4533,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
         "channelSendError": .text("Bericht kon niet worden verzonden"),
+        "settingsUnread": .text("Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw."),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
+        "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
         "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
         "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
         "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
@@ -5023,6 +5047,7 @@ extension ConduitStrings {
         "readOnly": .text("Tylko do odczytu"),
         "temporaryChat": .text("Czat tymczasowy"),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
+        "chatBackendModelUnavailable": .text("Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie."),
         "nativeChatPageSelectText": .text("Zaznacz tekst"),
         "nativeChatPageFormula": .text("Wzór"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -5123,8 +5148,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
+        "settingsUnread": .text("Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie."),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
+        "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
         "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
         "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
         "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
@@ -5635,6 +5662,7 @@ extension ConduitStrings {
         "readOnly": .text("Только чтение"),
         "temporaryChat": .text("Временный чат"),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
+        "chatBackendModelUnavailable": .text("Эта модель больше недоступна. Выберите другую модель и повторите попытку."),
         "nativeChatPageSelectText": .text("Выбрать текст"),
         "nativeChatPageFormula": .text("Формула"),
         "nativeChatPageDiagram": .text("Диаграмма"),
@@ -5735,8 +5763,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
         "channelSendError": .text("Не удалось отправить сообщение"),
+        "settingsUnread": .text("Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку."),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
+        "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
         "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
         "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
         "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
@@ -6247,6 +6277,7 @@ extension ConduitStrings {
         "readOnly": .text("Iba na čítanie"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova."),
         "nativeChatPageSelectText": .text("Vybrať text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -6347,8 +6378,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
+        "settingsUnread": .text("Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
         "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
@@ -6859,6 +6892,7 @@ extension ConduitStrings {
         "readOnly": .text("只读"),
         "temporaryChat": .text("临时聊天"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
+        "chatBackendModelUnavailable": .text("此模型已不可用。请选择其他模型，然后重试。"),
         "nativeChatPageSelectText": .text("选择文本"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("图表"),
@@ -6959,8 +6993,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
         "channelSendError": .text("无法发送消息"),
+        "settingsUnread": .text("无法读取你在服务器上的设置，因此没有请求回答。请重试。"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
         "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
         "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
         "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
@@ -7471,6 +7507,7 @@ extension ConduitStrings {
         "readOnly": .text("唯讀"),
         "temporaryChat": .text("暫時聊天"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
+        "chatBackendModelUnavailable": .text("此模型已無法使用。請選擇其他模型，然後再試一次。"),
         "nativeChatPageSelectText": .text("選取文字"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("圖表"),
@@ -7571,8 +7608,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
         "channelSendError": .text("無法傳送訊息"),
+        "settingsUnread": .text("無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
         "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
         "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
         "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
@@ -8083,6 +8122,7 @@ extension ConduitStrings {
         "readOnly": .text("Read-only"),
         "temporaryChat": .text("Temporary Chat"),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
+        "chatBackendModelUnavailable": .text("This model is no longer available. Pick another model, then try again."),
         "nativeChatPageSelectText": .text("Select Text"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -8183,8 +8223,10 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
         "channelSendError": .text("Failed to send message"),
+        "settingsUnread": .text("Couldn't read your settings on the server, so no answer was requested. Try again."),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
+        "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
         "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
         "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
         "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
@@ -8695,6 +8737,7 @@ extension ConduitStrings {
     ("readOnly", \.readOnly),
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
+    ("chatBackendModelUnavailable", \.chatBackendModelUnavailable),
     ("nativeChatPageSelectText", \.nativeChatPageSelectText),
     ("nativeChatPageFormula", \.nativeChatPageFormula),
     ("nativeChatPageDiagram", \.nativeChatPageDiagram),
@@ -8776,8 +8819,10 @@ extension ConduitStrings {
     ("directModelToolsUnsupported", \.directModelToolsUnsupported),
     ("heldReplyStillRunning", \.heldReplyStillRunning),
     ("channelSendError", \.channelSendError),
+    ("settingsUnread", \.settingsUnread),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
+    ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
     ("tetherRelayInterrupted", \.tetherRelayInterrupted),
     ("tetherRelayUnavailable", \.tetherRelayUnavailable),
     ("tetherRelayBusy", \.tetherRelayBusy),
@@ -9702,6 +9747,11 @@ extension ConduitStrings {
   /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
   public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
 
+  /// This model is no longer available. Pick another model, then try again.
+  ///
+  /// Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays.
+  public var chatBackendModelUnavailable: String { self.table.text("chatBackendModelUnavailable") }
+
   /// Select Text
   ///
   /// Item in the menu under an answer on the native iPhone chat page: opens the whole answer in a sheet where any part of it can be selected and copied.
@@ -10240,6 +10290,11 @@ extension ConduitStrings {
   /// Error message when a channel message fails to send
   public var channelSendError: String { self.table.text("channelSendError") }
 
+  /// Couldn't read your settings on the server, so no answer was requested. Try again.
+  ///
+  /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
+  public var settingsUnread: String { self.table.text("settingsUnread") }
+
   /// This server is set to always use Tailscale, and Tailscale isn't connected.
   ///
   /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error).
@@ -10249,6 +10304,11 @@ extension ConduitStrings {
   ///
   /// Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library.
   public var tailscaleAlwaysNotInBuild: String { self.table.text("tailscaleAlwaysNotInBuild") }
+
+  /// This server is set to always use Tailscale, but Tailscale has no route to its address.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
+  public var tailscaleAlwaysNoRoute: String { self.table.text("tailscaleAlwaysNoRoute") }
 
   /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
   ///

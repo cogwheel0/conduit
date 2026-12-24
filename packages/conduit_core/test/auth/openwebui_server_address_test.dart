@@ -38,6 +38,14 @@ void main() {
       ('http://[::1', ServerAddressProblem.invalidAddress),
       ('http://', ServerAddressProblem.missingHost),
       ('http://chat.example:0', ServerAddressProblem.portOutOfRange),
+      // Too large for an int, in each form an address is parsed in.
+      for (final host in ['chat.example', 'CHAT.example', '[::1]'])
+        ('http://$host:${'9' * 30}', ServerAddressProblem.portOutOfRange),
+      ('chat.example:${'9' * 30}/', ServerAddressProblem.portOutOfRange),
+      (
+        'http://chat.example:${'9' * 30}/a b',
+        ServerAddressProblem.portOutOfRange,
+      ),
       ('http://10.0.0.256', ServerAddressProblem.invalidIpAddress),
     ]) {
       test('"$input" is refused as ${problem.name}', () {

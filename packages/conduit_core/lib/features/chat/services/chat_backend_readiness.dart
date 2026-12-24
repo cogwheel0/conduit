@@ -20,6 +20,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -42,6 +43,10 @@ enum ChatBackendNotReady {
   /// no longer offered: the core would refuse it only after an edit has cut
   /// the transcript.
   modelUnavailable,
+
+  /// The list of the chat's models could not be read, so nobody can say
+  /// whether its model is gone: trying again may do.
+  modelsUnread,
 }
 
 /// A turn refused by [requireChatBackendReady] before anything was written.
@@ -214,8 +219,8 @@ const Duration kAccountStoreOpening = Duration(seconds: 10);
 ///
 /// Afterwards the turn is still what was asked for: the same account at the
 /// same address, for one in the app's [openChat] that chat, its folder and
-/// whether it is temporary too, and for one on the model the app [shows] that
-/// as well. Throws
+/// whether it is temporary too, with nothing started or opened in between, and
+/// for one on the model the app [shows] that as well. Throws
 /// [ChatSendNotSent] otherwise, and when the store takes too long; and
 /// [ChatBackendNotReadyException] when it could not be opened. A new Direct
 /// chat is kept on this device then.
@@ -243,6 +248,8 @@ Future<void>? accountStoreForTurn(
     ref.read(apiServiceProvider),
     ref.read(openWebUiAuthSessionEpochProvider),
     if (openChat) ...[
+      (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
+          .conversation,
       (ref.read(activeConversationProvider) as Conversation?)?.id,
       ref.read(pendingFolderIdProvider),
       _isTemporary(ref, conversation, temporary),

@@ -9,7 +9,7 @@ import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/server_origin.dart';
 
 export 'package:conduit_core/network/server_origin.dart'
-    show imageUrlIsServerOrigin;
+    show imageUrlIsServerOrigin, joinServerAddress;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -286,15 +286,7 @@ String _buildFailClosedImageCacheKey(String url) {
 String resolveServerRelativeImageUrl(String? serverBaseUrl, String imageUrl) {
   final path = imageUrl.trim();
   if (!path.startsWith('/') || path.startsWith('//')) return imageUrl;
-  final base = serverBaseUrl?.trim() ?? '';
-  final serverUri = Uri.tryParse(base);
-  if (serverUri == null ||
-      !_isHttpScheme(serverUri.scheme) ||
-      serverUri.host.isEmpty) {
-    return imageUrl;
-  }
-  final root = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
-  return '$root$path';
+  return joinServerAddress(serverBaseUrl, path) ?? imageUrl;
 }
 
 /// [resolveServerRelativeImageUrl] against the active server, watched so the
@@ -311,11 +303,6 @@ String resolveServerRelativeImageUrlFromWidgetRef(WidgetRef ref, String url) {
     // image fails to load rather than the row failing to build.
     return url;
   }
-}
-
-bool _isHttpScheme(String scheme) {
-  final lower = scheme.toLowerCase();
-  return lower == 'http' || lower == 'https';
 }
 
 Map<String, String>? buildImageHeadersForUrlFromContainer(

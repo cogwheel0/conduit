@@ -59,7 +59,7 @@ export 'src/release_notes.dart';
 export 'src/queue.dart';
 export 'src/redacted.dart';
 export 'src/recordings.dart';
-export 'src/protocol_version.dart';
+export 'src/protocol_version.dart' hide protocolVersionOf;
 export 'src/rpc_error.dart';
 export 'src/servers.dart';
 export 'src/settings.dart';

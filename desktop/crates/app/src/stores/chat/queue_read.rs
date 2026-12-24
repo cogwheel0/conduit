@@ -15,6 +15,17 @@ fn turn_of(turn: &LiveTurn) -> Turn {
 }
 
 impl ChatStore {
+    /// A comparison's other answers are over, their ends heard or missed: the
+    /// first keeps its overlay only while one is written. True for a missed one.
+    pub(super) fn companions_over(&mut self) -> bool {
+        let mut missed = false;
+        for c in self.companions.iter_mut().filter(|c| c.streaming()) {
+            c.phase = LivePhase::Completed;
+            missed = true;
+        }
+        missed
+    }
+
     /// Asks for the chat's queue as the daemon has it now. The last answer
     /// stands until this one comes. A read that fails leaves nothing known
     /// of whose reply runs, so that reply keeps its Stop, unless the daemon

@@ -665,6 +665,7 @@ void main() {
             backendState: 'Running',
             proxyPort: 50000,
             proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
             proxyPassword: 'p',
           ),
         );

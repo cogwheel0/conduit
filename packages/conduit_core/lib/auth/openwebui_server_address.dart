@@ -216,6 +216,7 @@ ServerAddressFailure classifyServerConnectionError(
         error,
         notConnected: ServerAddressProblem.tailscaleAlwaysNotConnected,
         notInBuild: ServerAddressProblem.tailscaleAlwaysNotInBuild,
+        noRoute: ServerAddressProblem.tailscaleAlwaysNoRoute,
       )
       case final problem?) {
     return ServerAddressProblemFailure(problem);
@@ -722,6 +723,8 @@ final class ServerAddressDraft {
   );
 }
 
+final _typedPort = RegExp(r'^https?://[^/\\?#]*:(\d+)(?=[/\\?#]|$)');
+
 /// [input] as a server address: with a scheme (http when none was typed)
 /// and no trailing slash. Throws a [ServerAddressInputException] saying what
 /// is wrong with it. [saved] is the address the form was filled with
@@ -735,15 +738,21 @@ String formatServerAddressInput(String input, {String? saved}) {
     url = 'http://$url';
   }
   if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+  // Read from the text: for a port too large for an int, Uri gives no address
+  // or throws only when its port is read.
+  final port = _typedPort.firstMatch(url)?.group(1);
+  if (port != null) {
+    final number = int.tryParse(port);
+    if (number == null || number < 1 || number > 65535) {
+      refuse(ServerAddressProblem.portOutOfRange);
+    }
+  }
   final uri = Uri.tryParse(url);
   if (uri == null) refuse(ServerAddressProblem.invalidAddress);
   if (uri.scheme != 'http' && uri.scheme != 'https') {
     refuse(ServerAddressProblem.unsupportedScheme);
   }
   if (uri.host.isEmpty) refuse(ServerAddressProblem.missingHost);
-  if (uri.hasPort && (uri.port < 1 || uri.port > 65535)) {
-    refuse(ServerAddressProblem.portOutOfRange);
-  }
   if (RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(uri.host) &&
       !uri.host.split('.').every((part) {
         final number = int.tryParse(part);
@@ -770,6 +779,16 @@ Future<String> resolveServerAddressInput(
     routing: route.routing,
     routerFor: route.routerFor,
   );
+}
+
+/// What is wrong with [input] as a server address, or null.
+ServerAddressProblem? validateServerAddressInput(String input) {
+  try {
+    formatServerAddressInput(input);
+    return null;
+  } on ServerAddressInputException catch (error) {
+    return error.problem;
+  }
 }
 
 /// Whether [input] names its scheme itself.
