@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -207,6 +209,7 @@ void main() {
     bool enforced = false,
     Model model = _model,
     List<Override> overrides = const [],
+    Future<Map<String, dynamic>> Function()? permissions,
   }) {
     final client = NotifierProvider<_Client, ApiService>(() => _Client(server));
     final rights = NotifierProvider<_Rights, bool>(() => _Rights(enforced));
@@ -223,7 +226,22 @@ void main() {
         foldersProvider.overrideWith(() => _Folders(server)),
         selectedModelProvider.overrideWith(() => _Selected(model)),
         reviewerModeProvider.overrideWithValue(false),
-        temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
+        if (permissions == null)
+          temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights))
+        else ...[
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'heron',
+              username: 'heron',
+              email: 'heron@example.test',
+              role: 'user',
+            ),
+          ),
+          userPermissionsProvider.overrideWith((ref) {
+            ref.watch(client);
+            return permissions();
+          }),
+        ],
         socketServiceProvider.overrideWithValue(null),
         ...overrides,
       ],
@@ -586,6 +604,181 @@ void main() {
       check(await store.select(store.messages).get()).isEmpty();
       check(container.read(activeConversationProvider)?.id).equals(chat);
       check(container.read(chatMessagesProvider)).deepEquals(messages);
+    });
+  }
+
+  for (final runsCode in [false, true]) {
+    test('a comparison with the code interpreter on '
+        '${runsCode ? 'is sent with it' : 'says which models cannot run it'}, '
+        'as the server has it', () async {
+      final container = signedInTo(
+        _Server(),
+        overrides: [
+          codeInterpreterEnabledProvider.overrideWithBuild((_, _) => true),
+          backendConfigProvider.overrideWithBuild(
+            (ref, _) => BackendConfig(
+              serverId: ref.read(apiServiceProvider)!.serverConfig.id,
+              enableCodeInterpreter: runsCode,
+              codeInterpreterEngine: 'jupyter',
+            ),
+          ),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const {
+              'features': {'code_interpreter': true},
+            },
+          ),
+        ],
+      );
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      await container.read(backendConfigProvider.future);
+      await container.read(userPermissionsProvider.future);
+      final sent = durableCompareSend(
+        container,
+        'Sum?',
+        null,
+        models: const [_model, _model],
+      );
+
+      if (!runsCode) {
+        await check(sent).throws<ComparisonAdmissionException>(
+          (it) => it
+              .has((e) => e.reason, 'reason')
+              .equals(ComparisonAdmissionFailure.interpreterUnsupported),
+        );
+        return;
+      }
+      check(await sent).length.equals(2);
+      final queued = (await store.select(store.outboxOps).get()).singleWhere(
+        (op) => op.kind == OutboxKind.requestCompletion.name,
+      );
+      check(
+        RequestCompletionPayload.fromJson(
+          jsonDecode(queued.payload) as Map<String, dynamic>,
+        ).enableCodeInterpreter,
+      ).equals(true);
+    });
+  }
+
+  // The account's own permissions, being read as the message is sent.
+  const onlyTemporary = {
+    'chat': {'temporary': true, 'temporary_enforced': true},
+  };
+  const free = {'chat': <String, dynamic>{}};
+  for (final (what, before, change, after, kept) in [
+    (
+      'read again, for an account that keeps none',
+      onlyTemporary,
+      (ProviderContainer c) => c.invalidate(userPermissionsProvider),
+      null,
+      false,
+    ),
+    (
+      'read for the first time, for one that keeps none',
+      null,
+      (ProviderContainer _) {},
+      onlyTemporary,
+      false,
+    ),
+    (
+      'read for another account, which keeps its chats',
+      onlyTemporary,
+      (ProviderContainer _) => changeAccount(),
+      free,
+      true,
+    ),
+    (
+      'read for another account, which keeps none',
+      free,
+      (ProviderContainer _) => changeAccount(),
+      onlyTemporary,
+      false,
+    ),
+  ]) {
+    for (final compared in [false, true]) {
+      test('a ${compared ? 'comparison' : 'message'} sent while the '
+          'permissions are $what, starts '
+          '${kept ? 'a stored chat' : 'no stored chat'}', () async {
+        var answer = before == null
+            ? Completer<Map<String, dynamic>>()
+            : (Completer<Map<String, dynamic>>()..complete(before));
+        final server = _Server();
+        final container = signedInTo(server, permissions: () => answer.future);
+        container.listen(temporaryChatEnforcedProvider, (_, _) {});
+        if (before != null) {
+          await container.read(userPermissionsProvider.future);
+          await pumpEventQueue();
+          answer = Completer();
+        }
+        change(container);
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        final sent = compared
+            ? durableCompareSend(
+                container,
+                'Any egrets?',
+                null,
+                models: const [_model, _model],
+              )
+            : durableSend(container, 'Any egrets?', null);
+        final ended = compared && !kept
+            ? check(sent).throws<ComparisonAdmissionException>(
+                (it) => it
+                    .has((e) => e.reason, 'reason')
+                    .equals(ComparisonAdmissionFailure.unavailable),
+              )
+            : sent;
+        await pumpEventQueue();
+        if (after != null) {
+          // Nothing is stored before the account is known.
+          check(await store.select(store.messages).get()).isEmpty();
+          answer.complete(after);
+        }
+        await ended;
+
+        final stored = await store.select(store.messages).get();
+        check(stored.isNotEmpty).equals(kept);
+        if (compared || kept) return;
+        // The message went out all the same, in a temporary chat.
+        check(server.completions).length.equals(1);
+        check(server.created).isEmpty();
+        check(container.read(activeConversationProvider)?.id)
+            .isNotNull()
+            .startsWith('local:');
+        check(container.read(chatMessagesProvider).map((m) => m.content))
+            .deepEquals(['Any egrets?', 'Two herons.']);
+      });
+    }
+  }
+
+  for (final compared in [false, true]) {
+    test('a ${compared ? 'comparison' : 'message'} waiting to hear what its '
+        'account may do does not go by the account that takes over', () async {
+      var answer = Completer<Map<String, dynamic>>();
+      final server = _Server();
+      final container = signedInTo(server, permissions: () => answer.future);
+      container.listen(temporaryChatEnforcedProvider, (_, _) {});
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final sent = compared
+          ? durableCompareSend(
+              container,
+              'Any egrets?',
+              null,
+              models: const [_model, _model],
+            )
+          : durableSend(container, 'Any egrets?', null);
+      await pumpEventQueue();
+      final asked = answer;
+      answer = Completer()..complete(onlyTemporary);
+      changeAccount();
+      check(container.read(temporaryChatEnforcedProvider)).isFalse();
+      await pumpEventQueue();
+      check(container.read(temporaryChatEnforcedProvider)).isTrue();
+      asked.complete(free);
+      await sent;
+
+      // It is the first account's, in its own store and queue.
+      check(await store.select(store.messages).get()).isNotEmpty();
+      check(await store.select(store.outboxOps).get()).isNotEmpty();
+      check(server.completions).isEmpty();
     });
   }
 

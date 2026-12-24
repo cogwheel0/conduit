@@ -127,7 +127,7 @@ final dictationAutoSendSwitchProvider = Provider<AutoSendSwitch>((ref) {
       account: false,
     );
   }
-  final account = currentServerAnswer(
+  final account = lastServerAnswerWhileRefreshed(
     ref.watch(_accountInterfaceSettingsProvider),
   );
   return (on: account?[InterfaceSwitch.speechAutoSend], account: true);

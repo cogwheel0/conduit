@@ -19,8 +19,10 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -269,6 +271,45 @@ Future<void>? accountStoreForTurn(
     }
     if (!opened && !_onDevice(ref, model)) throw _storeClosed;
   }();
+}
+
+/// How long a new chat waits to hear whether its account may keep it.
+const Duration kAccountRightsWait = Duration(seconds: 3);
+
+/// Waits, no longer than [kAccountRightsWait], until the account said for the
+/// first time in this session what it may do: a new chat that is to be stored,
+/// and which it may only have as a temporary one, must not be before that is
+/// known. Null when it is
+/// known, could not be read, or is nothing to this turn: also once another
+/// account took over from the [session] the turn was asked for in.
+///
+/// Unanswered in time, the chat is kept, as for an account that may.
+Future<void>? accountRightsForNewChat(
+  dynamic ref,
+  Model model,
+  Object? session,
+) {
+  if (session != null &&
+          !identical(session, ref.read(openWebUiAuthSessionEpochProvider)) ||
+      ref.read(apiServiceProvider) == null ||
+      !_belongsToAccount(
+        ref,
+        model,
+        conversation: null,
+        temporary: false,
+      )) {
+    return null;
+  }
+  final user = ref.read(currentUserProvider2) as User?;
+  if (user == null ||
+      user.role == 'admin' ||
+      ref.read(accountPermissionsProvider) != null ||
+      !(ref.read(userPermissionsProvider) as AsyncValue<Object?>).isLoading) {
+    return null;
+  }
+  return (ref.read(userPermissionsProvider.future) as Future<Object?>)
+      .timeout(kAccountRightsWait)
+      .then<void>((_) {}, onError: (Object _) {});
 }
 
 /// Refuses a turn that belongs in the account's store and has none, so that no
