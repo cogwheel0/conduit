@@ -1740,8 +1740,8 @@ Future<void> _sendMessageInternal(
     // Open WebUI passes through, or the session ending.
     _checkSessionAfterRefusedCompletion(ref, e);
     // Nothing went out, and its chat is not on show: the words are still the
-    // caller's to keep.
-    if (e is ChatSendNotSent) rethrow;
+    // caller's to keep. In the open chat they stand with the error.
+    if (e is ChatSendNotSent && !sendHandle.ownsActiveChat(ref)) rethrow;
   }
 }
 
