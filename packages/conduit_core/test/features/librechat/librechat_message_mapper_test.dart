@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -234,7 +235,9 @@ void main() {
       'created_at': rows.chat.createdAt,
       'updated_at': rows.chat.updatedAt,
     });
-    check(parsed.messages.single.error?.content).equals(readable);
+    final error = parsed.messages.single.error!;
+    check(error.failure!.known).equals(AnswerErrorCode.refused);
+    check(error.failure!.words).equals(readable.replaceAll('\n', ' '));
   });
 
   test('a running reply keeps its last step open', () {

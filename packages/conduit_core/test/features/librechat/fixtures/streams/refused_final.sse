@@ -1,0 +1,6 @@
+event: message
+data: {"created":true,"message":{"messageId":"u7","parentMessageId":"00000000-0000-0000-0000-000000000000","conversationId":"c7","text":"Hi","isCreatedByUser":true},"streamId":"c7"}
+
+event: message
+data: {"final":true,"conversation":{"conversationId":"c7","title":"Harbour walk","endpoint":"Rig","model":"rig-small"},"title":"Harbour walk","requestMessage":{"messageId":"u7","parentMessageId":"00000000-0000-0000-0000-000000000000","conversationId":"c7","sender":"User","text":"Hi","isCreatedByUser":true},"responseMessage":{"messageId":"a7","conversationId":"c7","parentMessageId":"u7","isCreatedByUser":false,"model":"rig-small","sender":"Rig","text":"","content":[{"type":"error","error":"{\"type\":\"model_rate_limit\"}"}],"error":false,"unfinished":false}}
+

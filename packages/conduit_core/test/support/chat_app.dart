@@ -52,6 +52,9 @@ class ChatWeb implements HttpClientAdapter {
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
+  /// The question each answer was asked for with.
+  final questionsSent = <Object?>[];
+
   /// What each answer asked the server to do beside it.
   final tasksAsked = <Object?>[];
 
@@ -86,6 +89,9 @@ class ChatWeb implements HttpClientAdapter {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;
       answersAskedIn.add(chatId);
+      questionsSent.add(
+        ((options.data as Map)['user_message'] as Map?)?['content'],
+      );
       tasksAsked.add((options.data as Map)['background_tasks']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
@@ -164,6 +170,16 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Future<ChatOwnership> chatOwnership(String chatId) async =>
       ChatOwnership.owns;
 
+  /// Told as a chat was read.
+  void Function(String id)? onRead;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    final chat = await super.getChatRaw(id);
+    onRead?.call(id);
+    return chat;
+  }
+
   /// Holds back a chat's creation while set; [creating] says it was asked.
   Completer<void>? holdCreate;
   final creating = Completer<void>();
@@ -174,6 +190,10 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   /// Holds back the reply to a creation the server has made; [made] says so.
   Completer<void>? holdReply;
   final made = Completer<void>();
+
+  /// Whether the server adds to each message of a new chat who wrote it, as
+  /// Open WebUI does since 0.12.4.
+  bool addsAuthors = false;
 
   /// What each creation sent.
   final sent = <String>[];
@@ -186,7 +206,17 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
-    final chat = await super.createChat(chatBlob, folderId: folderId);
+    var chat = await super.createChat(chatBlob, folderId: folderId);
+    if (addsAuthors) {
+      final history = (chat['chat'] as Map)['history'] as Map;
+      for (final message in (history['messages'] as Map).values) {
+        message['user_id'] = 'user-1';
+        if (message['role'] == 'user') {
+          message['user'] = {'id': 'user-1', 'name': 'Ada'};
+        }
+      }
+      chat = server.saveFromTask(chat['id'] as String, {'history': history})!;
+    }
     if (loseReply) throw StateError('the reply was lost');
     if (holdReply case final hold?) {
       made.complete();
