@@ -118,7 +118,7 @@ final class ChatVoiceSpeech {
     final changes = ++_changes;
     if (_anew) {
       try {
-        await _engine.startStreamingTts();
+        await _engine.startStreamingTts(again: true);
       } catch (error, stackTrace) {
         if (changes == _changes) _lost(error, stackTrace);
         return;

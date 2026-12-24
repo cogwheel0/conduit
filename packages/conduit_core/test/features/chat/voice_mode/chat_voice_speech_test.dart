@@ -41,8 +41,8 @@ final class _Engine implements VoiceModeSpeech {
   Object? startError;
 
   @override
-  Future<void> startStreamingTts() async {
-    await _tell('start');
+  Future<void> startStreamingTts({bool again = false}) async {
+    await _tell(again ? 'start again' : 'start');
     if (startError case final error?) throw error;
   }
 
@@ -143,7 +143,8 @@ void main() {
       engine.told.clear();
       release();
       await pumpEventQueue();
-      check(engine.told).deepEquals(['start', 'finish The kettle is ready.']);
+      check(engine.told)
+          .deepEquals(['start again', 'finish The kettle is ready.']);
       await speech.begins();
       hold();
       await pumpEventQueue();
@@ -163,7 +164,7 @@ void main() {
     facts.comeBack();
     await pumpEventQueue();
     await speech.say('The kettle is');
-    check(engine.told).deepEquals(['start']);
+    check(engine.told).deepEquals(['start again']);
     facts.pause();
     await pumpEventQueue();
     engine.gate = null;
@@ -174,7 +175,7 @@ void main() {
     engine.told.clear();
     facts.comeBack();
     await pumpEventQueue();
-    check(engine.told).deepEquals(['start', 'feed The kettle is']);
+    check(engine.told).deepEquals(['start again', 'feed The kettle is']);
   });
 
   test('an engine that does not begin anew is told of', () async {
