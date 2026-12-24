@@ -562,7 +562,7 @@ void main() {
         ),
       ),
     );
-    for (var i = 0; i < 20 && opened == null; i++) {
+    for (var i = 0; i < 20; i++) {
       await tester.runAsync(() async {});
       await tester.pump(const Duration(milliseconds: 100));
     }

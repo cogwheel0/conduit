@@ -137,13 +137,16 @@ void main() {
           check(network.asked).isEmpty();
         }
 
-        // Typed for a new server, where one saved is no reason against it.
+        // Connected to, for another account: one saved joins its server at
+        // the address it has. One not saved is offered, though its https
+        // address is: the account joins that server.
+        final joins = server.endpoints.single.url == address;
         if (savedToo == null) {
           final typed = await HttpOverrides.runWithHttpOverrides(
             () => httpsAddressToOffer(container, config),
             network,
           );
-          check(typed).equals(example['offer'] as String?);
+          check(typed).equals(joins ? null : example['offer'] as String?);
         }
 
         // Whatever is found, nothing of the user's went out for it.

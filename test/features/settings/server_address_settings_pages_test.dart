@@ -87,6 +87,12 @@ final class _RedirectsToHttps extends InMemoryHttp {
   /// The sessions sent, each with the address it went to.
   final sessions = <String>[];
 
+  /// The requests over http that carried a header of the server's.
+  final inTheClear = <Uri>[];
+
+  /// Run as a check at https is under way.
+  void Function()? onSecure;
+
   /// Whether Open WebUI answers at https.
   var answers = true;
 
@@ -98,6 +104,9 @@ final class _RedirectsToHttps extends InMemoryHttp {
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
     final session = headers.value(HttpHeaders.authorizationHeader);
     if (session != null) sessions.add('$session ${url.origin}');
+    if (headers.value('X-Team') != null) {
+      url.isScheme('http') ? inTheClear.add(url) : onSecure?.call();
+    }
     if (!answers) return (status: 503, type: 'application/json', body: '{}');
     return (
       status: HttpStatus.ok,
@@ -112,7 +121,13 @@ final class _RedirectsToHttps extends InMemoryHttp {
 final _plain = OpenWebUiServer(
   id: 'home',
   name: 'Home',
-  endpoints: [OpenWebUiEndpoint(id: 'plain', url: 'http://chat.example')],
+  endpoints: [
+    OpenWebUiEndpoint(
+      id: 'plain',
+      url: 'http://chat.example',
+      customHeaders: const {'X-Team': 'blue'},
+    ),
+  ],
 );
 
 typedef _Edit = List<OpenWebUiEndpoint> Function(List<OpenWebUiEndpoint>);
@@ -137,6 +152,20 @@ final class _Surface extends SettingsSurface {
 
   final asked = <String>[];
   String? answer;
+
+  /// Run once, as a page is drawn next.
+  void Function()? onDraw;
+
+  @override
+  Future<bool> applyDetail(
+    NativeSheetDetailConfig detail, {
+    List<NativeSheetDetailConfig> detailSheets = const [],
+  }) {
+    final run = onDraw;
+    onDraw = null;
+    run?.call();
+    return super.applyDetail(detail, detailSheets: detailSheets);
+  }
 
   /// What is agreed to wherever it is offered, before [answer].
   final agreed = <String>{};
@@ -638,24 +667,102 @@ void main() {
       expect(rig.page(editor).edited, isFalse);
     });
 
+    for (final (moment, leave)
+        in <(String, void Function(_Rig, void Function()))>[
+          ('as its row turns busy', (rig, go) => rig.surface.onDraw = go),
+          ('during the check', (_, go) => network.onSecure = go),
+        ]) {
+      for (final closed in [true, false]) {
+        testWidgets('stays as it is when '
+            '${closed ? 'Settings is closed' : 'its page is left'} $moment, and '
+            'nothing more is asked', (tester) async {
+          final rig = await shown(tester);
+          rig.surface.answer = 'check';
+          leave(
+            rig,
+            () => closed
+                ? rig.module.settingsClosed()
+                : rig.module.pageLeft(_page),
+          );
+
+          await rig.change(row, true);
+
+          expect(rig.surface.asked, isEmpty);
+          expect(network.sessions, isEmpty);
+          expect(stored.single.url, 'http://chat.example');
+        });
+      }
+    }
+
+    testWidgets('changed since its page was drawn, is only drawn again', (
+      tester,
+    ) async {
+      final rig = await shown(tester);
+      rig.surface.answer = 'check';
+      stored = [OpenWebUiEndpoint(id: 'plain', url: 'http://moved.example')];
+
+      await rig.change(row, true);
+
+      expect(rig.surface.asked, isEmpty);
+      expect(stored.single.url, 'http://moved.example');
+      expect(address(rig, 'plain').title, 'moved.example');
+    });
+
+    for (final reading in [true, false]) {
+      testWidgets('can be changed again after its '
+          '${reading ? 'read' : 'editor'} failed, which its page says', (
+        tester,
+      ) async {
+        final rig = await shown(tester);
+        rig.surface.answer = 'check';
+        if (reading) {
+          locked = true;
+        } else {
+          // The row turns busy, then its editor is drawn.
+          rig.surface.onDraw = () =>
+              rig.surface.onDraw = () => throw StateError('no page');
+        }
+
+        await rig.change(row, true);
+
+        expect(rig.rows(_page).first.title, _l10n.errorMessage);
+        locked = false;
+        await rig.open(_page);
+        await tester.pump(const Duration(seconds: 1));
+        await rig.change(row, true);
+        expect(stored.single.url, secure);
+      });
+    }
+
     for (final (answer, saved) in [
       ('https', secure),
       ('http', 'http://chat.example'),
+      (null, 'http://chat.example'),
     ]) {
-      testWidgets('is asked about as its editor is done, and $answer chosen '
-          'is kept', (tester) async {
-        final rig = await shown(tester);
-        rig.surface.agreed.addAll([answer, 'check']);
-        await rig.open(serverAddressPageId('home', 'plain'));
+      testWidgets(
+        'is asked about as its editor is done, and '
+        '${answer == null ? 'nothing is checked without an answer' : '$answer '
+                  'chosen is kept'}',
+        (tester) async {
+          final rig = await shown(tester);
+          rig.surface.agreed.addAll([?answer, 'check']);
+          await rig.open(serverAddressPageId('home', 'plain'));
 
-        await rig.change(
-          serverAddressRowId('save', serverAddressEditorKey('home', 'plain')),
-          true,
-        );
+          await rig.change(
+            serverAddressRowId('save', serverAddressEditorKey('home', 'plain')),
+            true,
+          );
 
-        expect(rig.surface.asked.first, _l10n.serverHttpsOfferTitle);
-        expect(stored.single.url, saved);
-      });
+          expect(rig.surface.asked.first, _l10n.serverHttpsOfferTitle);
+          expect(stored.single.url, saved);
+          // Only http chosen is checked there.
+          expect(network.inTheClear, answer == 'http' ? isNotEmpty : isEmpty);
+          if (answer == null) {
+            expect(rig.surface.asked, hasLength(1));
+            expect(network.sessions, isEmpty);
+          }
+        },
+      );
     }
 
     testWidgets('chosen for another address typed there, still asks before a '

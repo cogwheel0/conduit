@@ -19,7 +19,9 @@ import 'openwebui_server_address.dart';
 /// the same check and save as one typed, which ask whose it is.
 ///
 /// [serverId] is the saved server [address] is for, in place of its address
-/// [endpointId] or as a new one.
+/// [endpointId] or as a new one. Without one a server is connected to: nothing
+/// is offered for an address saved already, as the account would join a second
+/// server at its https one. That address is changed where it is saved.
 Future<String?> httpsAddressToOffer(
   ProviderContainer container,
   ServerConfig address, {
@@ -40,8 +42,8 @@ Future<String?> httpsAddressToOffer(
     // be one throws as it is read.
     final typed = Uri.parse(address.url);
     if (!typed.isScheme('http') || typed.port != 80) return null;
-    if (serverId != null &&
-        await _isSavedAtHttps(container, typed, but: (serverId, endpointId))) {
+    final saved = serverId == null ? typed : typed.replace(scheme: 'https');
+    if (await _isSaved(container, saved, but: (serverId, endpointId))) {
       return null;
     }
     final plain = routeAt(address.url);
@@ -79,20 +81,19 @@ Future<String?> httpsAddressToOffer(
   }
 }
 
-/// Whether [http]'s https address is one of a saved server's, [but] the one
-/// being edited.
-Future<bool> _isSavedAtHttps(
+/// Whether [address] is one of a saved server's, [but] the one being edited.
+Future<bool> _isSaved(
   ProviderContainer container,
-  Uri http, {
-  required (String, String?) but,
+  Uri address, {
+  required (String?, String?) but,
 }) async {
   // What a server is told apart by; a query or fragment is no part of it.
-  (String, int, String) place(Uri uri) => (
+  (String, String, int, String) place(Uri uri) => (
+    uri.scheme,
     uri.host.toLowerCase(),
     uri.port,
     uri.path.replaceFirst(RegExp(r'/+$'), ''),
   );
-  final https = place(Uri(scheme: 'https', host: http.host, path: http.path));
   final registry = await container
       .read(optimizedStorageServiceProvider)
       .getOpenWebUiRegistryStrict();
@@ -103,8 +104,5 @@ Future<bool> _isSavedAtHttps(
         ),
       )
       .map((endpoint) => Uri.tryParse(endpoint.url))
-      .any(
-        (saved) =>
-            saved != null && saved.isScheme('https') && place(saved) == https,
-      );
+      .any((saved) => saved != null && place(saved) == place(address));
 }

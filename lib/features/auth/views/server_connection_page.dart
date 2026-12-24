@@ -625,7 +625,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         serverId: widget.routesOfServerId,
         endpointId: widget.endpointId,
       );
-      if (!mounted) return;
+      if (!mounted || tempConfig == null) return;
       if (tempConfig.url != url) _urlController.text = tempConfig.url;
 
       // An edit that still reaches the address as stored passes its proxy

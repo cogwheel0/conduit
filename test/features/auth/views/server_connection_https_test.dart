@@ -6,10 +6,12 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'support/adaptive_auth_harness.dart';
 import 'support/in_memory_http.dart';
@@ -24,10 +26,17 @@ void main() {
     }
   }
 
-  for (final takesHttps in [true, false]) {
+  void saved(AdaptiveAuthHarness harness, OpenWebUiRegistry servers) =>
+      when(harness.storage.getOpenWebUiRegistryStrict)
+          .thenAnswer((_) async => servers);
+
+  for (final (takesHttps, what) in [
+    (true, 'https is then the address'),
+    (false, 'http stays when kept'),
+    (null, 'Back is no answer: nothing is checked'),
+  ]) {
     testWidgets('it is asked about before it is checked, and '
-        '${takesHttps ? 'https is then the address' : 'http stays when '
-                  'kept'}', (tester) async {
+        '$what', (tester) async {
       debugIsWebViewSupportedOverride = true;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       final network = _RedirectsToHttps();
@@ -44,6 +53,7 @@ void main() {
         ),
       );
       addTearDown(harness.dispose);
+      saved(harness, OpenWebUiRegistry.empty);
       await tester.pumpWidget(
         harness.build(initialLocation: Routes.serverConnection),
       );
@@ -57,18 +67,28 @@ void main() {
       // Asked in the clear without a word of what is the account's.
       expect(network.inTheClear, isEmpty);
 
-      await tester.tap(
-        find.text(
-          takesHttps
-              ? l10n.serverHttpsOfferAccept
-              : l10n.serverHttpsOfferDecline,
-        ),
-      );
+      if (takesHttps == null) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(
+          find.text(
+            takesHttps
+                ? l10n.serverHttpsOfferAccept
+                : l10n.serverHttpsOfferDecline,
+          ),
+        );
+      }
       await settle(tester);
       await tester.runAsync(() async {});
       await settle(tester);
 
-      if (takesHttps) {
+      if (takesHttps == null) {
+        expect(find.text(l10n.serverHttpsOfferTitle), findsNothing);
+        expect(harness.router.state.matchedLocation, Routes.serverConnection);
+        expect(find.text('http://chat.example'), findsOneWidget);
+        expect(network.inTheClear, isEmpty);
+        expect(network.cookies, isEmpty);
+      } else if (takesHttps) {
         expect(find.text('Proxy page'), findsNothing);
         expect(harness.router.state.matchedLocation, Routes.authentication);
         expect(network.inTheClear, isEmpty);
@@ -77,6 +97,76 @@ void main() {
         // The check takes the redirect for a sign-in proxy.
         expect(find.text('Proxy page'), findsOneWidget);
         expect(network.inTheClear, isNotEmpty);
+      }
+      await harness.unmount(tester);
+    });
+  }
+
+  // An account joins the saved server that has its very address.
+  for (final (way, typed) in [
+    ('the page', null),
+    ('the account sheet', null),
+    ('the page', 'http://other.example'),
+  ]) {
+    testWidgets('an account added on a saved server from $way '
+        '${typed == null ? 'joins it at its http address, with no question' : 'is '
+                  'asked about another address typed there'}', (tester) async {
+      debugIsWebViewSupportedOverride = true;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = _RedirectsToHttps();
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      const server = ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'http://chat.example',
+      );
+      final harness = AdaptiveAuthHarness(server: server);
+      addTearDown(harness.dispose);
+      final registry = OpenWebUiRegistry.empty.mergeServerConfigs([server]);
+      saved(harness, registry);
+      await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
+      await tester.pumpAndSettle();
+      final serverId = registry.servers.single.id;
+
+      harness.router.goNamed(
+        RouteNames.addServer,
+        extra: way == 'the page'
+            ? serverId
+            : ServerConnectionHandoff(serverId: serverId),
+      );
+      await settle(tester);
+      if (typed != null) {
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('server-url-field')),
+            matching: find.byType(EditableText),
+          ),
+          typed,
+        );
+        await tester.pump();
+      }
+      if (way == 'the page') {
+        await tester.ensureVisible(find.byType(ConduitButton).last);
+        await tester.tap(find.byType(ConduitButton).last);
+      }
+      await settle(tester);
+      await tester.runAsync(() async {});
+      await settle(tester);
+
+      final asked = find.text(l10n.serverHttpsOfferTitle);
+      if (typed != null) {
+        expect(asked, findsOneWidget);
+      } else {
+        expect(asked, findsNothing);
+        final added = tester
+            .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
+            .config!
+            .serverConfig;
+        expect(
+          registry.mergeServerConfigs([server, added]).servers,
+          hasLength(1),
+        );
       }
       await harness.unmount(tester);
     });
@@ -99,6 +189,7 @@ void main() {
       ),
     );
     addTearDown(harness.dispose);
+    saved(harness, OpenWebUiRegistry.empty);
     await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
     await tester.pumpAndSettle();
     Future<void> answered() async {

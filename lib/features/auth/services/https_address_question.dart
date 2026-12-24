@@ -6,13 +6,14 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/themed_dialogs.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
 /// [address], [typed] with http, at its https address when the user chose
 /// that. Asked before the address is checked: the check takes the redirect
 /// there for a sign-in proxy. Not asked where [typed] is null: the page that
-/// handed the address over did.
-Future<ServerConfig> atHttpsIfChosen(
+/// handed the address over did. Null when the question was left without an
+/// answer, which is none for http either.
+Future<ServerConfig?> atHttpsIfChosen(
   BuildContext context,
   String? typed,
   ServerConfig address, {
@@ -28,15 +29,24 @@ Future<ServerConfig> atHttpsIfChosen(
   );
   if (offered == null || !context.mounted) return address;
   final l10n = AppLocalizations.of(context)!;
-  final agreed = await ThemedDialogs.confirm(
-    context,
+  bool? agreed;
+  await AdaptiveAlertDialog.show(
+    context: context,
     title: l10n.serverHttpsOfferTitle,
     message: l10n.serverHttpsOfferMessage(offered),
-    confirmText: l10n.serverHttpsOfferAccept,
-    cancelText: l10n.serverHttpsOfferDecline,
-    barrierDismissible: false,
+    actions: [
+      AlertAction(
+        title: l10n.serverHttpsOfferDecline,
+        style: AlertActionStyle.cancel,
+        onPressed: () => agreed = false,
+      ),
+      AlertAction(
+        title: l10n.serverHttpsOfferAccept,
+        onPressed: () => agreed = true,
+      ),
+    ],
   );
-  if (!agreed) return address;
+  if (agreed != true) return agreed == null ? null : address;
   // A proxy's cookie was issued to the http address.
   return address.copyWith(
     url: offered,

@@ -24,8 +24,9 @@ Future<Map<String, String>> httpsAddressesOf(
 
 /// Offers the https address of the http one [draft] was typed with, and puts
 /// it there when chosen. Asked before the address is checked: the check takes
-/// the redirect there for a sign-in proxy.
-Future<void> askForHttps(
+/// the redirect there for a sign-in proxy. False when the question was left
+/// without an answer, which is none for http either.
+Future<bool> askForHttps(
   ProviderContainer container,
   SettingsSurface surface,
   AppLocalizations l10n, {
@@ -36,7 +37,7 @@ Future<void> askForHttps(
 }) async {
   if (!hasExplicitHttpScheme(draft.url) ||
       validateServerAddressInput(draft.url) != null) {
-    return;
+    return true;
   }
   final address = await httpsAddressToOffer(
     container,
@@ -44,7 +45,7 @@ Future<void> askForHttps(
     serverId: serverId,
     endpointId: endpointId,
   );
-  if (address == null || !stillOpen()) return;
+  if (address == null || !stillOpen()) return true;
   final answer = await surface.ask(
     title: l10n.serverHttpsOfferTitle,
     message: l10n.serverHttpsOfferMessage(address),
@@ -58,4 +59,5 @@ Future<void> askForHttps(
     ],
   );
   if (answer == 'https') draft.url = address;
+  return answer != null;
 }
