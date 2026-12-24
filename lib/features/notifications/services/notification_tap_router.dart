@@ -139,6 +139,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         if (!_ref.mounted) return;
       }
     }
+    // A channel opened while the chat loaded stays in front.
+    if (!(stillLatest?.call() ?? true)) return;
     await _finishSelection(
       notificationSelectionAction(result.disposition, direct: false),
     );

@@ -365,7 +365,9 @@ class NotificationRouter {
     }
   }
 
-  (int, int) _signOutMark(String scope) =>
+  /// The sign-outs of [scope] so far. What looks something up before it routes
+  /// a notification takes this first, for [route].
+  (int, int) signOutMark(String scope) =>
       (_allSignOuts, _scopeSignOuts[scope] ?? 0);
 
   /// Routes [notification] through the gating chain and dispatches it. Returns
@@ -378,15 +380,20 @@ class NotificationRouter {
   /// [alert] is false for a message in a channel set to mentions only that
   /// does not mention the user: it still counts as unread, but plays no sound
   /// and shows no banner or system notification, as in Open WebUI.
+  ///
+  /// [signOuts] is the [signOutMark] from before [notification] was looked up;
+  /// one signed out of since shows nothing.
   Future<NotificationSurface> route(
     AppNotification notification, {
     bool alreadyClaimed = false,
     bool alert = true,
+    (int, int)? signOuts,
   }) => _route(
     notification,
     alreadyClaimed: alreadyClaimed,
     alert: alert,
     again: false,
+    signOuts: signOuts,
   );
 
   /// [route]; [again] for one held back that goes now ([_routeHeld]).
@@ -395,10 +402,11 @@ class NotificationRouter {
     required bool alreadyClaimed,
     required bool alert,
     required bool again,
+    (int, int)? signOuts,
   }) async {
     final settings = _readSettings();
-    final signOuts = _signOutMark(notification.scope);
-    bool signedOutSince() => _signOutMark(notification.scope) != signOuts;
+    final before = signOuts ?? signOutMark(notification.scope);
+    bool signedOutSince() => signOutMark(notification.scope) != before;
 
     // 1. Master toggle: the switch of the account the notification belongs
     // to, not the active account's. Hermes and Direct follow the
@@ -533,11 +541,12 @@ class NotificationRouter {
       if (!alert || !alerts) return NotificationSurface.suppressed;
       final sounds =
           settings.notificationSound && settings.notificationSoundAlways;
-      if (sounds) await _sound.play();
       // A waiting prompt answered meanwhile, while the sound played or before
       // this was routed, alerts nowhere.
-      if (isOver()) {
-        return NotificationSurface.suppressed;
+      if (isOver()) return NotificationSurface.suppressed;
+      if (sounds) {
+        await _sound.play();
+        if (isOver()) return NotificationSurface.suppressed;
       }
 
       // 7. Exactly one primary surface, chosen by lifecycle as it stands after

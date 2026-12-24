@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "摘要頁面",
   "assistantAskAboutPage": "詢問此頁面",
   "shareImportInterrupted": "分享內容的匯入已中斷。請重新分享這些檔案。",
+  "shareImportTimedOut": "Conduit 已停止等待分享的檔案。它們仍可能稍後送達，請先查看聊天，再決定是否重新分享。",
   "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
   "@shareImportOnlyFirst": {
     "placeholders": {

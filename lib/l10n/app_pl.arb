@@ -4909,6 +4909,7 @@
   "assistantSummarizePage": "Podsumuj stronę",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",
   "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {

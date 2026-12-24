@@ -5320,6 +5320,7 @@
   "assistantSummarizePage": "Zhrnúť stránku",
   "assistantAskAboutPage": "Opýtať sa na stránku",
   "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportTimedOut": "Conduit prestal čakať na zdieľané súbory. Môžu ešte doraziť, preto pred ďalším zdieľaním skontrolujte chat.",
   "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
   "@shareImportOnlyFirst": {
     "placeholders": {

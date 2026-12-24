@@ -237,6 +237,22 @@ void main() {
       }
     });
 
+    test('a chat that has opened does not go in front of a channel tapped '
+        'since', () async {
+      for (final latest in [true, false]) {
+        final container = containerAnswering(
+          const ConversationSelectionResult.committed(),
+        );
+        attachRouter();
+        await container
+            .read(_navigatorProvider)
+            .openOpenWebUiChat('c1', stillLatest: () => latest);
+        check(NavigationService.currentRoute)
+            .equals(latest ? '/chat' : '/channel/general');
+        NavigationService.detachRouter();
+      }
+    });
+
     test('a chat that fails to load does not throw', () async {
       final container = containerAnswering(
         ConversationSelectionResult.failed(

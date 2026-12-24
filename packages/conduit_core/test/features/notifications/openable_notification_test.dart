@@ -58,19 +58,22 @@ void main() {
     );
     await store.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
     const temporary = 'local:s1:harbour';
-    for (final (scope, chatId, open, shown) in [
-      ('direct', temporary, null, null),
-      ('direct', temporary, temporary, temporary),
-      ('direct', 'direct-local:tides', null, 'direct-local:tides'),
-      ('owui:acct-1', temporary, null, null),
-      ('owui:acct-1', temporary, temporary, temporary),
-      ('owui:acct-1', 'tides', null, 'tides'),
-      ('owui:acct-1', 'local:kiln', null, 'kiln-log'),
+    for (final (scope, chatId, open, shown, opened) in [
+      ('direct', temporary, null, null, true),
+      ('direct', temporary, temporary, temporary, true),
+      ('direct', 'direct-local:tides', null, 'direct-local:tides', true),
+      ('owui:acct-1', temporary, null, null, true),
+      ('owui:acct-1', temporary, temporary, temporary, true),
+      ('owui:acct-1', 'tides', null, 'tides', true),
+      ('owui:acct-1', 'local:kiln', null, 'kiln-log', true),
+      // Nothing says yet that it is gone: a tap looks again.
+      ('owui:acct-1', temporary, null, temporary, false),
+      ('owui:acct-1', 'local:kiln', null, 'local:kiln', false),
       // Another account's store is not open to ask.
-      ('owui:acct-2', temporary, null, temporary),
-      ('hermes:home', temporary, null, temporary),
-      ('librechat:lc-1', temporary, null, temporary),
-      ('no scope', temporary, null, temporary),
+      ('owui:acct-2', temporary, null, temporary, true),
+      ('hermes:home', temporary, null, temporary, true),
+      ('librechat:lc-1', temporary, null, temporary, true),
+      ('no scope', temporary, null, temporary, true),
     ]) {
       final container = ProviderContainer(
         overrides: [
@@ -78,7 +81,7 @@ void main() {
           activeConversationProvider.overrideWith(() => _Open(open)),
           chatDatabaseRepositoryProvider.overrideWithValue(
             ChatDatabaseRepository(
-              openWebUiDatabase: store,
+              openWebUiDatabase: opened ? store : null,
               directLocalDatabase: store,
             ),
           ),
@@ -95,7 +98,7 @@ void main() {
         dedupKey: '$scope|chat:$chatId',
       );
       check(
-        because: '$scope, $chatId, open: $open',
+        because: '$scope, $chatId, open: $open, store: $opened',
         await openableNotification(container, notification),
       ).equals(
         shown == null

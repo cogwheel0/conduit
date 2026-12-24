@@ -611,7 +611,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             stagedSharePollTimer = null;
           }
           if (didTimeout && status.hasPlaceholders) {
-            final timedOut = currentAppLocalizations().shareImportInterrupted;
+            final timedOut = currentAppLocalizations().shareImportTimedOut;
             final errors = [
               ...status.errors,
               if (!status.errors.contains(timedOut)) timedOut,

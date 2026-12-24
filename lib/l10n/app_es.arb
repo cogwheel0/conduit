@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Resumir la página",
   "assistantAskAboutPage": "Preguntar sobre la página",
   "shareImportInterrupted": "Se interrumpió la importación del contenido compartido. Vuelve a compartir los archivos.",
+  "shareImportTimedOut": "Conduit ha dejado de esperar los archivos compartidos. Aún pueden llegar, así que mira el chat antes de volver a compartirlos.",
   "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
   "@shareImportOnlyFirst": {
     "placeholders": {

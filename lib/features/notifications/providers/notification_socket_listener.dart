@@ -313,11 +313,14 @@ class NotificationSocketListener extends _$NotificationSocketListener {
 
   /// Routes a reply in a chat with a `local:` id once its chat is looked up.
   Future<void> _routeUnmadeChat(AppNotification notification) async {
+    final signOuts = ref
+        .read(notificationRouterProvider)
+        .signOutMark(notification.scope);
     final openable = await openableNotification(ref, notification);
     if (openable == null || !ref.mounted || _scope != notification.scope) {
       return;
     }
-    _route(openable);
+    _route(openable, signOuts: signOuts);
   }
 
   void _onChannelEvent(Map<String, dynamic> event) {
@@ -396,11 +399,15 @@ class NotificationSocketListener extends _$NotificationSocketListener {
     }
   }
 
-  void _route(AppNotification notification, {bool alert = true}) {
+  void _route(
+    AppNotification notification, {
+    bool alert = true,
+    (int, int)? signOuts,
+  }) {
     unawaited(
       ref
           .read(notificationRouterProvider)
-          .route(notification, alert: alert)
+          .route(notification, alert: alert, signOuts: signOuts)
           .catchError((Object e, StackTrace st) {
             DebugLogger.error(
               'notification routing failed',

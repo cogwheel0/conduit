@@ -204,6 +204,7 @@ final class _Router extends NotificationRouter {
     AppNotification notification, {
     bool alreadyClaimed = false,
     bool alert = true,
+    (int, int)? signOuts,
   }) async {
     routed.add((notification, alreadyClaimed));
     return NotificationSurface.banner;

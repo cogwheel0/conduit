@@ -157,6 +157,16 @@ void main() {
       verifyNeverShown();
     });
 
+    test('its account signed out before it came here shows nothing', () async {
+      final router = build();
+      final before = router.signOutMark(_chat().scope);
+      router.signedOut(_chat().scope);
+      check(await router.route(_chat(), signOuts: before))
+          .equals(NotificationSurface.suppressed);
+      verifyNever(() => sound.play());
+      check(banners).isEmpty();
+    });
+
     test('signing out of everything stops it too', () async {
       final playing = Completer<void>();
       when(() => sound.play()).thenAnswer((_) => playing.future);
@@ -341,6 +351,17 @@ void main() {
   });
 
   group('side effects', () {
+    test('a question answered before its alert came here makes no sound', () async {
+      final router = build(
+        settings: allOn.copyWith(notificationWaitingEnabled: true),
+      );
+      final alert = _chat().copyWith(kind: NotificationKind.chatWaiting);
+      await router.withdrawWaiting(alert.dedupKey);
+      check(await router.route(alert)).equals(NotificationSurface.suppressed);
+      verifyNever(() => sound.play());
+      check(banners).isEmpty();
+    });
+
     test('sound plays only when sound AND soundAlways are on', () async {
       final router = build();
       await router.route(_chat());

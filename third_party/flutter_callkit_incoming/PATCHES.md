@@ -70,6 +70,11 @@ the plugin's list of active calls is over, also for what is still on its way:
 (cogwheel0/conduit#2131). `TelecomCallBridgeFlowTest` in `android/app` covers
 it.
 
+## Android: the list of calls stays out of the log
+
+`removeCall` in `SharedPreferencesUtils.kt` no longer writes the list of calls
+under way, with their names and handles, to the system log each time one ends.
+
 ## What was left out
 
 `README.md`, `PUSHKIT.md`, `images/`, `example/` and `test/`. Everything

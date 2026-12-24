@@ -370,10 +370,12 @@ class NotificationTapRouter {
 
   /// [chatId] as it opens now ([openableChatId]). One with a `local:` id is
   /// looked up in the account's store, which a switch or a cold launch may
-  /// still be opening.
+  /// still be opening: waited for as long as a chat with its server's id does.
   Future<({String? id, ChatGone? gone})> _openableChat(String chatId) async {
     if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
-    final deadline = clock.now().add(_settleTimeout);
+    final deadline = clock.now().add(
+      _ref.read(conversationSelectionTimeoutProvider),
+    );
     while (_ref.read(activeConversationProvider)?.id != chatId &&
         _ref.read(chatDatabaseRepositoryProvider).openWebUiLocation == null &&
         clock.now().isBefore(deadline)) {

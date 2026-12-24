@@ -15,6 +15,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart'
+    show conversationSelectionTimeoutProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
@@ -347,6 +349,7 @@ void main() {
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
     AppDatabase? chats,
+    ChatDatabaseRepository? repository,
   }) {
     navigator = _RecordingNavigator();
     settled = _SettledAccount(activeAccountId);
@@ -380,6 +383,8 @@ void main() {
       overrides: [
         settledActiveAccountIdProvider.overrideWith(() => settled),
         activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+        if (repository != null)
+          chatDatabaseRepositoryProvider.overrideWithValue(repository),
         if (chats != null)
           chatDatabaseRepositoryProvider.overrideWithValue(
             ChatDatabaseRepository(
@@ -490,6 +495,33 @@ void main() {
 
       check(await opened('local:kiln')).deepEquals(['chat:kiln-log']);
       check(await opened('local:s1:harbour')).deepEquals(['gone:temporary']);
+    });
+
+    fakeTimeTest('a chat with a local id waits for the account\'s storage as '
+        'long as any other', () async {
+      final store = AppDatabase(NativeDatabase.memory());
+      final router = build(
+        results: [OpenWebUiAccountChangeResult.alreadyActive],
+        repository: ChatDatabaseRepository(
+          openWebUiDatabase: null,
+          directLocalDatabase: store,
+        ),
+      );
+      final opening = router.openTap(
+        tap(
+          NotificationKind.chatCompletion,
+          'local:tides',
+          scope: 'owui:acct-1',
+        ),
+      );
+      await Future<void>.delayed(
+        container.read(conversationSelectionTimeoutProvider) * 0.9,
+      );
+      check(navigator.calls).isEmpty();
+      (container.read(activeConversationProvider.notifier) as OpenChatStub)
+          .open('local:tides');
+      await opening;
+      check(navigator.calls).deepEquals(['chat:local:tides']);
     });
 
     test('a chat still being looked up does not open over one chosen, or '
