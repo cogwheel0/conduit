@@ -47,13 +47,19 @@ pub fn run(
                 Err(e) => return Task::ready(WebSignInOutcome::Failed(e)),
             };
             attempt.opened(page.handle);
-            follow_page(page, rpc, end, cx)
+            follow_page(page, rpc, end, attempt, cx)
         },
         WebSignInOutcome::Failed,
     )
 }
 
-fn follow_page(page: Page, rpc: Rpc, end: EndRequest, cx: &mut App) -> Task<WebSignInOutcome> {
+fn follow_page(
+    page: Page,
+    rpc: Rpc,
+    end: EndRequest,
+    attempt: Attempt,
+    cx: &mut App,
+) -> Task<WebSignInOutcome> {
     let Page {
         handle,
         callbacks,
@@ -68,6 +74,7 @@ fn follow_page(page: Page, rpc: Rpc, end: EndRequest, cx: &mut App) -> Task<WebS
             WebSignInOutcome::Failed,
         );
         let complete = |callback_url| {
+            attempt.answered();
             rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
         };
         follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {

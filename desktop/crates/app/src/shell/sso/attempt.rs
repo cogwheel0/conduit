@@ -17,6 +17,8 @@ pub struct Attempt(Rc<RefCell<State>>);
 #[derive(Default)]
 struct State {
     ended: bool,
+    /// The daemon has its callback.
+    answered: bool,
     window: Option<AnyWindowHandle>,
 }
 
@@ -52,6 +54,20 @@ impl Attempt {
         self.0.borrow_mut().window = Some(window);
     }
 
+    /// The page called back, and the daemon finishes the sign-in: its window
+    /// closes with the answer.
+    pub fn answered(&self) {
+        self.0.borrow_mut().answered = true;
+    }
+
+    /// Its form is gone, and with it whoever would leave it. One the daemon
+    /// finishes goes on: signing in is what closes the form then.
+    pub fn form_gone(&self, cx: &mut App) {
+        if !self.0.borrow().answered {
+            self.end(cx);
+        }
+    }
+
     /// Leaves it. A window that closes cancels the sign-in, on the server too.
     pub fn end(&self, cx: &mut App) {
         let window = {
@@ -72,6 +88,29 @@ mod tests {
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// The form's end closes the window, but not one whose sign-in the daemon
+    /// is finishing: that would cancel it. A switch closes it even then.
+    #[gpui_kit::test]
+    fn a_form_gone_leaves_what_the_daemon_finishes(cx: &mut TestAppContext) {
+        for answered in [false, true] {
+            let attempt = Attempt::default();
+            cx.update(|cx| {
+                let window =
+                    cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui_kit::Empty));
+                attempt.opened(window.unwrap().into());
+                if answered {
+                    attempt.answered();
+                }
+                attempt.form_gone(cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(cx.windows().len(), usize::from(answered));
+            cx.update(|cx| attempt.end(cx));
+            cx.run_until_parked();
+            assert!(cx.windows().is_empty());
+        }
+    }
 
     /// The lookup a window waits for answers before or after the sign-in is
     /// left: either way no window stays.

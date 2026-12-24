@@ -138,6 +138,8 @@ impl SignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&token, window, on_input),
             cx.observe(&two_step, |_, _, cx| cx.notify()),
+            // Its window can close before it hears of the change of account.
+            cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
             // Another account to sign in to (a switch, Back, an addition)
             // starts with empty fields: one account's password or key is
             // never sent to another's server.
@@ -1012,6 +1014,13 @@ mod scope_tests {
         daemon.returns::<methods::AuthCancelWebSignIn>(conduit_protocol::CancelledResult {
             cancelled: true,
         });
+        // No rule: the lookup succeeds, and a window left meanwhile is one
+        // that would open.
+        daemon.on::<methods::TailscaleWebviewProxy>(|_| {
+            Ok(serde_json::json!({
+                "enabled": false, "host": "", "port": 0, "username": "", "password": "",
+            }))
+        });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
@@ -1037,7 +1046,11 @@ mod scope_tests {
             vcx.run_until_parked();
         };
         let windows = vcx.update(|_, cx| cx.windows().len());
-        for (n, waits_for_rule) in [false, true].into_iter().enumerate() {
+        // Only a Mac has the window, and looks its rule up.
+        let cases = [false, true]
+            .into_iter()
+            .take(1 + usize::from(cfg!(target_os = "macos")));
+        for (n, waits_for_rule) in cases.enumerate() {
             let held = if waits_for_rule {
                 daemon.hold_one::<methods::TailscaleWebviewProxy>(0)
             } else {
@@ -1068,6 +1081,23 @@ mod scope_tests {
             view.read_with(vcx, |v, _| {
                 assert!(!v.busy && v.error.is_none() && v.note.is_none())
             });
+        }
+
+        // The form goes with its window, and hears of no switch.
+        if cfg!(target_os = "macos") {
+            let cancelled = daemon.calls::<methods::AuthCancelWebSignIn>().len();
+            let held = daemon.hold_one::<methods::TailscaleWebviewProxy>(0);
+            view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+            vcx.run_until_parked();
+            // The window then holds the only handle, as in the app.
+            drop(view);
+            vcx.update(|window, _| window.remove_window());
+            vcx.run_until_parked();
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(vcx.windows().len(), windows - 1);
+            let now = daemon.calls::<methods::AuthCancelWebSignIn>().len();
+            assert_eq!(now, cancelled + 1);
         }
     }
 
