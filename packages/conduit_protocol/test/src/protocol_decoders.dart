@@ -970,6 +970,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'uiRequestHermesSecret': UiRequest.fromJson,
       'uiRequestHermesModelSwitch': UiRequest.fromJson,
       'callStateListening': CallState.fromJson,
+      'callStateAnsweredByVoice': CallState.fromJson,
       'callStateError': CallState.fromJson,
       'callStateRefused': CallState.fromJson,
       'callStateIdle': CallState.fromJson,

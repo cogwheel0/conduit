@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "C'était difficile à comprendre. Veuillez répéter.",
   "voiceCallNoticeReplyIncomplete": "La réponse de la voix a été interrompue.",
   "voiceCallNoticeTranscriptNotSaved": "Une partie de l'appel n'a pas pu être enregistrée dans le chat.",
+  "voiceCallAnsweredByVoice": "Réponse de la voix. La question n'a pas été transmise à {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · à l'oral",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3228,6 +3236,8 @@
   "notificationWaitingTitle": "En attente de vous",
   "notificationWaitingDescription": "Avertir quand une conversation attend votre approbation ou une réponse. Hermes peut avertir même quand Conduit est fermé ; les autres backends seulement pendant son exécution.",
   "notificationTargetUnavailable": "Le compte ou la connexion de cette notification n'est plus sur cet appareil.",
+  "notificationDeviceChatGone": "Cette conversation n'est plus sur cet appareil.",
+  "notificationTemporaryChatGone": "Cette conversation était temporaire et n'est plus disponible.",
   "notificationsEnabledDescription": "Recevoir des alertes lorsque l'application est en arrière-plan et dans l'application.",
   "notificationsEnabledTitle": "Activer les notifications",
   "notificationsPermissionDenied": "Les notifications sont désactivées dans les réglages du système.",
@@ -3927,6 +3937,7 @@
   "personalToolSettingsOwnerChanged": "Le compte connecté a changé, rien n'a donc été enregistré. Rouvrez les réglages pour continuer.",
   "personalToolSettingsInvalid": "Le serveur n'a pas accepté ces valeurs.",
   "noteReadOnlyNotice": "Cette note est en lecture seule. Vous pouvez la lire, mais pas la modifier.",
+  "noteDeleteRefused": "Conduit n'a pas pu supprimer « {title} ». Seules les personnes qui peuvent modifier la note peuvent la supprimer.",
   "notePages": "Pages",
   "notePagesDescription": "Choisissez une page à lire ou à modifier. Ajoutez, renommez ou déplacez des pages dans Open WebUI sur le web.",
   "notePageChipLabel": "Page {page}. Affiche les pages de la note.",

@@ -2183,6 +2183,16 @@
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
   },
+  "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
+  "@voiceCallAnsweredByVoice": {
+    "description": "Quiet line under the caption of a realtime call, when the voice answered by itself and passed nothing on to the chat's model.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -5308,6 +5318,14 @@
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
   },
+  "notificationDeviceChatGone": "This chat is no longer on this device.",
+  "@notificationDeviceChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a chat that was saved on this device and has since been deleted."
+  },
+  "notificationTemporaryChatGone": "This chat was temporary and is no longer available.",
+  "@notificationTemporaryChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a temporary chat, which was never saved and has since been closed."
+  },
   "notificationsPermissionDenied": "Notifications are turned off in system settings.",
   "@notificationsPermissionDenied": {
     "description": "Shown when the user enables notifications but the OS permission was denied."
@@ -8280,6 +8298,13 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Pages",
   "@notePages": {"description": "Title of the sheet, and the menu item, that list the pages of a note with several pages (Open WebUI 0.12.5 and later)."},
   "notePagesDescription": "Pick a page to read or edit. Add, rename or move pages in Open WebUI on the web.",

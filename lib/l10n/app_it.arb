@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Non si è capito bene. Puoi ripetere?",
   "voiceCallNoticeReplyIncomplete": "La risposta della voce si è interrotta prima della fine.",
   "voiceCallNoticeTranscriptNotSaved": "Non è stato possibile salvare nella chat una parte della chiamata.",
+  "voiceCallAnsweredByVoice": "Ha risposto la voce. La domanda non è stata inoltrata a {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · a voce",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3228,6 +3236,8 @@
   "notificationWaitingTitle": "In attesa di te",
   "notificationWaitingDescription": "Avvisa quando una chat ha bisogno della tua approvazione o di una risposta. Hermes può avvisare anche con Conduit chiuso; gli altri backend solo mentre è in esecuzione.",
   "notificationTargetUnavailable": "L'account o la connessione di questa notifica non è più su questo dispositivo.",
+  "notificationDeviceChatGone": "Questa chat non è più su questo dispositivo.",
+  "notificationTemporaryChatGone": "Questa chat era temporanea e non è più disponibile.",
   "notificationsEnabledDescription": "Ricevi avvisi quando l'app è in background e all'interno dell'app.",
   "notificationsEnabledTitle": "Abilita le notifiche",
   "notificationsPermissionDenied": "Le notifiche sono disattivate nelle impostazioni di sistema.",
@@ -3927,6 +3937,7 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "noteDeleteRefused": "Conduit non è riuscito a eliminare “{title}”. Solo chi può modificare la nota può eliminarla.",
   "notePages": "Pagine",
   "notePagesDescription": "Scegli una pagina da leggere o modificare. Aggiungi, rinomina o sposta le pagine in Open WebUI sul web.",
   "notePageChipLabel": "Pagina {page}. Mostra le pagine della nota.",

@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "没听清楚，请再说一遍。",
   "voiceCallNoticeReplyIncomplete": "语音回复被中断了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通话内容未能保存到聊天中。",
+  "voiceCallAnsweredByVoice": "由语音回答，未询问 {model}。",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 语音",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3228,6 +3236,8 @@
   "notificationWaitingTitle": "等待你处理",
   "notificationWaitingDescription": "当聊天需要你的批准或回答时通知。Hermes 在 Conduit 关闭时也能通知；其他后端仅在 Conduit 运行时通知。",
   "notificationTargetUnavailable": "此通知所属的账户或连接已不在此设备上。",
+  "notificationDeviceChatGone": "此聊天已不在此设备上。",
+  "notificationTemporaryChatGone": "此聊天是临时聊天，现已不存在。",
   "notificationsEnabledDescription": "当应用在后台时以及在应用内接收提醒。",
   "notificationsEnabledTitle": "启用通知",
   "notificationsPermissionDenied": "通知已在系统设置中关闭。",
@@ -3927,6 +3937,7 @@
   "personalToolSettingsOwnerChanged": "已登录的账户发生了变化，因此未保存任何内容。请重新打开设置后继续。",
   "personalToolSettingsInvalid": "服务器未接受这些值。",
   "noteReadOnlyNotice": "此笔记为只读。您可以阅读，但无法更改。",
+  "noteDeleteRefused": "Conduit 无法删除“{title}”。只有可以编辑该笔记的人才能删除它。",
   "notePages": "页面",
   "notePagesDescription": "选择要阅读或编辑的页面。添加、重命名或移动页面请在网页版 Open WebUI 中进行。",
   "notePageChipLabel": "页面 {page}。显示笔记的页面。",

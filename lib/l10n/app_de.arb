@@ -468,6 +468,14 @@
   "voiceCallNoticeTranscriptionFailed": "Das war schwer zu verstehen. Bitte sag es noch einmal.",
   "voiceCallNoticeReplyIncomplete": "Die Antwort der Stimme wurde vorzeitig abgebrochen.",
   "voiceCallNoticeTranscriptNotSaved": "Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.",
+  "voiceCallAnsweredByVoice": "Von der Stimme beantwortet. {model} wurde nicht gefragt.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesprochen",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3228,6 +3236,8 @@
   "notificationWaitingTitle": "Wartet auf dich",
   "notificationWaitingDescription": "Benachrichtigen, wenn ein Chat deine Freigabe oder eine Antwort braucht. Hermes kann auch benachrichtigen, wenn Conduit geschlossen ist; andere Backends nur, solange es läuft.",
   "notificationTargetUnavailable": "Das Konto oder die Verbindung dieser Benachrichtigung ist nicht mehr auf diesem Gerät.",
+  "notificationDeviceChatGone": "Dieser Chat ist nicht mehr auf diesem Gerät.",
+  "notificationTemporaryChatGone": "Dieser Chat war temporär und ist nicht mehr verfügbar.",
   "notificationsEnabledDescription": "Benachrichtigungen erhalten, wenn die App im Hintergrund läuft und in der App.",
   "notificationsEnabledTitle": "Benachrichtigungen aktivieren",
   "notificationsPermissionDenied": "Benachrichtigungen sind in den Systemeinstellungen deaktiviert.",
@@ -3927,6 +3937,7 @@
   "personalToolSettingsOwnerChanged": "Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren.",
   "personalToolSettingsInvalid": "Der Server hat diese Werte nicht akzeptiert.",
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
+  "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",
   "notePages": "Seiten",
   "notePagesDescription": "Wähle eine Seite zum Lesen oder Bearbeiten. Seiten hinzufügen, umbenennen oder verschieben kannst du in Open WebUI im Web.",
   "notePageChipLabel": "Seite {page}. Zeigt die Seiten der Notiz.",

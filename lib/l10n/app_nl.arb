@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Dat was moeilijk te verstaan. Zeg het nog eens.",
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
+  "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesproken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3227,6 +3235,8 @@
   "notificationWaitingTitle": "Wacht op jou",
   "notificationWaitingDescription": "Melden wanneer een chat je goedkeuring of een antwoord nodig heeft. Hermes kan ook melden als Conduit gesloten is; andere backends alleen zolang het actief is.",
   "notificationTargetUnavailable": "Het account of de verbinding van deze melding staat niet meer op dit apparaat.",
+  "notificationDeviceChatGone": "Deze chat staat niet meer op dit apparaat.",
+  "notificationTemporaryChatGone": "Deze chat was tijdelijk en is niet meer beschikbaar.",
   "notificationsEnabledDescription": "Ontvang meldingen wanneer de app op de achtergrond draait en in de app.",
   "notificationsEnabledTitle": "Meldingen inschakelen",
   "notificationsPermissionDenied": "Meldingen zijn uitgeschakeld in de systeeminstellingen.",
@@ -3926,6 +3936,7 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",
   "notePagesDescription": "Kies een pagina om te lezen of te bewerken. Pagina's toevoegen, hernoemen of verplaatsen doe je in Open WebUI op het web.",
   "notePageChipLabel": "Pagina {page}. Toont de pagina's van de notitie.",

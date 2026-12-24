@@ -472,6 +472,14 @@
   "voiceCallNoticeTranscriptionFailed": "Не удалось разобрать. Повторите, пожалуйста.",
   "voiceCallNoticeReplyIncomplete": "Ответ голоса оборвался.",
   "voiceCallNoticeTranscriptNotSaved": "Часть звонка не удалось сохранить в чат.",
+  "voiceCallAnsweredByVoice": "Ответил голос. Вопрос не передавался {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · голосом",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3247,6 +3255,8 @@
   "notificationWaitingTitle": "Ждёт вас",
   "notificationWaitingDescription": "Уведомлять, когда чату нужно ваше подтверждение или ответ. Hermes может уведомлять, даже когда Conduit закрыт; другие бэкенды — только пока он запущен.",
   "notificationTargetUnavailable": "Аккаунта или подключения из этого уведомления больше нет на этом устройстве.",
+  "notificationDeviceChatGone": "Этого чата больше нет на этом устройстве.",
+  "notificationTemporaryChatGone": "Этот чат был временным и больше недоступен.",
   "notificationsEnabledDescription": "Получать уведомления, когда приложение работает в фоне и внутри приложения.",
   "notificationsEnabledTitle": "Включить уведомления",
   "notificationsPermissionDenied": "Уведомления отключены в системных настройках.",
@@ -3964,6 +3974,7 @@
   "personalToolSettingsOwnerChanged": "Учётная запись изменилась, поэтому ничего не сохранено. Откройте настройки снова, чтобы продолжить.",
   "personalToolSettingsInvalid": "Сервер не принял эти значения.",
   "noteReadOnlyNotice": "Эта заметка доступна только для чтения. Вы можете читать её, но не изменять.",
+  "noteDeleteRefused": "Conduit не удалось удалить «{title}». Удалить заметку могут только те, кто может её редактировать.",
   "notePages": "Страницы",
   "notePagesDescription": "Выберите страницу, чтобы читать или редактировать её. Добавлять, переименовывать и перемещать страницы можно в Open WebUI в браузере.",
   "notePageChipLabel": "Страница {page}. Показывает страницы заметки.",
