@@ -43,6 +43,15 @@ void main() {
     hermesServer = await FakeHermesServer.start();
   });
 
+  setUp(() {
+    delivered
+      ..shown.clear()
+      ..onRemoved = null;
+    hermesServer
+      ..sessions.clear()
+      ..onSessionList = null;
+  });
+
   tearDownAll(() async {
     await hermesServer.close();
     await runtime.dispose();
@@ -124,9 +133,7 @@ void main() {
       ..['last_read_at'] = 1.0;
     final connection = runtime.container.read(hermesActiveConnectionIdProvider);
     final thread = 'hermes:$connection|hermes:$id';
-    delivered.shown
-      ..clear()
-      ..['seen'] = thread;
+    delivered.shown['seen'] = thread;
     final events = EventBus();
     final rooms = HermesRoomsService(
       runtime.container,
@@ -157,6 +164,10 @@ void main() {
     delivered.shown['late'] = thread;
     // Another account's server, over the same connection: the rooms are
     // marked, so the sessions are too.
+    addTearDown(() {
+      server = null;
+      runtime.container.invalidate(activeServerProvider);
+    });
     server = const ServerConfig(
       id: 'other',
       name: 'Other',
@@ -181,9 +192,7 @@ void main() {
       ..['last_read_at'] = 1.0;
     final connection = runtime.container.read(hermesActiveConnectionIdProvider);
     final thread = 'hermes:$connection|hermes:$id';
-    delivered.shown
-      ..clear()
-      ..['seen'] = thread;
+    delivered.shown['seen'] = thread;
     hermesServer.onSessionList = () => delivered.shown['late'] = thread;
     final client = await windowClientOver(
       EventBus(),
