@@ -5742,5 +5742,7 @@
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
-  "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе."
+  "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе.",
+  "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
+  "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента."
 }

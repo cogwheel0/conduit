@@ -5705,5 +5705,7 @@
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
-  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto."
+  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto.",
+  "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
+  "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta."
 }
