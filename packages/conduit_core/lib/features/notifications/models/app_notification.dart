@@ -130,6 +130,10 @@ sealed class AppNotification with _$AppNotification {
     /// is under, so a tap opens the channel there. Null outside a thread.
     String? threadId,
 
+    /// When a channel message was posted, by the server's clock
+    /// (`created_at`, nanoseconds), when the event says.
+    int? postedAt,
+
     /// The conversation this belongs to, for grouping (`chat:<chatId>`,
     /// `channel:<channelId>`, `hermes:<sessionId>`, `cron:<jobId>`), when
     /// known.

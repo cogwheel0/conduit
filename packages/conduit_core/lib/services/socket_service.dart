@@ -661,7 +661,7 @@ class SocketService {
 
   /// The signed-in person, as Open WebUI's answer to `user-join` names them;
   /// null until this connection's sign-in is answered.
-  String? _signedInUserId;
+  String? signedInUserId;
 
   /// Who waits for the server's end of an interactive request, by its id
   /// ([SocketInteractionDone.onInteractionDone]).
