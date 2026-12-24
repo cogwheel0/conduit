@@ -1357,9 +1357,8 @@ final class ChatsService {
     if (changedAccount()) return;
     try {
       // The server has no copy of a chat it has not made yet.
-      if (!isTemporaryChat(chatId)) {
-        await _container.read(primarySyncProvider).pullChatNow(chatId);
-      }
+      final sync = _container.read(primarySyncProvider);
+      if (!isTemporaryChat(chatId)) await sync.pullChatNow(chatId);
     } on Object catch (error) {
       DebugLogger.error(
         'envelope-pull-failed',
@@ -1473,11 +1472,7 @@ final class ChatsService {
         (api, id) => api.archiveConversation(id, value),
         store: (database, id) =>
             database.chatsDao.updateEnvelope(id, archived: Value(value)),
-        unsent: (database, id) => database.chatsDao.updateEnvelopeWithOutbox(
-          id,
-          archived: Value(value),
-          enqueue: true,
-        ),
+        unsent: (database, id) => _archiveUnsent(database, id, value),
       );
       return sentAs = sent.id;
     });
@@ -3212,9 +3207,8 @@ final class ChatsService {
     );
   }
 
-  /// Re-reads the list after a server write. Pulls first: the list is a
-  /// projection of the local database, which does not have the write yet.
-  /// Changes of chats [ids] alone that no server has yet are here already.
+  /// Re-reads the list after a server write, pulled first: the local database
+  /// does not have it yet. Changes of chats [ids] that no server has are here.
   Future<ChatList> _refresh([Iterable<String>? ids]) async {
     // The server's answer to a search predates this change.
     _recentSearch.forget();

@@ -47,6 +47,14 @@ extension _ChatsServiceOnServer on ChatsService {
     return AccountScope.capture(_container);
   }
 
+  /// Archives, or brings back, a chat the server does not have yet.
+  Future<void> _archiveUnsent(AppDatabase database, String id, bool archived) =>
+      database.chatsDao.updateEnvelopeWithOutbox(
+        id,
+        archived: Value(archived),
+        enqueue: true,
+      );
+
   /// [changeOpenWebUiChatOnServer], with its refusals as the windows read
   /// them. [before] ends the log line of one refused; [store] writes what the
   /// server took to the account's database; [unsent] changes a chat the server
