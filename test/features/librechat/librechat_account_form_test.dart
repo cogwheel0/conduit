@@ -230,6 +230,30 @@ void main() {
     check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
   });
 
+  test('saved accounts that cannot be read are said to be why, and nothing is '
+      'sent', () async {
+    var readable = false;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async =>
+          fail('nothing to save'),
+      serverAt: (baseUrl) async => readable
+          ? LibreChatServer(baseUrl: baseUrl)
+          : throw StateError('the storage is locked'),
+      adapter: fake,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(fake.baseUrl);
+    expect(controller.issue, LibreChatSignInIssue.savedServersUnread);
+    expect(controller.busy, isFalse);
+    expect(fake.requests, isEmpty);
+
+    readable = true;
+    await controller.probe();
+    expect(controller.issue, isNull);
+    expect(controller.step, LibreChatSignInStep.methods);
+  });
+
   for (final backup in ['sample-backup', 'wrong-backup']) {
     test('back discards the late answer to $backup and resets sign-in', () async {
       fake.addUser(
