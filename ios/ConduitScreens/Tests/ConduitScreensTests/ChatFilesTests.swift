@@ -130,6 +130,7 @@ final class ChatFilesTests: XCTestCase {
     for (name, type, address, opened) in [
       ("image", nil, "image/svg+xml;base64", .words(data)),
       ("image", "", "image/svg+xml;charset=utf-8;base64", .words(data)),
+      ("image", "application/octet-stream", "image/svg+xml;base64", .words(data)),
       ("image", "image/svg+xml", "image/png;base64", .words(data)),
       ("image", nil, "application/x-webarchive;base64", .failed),
       ("ferry.webarchive", nil, "image/png;base64", .failed),

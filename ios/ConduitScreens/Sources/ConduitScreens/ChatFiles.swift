@@ -185,7 +185,8 @@ final class ChatFiles {
   static func inline(_ file: ChatFileDto, _ data: Data, dataUrl: String) -> Opened {
     let address = String(dataUrl.dropFirst("data:".count).prefix { $0 != ";" && $0 != "," })
     let own = file.contentType ?? ""
-    return held(file.name, data, contentType: own.isEmpty ? address : own)
+    let unsaid = ["", "application/octet-stream"].contains(own.lowercased())
+    return held(file.name, data, contentType: unsaid ? address : own)
   }
 
   private static func held(_ name: String, _ data: Data, contentType: String) -> Opened {
