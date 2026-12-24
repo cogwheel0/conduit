@@ -123,10 +123,13 @@ final class TranscriptCompareTests: XCTestCase {
   /// A file that has arrived opens only if an answer on screen draws it: the
   /// chosen column's, not one behind it, and again once that one is back.
   func testAPageDrawsTheFilesOfTheAnswerItShows() async {
-    func file(_ path: String, page: Int? = nil) -> ChatFileDto {
-      ChatFileDto(name: "tides.pdf", terminal: ChatFileTerminalDto(serverId: "box", path: path, page: page))
+    func file(_ model: String, page: Int? = nil) -> ChatFileDto {
+      ChatFileDto(
+        name: "tides.pdf",
+        terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/tides.pdf", page: page, modelId: model))
     }
-    let (red, blue) = (file("/srv/red.pdf"), file("/srv/blue.pdf"))
+    // One path, in a terminal made per model.
+    let (red, blue) = (file("maple-model"), file("birch-model"))
     var answer = Self.folded()
     answer.blocks = [MessageBlockDto(kind: .files, files: [red])]
     answer.versions[0].blocks = [MessageBlockDto(kind: .files, files: [blue])]
@@ -135,7 +138,7 @@ final class TranscriptCompareTests: XCTestCase {
     let model = await shown([question, answer])
     func drawn() -> [Bool] { [red, blue].map { model.draws(ChatFileWay($0)) } }
     XCTAssertEqual(drawn(), [true, false])
-    XCTAssertTrue(model.draws(ChatFileWay(file("/srv/red.pdf", page: 3))), "another page of it")
+    XCTAssertTrue(model.draws(ChatFileWay(file("maple-model", page: 3))), "another page of it")
     XCTAssertTrue(model.draws(.server(id: "upload-1")), "a question's")
     model.showColumn(of: "a1", answer: "a2")
     XCTAssertEqual(drawn(), [false, true])

@@ -21,7 +21,7 @@ final class ChatFilesTests: XCTestCase {
 
   private let tides = ChatFileDto(
     name: "tides.html", contentType: "text/html",
-    terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/harbour/tides.html"))
+    terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/harbour/tides.html", modelId: "nova-reply"))
 
   private func answerTerminal(_ content: TerminalFileContent) {
     host.answer(Methods.TerminalAttach.self, TerminalAttached(handle: "h1"))
@@ -29,14 +29,15 @@ final class ChatFilesTests: XCTestCase {
     host.answer(Methods.TerminalDetach.self, OkResult(ok: true))
   }
 
-  /// Read from the terminal it names, for the open chat; a page is its source, and the handle does not stay behind.
+  /// Read from the terminal it names, for the open chat and the answer's
+  /// model; a page is its source, and the handle does not stay behind.
   func testATerminalsFileIsReadFromTheTerminalItNames() async {
     answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "<h1>Tides</h1>"))
     let opened = await files().open(tides)
     XCTAssertEqual(opened, .words(Data("<h1>Tides</h1>".utf8)))
     XCTAssertEqual(
       host.params(Methods.TerminalAttach.self),
-      [TerminalAttach(serverId: "box", scopeId: "trip")])
+      [TerminalAttach(serverId: "box", scopeId: "trip", modelId: "nova-reply")])
     XCTAssertEqual(
       host.params(Methods.TerminalRead.self), [TerminalPath(handle: "h1", path: "/srv/harbour/tides.html")])
     for _ in 0..<50 where host.count(Methods.TerminalDetach.self) == 0 { await Task.yield() }
@@ -114,6 +115,28 @@ final class ChatFilesTests: XCTestCase {
     for _ in 0..<50 where host.count(Methods.TerminalDetach.self) == 0 { await Task.yield() }
     XCTAssertEqual(host.params(Methods.TerminalDetach.self), [TerminalHandleRef(handle: "h1")])
     XCTAssertEqual(host.count(Methods.TerminalRead.self), 0)
+  }
+
+  /// Two answers of a terminal made per model name one path: each has a file
+  /// of its own there, so the second tap is another, and the last one opens.
+  func testTheSamePathOfAnotherModelIsAnotherFile() async {
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
+    host.hold(Methods.TerminalRead.self)
+    defer { host.unhold(Methods.TerminalRead.self) }
+    let files = files()
+    let first = Task { await files.open(tides) }
+    let held = await host.untilHeld(Methods.TerminalRead.self)
+    XCTAssertTrue(held)
+    host.unhold(Methods.TerminalRead.self)
+    var other = tides
+    other.terminal?.modelId = "elm-reply"
+    XCTAssertNotEqual(files.opening, ChatFileWay(other), "its chip shows no spinner")
+    let opened = await files.open(other)
+    XCTAssertEqual(opened, .words(Data("High water".utf8)))
+    XCTAssertEqual(host.params(Methods.TerminalAttach.self).map(\.modelId), ["nova-reply", "elm-reply"])
+    host.release(Methods.TerminalRead.self)
+    let replaced = await first.value
+    XCTAssertEqual(replaced, .ignored)
   }
 
   /// Out of sight for a while, as its answer's other version shows: the file
@@ -197,7 +220,7 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(
       ways,
       [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
-       .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png")])
+       .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png", modelId: nil)])
   }
 
   /// A chip says the kind the file's type gives; its name's extension only

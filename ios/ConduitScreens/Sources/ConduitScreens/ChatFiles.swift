@@ -12,8 +12,9 @@ enum ChatFileWay: Equatable {
   case server(id: String)
   /// A file the model showed from a terminal: read through the terminal it
   /// names, opened in Quick Look. A picture is its name too. The page of a
-  /// PDF is left out: it is the same file at another one.
-  case terminal(serverId: String, path: String)
+  /// PDF is left out: it is the same file at another one. The model is not:
+  /// a terminal made per model has another file at the same path for each.
+  case terminal(serverId: String, path: String, modelId: String?)
   /// A picture with nothing to load it by (LibreChat keeps its own; a
   /// Hermes one is its name): the standard page draws what it can.
   case standardPage
@@ -25,7 +26,7 @@ enum ChatFileWay: Equatable {
     if file.libraryKind != nil {
       self = .nameOnly
     } else if let terminal = file.terminal {
-      self = .terminal(serverId: terminal.serverId, path: terminal.path)
+      self = .terminal(serverId: terminal.serverId, path: terminal.path, modelId: terminal.modelId)
     } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
       self = .inline
     } else if let id = file.id, !id.isEmpty {
@@ -152,8 +153,8 @@ final class ChatFiles {
       !Task.isCancelled && tap == taps && current().conversation == conversation
         && accounts.count == changes
     }
-    if case .terminal(let serverId, let path) = way {
-      let read = await readTerminal(serverId, path, name: file.name, still: still)
+    if case .terminal(let serverId, let path, let modelId) = way {
+      let read = await readTerminal(serverId, path, modelId: modelId, name: file.name, still: still)
       return still() && drawn() ? read : .ignored
     }
     guard case .server(let id) = way else { return nil }
@@ -183,11 +184,11 @@ final class ChatFiles {
   /// The host finds the terminal among the account's own and refuses any
   /// other name; which one is selected does not matter, and stays.
   private func readTerminal(
-    _ serverId: String, _ path: String, name: String, still: () -> Bool
+    _ serverId: String, _ path: String, modelId: String?, name: String, still: () -> Bool
   ) async -> Opened {
     // Its own task, which the tap's end does not cancel: the host attaches
     // all the same, and only the answer has the handle to let go.
-    let attach = TerminalAttach(serverId: serverId, scopeId: current().chatId ?? "")
+    let attach = TerminalAttach(serverId: serverId, scopeId: current().chatId ?? "", modelId: modelId)
     let attaching = Task { [client] in try await client.call(Methods.TerminalAttach.self, attach).handle }
     guard let handle = try? await attaching.value else { return .failed }
     let read = still() ? try? await client.call(Methods.TerminalRead.self, TerminalPath(handle: handle, path: path)) : nil
