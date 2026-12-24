@@ -7,10 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/utility_components.dart';
-import '../../auth/widgets/auth_grouped_form.dart';
+import '../../auth/widgets/manage_accounts_row.dart';
 import '../../profile/widgets/account_actions.dart';
 import '../controllers/librechat_sign_in_controller.dart';
 import 'librechat_account_form.dart';
@@ -68,35 +66,7 @@ class LibreChatSignInPage extends ConsumerWidget {
         bottomAction: action,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            form,
-            // Another saved account may still be signed in: switching to it
-            // needs no new sign-in here.
-            if (ended != null) ...[
-              if (context.usesCupertinoChrome) ...[
-                const SizedBox(height: Spacing.lg + Spacing.xs),
-                AuthGroupedSection(
-                  children: [
-                    AuthGroupedRow(
-                      key: const Key('librechat-sign-in-accounts'),
-                      title: l10n.accountsManage,
-                      showChevron: true,
-                      onTap: () => context.push(Routes.accounts),
-                    ),
-                  ],
-                ),
-              ] else ...[
-                const SizedBox(height: Spacing.md),
-                AdaptiveButton(
-                  key: const Key('librechat-sign-in-accounts'),
-                  label: l10n.accountsManage,
-                  style: AdaptiveButtonStyle.plain,
-                  useNative: false,
-                  onPressed: () => context.push(Routes.accounts),
-                ),
-              ],
-            ],
-          ],
+          children: [form, if (ended != null) const ManageAccountsRow()],
         ),
       ),
     );

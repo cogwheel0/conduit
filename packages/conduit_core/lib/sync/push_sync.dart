@@ -340,6 +340,13 @@ class PushSync {
           scope: 'sync/push',
           data: {'chatId': chatId},
         );
+        // Not done while it carries words the server never got.
+        if (messages.any((m) => m.dirty && m.role == 'user')) {
+          throw const SyncTerminalException(
+            statusCode: 404,
+            message: 'updateChat with an unsent message',
+          );
+        }
         return;
       }
       // The server holds these rows now, whatever happens to the reconcile
