@@ -166,7 +166,9 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         path: file.path,
         preview: read,
         page: file.page,
-        onDownload: () => _download(service, server, file.path, scope),
+        // The file previewed: the session's folder may be another by then.
+        onDownload: () =>
+            _download(service, server, read.path ?? file.path, scope),
       );
     } catch (_) {
       if (current()) _say((l10n) => l10n.nativeChatPageFileNotOpened);
