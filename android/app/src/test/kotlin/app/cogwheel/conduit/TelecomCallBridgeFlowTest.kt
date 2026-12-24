@@ -149,6 +149,14 @@ class TelecomCallBridgeFlowTest {
         assertNull(state("by-system"))
         assertEquals(1, ended("by-system"))
 
+        startCall(plugin, "aborted")
+        telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+        assertEquals(Connection.STATE_DIALING, state("aborted"))
+        CallkitConnection.find("aborted")!!.onAbort()
+        deliverBroadcasts()
+        assertNull(state("aborted"))
+        assertEquals(1, ended("aborted"))
+
         startCall(plugin, "by-app")
         telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
         plugin.onMethodCall(MethodCall("endCall", hashMapOf("id" to "by-app")), Answer())

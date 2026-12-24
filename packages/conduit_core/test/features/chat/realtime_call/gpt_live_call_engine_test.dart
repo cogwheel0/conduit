@@ -544,8 +544,9 @@ void main() {
     final ending = engine.end();
     await _settle();
     check(media.types.last).equals('session.close');
-    // Nothing more is heard while the session confirms.
+    // Nothing more is heard while the session confirms, either way.
     check(media.microphone).equals(false);
+    check(media.held).isTrue();
     check(media.closed).isFalse();
 
     media.receive({'type': 'session.closed', 'reason': 'close_requested'});

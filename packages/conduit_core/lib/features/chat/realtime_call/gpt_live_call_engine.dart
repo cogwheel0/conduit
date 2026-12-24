@@ -487,7 +487,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (_ended) return;
     if (!held) return _takeAudioBack();
     // First of all: nothing the session does keeps the microphone open.
-    unawaited(_media.releaseMicrophone().catchError(_logHoldFailure));
+    unawaited(_media.releaseMicrophone().catchError(_logReleaseFailure));
     final hush = !_state.held && _state.phase == RealtimeCallPhase.live;
     _update(
       _state.copyWith(
@@ -514,9 +514,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _sayHeld();
   }
 
-  void _logHoldFailure(Object error, StackTrace stackTrace) =>
+  void _logReleaseFailure(Object error, StackTrace stackTrace) =>
       DebugLogger.error(
-        'hold-failed',
+        'release-failed',
         scope: 'realtime/gpt-live',
         error: error,
         stackTrace: stackTrace,
@@ -558,8 +558,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Future<void> _end() async {
     _ended = true;
     _speechTimer?.cancel();
-    // Nothing more is heard while the session confirms its close.
+    // Nothing more is heard, either way, while the session confirms its
+    // close: that can take all of [closeTimeout].
     _media.setMicrophoneEnabled(false);
+    unawaited(_media.releaseMicrophone().catchError(_logReleaseFailure));
     // A request still running finishes in the chat.
     final running = _running;
     if (running != null) unawaited(running.subscription?.cancel());
