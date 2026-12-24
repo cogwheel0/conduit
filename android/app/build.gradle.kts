@@ -52,6 +52,10 @@ android {
     compileSdk = 37
     ndkVersion = "29.0.14206865"
 
+    // The unit tests read the app's own resources. With them comes its
+    // manifest, whatever a test's @Config says.
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     defaultConfig {
         applicationId = "app.cogwheel.conduit"
         minSdk = flutter.minSdkVersion

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names that are the same in every language. The rest is in strings.xml,
+     which tool/generate_android_strings.dart writes. -->
+<resources>
+    <string name="app_name" translatable="false">Conduit</string>
+    <string name="widget_name" translatable="false">Conduit</string>
+</resources>

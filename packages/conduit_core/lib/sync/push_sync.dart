@@ -52,12 +52,14 @@ class PushSync {
     required FolderLocks folderLocks,
     required SyncClock clock,
     required IdRemapper remapper,
+    String Function(String id)? folderIdNow,
   }) : _client = client,
        _db = db,
        _chatLocks = chatLocks,
        _folderLocks = folderLocks,
        _clock = clock,
-       _remapper = remapper;
+       _remapper = remapper,
+       _folderIdNow = folderIdNow ?? ((id) => id);
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -70,6 +72,9 @@ class PushSync {
   // ignore: unused_field
   final SyncClock _clock;
   final IdRemapper _remapper;
+
+  /// [SyncEngine.folderIdNow].
+  final String Function(String id) _folderIdNow;
 
   // ---- createChat (§7.3) ----
 
@@ -119,7 +124,7 @@ class PushSync {
 
     final client = _ownedClient(localId);
     return _chatLocks.runExclusive(localId, () async {
-      final chat = await _db.chatsDao.getChat(localId);
+      final (:chat, :folderGone) = await _chatAndFolder(localId);
       if (chat == null) {
         // Annihilated by a delete before we ran, or already remapped.
         return null;
@@ -127,7 +132,10 @@ class PushSync {
       final messages = await _db.messagesDao.getForChat(localId);
       final rows = chatRowsFromDb(chat, messages);
       final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
-      if (chat.folderId != null && chat.folderId!.startsWith('local:')) {
+      if (folderGone) {
+        // Outside any folder, as one the server no longer has.
+        await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+      } else if (chat.folderId?.startsWith('local:') ?? false) {
         DebugLogger.log(
           'create-defer-local-folder',
           scope: 'sync/push',
@@ -139,7 +147,10 @@ class PushSync {
       }
       Map<String, dynamic> resp;
       try {
-        resp = await client.createChat(blob, folderId: chat.folderId);
+        resp = await client.createChat(
+          blob,
+          folderId: folderGone ? null : chat.folderId,
+        );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
@@ -202,6 +213,27 @@ class PushSync {
     });
   }
 
+  /// Chat [chatId], and whether its folder is gone. A row can name a folder made
+  /// here by the id it had before the server's: written late, by a send that
+  /// began before. It takes the id the folder has now, where this session saw
+  /// it change; otherwise nothing says which folder it was. One still waiting
+  /// to be made has its row. In one transaction, as the remap moves a folder's
+  /// chats and drops its row in one.
+  Future<({ChatRow? chat, bool folderGone})> _chatAndFolder(String chatId) =>
+      _db.transaction(() async {
+        final chat = await _db.chatsDao.getChat(chatId);
+        final folderId = chat?.folderId;
+        if (folderId == null ||
+            !folderId.startsWith('local:') ||
+            await _db.foldersDao.getFolder(folderId) != null) {
+          return (chat: chat, folderGone: false);
+        }
+        final now = _folderIdNow(folderId);
+        if (now == folderId) return (chat: chat, folderGone: true);
+        await _db.chatsDao.updateEnvelope(chatId, folderId: Value(now));
+        return (chat: await _db.chatsDao.getChat(chatId), folderGone: false);
+      });
+
   // ---- updateChat (§3.iii + §7.2) ----
 
   /// Rebuild the message history and edited fields under the chat lock.
@@ -214,7 +246,7 @@ class PushSync {
   }) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
-      final chat = await _db.chatsDao.getChat(chatId);
+      final (:chat, :folderGone) = await _chatAndFolder(chatId);
       if (chat == null || chat.deleted) {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
@@ -226,6 +258,7 @@ class PushSync {
       }
       final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
       if (edit.folder &&
+          !folderGone &&
           chat.folderId != null &&
           chat.folderId!.startsWith('local:')) {
         DebugLogger.log(
@@ -383,7 +416,8 @@ class PushSync {
           });
         }
         if (movedFolder &&
-            await client.moveChatToFolder(chatId, chat.folderId) == null) {
+            (folderGone ||
+                await client.moveChatToFolder(chatId, chat.folderId) == null)) {
           movedFolder = false;
           // Open WebUI answers 404 for a folder it no longer has (a missing
           // chat is a 401): the chat stays where the server keeps it, here
