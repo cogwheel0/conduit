@@ -254,7 +254,7 @@ pub enum OpenWith {
 /// hidden, at most 120 bytes, with its extension kept.
 pub fn safe_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let mut out: String = base
+    let mut out: String = crate::views::terminal::names::undisguised_name(base)
         .chars()
         .map(|c| {
             if c.is_control() || matches!(c, ':' | '/' | '\\') {
@@ -468,6 +468,7 @@ mod tests {
         assert_eq!(p.file_name().unwrap(), "id_rsa");
         assert_eq!(safe_name(".hidden"), "hidden");
         assert_eq!(safe_name("a:b\u{0}c.pdf"), "a_b_c.pdf");
+        assert_eq!(safe_name("report\u{202e}gnp.exe"), "report_gnp.exe");
         assert_eq!(safe_name(""), "attachment");
         let long = format!("{}.pdf", "é".repeat(100));
         let s = safe_name(&long);
