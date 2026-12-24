@@ -42,6 +42,8 @@ the plugin's list of active calls is over, also for what is still on its way:
   `CallkitIncomingBroadcastReceiver` does not start one that is off it by then.
   Upstream lists it last, and not at all when Android refuses the service its
   notification needs, after which the plugin cannot end it.
+- `CallkitIncomingBroadcastReceiver` does not mark one connected that is off it.
+  Upstream posts the ongoing notification then, which nothing takes down.
 - `CallkitConnectionService.onCreateOutgoingConnection` refuses it. Upstream
   creates the connection, however late, and nothing ends it then.
 - `CallkitNotificationService.stopService` does nothing while a start is on its

@@ -1,5 +1,6 @@
 package app.cogwheel.conduit
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -441,6 +442,12 @@ internal class TelecomCallBridge(
                 CallkitConnection.find(call.id)?.markEnded()
             }
             CallkitNotificationService.stopService(context)
+            // With its service refused, the plugin posts a connected call's
+            // notification by itself, and the service takes down only its own.
+            val notifications = context.getSystemService(NotificationManager::class.java)
+            for (call in calls) {
+                notifications.cancel((call.callingNotificationId ?: call.id).hashCode())
+            }
         }
     }
 }

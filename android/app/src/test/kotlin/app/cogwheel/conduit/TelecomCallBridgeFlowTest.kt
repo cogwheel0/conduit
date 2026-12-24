@@ -1,6 +1,8 @@
 package app.cogwheel.conduit
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -11,6 +13,7 @@ import android.telecom.TelecomManager
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
 import com.hiennv.flutter_callkit_incoming.CallkitIncomingBroadcastReceiver
 import com.hiennv.flutter_callkit_incoming.CallkitNotificationService
+import com.hiennv.flutter_callkit_incoming.Data
 import com.hiennv.flutter_callkit_incoming.FlutterCallkitIncomingPlugin
 import com.hiennv.flutter_callkit_incoming.getDataActiveCalls
 import io.flutter.plugin.common.BinaryMessenger
@@ -205,10 +208,45 @@ class TelecomCallBridgeFlowTest {
         createCall()
         val connection = CallkitConnection.find("bare")
         assertEquals(Connection.STATE_DIALING, connection?.state)
+        // Connected, the plugin posts the notification without its service.
+        markConnected(plugin, "bare")
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        notifications.notify(1, Notification.Builder(app, "other").build())
+        assertEquals(setOf(1, "bare".hashCode()), postedIds(notifications))
 
         bridge.dispose()
 
         assertEnded("bare", connection)
+        assertEquals(setOf(1), postedIds(notifications))
+    }
+
+    private fun postedIds(notifications: NotificationManager) =
+        notifications.activeNotifications.map { it.id }.toSet()
+
+    @Test
+    fun aCallEndedBeforeItIsMarkedConnectedPostsNoNotification() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        startCall(plugin, "ended")
+        createCall()
+        plugin.onMethodCall(MethodCall("callConnected", hashMapOf("id" to "ended")), Answer())
+
+        bridge.dispose()
+        deliverBroadcasts()
+
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        assertTrue(postedIds(notifications).isEmpty())
+    }
+
+    @Test
+    fun aCallStartedFromNativeCodeStarts() {
+        val plugin = lateTelecomPlugin()
+
+        plugin.startCall(Data(mapOf("id" to "native", "handle" to "Conduit AI")))
+        deliverBroadcasts()
+        createCall()
+
+        assertEquals(Connection.STATE_DIALING, state("native"))
     }
 
     /** Stopped before it is in the foreground, Android would end the app. */
