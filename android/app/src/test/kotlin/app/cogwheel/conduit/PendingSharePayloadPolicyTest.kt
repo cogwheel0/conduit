@@ -421,17 +421,17 @@ class PendingSharePayloadPolicyTest {
             errors = listOf("Earlier warning")
         )
 
-        val terminal = interruptedShareImportStatus(status)
+        val terminal = interruptedShareImportStatus(status, "Interrupted")
         assertNotNull(terminal)
         assertEquals("7f834a7a-46fb-49bb-9dc8-c1f2c39d44db", terminal!!.id)
         assertEquals(2, terminal.expectedFileCount)
         assertFalse(terminal.isInProgress)
         assertEquals(
-            listOf("Earlier warning", INTERRUPTED_SHARE_IMPORT_MESSAGE),
+            listOf("Earlier warning", "Interrupted"),
             terminal.errors
         )
-        assertNull(interruptedShareImportStatus(status.copy(isInProgress = false)))
-        assertNull(interruptedShareImportStatus(status.copy(id = "not-a-uuid")))
+        assertNull(interruptedShareImportStatus(status.copy(isInProgress = false), "Interrupted"))
+        assertNull(interruptedShareImportStatus(status.copy(id = "not-a-uuid"), "Interrupted"))
     }
 
     @Test

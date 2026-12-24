@@ -48,7 +48,7 @@ class OpenWebUiTwoStepForm extends ConsumerStatefulWidget {
   final Future<bool> Function() mayFinish;
 
   /// The sign-in page's message for a failed sign-in.
-  final String Function(String error) formatSignInError;
+  final String? Function(Object error) formatSignInError;
 
   @override
   ConsumerState<OpenWebUiTwoStepForm> createState() =>
@@ -193,7 +193,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
           SignInFailure.twoStepSessionRejected) {
         _flow.cancel();
       }
-      setState(() => _error = widget.formatSignInError(error.toString()));
+      setState(() => _error = widget.formatSignInError(error));
       ConduitHaptics.error();
     }
   }

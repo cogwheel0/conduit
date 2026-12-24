@@ -56,10 +56,6 @@ func applyNativeAvatarImage(
     initialsLabel.isHidden = true
 }
 
-private func nativeLocalized(_ key: String, _ fallback: String) -> String {
-    NSLocalizedString(key, tableName: nil, bundle: .main, value: fallback, comment: "")
-}
-
 private struct NativeSheetProfile {
     let displayName: String
     let email: String
@@ -2064,20 +2060,19 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             }
             let api = self.flutterApi
             let sessionId = request.sessionId
-            func ask(
+            func ask<Answer>(
                 _ question: @escaping (
                     NativeSheetFlutterApi,
-                    @escaping (Result<Bool, PigeonError>) -> Void
+                    @escaping (Result<Answer, PigeonError>) -> Void
                 ) -> Void,
-                _ answer: @escaping (Bool) -> Void
+                unanswered: Answer,
+                _ answer: @escaping (Answer) -> Void
             ) {
-                guard let api else {
-                    answer(false)
-                    return
-                }
+                guard let api else { return answer(unanswered) }
                 question(api) { result in
-                    let value = (try? result.get()) ?? false
-                    DispatchQueue.main.async { answer(value) }
+                    var value = unanswered
+                    if case .success(let told) = result { value = told }
+                    DispatchQueue.main.async { [value] in answer(value) }
                 }
             }
             let signIn = NativeWebSignInViewController(
@@ -2090,7 +2085,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
                             url: target,
                             completion: reply
                         )
-                    }, answer)
+                    }, unanswered: false, answer)
                 },
                 checksPage: { target, answer in
                     ask({ api, reply in
@@ -2099,7 +2094,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
                             url: target,
                             completion: reply
                         )
-                    }, answer)
+                    }, unanswered: false, answer)
                 },
                 onFinish: { signedIn in completion(.success(signedIn)) }
             )
@@ -10584,12 +10579,13 @@ final class NativeWebSignInViewController: UIViewController,
     WKUIDelegate,
     UIAdaptivePresentationControllerDelegate
 {
-    typealias Question = (String, @escaping (Bool) -> Void) -> Void
+    typealias Question<Answer> = (String, @escaping (Answer) -> Void) -> Void
 
     private let request: PlatformWebSignInRequest
     private let startURL: URL
-    private let allowsNavigation: Question
-    private let checksPage: Question
+    /// Nil ends the sign-in.
+    private let allowsNavigation: Question<Bool?>
+    private let checksPage: Question<Bool>
     private var onFinish: ((Bool) -> Void)?
     private var webView: WKWebView?
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -10608,8 +10604,8 @@ final class NativeWebSignInViewController: UIViewController,
     init(
         request: PlatformWebSignInRequest,
         startURL: URL,
-        allowsNavigation: @escaping Question,
-        checksPage: @escaping Question,
+        allowsNavigation: @escaping Question<Bool?>,
+        checksPage: @escaping Question<Bool>,
         onFinish: @escaping (Bool) -> Void
     ) {
         self.request = request
@@ -10747,8 +10743,11 @@ final class NativeWebSignInViewController: UIViewController,
             decisionHandler(.cancel)
             return
         }
-        allowsNavigation(target) { allowed in
-            decisionHandler(allowed ? .allow : .cancel)
+        allowsNavigation(target) { [weak self] allowed in
+            decisionHandler(allowed == true ? .allow : .cancel)
+            guard let self, allowed == nil, self.onFinish != nil else { return }
+            self.finish(false)
+            self.dismiss(animated: true)
         }
     }
 

@@ -2183,6 +2183,16 @@
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
   },
+  "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
+  "@voiceCallAnsweredByVoice": {
+    "description": "Quiet line under the caption of a realtime call, when the voice answered by itself and passed nothing on to the chat's model.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3071,6 +3081,16 @@
   "earlierSignInNotCleared": "Conduit couldn't clear an earlier sign-in from this device. Try again, or restart Conduit.",
   "@earlierSignInNotCleared": {
     "description": "Sign-in error when what an earlier sign-in or sign-out left on this device (cookies, website data, saved sign-ins) could not be removed, so a new sign-in can't go through. Shown with Retry on the phone's sign-in page, and on the Mac's sign-in page."
+  },
+  "signInNeedsTailscale": "The sign-in went on to {host}, which needs Tailscale. This device can't open it that way in a sign-in window.",
+  "@signInNeedsTailscale": {
+    "description": "Shown in a sign-in window in place of the page, with Retry, when the sign-in was sent on to another server that goes only through Tailscale and this device's web view can't take Tailscale's rule (iOS 16, or an old Android web view). Nothing was sent to that server.",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "sso.example.com"
+      }
+    }
   },
   "webSignInNotFinished": "The sign-in didn't finish. Try again.",
   "@webSignInNotFinished": {
@@ -5192,6 +5212,94 @@
   "@notificationChannelMessagesDescription": {
     "description": "Android notification channel description for messages."
   },
+  "homeWidgetDescription": "Quick access to Conduit chat with camera, photos, and clipboard shortcuts",
+  "@homeWidgetDescription": {
+    "description": "Android home screen widget: its description in the system widget picker. Follows the phone's language."
+  },
+  "homeWidgetClipboard": "Clipboard",
+  "@homeWidgetClipboard": {
+    "description": "Android home screen widget: what a screen reader calls the button that starts a chat with the clipboard's content."
+  },
+  "voiceShortcut": "Voice",
+  "@voiceShortcut": {
+    "description": "Label of the Android Quick Settings tile, and of the home screen widget's button, that starts a voice conversation. One short word."
+  },
+  "backgroundServiceActive": "Background service active",
+  "@backgroundServiceActive": {
+    "description": "Text of the silent Android notification shown while Conduit keeps an answer going in the background."
+  },
+  "backgroundServiceChannelName": "Background Service",
+  "@backgroundServiceChannelName": {
+    "description": "Android notification channel name, in the system's settings, for the notification shown while Conduit works in the background."
+  },
+  "backgroundServiceChannelDescription": "Background service for Conduit",
+  "@backgroundServiceChannelDescription": {
+    "description": "Android notification channel description, in the system's settings, for the notification shown while Conduit works in the background."
+  },
+  "assistantSummarizePage": "Summarize page",
+  "@assistantSummarizePage": {
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+  },
+  "assistantAskAboutPage": "Ask about page",
+  "@assistantAskAboutPage": {
+    "description": "Button on the Android assistant panel, shown over another app: starts a chat with a screenshot of the screen to ask about."
+  },
+  "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
+  "@shareImportInterrupted": {
+    "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
+  "@shareImportOnlyFirst": {
+    "description": "Notice after more files were shared to Conduit from another app than it takes at once. {count} is that limit, a fixed number (6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Could not inspect shared content storage. Please try again.",
+  "@shareImportStorageUnreadable": {
+    "description": "Notice after files were shared to Conduit from another app and it could not check the space it keeps them in."
+  },
+  "shareImportFailed": "Could not import {name}.",
+  "@shareImportFailed": {
+    "description": "Notice after a file was shared to Conduit from another app and could not be copied. {name} is the file's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "{name} is larger than the 20 MB image limit.",
+  "@shareImportImageTooLarge": {
+    "description": "Notice after an image over the 20 MB limit was shared to Conduit from another app. {name} is the image's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "{name} is larger than the 100 MB file limit.",
+  "@shareImportFileTooLarge": {
+    "description": "Notice after a file over the 100 MB limit was shared to Conduit from another app. {name} is the file's name, or shareImportUnnamedFile.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Pending shared content is full. Finish importing older shared content and try again.",
+  "@shareImportQueueFull": {
+    "description": "Notice after files were shared to Conduit from another app while earlier shared files still wait and fill the space for them."
+  },
+  "shareImportNotFinished": "Could not durably finish the shared content import.",
+  "@shareImportNotFinished": {
+    "description": "Notice after files were shared to Conduit from another app and it could not save them."
+  },
+  "shareImportUnnamedFile": "shared file",
+  "@shareImportUnnamedFile": {
+    "description": "Stands for the name of a shared file that has none, as {name} in shareImportFailed, shareImportImageTooLarge and shareImportFileTooLarge."
+  },
   "notificationDefaultTitle": "New message",
   "@notificationDefaultTitle": {
     "description": "Fallback notification title when the source provides none."
@@ -5219,6 +5327,14 @@
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
+  },
+  "notificationDeviceChatGone": "This chat is no longer on this device.",
+  "@notificationDeviceChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a chat that was saved on this device and has since been deleted."
+  },
+  "notificationTemporaryChatGone": "This chat was temporary and is no longer available.",
+  "@notificationTemporaryChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a temporary chat, which was never saved and has since been closed."
   },
   "notificationsPermissionDenied": "Notifications are turned off in system settings.",
   "@notificationsPermissionDenied": {
@@ -8192,6 +8308,13 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Pages",
   "@notePages": {"description": "Title of the sheet, and the menu item, that list the pages of a note with several pages (Open WebUI 0.12.5 and later)."},
   "notePagesDescription": "Pick a page to read or edit. Add, rename or move pages in Open WebUI on the web.",
@@ -11881,6 +12004,346 @@
   "pushFallbackBody": "New notification",
   "@pushFallbackBody": {
     "description": "Body of a push notification that could not be decrypted on this device; it never shows any content."
+  },
+  "appIntentStartVoiceCallTitle": "Start Voice Call",
+  "@appIntentStartVoiceCallTitle": {
+    "description": "iPhone: the name of the action that starts a voice call. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendTextTitle": "Send to Conduit",
+  "@appIntentSendTextTitle": {
+    "description": "iPhone: the name of the action that sends text to a new chat. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendLinkTitle": "Send Link to Conduit",
+  "@appIntentSendLinkTitle": {
+    "description": "iPhone: the name of the action that sends a link to a new chat. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendImageTitle": "Send Image to Conduit",
+  "@appIntentSendImageTitle": {
+    "description": "iPhone: the name of the action that sends an image to a new chat. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentAskDescription": "Start a Conduit chat with an optional prompt.",
+  "@appIntentAskDescription": {
+    "description": "iPhone: what the Ask Conduit action does. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentStartVoiceCallDescription": "Start a live voice call with Conduit.",
+  "@appIntentStartVoiceCallDescription": {
+    "description": "iPhone: what the Start Voice Call action does. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendTextDescription": "Start a Conduit chat with provided text.",
+  "@appIntentSendTextDescription": {
+    "description": "iPhone: what the Send to Conduit action does. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendLinkDescription": "Send a URL into Conduit for summary or analysis.",
+  "@appIntentSendLinkDescription": {
+    "description": "iPhone: what the Send Link to Conduit action does. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentSendImageDescription": "Send an image into Conduit for analysis.",
+  "@appIntentSendImageDescription": {
+    "description": "iPhone: what the Send Image to Conduit action does. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentPromptField": "Prompt",
+  "@appIntentPromptField": {
+    "description": "iPhone: the question field of the Ask Conduit action. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentTextField": "Text",
+  "@appIntentTextField": {
+    "description": "iPhone: the text field of the Send to Conduit action. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentUrlField": "URL",
+  "@appIntentUrlField": {
+    "description": "iPhone: the link field of the Send Link to Conduit action. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentImageField": "Image",
+  "@appIntentImageField": {
+    "description": "iPhone: the image field of the Send Image to Conduit action. Shown in Shortcuts, Spotlight and Siri."
+  },
+  "appIntentAskPrompt": "What should Conduit answer?",
+  "@appIntentAskPrompt": {
+    "description": "iPhone: what Siri or Shortcuts asks when the question is missing."
+  },
+  "appIntentSendTextPrompt": "What should Conduit process?",
+  "@appIntentSendTextPrompt": {
+    "description": "iPhone: what Siri or Shortcuts asks when the text is missing."
+  },
+  "appIntentSendLinkPrompt": "Which link should Conduit analyze?",
+  "@appIntentSendLinkPrompt": {
+    "description": "iPhone: what Siri or Shortcuts asks when the link is missing."
+  },
+  "appIntentSendImagePrompt": "Choose an image for Conduit.",
+  "@appIntentSendImagePrompt": {
+    "description": "iPhone: what Siri or Shortcuts asks when the image is missing."
+  },
+  "appIntentAppNotReady": "App not ready",
+  "@appIntentAppNotReady": {
+    "description": "iPhone: a shortcut failed because the app had not started yet."
+  },
+  "appIntentOnlyImagesSupported": "Only image files are supported.",
+  "@appIntentOnlyImagesSupported": {
+    "description": "iPhone: a shortcut was given a file that is not an image."
+  },
+  "appIntentImageTooLarge": "Image is too large (20 MB maximum).",
+  "@appIntentImageTooLarge": {
+    "description": "iPhone: a shortcut was given an image over the 20 MB limit."
+  },
+  "appIntentOpeningChat": "Opening chat",
+  "@appIntentOpeningChat": {
+    "description": "iPhone: what Siri or Shortcuts says as the Ask Conduit action opens the app."
+  },
+  "appIntentStartingVoiceCall": "Starting voice call",
+  "@appIntentStartingVoiceCall": {
+    "description": "iPhone: what Siri or Shortcuts says as a voice call starts."
+  },
+  "appIntentSentText": "Sent to Conduit",
+  "@appIntentSentText": {
+    "description": "iPhone: what Siri or Shortcuts says once the text was sent."
+  },
+  "appIntentSentLink": "Sent link to Conduit",
+  "@appIntentSentLink": {
+    "description": "iPhone: what Siri or Shortcuts says once the link was sent."
+  },
+  "appIntentSentImage": "Sent image to Conduit",
+  "@appIntentSentImage": {
+    "description": "iPhone: what Siri or Shortcuts says once the image was sent."
+  },
+  "appIntentUnableOpenChat": "Unable to open Conduit chat",
+  "@appIntentUnableOpenChat": {
+    "description": "iPhone: a shortcut could not open a chat."
+  },
+  "appIntentUnableStartVoiceCall": "Unable to start voice call",
+  "@appIntentUnableStartVoiceCall": {
+    "description": "iPhone: a shortcut could not start a voice call."
+  },
+  "appIntentUnableSendText": "Unable to send text",
+  "@appIntentUnableSendText": {
+    "description": "iPhone: a shortcut could not send the text."
+  },
+  "appIntentUnableSendLink": "Unable to send link",
+  "@appIntentUnableSendLink": {
+    "description": "iPhone: a shortcut could not send the link."
+  },
+  "appIntentUnableSendImage": "Unable to send image",
+  "@appIntentUnableSendImage": {
+    "description": "iPhone: a shortcut could not send the image."
+  },
+  "iosProfileAvatar": "Avatar",
+  "@iosProfileAvatar": {
+    "description": "iPhone: the heading of the picture in the native profile sheet."
+  },
+  "iosChooseModel": "Choose Model",
+  "@iosChooseModel": {
+    "description": "iPhone: the title of the native model picker when the app sends none."
+  },
+  "iosClear": "Clear",
+  "@iosClear": {
+    "description": "iPhone: a button in a native sheet that empties a field or a date."
+  },
+  "iosProfileCustomGender": "Custom gender",
+  "@iosProfileCustomGender": {
+    "description": "iPhone: the field for a gender in the person's own words, in the native profile sheet."
+  },
+  "iosProfileDateOfBirth": "Date of birth",
+  "@iosProfileDateOfBirth": {
+    "description": "iPhone: the date of birth field in the native profile sheet."
+  },
+  "iosDone": "Done",
+  "@iosDone": {
+    "description": "iPhone: the button that closes a native sheet and keeps what was chosen."
+  },
+  "iosProfileEdit": "Edit profile",
+  "@iosProfileEdit": {
+    "description": "iPhone: the title of the native profile sheet, and the row that opens it."
+  },
+  "iosProfileGenderPreferNotToSay": "Prefer not to say",
+  "@iosProfileGenderPreferNotToSay": {
+    "description": "iPhone: a choice of the gender field in the native profile sheet."
+  },
+  "iosKeepServerDetails": "Keep server details",
+  "@iosKeepServerDetails": {
+    "description": "iPhone: the switch in the native sign-out sheet that keeps the server's address and settings."
+  },
+  "iosMessage": "Message",
+  "@iosMessage": {
+    "description": "iPhone: the title of a native sheet for writing a message."
+  },
+  "iosDropdownNoOptions": "Missing dropdown options",
+  "@iosDropdownNoOptions": {
+    "description": "iPhone: a native menu could not open because it was given no choices."
+  },
+  "iosProfileNoEmail": "No email",
+  "@iosProfileNoEmail": {
+    "description": "iPhone: shown in place of the email address when the account has none."
+  },
+  "iosOk": "OK",
+  "@iosOk": {
+    "description": "iPhone: the button that closes a native alert."
+  },
+  "iosProfileSave": "Save profile",
+  "@iosProfileSave": {
+    "description": "iPhone: the button that saves the native profile sheet."
+  },
+  "iosSelect": "Select",
+  "@iosSelect": {
+    "description": "iPhone: the title of a native list to choose from, and its field while nothing is chosen."
+  },
+  "iosSelectDateTitle": "Select Date",
+  "@iosSelectDateTitle": {
+    "description": "iPhone: the title of the native date picker."
+  },
+  "iosStatusSearches": "Searches",
+  "@iosStatusSearches": {
+    "description": "iPhone: the heading above what was searched for, in the native sheet of an answer's status line."
+  },
+  "iosStatusSources": "Sources",
+  "@iosStatusSources": {
+    "description": "iPhone: the heading above the pages found, in the native sheet of an answer's status line."
+  },
+  "iosDropdownUnavailable": "Unable to present native dropdown",
+  "@iosDropdownUnavailable": {
+    "description": "iPhone: a native menu could not be shown."
+  },
+  "iosProfileUpload": "Upload",
+  "@iosProfileUpload": {
+    "description": "iPhone: the button that picks a picture from the device, in the native profile sheet."
+  },
+  "iosPushFallbackBody": "New notification",
+  "@iosPushFallbackBody": {
+    "description": "iPhone: the text of a push notification that could not be decrypted on this device."
+  },
+  "iosWidgetDescription": "Quick access to chat, camera, photos, and voice.",
+  "@iosWidgetDescription": {
+    "description": "iPhone: the home screen widget's description in the widget gallery."
+  },
+  "iosRecordingAudio": "Recording audio",
+  "@iosRecordingAudio": {
+    "description": "iPhone: on the Lock Screen while an audio recording runs."
+  },
+  "iosRecordingInterrupted": "Recording interrupted",
+  "@iosRecordingInterrupted": {
+    "description": "iPhone: on the Lock Screen when an audio recording was cut off."
+  },
+  "iosRecordingSecondsSaved": "{seconds} seconds saved",
+  "@iosRecordingSecondsSaved": {
+    "description": "iPhone: on the Lock Screen under an interrupted recording. {seconds} is a whole number, already written out.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Stop recording",
+  "@iosRecordingStop": {
+    "description": "iPhone: what VoiceOver calls the button on the Lock Screen that stops an audio recording."
+  },
+  "iosRecordingInterruptedDetail": "Recording interrupted. Open Conduit to recover the saved audio.",
+  "@iosRecordingInterruptedDetail": {
+    "description": "iPhone: in the Dynamic Island when an audio recording was cut off."
+  },
+  "carPlayUpdateIos": "Update iOS to use Conduit CarPlay",
+  "@carPlayUpdateIos": {
+    "description": "CarPlay: shown when the iPhone's iOS is too old for Conduit there."
+  },
+  "carPlayRequiresIos": "CarPlay requires iOS 26.4",
+  "@carPlayRequiresIos": {
+    "description": "CarPlay: the shorter form of carPlayUpdateIos, for a narrow screen."
+  },
+  "carPlayStarting": "Conduit is starting",
+  "@carPlayStarting": {
+    "description": "CarPlay: shown while a voice conversation starts."
+  },
+  "carPlayStartingShort": "Starting",
+  "@carPlayStartingShort": {
+    "description": "CarPlay: the shorter form of carPlayStarting, for a narrow screen."
+  },
+  "carPlayListening": "Conduit is listening",
+  "@carPlayListening": {
+    "description": "CarPlay: shown while Conduit listens to the person."
+  },
+  "carPlayListeningShort": "Listening",
+  "@carPlayListeningShort": {
+    "description": "CarPlay: the shorter form of carPlayListening, for a narrow screen."
+  },
+  "carPlayPaused": "Conversation paused",
+  "@carPlayPaused": {
+    "description": "CarPlay: shown while the voice conversation is paused."
+  },
+  "carPlayOpenOnPhone": "Open Conduit on iPhone",
+  "@carPlayOpenOnPhone": {
+    "description": "CarPlay: shown when a voice conversation cannot start until something is done on the iPhone."
+  },
+  "carPlayUnavailable": "Conduit unavailable",
+  "@carPlayUnavailable": {
+    "description": "CarPlay: the shorter form of carPlayOpenOnPhone, for a narrow screen."
+  },
+  "carPlayStart": "Start",
+  "@carPlayStart": {
+    "description": "CarPlay: the button that starts a voice conversation. One short word."
+  },
+  "carPlayEnd": "End",
+  "@carPlayEnd": {
+    "description": "CarPlay: the button that ends the voice conversation. One short word."
+  },
+  "shareExtensionTimedOut": "Share import timed out before every attachment finished loading.",
+  "@shareExtensionTimedOut": {
+    "description": "iPhone: notice after a share from another app took too long to load."
+  },
+  "shareExtensionOnlyFirstItems": "Only the first {count} shared items were processed.",
+  "@shareExtensionOnlyFirstItems": {
+    "description": "iPhone: notice after more things were shared from another app than it takes at once. {count} is that limit, a fixed number.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Unable to reserve durable storage for this share.",
+  "@shareExtensionNoStorage": {
+    "description": "iPhone: notice after a share from another app that could not be kept on the device."
+  },
+  "shareExtensionImageOverLimit": "The shared image exceeds the share import size limit.",
+  "@shareExtensionImageOverLimit": {
+    "description": "iPhone: notice after a shared image over the size limit."
+  },
+  "shareExtensionImageTooLarge": "The shared image is too large to import.",
+  "@shareExtensionImageTooLarge": {
+    "description": "iPhone: notice after a shared image that could not be made small enough."
+  },
+  "shareExtensionAttachmentFailedReason": "Could not import shared attachment: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "description": "iPhone: notice after a shared attachment could not be loaded. {reason} is what iOS says about it, a sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Could not import shared file attachment.",
+  "@shareExtensionAttachmentFailed": {
+    "description": "iPhone: notice after a shared file could not be loaded and iOS gave no reason."
+  },
+  "shareExtensionTextTooLarge": "Shared text is too large to import.",
+  "@shareExtensionTextTooLarge": {
+    "description": "iPhone: notice after a shared text over the size limit."
+  },
+  "shareExtensionTextUnreadable": "Shared text could not be decoded.",
+  "@shareExtensionTextUnreadable": {
+    "description": "iPhone: notice after a shared text that could not be read."
+  },
+  "shareExtensionUrlTooLarge": "Shared URL is too large to import.",
+  "@shareExtensionUrlTooLarge": {
+    "description": "iPhone: notice after a shared link that is too long."
+  },
+  "shareExtensionTotalOverLimit": "The shared attachments exceed the total import size limit.",
+  "@shareExtensionTotalOverLimit": {
+    "description": "iPhone: notice after shared attachments that are too large together."
+  },
+  "shareExtensionFileOverLimit": "{name} exceeds the share import size limit.",
+  "@shareExtensionFileOverLimit": {
+    "description": "iPhone: notice after a shared file over the size limit. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "pushReplyTitle": "New reply",
   "@pushReplyTitle": {

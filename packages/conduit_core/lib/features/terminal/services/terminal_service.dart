@@ -1,5 +1,5 @@
 import 'dart:convert';
-
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -216,8 +216,12 @@ bool _isConfigEnabled(Map<String, dynamic> server) {
   );
 }
 
-String normalizeTerminalPath(String value) {
-  var normalized = value.trim().replaceAll('\\', '/');
+/// [value], a path as typed, in the form paths are compared and sent in.
+String normalizeTerminalPath(String value) => _terminalPathOf(value.trim());
+
+String _terminalPathOf(String value) {
+  // Under a root of `/` the machine is no Windows, and a `\` is part of a name.
+  var normalized = value.startsWith('/') ? value : value.replaceAll('\\', '/');
   normalized = normalized.replaceAll(RegExp(r'/+'), '/');
   if (normalized.isEmpty) {
     return '/';
@@ -236,8 +240,7 @@ String joinTerminalPath(
   bool directoryResult = false,
 }) {
   final base = ensureTerminalDirectoryPath(directory);
-  final trimmedName = name.trim().replaceAll('\\', '/');
-  final combined = '$base$trimmedName';
+  final combined = _terminalPathOf('$base${name.trim()}');
   return directoryResult ? ensureTerminalDirectoryPath(combined) : combined;
 }
 
@@ -367,6 +370,10 @@ Map<String, dynamic> applyDirectTerminalSelectionForTest(
 ) {
   return _applyDirectTerminalSelection(settings, selectedSelectionId);
 }
+
+/// The largest file a preview loads. It is held whole, and once more as base64
+/// on its way to the Mac's window. Download has no limit.
+const int kTerminalPreviewMaxBytes = 50 * 1024 * 1024;
 
 TerminalServerInfo? resolveSelectedTerminalServerForTest(
   List<TerminalServerInfo> servers,
@@ -821,85 +828,183 @@ class TerminalService {
     return entries;
   }
 
+  /// The file at [path] to show: text as text, any other file a viewer can
+  /// show as its bytes. One no viewer shows, or over
+  /// [kTerminalPreviewMaxBytes], comes with neither, and is not loaded.
+  ///
+  /// Open Terminal's `/files/read` answers for a model: it gives a PDF's text
+  /// instead of its pages, and refuses other binary files but pictures (415).
+  /// `/files/view` has any file as it is.
   Future<TerminalFileReadResult> readFile(
     TerminalServerInfo server,
     String path, {
     required String sessionScopeId,
   }) async {
-    final normalizedPath = normalizeTerminalPath(path);
-    final response = server.isSystem
-        ? await _requestSystem(
-            server,
-            '${server.systemRoot}/${server.systemServerId}/files/read',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
-          )
-        : await _requestDirect(
-            server,
-            '/files/read',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
-          );
+    final filePath = await _absolutePathOf(server, path, sessionScopeId);
+    Future<TerminalFileReadResult> preview(String route) =>
+        _previewFile(server, route, filePath, sessionScopeId);
 
-    final contentType =
-        response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
-        'application/octet-stream';
-    final bytes = _coerceBytes(response.data);
-
-    if (contentType.startsWith('application/json')) {
+    final named = filePath.toLowerCase().endsWith('.pdf');
+    if (named) {
+      final file = await preview('view');
+      final bytes = file.bytes;
+      // Anything can be saved under a PDF's name: a text is shown as one.
+      if (bytes == null || _isPdf(bytes)) return file;
+    }
+    try {
+      final file = await preview('read');
+      final bytes = file.bytes;
+      if (bytes == null || !file.contentType.startsWith('application/json')) {
+        return file;
+      }
       final decoded = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       return TerminalFileReadResult(
-        fileName: p.basename(normalizedPath),
+        fileName: file.fileName,
         contentType: 'text/plain',
         text: decoded['content']?.toString() ?? '',
       );
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (named && status != null) {
+        return TerminalFileReadResult(
+          fileName: p.basename(filePath),
+          contentType: 'application/octet-stream',
+        );
+      }
+      if (status != 415) rethrow;
     }
+    return preview('view');
+  }
 
+  /// A PDF names itself near its start.
+  static bool _isPdf(Uint8List bytes) =>
+      latin1.decode(bytes.sublist(0, min(bytes.length, 1024))).contains('%PDF-');
+
+  /// [path] in the session's folder unless it is absolute. `/files/read` takes
+  /// a relative one from there, `/files/view` from the home folder.
+  Future<String> _absolutePathOf(
+    TerminalServerInfo server,
+    String path,
+    String sessionScopeId,
+  ) async {
+    // As a listing or a tool names it, not as typed: a space at either end
+    // is part of the name.
+    final filePath = _terminalPathOf(path);
+    if (filePath.startsWith(RegExp('/|[A-Za-z]:/'))) return filePath;
+    final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
+    return cwd == null ? filePath : _terminalPathOf('$cwd/$path');
+  }
+
+  /// What `/files/[route]` has at [filePath], without its bytes when no viewer
+  /// shows its kind or it is over [kTerminalPreviewMaxBytes]: by the size the
+  /// server says, before any of it is read, or else counted as it comes.
+  Future<TerminalFileReadResult> _previewFile(
+    TerminalServerInfo server,
+    String route,
+    String filePath,
+    String sessionScopeId,
+  ) async {
+    final cancel = CancelToken();
+    final Response<dynamic> response;
+    try {
+      response = await _fileRequest(
+        server,
+        route,
+        filePath,
+        sessionScopeId,
+        ResponseType.stream,
+        cancelToken: cancel,
+      );
+    } catch (_) {
+      // A refusal's body is not read.
+      cancel.cancel();
+      rethrow;
+    }
+    final contentType = _contentTypeOf(response);
+    final said = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    final loads =
+        (said ?? 0) <= kTerminalPreviewMaxBytes &&
+        (route == 'read' || _previewKinds.hasMatch(contentType));
+    BytesBuilder? bytes = loads ? BytesBuilder(copy: false) : null;
+    if (bytes != null) {
+      await for (final part in (response.data as ResponseBody).stream) {
+        if (bytes!.length + part.length > kTerminalPreviewMaxBytes) {
+          bytes = null;
+          break;
+        }
+        bytes.add(part);
+      }
+    }
+    // Only this lets go of a body not read to its end.
+    if (bytes == null) cancel.cancel();
     return TerminalFileReadResult(
-      fileName: p.basename(normalizedPath),
+      fileName: p.basename(filePath),
       contentType: contentType,
-      bytes: bytes,
+      bytes: bytes?.takeBytes(),
     );
   }
+
+  /// What some app's viewer shows: pictures and PDFs, and on the Mac video and
+  /// audio.
+  static final RegExp _previewKinds = RegExp(
+    '^(image/|video/|audio/|application/pdf)',
+  );
 
   Future<TerminalDownloadedFile> downloadFile(
     TerminalServerInfo server,
     String path, {
     required String sessionScopeId,
   }) async {
-    final normalizedPath = normalizeTerminalPath(path);
-    final response = server.isSystem
-        ? await _requestSystem(
-            server,
-            '${server.systemRoot}/${server.systemServerId}/files/view',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
-          )
-        : await _requestDirect(
-            server,
-            '/files/view',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
-          );
-
-    final bytes = _coerceBytes(response.data);
-    final contentType =
-        response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
-        'application/octet-stream';
-    final disposition = response.headers.value('content-disposition') ?? '';
-    final fileNameMatch = RegExp(r'filename="?([^"]+)"?')
-        .firstMatch(disposition);
-    final fileName = fileNameMatch?.group(1) ?? p.basename(normalizedPath);
-
-    return TerminalDownloadedFile(
-      fileName: fileName,
-      contentType: contentType,
-      bytes: bytes,
+    final filePath = await _absolutePathOf(server, path, sessionScopeId);
+    final response = await _fileRequest(
+      server,
+      'view',
+      filePath,
+      sessionScopeId,
+      ResponseType.bytes,
     );
+    final fileNameMatch = RegExp(
+      r'filename="?([^"]+)"?',
+    ).firstMatch(response.headers.value('content-disposition') ?? '');
+    return TerminalDownloadedFile(
+      fileName: fileNameMatch?.group(1) ?? p.basename(filePath),
+      contentType: _contentTypeOf(response),
+      bytes: _coerceBytes(response.data),
+    );
+  }
+
+  static String _contentTypeOf(Response<dynamic> response) =>
+      response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
+      'application/octet-stream';
+
+  Future<Response<dynamic>> _fileRequest(
+    TerminalServerInfo server,
+    String route,
+    String filePath,
+    String sessionScopeId,
+    ResponseType responseType, {
+    CancelToken? cancelToken,
+  }) {
+    final query = <String, dynamic>{'path': filePath};
+    return server.isSystem
+        ? _requestSystem(
+            server,
+            '${server.systemRoot}/${server.systemServerId}/files/$route',
+            queryParameters: query,
+            responseType: responseType,
+            sessionScopeId: sessionScopeId,
+            cancelToken: cancelToken,
+          )
+        : _requestDirect(
+            server,
+            '/files/$route',
+            queryParameters: query,
+            responseType: responseType,
+            sessionScopeId: sessionScopeId,
+            cancelToken: cancelToken,
+          );
   }
 
   Future<void> uploadFile(
@@ -1137,11 +1242,13 @@ class TerminalService {
     Object? data,
     ResponseType? responseType,
     String? sessionScopeId,
+    CancelToken? cancelToken,
   }) {
     return api.dio.request<dynamic>(
       path,
       queryParameters: queryParameters,
       data: data,
+      cancelToken: cancelToken,
       options: Options(
         method: method,
         responseType: responseType,
@@ -1174,6 +1281,7 @@ class TerminalService {
     Object? data,
     ResponseType? responseType,
     String? sessionScopeId,
+    CancelToken? cancelToken,
   }) async {
     final dio = Dio(
       BaseOptions(
@@ -1187,6 +1295,7 @@ class TerminalService {
       path,
       queryParameters: queryParameters,
       data: data,
+      cancelToken: cancelToken,
       options: Options(
         method: method,
         responseType: responseType,

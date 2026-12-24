@@ -889,6 +889,11 @@ void main() {
     test('defers create while the target folder is still local', () async {
       const localId = 'local:foldered-chat';
       const folderId = 'local:folder';
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: folderId,
+        name: 'Folder',
+        createIfAbsent: true,
+      );
       await seedLocalChat(db, id: localId, folderId: folderId, messageCount: 1);
 
       await check(push.pushCreateChat(localId))

@@ -52,6 +52,10 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
             message.metadata![kMessageMergedMetadataKey] as Map,
           )
         : null,
+    transport: switch (message.metadata?['transport']) {
+      final String transport => transport,
+      _ => null,
+    },
   );
 }
 
@@ -81,7 +85,10 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     return message.copyWith(isStreaming: false);
   }
   final completed = message.versions.last;
-  final metadata = <String, dynamic>{...?message.metadata};
+  final metadata = <String, dynamic>{...?message.metadata}..remove('transport');
+  if (completed.transport case final transport?) {
+    metadata['transport'] = transport;
+  }
   final modelName = completed.modelName?.trim();
   if (modelName != null && modelName.isNotEmpty) {
     metadata['modelName'] = modelName;
@@ -102,6 +109,100 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     metadata: metadata.isEmpty ? null : metadata,
     isStreaming: false,
   );
+}
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
+
+/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
+/// not write is kept nowhere, so the open chat loses the mark again: its next
+/// message would look for a chat that is not there.
+Future<void> _whileStored(
+  dynamic ref,
+  Conversation chat,
+  Future<void> Function() store,
+) async {
+  try {
+    await store();
+  } catch (_) {
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    if (open?.id == chat.id) {
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            open!.copyWith(
+              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
+            ),
+          );
+    }
+    rethrow;
+  }
+}
+
+/// How long [_requireServerHasChat] waits for a chat to be made.
+const Duration _chatCreationWait = Duration(seconds: 10);
+
+/// Has the server make the open chat [owner] names, if it is a stored one the
+/// server does not have yet: under the id it has until then, an answer would be
+/// a temporary chat's, stored nowhere. Throws when the chat could not be made,
+/// or is no longer the open one.
+Future<void> _requireServerHasChat(
+  dynamic ref,
+  ChatMutationOwnerToken owner,
+) async {
+  final chat = owner.conversation;
+  if (chat == null || !isTemporaryChat(chat.id) || isUnstoredChat(chat)) return;
+  final db = _readAppDatabaseOrNull(ref);
+  final create = await db?.outboxDao.liveCreateForChat(chat.id);
+  if (db != null && create != null) {
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    Future<void> make() async {
+      // One tried before may have made the chat, its reply lost. A pull finds
+      // it then, as on a reconnect; sent again first, it would make a second.
+      // What else the pull reads is not waited for once the chat is settled.
+      if (create.attempts > 0) {
+        await db.outboxDao.untilTried(
+          create,
+          orUntil: engine.requestPull(reason: 'chat-needed'),
+        );
+      }
+      // With a drain already running, this one returns at once.
+      final drained = engine
+          .drainNowForDatabase(db)
+          .then((_) => engine.untilCreateTried(chat.id))
+          .catchError((Object _) {});
+      await db.outboxDao.untilTried(create, orUntil: drained);
+    }
+
+    await make().timeout(_chatCreationWait, onTimeout: () {});
+  }
+  // The open chat took its server id as the server made it.
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open == null ||
+      isTemporaryChat(open.id) ||
+      !chatMutationTokenStillActive(ref, owner)) {
+    throw StateError('The server does not have this chat yet.');
+  }
 }
 
 // Pre-seed an assistant skeleton message (with a given id or a new one) and

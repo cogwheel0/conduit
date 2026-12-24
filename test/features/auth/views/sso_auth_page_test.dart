@@ -36,35 +36,12 @@ void main() {
       ).isNull();
     });
 
-    test(
-      'retries full initialization when cleanup left no controller',
-      () async {
-        var initializeCalls = 0;
-        var reloadCalls = 0;
-
-        await refreshSsoAuthWebView<Object>(
-          controller: null,
-          initialize: () async => initializeCalls++,
-          reload: (_, releaseSessionReset) async {
-            reloadCalls++;
-            releaseSessionReset();
-          },
-          setSessionResetInProgress: (_) {},
-        );
-
-        check(initializeCalls).equals(1);
-        check(reloadCalls).equals(0);
-      },
-    );
-
     test('reloads an existing controller without rebuilding it', () async {
       final controller = Object();
       Object? reloadedController;
-      var initializeCalls = 0;
 
       await refreshSsoAuthWebView<Object>(
         controller: controller,
-        initialize: () async => initializeCalls++,
         reload: (value, releaseSessionReset) async {
           reloadedController = value;
           releaseSessionReset();
@@ -72,7 +49,6 @@ void main() {
         setSessionResetInProgress: (_) {},
       );
 
-      check(initializeCalls).equals(0);
       check(reloadedController).identicalTo(controller);
     });
 
@@ -87,7 +63,6 @@ void main() {
 
         final refresh = refreshSsoAuthWebView<Object>(
           controller: controller,
-          initialize: () async {},
           setSessionResetInProgress: (value) {
             resetInProgress = value;
             observedResetStates.add(value);
@@ -119,7 +94,6 @@ void main() {
       await expectLater(
         refreshSsoAuthWebView<Object>(
           controller: Object(),
-          initialize: () async {},
           reload: (_, _) async => throw StateError('load failed'),
           setSessionResetInProgress: (value) => resetInProgress = value,
         ),
@@ -129,10 +103,31 @@ void main() {
       check(resetInProgress).isFalse();
     });
 
+    test('asks both clears whether the sign-in is still wanted', () async {
+      var wanted = true;
+      final cleared = <String>[];
+      Future<bool> clear(String what, bool Function()? stillWanted) async {
+        if (!stillWanted!()) return false;
+        cleared.add(what);
+        // Left while the first is under way.
+        wanted = false;
+        return true;
+      }
+
+      final ready = await prepareFreshSsoWebViewSession(
+        wanted: () => wanted,
+        clearCookies: ({wanted}) => clear('cookies', wanted),
+        clearWebsiteData: ({wanted}) => clear('website data', wanted),
+      );
+
+      check(ready).isFalse();
+      check(cleared).deepEquals(['cookies']);
+    });
+
     test('reports a failed boundary when cookie clearing fails', () async {
       final ready = await prepareFreshSsoWebViewSession(
-        clearCookies: () async => false,
-        clearWebsiteData: () async => true,
+        clearCookies: ({wanted}) async => false,
+        clearWebsiteData: ({wanted}) async => true,
       );
 
       check(ready).isFalse();
@@ -140,8 +135,8 @@ void main() {
 
     test('reports a ready boundary after verified cookie clearing', () async {
       final ready = await prepareFreshSsoWebViewSession(
-        clearCookies: () async => true,
-        clearWebsiteData: () async => true,
+        clearCookies: ({wanted}) async => true,
+        clearWebsiteData: ({wanted}) async => true,
       );
 
       check(ready).isTrue();
@@ -152,8 +147,8 @@ void main() {
       () async {
         var websiteDataClearCalls = 0;
         final ready = await prepareFreshSsoWebViewSession(
-          clearCookies: () async => true,
-          clearWebsiteData: () async {
+          clearCookies: ({wanted}) async => true,
+          clearWebsiteData: ({wanted}) async {
             websiteDataClearCalls++;
             return false;
           },

@@ -15,6 +15,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show hostNoteDeleteRefusedProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/services/conversation_parsing.dart';
@@ -426,7 +428,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final existing = _remapper;
     if (existing != null) return existing;
     final remapper = IdRemapper(db);
-    _remapForward = remapper.remapEvents.listen(_remapEvents.add);
+    _remapForward = remapper.remapEvents.listen((event) {
+      if (event.entityKind == 'folder') _folderIds[event.fromId] = event.toId;
+      _remapEvents.add(event);
+    });
     return _remapper = remapper;
   }
 
@@ -435,6 +440,13 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// Backed by a long-lived controller ([_remapEvents]) so the consumer's single
   /// startup subscription survives session rebinds that replace [_remapper].
   Stream<RemapEvent> get remapEvents => _remapEvents.stream;
+
+  /// The server ids of the folders made here that have one by now.
+  final Map<String, String> _folderIds = <String, String>{};
+
+  /// The id folder [id] has now, for a send or a temporary chat that has held
+  /// it since before the server knew the folder.
+  String folderIdNow(String id) => _folderIds[id] ?? id;
 
   /// The engine's single [IdRemapper] (the same instance feeding [remapEvents]
   /// and shared with PushSync/PullSync). Exposed for tests to drive a committed
@@ -730,6 +742,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       folderLocks: folderLocks,
       clock: clock,
       remapper: remapper,
+      folderIdNow: folderIdNow,
     );
   }
 
@@ -786,8 +799,14 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       db: db,
       noteLocks: noteLocks,
       remapper: remapper,
-      currentAccountId: () => ref.read(currentUserProvider2)?.id,
+      currentAccountId: () =>
+          ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
+      onDeleteRefused: (title) {
+        if (!ref.mounted) return;
+        requestPull(reason: 'note-delete-refused').ignore();
+        if (title != null) ref.read(hostNoteDeleteRefusedProvider)(title);
+      },
     );
   }
 

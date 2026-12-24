@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
@@ -649,7 +650,9 @@ LIMIT 1
   /// discipline); the drainer purges on confirm. The exception is a pure-local
   /// create/delete pair that coalesces to no outbox survivor. Caller holds the
   /// note lock.
-  Future<void> tombstoneWithOutbox(String id) {
+  ///
+  /// [askedBy] is the account that asked for it, which a refusal is told to.
+  Future<void> tombstoneWithOutbox(String id, {String? askedBy}) {
     return transaction(() async {
       final noteId = await _resolveLocalRemapTarget(id);
       final changed = await (update(notes)..where((t) => t.id.equals(noteId)))
@@ -665,6 +668,7 @@ LIMIT 1
       final deleteSeq = await _outboxDao.enqueue(
         kind: OutboxKind.noteDelete,
         chatId: noteId,
+        payload: {kNoteDeleteAskedByKey: ?askedBy},
       );
       if (deleteSeq == -1) {
         // noteCreate + noteDelete coalesced away: the note never reached the
@@ -693,6 +697,22 @@ LIMIT 1
       await attachedDatabase.syncMetaDao.deleteNoteRemapTargetsForServer(id);
       await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
       await (delete(notes)..where((t) => t.id.equals(id))).go();
+    });
+  }
+
+  /// The server refused to delete the note: what this device holds of it goes
+  /// all the same, and the next pull looks back far enough to bring it as the
+  /// server has it, if the account may still read it. Returns the row it was.
+  /// Caller holds the note lock.
+  Future<NoteRow?> dropRefusedDelete(String id) {
+    return transaction(() async {
+      final row = await getNote(id);
+      await purgeReconciledNote(id);
+      final meta = attachedDatabase.syncMetaDao;
+      // Always back, if by one only: a pull under way tells by that.
+      final now = await meta.getNotesPullWatermark();
+      await meta.setNotesPullWatermark(min(row?.serverUpdatedAt ?? 0, now) - 1);
+      return row;
     });
   }
 
