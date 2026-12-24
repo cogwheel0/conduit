@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -23,6 +22,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_time.dart';
+
 final _l10n = AppLocalizationsEn();
 const _agent = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -46,10 +47,10 @@ class _Surface extends SettingsSurface {
 
 /// What the pages of one editor say when its connection, with two saved
 /// headers, moves to another server.
-Future<void> _moves(
-  WidgetTester tester, {
+Future<void> _moves({
   required List<Override> overrides,
   required SettingsPageModule Function(ProviderContainer container) module,
+  required Future<void> Function(ProviderContainer container) loaded,
   required String editor,
   required String advanced,
   required String Function(String field, [String? extra]) row,
@@ -67,32 +68,17 @@ Future<void> _moves(
   _Surface.asked.clear();
   final pages = module(container);
   addTearDown(pages.settingsClosed);
-  // Hermes reads its connections and their secrets as it starts.
-  for (var i = 0; i < 20; i++) {
-    await tester.pump(const Duration(milliseconds: 10));
-  }
-
-  Future<void> settle(Future<Object?> work) async {
-    var done = false;
-    unawaited(work.whenComplete(() => done = true));
-    for (var i = 0; i < 200 && !done; i++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    await work;
-  }
+  await loaded(container);
 
   Future<void> open(String id) async {
     container.read(settingsPagesProvider.notifier).register([
       NativeSheetDetailConfig(id: id, title: ''),
     ]);
-    await settle(pages.hydrate(id, _l10n));
-    for (var i = 0; i < 50; i++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
+    await pages.hydrate(id, _l10n);
   }
 
   Future<void> change(String field, [Object? value = true]) =>
-      settle(pages.handleChange(row(field), value, _l10n));
+      pages.handleChange(row(field), value, _l10n);
   String shown(String id) =>
       jsonEncode(container.read(settingsPagesProvider)[id]!.toMap());
   Object? value(String page, String field) => [
@@ -199,59 +185,61 @@ final class _Profiles extends DirectConnectionProfilesController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(PreferencesStore.debugReset);
 
-  testWidgets('Hermes names the headers another server does not get', (
-    tester,
-  ) async {
-    PreferencesStore.debugOverride(
-      InMemoryKeyValueStore({
-        PreferenceKeys.hermesEnabled: true,
-        PreferenceKeys.hermesConnections: HermesConnectionsDocument(
-          connections: const [
-            HermesConnectionProfile(
-              id: _agent,
-              name: 'Agent',
-              baseUrl: 'https://old.example',
-              mode: HermesBackendMode.responsesApi,
-              documentTrustPrincipalId: 'aaaaaaaa-0000-4000-8000-000000000000',
-            ),
-          ],
-        ).encode(),
-        PreferenceKeys.hermesActiveConnectionId: _agent,
-      }),
-    );
-    final key = Uri.encodeComponent(_agent);
-    await _moves(
-      tester,
-      overrides: [
-        secureStorageProvider.overrideWithValue(
-          InMemorySecureKeyValueStore({
-            'hermes_api_key_v1:$_agent': 'old-key',
-            'hermes_desktop_credentials_v1:$_agent': jsonEncode(
-              HermesDesktopCredentials(
-                accessHeaders: {'X-Gate': 'old-gate', 'X-Tenant': 'ada'},
-              ).toJson(),
-            ),
-          }),
-        ),
-      ],
-      module: (container) {
-        container.read(hermesConfigProvider);
-        return container
+  fakeTimeTest(
+    'Hermes names the headers another server does not get',
+    () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.hermesEnabled: true,
+          PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+            connections: const [
+              HermesConnectionProfile(
+                id: _agent,
+                name: 'Agent',
+                baseUrl: 'https://old.example',
+                mode: HermesBackendMode.responsesApi,
+                documentTrustPrincipalId:
+                    'aaaaaaaa-0000-4000-8000-000000000000',
+              ),
+            ],
+          ).encode(),
+          PreferenceKeys.hermesActiveConnectionId: _agent,
+        }),
+      );
+      final key = Uri.encodeComponent(_agent);
+      await _moves(
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore({
+              'hermes_api_key_v1:$_agent': 'old-key',
+              'hermes_desktop_credentials_v1:$_agent': jsonEncode(
+                HermesDesktopCredentials(
+                  accessHeaders: {'X-Gate': 'old-gate', 'X-Tenant': 'ada'},
+                ).toJson(),
+              ),
+            }),
+          ),
+        ],
+        module: (container) => container
             .read(settingsPageModulesProvider)
             .whereType<HermesSettingsPages>()
-            .single;
-      },
-      editor: hermesConnectionPageId(_agent),
-      advanced: '$hermesConnectionAdvancedPagePrefix$key',
-      row: (field, [extra]) => hermesConnectionRowId(field, key, extra),
-      signsIn: true,
-    );
-  });
+            .single,
+        loaded: (container) => container
+            .read(hermesConfigProvider.notifier)
+            .waitForSecretsHydration(),
+        editor: hermesConnectionPageId(_agent),
+        advanced: '$hermesConnectionAdvancedPagePrefix$key',
+        row: (field, [extra]) => hermesConnectionRowId(field, key, extra),
+        signsIn: true,
+      );
+    },
+  );
 
-  testWidgets('a Direct connection names the headers another server does not '
-      'get', (tester) async {
+  fakeTimeTest('a Direct connection names the headers another server does not '
+      'get', () async {
     const source = DirectConnectionEditorSource.local;
     final key = directConnectionEditorKey(source, 'provider');
     final profiles = _Profiles([
@@ -265,7 +253,6 @@ void main() {
       ),
     ]);
     await _moves(
-      tester,
       overrides: [
         directConnectionProfilesProvider.overrideWith(() => profiles),
       ],
@@ -273,6 +260,8 @@ void main() {
           .read(settingsPageModulesProvider)
           .whereType<DirectConnectionSettingsPages>()
           .single,
+      loaded: (container) =>
+          container.read(directConnectionProfilesProvider.future),
       editor: directConnectionPageId(source, 'provider'),
       advanced: '$directConnectionAdvancedPagePrefix$key',
       row: (field, [extra]) => directConnectionRowId(field, key, extra),
