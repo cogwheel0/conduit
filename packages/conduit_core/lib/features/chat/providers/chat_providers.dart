@@ -76,6 +76,8 @@ import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
@@ -138,7 +140,10 @@ import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
-    show chatSessionScopedQueuedCompletionOverrides, queuedAnswerIds;
+    show
+        AnswerState,
+        answerStates,
+        chatSessionScopedQueuedCompletionOverrides;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';

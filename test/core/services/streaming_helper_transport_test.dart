@@ -6162,43 +6162,41 @@ void main() {
       check(lastMsg.metadata!['serverFlag']).equals(true);
     });
 
-    // -----------------------------------------------------------------------
     // 7. httpStream premature end recovers from newer server state
-    // -----------------------------------------------------------------------
-    test(
-      'empty httpStream adopts a persisted assistant error and finishes once',
+    // Its reason is in the saved error, or known from a refusal that said it.
+    for (final (coded, refusal, said) in [
+      (false, AnswerErrorCode.modelUnavailable, 'Gone.'),
+      (true, AnswerErrorCode.timedOut, 'Try later.'),
+    ]) test(
+      'empty httpStream adopts a persisted error and finishes once ($coded)',
       () async {
         final log = _CallbackLog();
+        final saved = {'content': 'Gone.', if (coded) 'code': 'model_not_found'};
         final api = _buildFakeApi(
           pollResponse: _serverConversationResponse(
-            messages: [
-              _serverAssistantMessage(
-                error: const {'content': 'Persisted backend error'},
-              ),
-            ],
+            messages: [_serverAssistantMessage(error: saved)],
           ),
         );
-
         _attach(
           session: ChatCompletionSession.httpStream(
             messageId: 'msg-1',
             conversationId: 'conv-1',
             byteStream: const Stream<List<int>>.empty(),
             abort: () async {},
+            refusal: ChatMessageError(
+              content: said,
+              failure: AnswerFailure(refusal),
+            ),
           ),
           log: log,
           api: api,
           activeConversationId: 'conv-1',
         );
-
-        await waitForCondition(() => log.finishCount == 1);
-        for (var index = 0; index < 5; index++) {
-          await pumpMicrotasks();
-        }
-
-        check(log.messages.last.error).isNotNull();
-        check(log.messages.last.error!.content)
-            .equals('Persisted backend error');
+        await log.finished.future;
+        await pumpEventQueue();
+        final error = log.messages.last.error!;
+        check(error.content).equals('Gone.');
+        check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
         check(log.messages.last.isStreaming).isFalse();
         check(log.finishCount).equals(1);
       },

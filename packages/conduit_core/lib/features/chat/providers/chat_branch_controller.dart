@@ -188,7 +188,10 @@ ChatBranchService _chatBranchServiceFor(
       final active = ref.read(activeConversationProvider) as Conversation?;
       // Only the chat on screen has an in-memory stream to wait for.
       return active?.id == chatId &&
-          _messagesAreStreaming(ref.read(chatMessagesProvider));
+          answersBeingWritten(
+            ref.read(chatMessagesProvider),
+            _outboxAnswers(ref),
+          ).isNotEmpty;
     },
   );
 }
@@ -327,6 +330,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
+  final branches = _chatBranchServiceFor(ref, token, database, loadBody: true);
+  await branches.requireNothingOwed(conversation.id);
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
@@ -337,16 +342,15 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
 
-  final outcome =
-      await _chatBranchServiceFor(ref, token, database, loadBody: true).forkAt(
-        chatId: conversation.id,
-        messageId: messageId,
-        request: (chatId, sourceMessageId) => api.forkChatRaw(
-          chatId,
-          sourceMessageId,
-          authSnapshot: token.openWebUiAuthSnapshot,
-        ),
-      );
+  final outcome = await branches.forkAt(
+    chatId: conversation.id,
+    messageId: messageId,
+    request: (chatId, sourceMessageId) => api.forkChatRaw(
+      chatId,
+      sourceMessageId,
+      authSnapshot: token.openWebUiAuthSnapshot,
+    ),
+  );
 
   final fork = await _loadStoredOpenWebUiConversation(
     ref,
@@ -374,8 +378,11 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 /// Duplicate Chat, on every host.
 ///
 /// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
-/// the host knows and is asked again as the clone request goes: the server
-/// would copy a half-written answer. What this
+/// the host knows and is asked again as the clone request goes, or while a
+/// request of this device's is being answered, which the host forgets over a
+/// restart: the server would copy a half-written answer. So it is while a message of the chat
+/// waits to be sent ([ChatBranchFailure.responseWaiting]): the copy would hold
+/// it with an answer that never comes. What this
 /// device queued for the account goes first, for a few seconds at most, so
 /// the server copies its own copy with it. Uses the exact upstream request,
 /// sent once with the credentials captured with [owner] (or captured now);
@@ -388,12 +395,13 @@ Future<String> cloneChatOnServer(
   required bool Function() answering,
   ChatMutationOwnerToken? owner,
 }) async {
-  if (answering()) {
-    throw const ChatBranchException(ChatBranchFailure.responseRunning);
-  }
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
+  Future<void> refuseWhileOneIsOwed() =>
+      refuseWithAnswerToCome(database, conversation.id, answering: answering);
+
+  await refuseWhileOneIsOwed();
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
@@ -416,12 +424,10 @@ Future<String> cloneChatOnServer(
   }
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
-    request: (chatId) {
+    request: (chatId) async {
       // Asked again as the request goes: an answer may have started while
       // the edits went, or while this waited for the chat's lock.
-      if (answering()) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await refuseWhileOneIsOwed();
       return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
     },
   );

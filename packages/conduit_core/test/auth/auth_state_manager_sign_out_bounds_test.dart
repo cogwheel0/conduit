@@ -222,6 +222,43 @@ void main() {
     check(took).every((it) => it.isLessOrEqual(const Duration(seconds: 15)));
   });
 
+  test('a web view\'s clean-up that never answers does not hold up a '
+      'sign-out once the next sign-in page is to make it', () {
+    late Duration took;
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      device.webView
+        ..keepsMark = true
+        ..holdPurges = Completer<void>();
+      final process = await device.start();
+      final began = clock.now();
+      await process.auth.logout();
+      took = clock.now().difference(began);
+
+      await device.checkSignedOut('a', tokenA);
+      await device.checkKept('b', tokenB);
+      check(device.markerSet).isFalse();
+    });
+    // The server's answer alone, which never comes here.
+    check(took).isLessOrEqual(const Duration(seconds: 5));
+  });
+
+  test('an account is signed out of in bounded time while the web views\' '
+      'store cannot take its mark', () {
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      device.webView
+        ..holdMark = Completer<void>()
+        ..holdPurges = Completer<void>();
+      final process = await device.start();
+      await process.auth.signOutAccount('a', thenActivate: 'b');
+      check(device.webView.marks).length.equals(1);
+      check(device.webView.purgeAsked.isCompleted).isTrue();
+      await device.checkSignedOut('a', tokenA);
+      await device.checkKept('b', tokenB);
+    });
+  });
+
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
       'counts', () async {

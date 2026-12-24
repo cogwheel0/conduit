@@ -1049,6 +1049,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as error:
                     log("handler failed: %r" % (error,))
                     return self.send(500, {"message": "Fake server error: %s" % error})
+        if path.startswith("/api/"):
+            return self.send(404, {"message": "Endpoint not found"})
         self.text(404, "Not Found", "text/plain")
 
 
@@ -1460,7 +1462,7 @@ def abort(h, user):
     body = h._json_body()
     job = STATE.jobs.get(body.get("conversationId") or body.get("streamId"))
     if job is None or job.done:
-        return h.send(404, {"message": "No active generation"})
+        return h.send(404, {"success": False, "error": "Job not found"})
     with job.cond:
         job.aborted = True
         job.cond.notify_all()
@@ -1616,7 +1618,13 @@ def status(h, user, cid):
 def stream(h, user, cid):
     job = STATE.jobs.get(unquote(cid))
     if job is None:
-        return h.send(404, {"message": "Stream not found"})
+        return h.send(
+            404,
+            {
+                "error": "Stream not found",
+                "message": "The generation job does not exist or has expired.",
+            },
+        )
     wanted = h.query.get("generationCreatedAt")
     if wanted and wanted != str(job.created_at):
         return h.send(409, {"message": "Replaced by a newer generation"})

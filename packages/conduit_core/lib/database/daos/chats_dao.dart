@@ -22,11 +22,13 @@ import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
 import 'chat_envelope_changes.dart';
+import 'chat_list_entry.dart';
 import 'chats_dao_bulk_scope.dart';
 import 'folders_dao.dart';
 import 'outbox_dao.dart';
 import 'server_chat_bulk_scope.dart';
 
+export 'chat_list_entry.dart';
 export 'server_chat_bulk_scope.dart';
 
 part 'chats_dao.g.dart';
@@ -91,49 +93,6 @@ UNION ALL
 SELECT * FROM archived_rows
 ORDER BY updated_at DESC, id ASC
 ''', variables);
-}
-
-/// Exactly the fields the conversation-list UI uses plus `createdAt`
-/// (required by `Conversation`) and [heldTextUnstored]. REQ §10.2: never
-/// message bodies.
-class ChatListEntry {
-  const ChatListEntry({
-    required this.id,
-    required this.title,
-    required this.createdAt,
-    required this.updatedAt,
-    required this.pinned,
-    required this.archived,
-    this.folderId,
-    this.lastReadAt,
-    this.heldTextUnstored = false,
-    this.readStatesStored = 0,
-    this.shareId,
-  });
-
-  final String id;
-  final String title;
-
-  /// Epoch seconds.
-  final int createdAt;
-  final int updatedAt;
-  final bool pinned;
-  final bool archived;
-  final String? folderId;
-
-  /// Epoch seconds: the read shown ([shownLastReadAt]).
-  final int? lastReadAt;
-
-  /// Held unread for the server's text no pull has stored here yet
-  /// ([Chats.heldTextAt]): a read here now leaves it unread.
-  final bool heldTextUnstored;
-
-  /// [ChatsDao.readStatesStored] when this row was read: it shows that many
-  /// of this device's reads, unreads and deletes.
-  final int readStatesStored;
-
-  /// The chat's share link, as stored here: null for none known.
-  final String? shareId;
 }
 
 /// Minimal local envelope used by full-list server reconciliation.
@@ -3089,8 +3048,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// stopped ([RequestCompletionPayload.stopped]): its attempt may still be
   /// preparing, may fail and come back, or may be resumed after a restart,
   /// and every attempt reads the mark and never sends. Caller holds the chat
-  /// lock. Returns the number of requestCompletion ops removed.
-  Future<int> cancelPendingCompletion(String chatId) {
+  /// lock. Returns the number of requestCompletion ops removed. With [only], the
+  /// turns of those answers are the ones stopped, and all others stay as they
+  /// are. One of the [followed] stays, ended: a message sent behind it may not
+  /// be stored yet.
+  Future<int> cancelPendingCompletion(
+    String chatId, {
+    Set<String>? only,
+    Set<String> followed = const {},
+  }) {
     return transaction(() async {
       final live =
           await (select(_outboxDao.outboxOps)..where(
@@ -3105,6 +3071,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
               .get();
       final pending = <OutboxOp>[];
       for (final op in live) {
+        if (only != null &&
+            !_requestCompletionAssistantIds(op.payload).any(only.contains)) {
+          continue;
+        }
         if (op.status == OutboxStatus.pending &&
             !requestCompletionSubmitted(op.payload)) {
           pending.add(op);
@@ -3144,35 +3114,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
                 ..where((t) => t.seq.isIn([for (final op in pending) op.seq])))
               .go();
 
-      if (placeholders.isNotEmpty) {
-        for (final placeholder in placeholders) {
-          await _removeAssistantChildLink(
-            chatId: chatId,
-            parentId: placeholder.parentId,
-            assistantMessageId: placeholder.id,
-          );
-        }
-
-        await (delete(messages)..where(
-              (t) =>
-                  t.chatId.equals(chatId) &
-                  t.id.isIn([for (final row in placeholders) row.id]),
-            ))
-            .go();
-        await _dropFromLegacyMessages(chatId, {
-          for (final row in placeholders) row.id,
-        });
-
-        final chat = await getChat(chatId);
-        if (chat != null &&
-            placeholders.any((row) => row.id == chat.currentMessageId)) {
-          final replacementTip = placeholders
-              .firstWhere((row) => row.id == chat.currentMessageId)
-              .parentId;
-          await (update(chats)..where((t) => t.id.equals(chatId))).write(
-            ChatsCompanion(currentMessageId: Value<String?>(replacementTip)),
-          );
-        }
+      final (:kept, :tip) = await _takeBackAnswers(
+        chatId,
+        placeholders,
+        followed,
+      );
+      if (tip.present) {
+        await (update(chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(currentMessageId: tip),
+        );
+      }
+      if (kept) {
+        await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
       }
 
       return removedOps;
@@ -3551,6 +3504,47 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     }
   }
 
+  /// Takes back [answers], whose requests will not go out, and says where the
+  /// chat's tip moves if it was one. An answer that a message follows stays
+  /// ([kept]), empty and ended, as Stop leaves one: what follows it would lose
+  /// its parent.
+  Future<({bool kept, Value<String?> tip})> _takeBackAnswers(
+    String chatId,
+    List<MessageRow> answers,
+    Set<String> followed,
+  ) async {
+    final ids = [for (final row in answers) row.id];
+    final after = await (select(
+      messages,
+    )..where((t) => t.chatId.equals(chatId) & t.parentId.isIn(ids))).get();
+    final kept = {...ids.where(followed.contains), ...after.map((r) => r.parentId)};
+    final gone = [
+      for (final row in answers)
+        if (!kept.contains(row.id)) row,
+    ];
+    await attachedDatabase.messagesDao.endAnswersUnsent(chatId, {
+      ...kept.nonNulls,
+    });
+    for (final row in gone) {
+      await _removeAssistantChildLink(
+        chatId: chatId,
+        parentId: row.parentId,
+        assistantMessageId: row.id,
+      );
+    }
+    final goneIds = {for (final row in gone) row.id};
+    await (delete(
+      messages,
+    )..where((t) => t.chatId.equals(chatId) & t.id.isIn(goneIds))).go();
+    await _dropFromLegacyMessages(chatId, goneIds);
+    final current = (await getChat(chatId))?.currentMessageId;
+    final tip = gone.where((row) => row.id == current).firstOrNull;
+    return (
+      kept: kept.isNotEmpty,
+      tip: tip == null ? const Value<String?>.absent() : Value(tip.parentId),
+    );
+  }
+
   /// Cancels one queued assistant completion from the chat UI. Unlike
   /// [cancelPendingCompletion], this is scoped to a single assistant placeholder
   /// and also removes parked `failed` ops so the failed-response affordance can
@@ -3558,6 +3552,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   Future<int> cancelQueuedCompletion(
     String chatId, {
     required String assistantMessageId,
+    Set<String> followed = const {},
   }) {
     return transaction(() async {
       if (assistantMessageId.isEmpty) return 0;
@@ -3609,37 +3604,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       )..where((t) => t.seq.isIn(matchingSeqs))).go();
 
       if (placeholders.isNotEmpty) {
-        for (final placeholder in placeholders) {
-          await _removeAssistantChildLink(
-            chatId: chatId,
-            parentId: placeholder.parentId,
-            assistantMessageId: placeholder.id,
-          );
-        }
-
-        await (delete(messages)..where(
-              (t) =>
-                  t.chatId.equals(chatId) &
-                  t.id.isIn([for (final row in placeholders) row.id]),
-            ))
-            .go();
-        await _dropFromLegacyMessages(chatId, {
-          for (final row in placeholders) row.id,
-        });
-
-        final chat = await getChat(chatId);
-        final tip = chat == null
-            ? null
-            : placeholders
-                  .where((row) => row.id == chat.currentMessageId)
-                  .firstOrNull;
+        final (kept: _, :tip) = await _takeBackAnswers(
+          chatId,
+          placeholders,
+          followed,
+        );
         await (update(chats)..where((t) => t.id.equals(chatId))).write(
-          ChatsCompanion(
-            currentMessageId: tip == null
-                ? const Value.absent()
-                : Value<String?>(tip.parentId),
-            dirty: const Value(true),
-          ),
+          ChatsCompanion(currentMessageId: tip, dirty: const Value(true)),
         );
 
         await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);

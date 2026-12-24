@@ -1265,7 +1265,8 @@ public final class TranscriptModel {
     }
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
-    let chatStreaming = answering
+    // One still to come keeps the chat's earlier answers as they are.
+    let chatStreaming = answering || stored.contains { $0.queued != nil }
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -1333,17 +1334,6 @@ public final class TranscriptModel {
     rows = built
     rowIndex = Dictionary(built.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     onRows?()
-  }
-
-  /// The core's `isChatStreamingProvider`: one of the replies after the
-  /// last question still streams; or an answer streams here.
-  static func answering(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
-    if live.values.contains(where: { !$0.ended }) { return true }
-    for message in stored.reversed() {
-      guard message.role == "assistant" else { return false }
-      if message.streaming { return true }
-    }
-    return false
   }
 
   private func name(_ model: String?, _ modelName: String?) -> String? {

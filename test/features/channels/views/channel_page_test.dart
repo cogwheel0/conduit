@@ -36,6 +36,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../channel_connection.dart';
+
 final _channelApiOwnerProvider =
     NotifierProvider<_MutableChannelApiOwner, ApiService?>(
       _MutableChannelApiOwner.new,
@@ -203,7 +205,7 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(api),
         currentUserProvider.overrideWith((ref) => userLoading.future),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -287,7 +289,7 @@ void main() {
               role: 'user',
             ),
           ),
-          socketServiceProvider.overrideWithValue(null),
+          ...channelConnection(),
         ],
       );
       addTearDown(container.dispose);
@@ -497,7 +499,7 @@ void main() {
             role: 'user',
           ),
         ),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -561,7 +563,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -618,7 +620,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -680,7 +682,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -752,7 +754,7 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(api),
         currentUserProvider.overrideWith((ref) async => null),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -1280,7 +1282,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -1318,7 +1320,7 @@ void main() {
         apiServiceProvider.overrideWithValue(api),
         activeServerProvider.overrideWith((ref) => api.serverConfig),
         authTokenProvider3.overrideWithValue('token-a'),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -1387,7 +1389,7 @@ void main() {
         ),
         // Advanced stays off: removing a member does not depend on it.
         appSettingsProvider.overrideWith(_Settings.new),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);
@@ -1499,7 +1501,7 @@ ProviderContainer _appRigContainer(
             ),
           ),
     ),
-    socketServiceProvider.overrideWithValue(socket),
+    ...channelConnection(socket),
     userPermissionsProvider.overrideWith(
       (ref) async => const <String, dynamic>{},
     ),

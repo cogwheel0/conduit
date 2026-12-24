@@ -2336,6 +2336,9 @@ class HermesSettingsPages extends SettingsPageModule {
     if (outcome == HermesDashboardSignInOutcome.notCovered) {
       editor.controller?.reportFailure(l10n.hermesDashboardSignInLoadFailed);
     }
+    if (outcome == HermesDashboardSignInOutcome.serversUnread) {
+      editor.controller?.reportFailure(l10n.webPageServersUnread);
+    }
     if (outcome != HermesDashboardSignInOutcome.signedIn ||
         !identical(_editors[key], editor)) {
       return _applyEditor(l10n, key, editor, withPages: false);

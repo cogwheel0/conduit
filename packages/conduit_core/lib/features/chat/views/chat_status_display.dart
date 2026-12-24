@@ -1,3 +1,4 @@
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
@@ -31,6 +32,9 @@ List<ChatStatusUpdate> filterVisibleStatusUpdates(
   return settled;
 }
 
+/// The action of a note about a run Hermes holds until it is back.
+const String kHermesRunQueuedAction = 'hermes_run_queued';
+
 /// The lines core words itself (rather than Open WebUI's description or
 /// the action's name), as data: a client that words them in its own
 /// language reads [resolveStatusPhrase]; [resolveStatusDescription] is the
@@ -48,6 +52,10 @@ enum ChatStatusPhrase {
   /// "Retrieved N sources" ("No sources found" for none):
   /// [ChatStatusUpdate.count] says how many.
   sourcesRetrieved,
+
+  /// Hermes saved the message during a restart and runs it later: it must
+  /// not be sent again.
+  hermesSavedMessage,
 
   /// "Processing": an update with neither a description nor an action.
   processing,
@@ -69,6 +77,10 @@ ChatStatusPhrase? resolveStatusPhrase(ChatStatusUpdate update) {
   }
   if (action == 'sources_retrieved' && update.count != null) {
     return ChatStatusPhrase.sourcesRetrieved;
+  }
+  if (action == kHermesRunQueuedAction &&
+      description == CoreStrings.of('en').answerErrorHermesSavedMessage) {
+    return ChatStatusPhrase.hermesSavedMessage;
   }
   if (description != null && description.isNotEmpty) return null;
   if (action != null && action.isNotEmpty) return null;
@@ -92,6 +104,8 @@ String resolveStatusDescription(ChatStatusUpdate update) {
       if (count == 0) return 'No sources found';
       if (count == 1) return 'Retrieved 1 source';
       return 'Retrieved $count sources';
+    case ChatStatusPhrase.hermesSavedMessage:
+      return CoreStrings.of('en').answerErrorHermesSavedMessage;
     case ChatStatusPhrase.processing:
       return 'Processing';
     case null:

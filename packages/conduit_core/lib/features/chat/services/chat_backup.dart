@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:meta/meta.dart';
 
 /// Why a backup, restore or export did not complete.
@@ -257,7 +258,7 @@ ChatImportPreview prepareChatImport(Uint8List bytes) {
         index: index,
       );
     }
-    final map = _stringKeyed(entry);
+    final map = _stringKeyed(withoutAnswerFailures(entry)! as Map);
     final nested = map['chat'];
     if (nested is Map) {
       forms.add(<String, dynamic>{

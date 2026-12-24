@@ -697,6 +697,7 @@
   "messageBlockDetails": "MessageBlockDto",
   "messageBlockEmbeds": "MessageBlockDto",
   "messageBlockError": "MessageBlockDto",
+  "messageBlockFailure": "MessageBlockDto",
   "messageBlockFiles": "MessageBlockDto",
   "messageBlockFollowUps": "MessageBlockDto",
   "messageBlockGrouped": "MessageBlockDto",

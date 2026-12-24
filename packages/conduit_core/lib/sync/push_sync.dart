@@ -30,6 +30,7 @@ import 'package:conduit_core/sync/chat_merger.dart'
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/refused_answers.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 const int _sqliteVariableBatchSize = 900;
@@ -289,7 +290,10 @@ class PushSync {
         chatId,
         onTaken: () => _db.chatsDao.notePushLanded(chatId),
       );
-      var rows = chatRowsFromDb(chat, messages).withoutMessages(heldAnswers);
+      var rows = chatRowsFromDb(
+        chat,
+        messages,
+      ).withoutMessages(heldAnswers).withRefusedAnswersWaiting();
       // The answers this device finished itself, stopped or cut off.
       final settled = {
         for (final message in rows.messages)
@@ -694,7 +698,7 @@ class PushSync {
         messages.add(await _settledOver(message, copy, rows.messages));
       }
     }
-    return _withRows(rows, messages).withoutMessages(absent);
+    return rows.withMessages(messages).withoutMessages(absent);
   }
 
   /// [rows] for the update that follows a stop the server took, built on the
@@ -751,7 +755,7 @@ class PushSync {
         messages.add(await _caughtUp(message, copy, rows.messages));
       }
     }
-    return _withRows(rows, messages).withoutMessages(absent);
+    return rows.withMessages(messages).withoutMessages(absent);
   }
 
   /// [local], an answer this device finished, as it goes over [server]
@@ -775,24 +779,9 @@ class PushSync {
     return finished;
   }
 
-  /// [rows] with [messages] in place of its own.
-  static ChatRows _withRows(ChatRows rows, List<MessageRowData> messages) =>
-      ChatRows(
-        chat: rows.chat,
-        messages: messages,
-        unmappableMessages: rows.unmappableMessages,
-        unmappableMessageOrder: rows.unmappableMessageOrder,
-        blobHadTitle: rows.blobHadTitle,
-        blobTitleValue: rows.blobTitleValue,
-        blobHadHistory: rows.blobHadHistory,
-        historyHadMessages: rows.historyHadMessages,
-        historyHadCurrentId: rows.historyHadCurrentId,
-        historyExtra: rows.historyExtra,
-      );
-
   /// [rows] as the server is sent them: without the marks this device keeps
   /// on the answers it settled, or took from the server's copy.
-  static ChatRows _forServer(ChatRows rows) => _withRows(rows, [
+  static ChatRows _forServer(ChatRows rows) => rows.withMessages([
     for (final message in rows.messages)
       _isSettledHere(message) || _isTakenFromServer(message)
           ? _withoutMark(
