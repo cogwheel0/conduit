@@ -1064,7 +1064,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final realtime = _realtime;
       if (realtime != null) {
         // Stops talking and listening, and holds its answers until resume.
-        _facts.dropTakeBack();
+        _facts
+          ..dropTakeBack()
+          ..pause();
         realtime
           ..setPaused(true)
           ..setMuted(true);
@@ -1121,11 +1123,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   RealtimeCallAudio _realtimeCallAudio(RealtimeCallEngine engine, int token) =>
       RealtimeCallAudio(
         engine: engine,
-        // One without its audio that the person muted or paused stays so until
-        // they bring it back: the phone would show its microphone in use.
+        // One without its audio that the person paused stays so until they
+        // bring it back: the phone would show its microphone in use. A muted
+        // one gets it: only with the microphone is its voice heard.
         wanted: () =>
             _facts.audioWanted &&
-            (_facts.takenBack || !engine.state.held || !engine.state.muted),
+            (_facts.takenBack || !engine.state.held || !_facts.pausedByPerson),
         prepare: () async {
           try {
             // A phone call leaves the session in a mode of its own.

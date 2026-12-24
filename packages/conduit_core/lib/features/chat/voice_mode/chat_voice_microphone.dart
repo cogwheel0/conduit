@@ -85,6 +85,8 @@ final class MicrophoneFacts {
   /// Paused by the person, or by the system until it gives the audio back.
   bool get paused => _pausedByPerson || _holds.isNotEmpty;
 
+  bool get pausedByPerson => _pausedByPerson;
+
   /// Whether the system holds the call's audio, taken back or not.
   bool get systemHolds => _holds.isNotEmpty;
 

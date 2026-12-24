@@ -136,18 +136,8 @@ void _realtimeHoldCases() {
         if (during) await call.controller.toggleMute();
         await call.hold(false);
         check(call.phase).equals(ChatVoiceModePhase.muted);
-        // The phone would show it in use.
-        check(call.audio.open).isFalse();
-
-        await call.controller.toggleMute();
-        await pumpEventQueue();
-        check(call.phase).equals(ChatVoiceModePhase.listening);
-        check(call.audio.open).isTrue();
-
-        // Without a hold, a mute leaves the microphone to the call.
-        await call.controller.toggleMute();
-        await pumpEventQueue();
-        check(call.phase).equals(ChatVoiceModePhase.muted);
+        // It hears nothing, and its answers are heard.
+        check(call.audio.captureEnabled).equals(false);
         check(call.audio.open).isTrue();
         await call.controller.stop();
       },
@@ -195,7 +185,7 @@ void _realtimeHoldCases() {
 
       call.audio.startError = null;
       await call.hold(false);
-      check(call.audio.open).equals(!muted);
+      check(call.audio.open).isTrue();
       check(
         call.phase,
       ).equals(muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.listening);
@@ -261,21 +251,6 @@ void _realtimeHoldCases() {
     await call.interrupt(false);
     check(call.phase).equals(ChatVoiceModePhase.listening);
     check(call.audio.open).isTrue();
-    await call.controller.stop();
-  });
-
-  test('muted while it is given back, it opens no microphone', () async {
-    final call = _HeldCall();
-    await call.start();
-    await call.hold(true);
-    final gate = call.audio.startGate = Completer<void>();
-    await call.hold(false);
-    await call.controller.toggleMute();
-    await pumpEventQueue();
-    gate.complete();
-    await pumpEventQueue();
-    check(call.phase).equals(ChatVoiceModePhase.muted);
-    check(call.audio.open).isFalse();
     await call.controller.stop();
   });
 
