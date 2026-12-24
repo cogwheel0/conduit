@@ -24,6 +24,17 @@ Future<json_rpc.Peer> windowClientOf(
     ports: runtime.calls,
   );
   addTearDown(calls.dispose);
+  return windowClientOver(
+    events,
+    () => CoreServices(turns: turns, models: modelsService, calls: calls),
+  );
+}
+
+/// A client of an RPC session over [services] alone.
+Future<json_rpc.Peer> windowClientOver(
+  EventBus events,
+  CoreServices Function() services,
+) async {
   final pipe = StreamChannelController<String>(sync: true);
   final session = RpcSession(
     sessionId: 'page',
@@ -35,11 +46,7 @@ Future<json_rpc.Peer> windowClientOf(
       requestStop: (_) => fail('nothing here stops the host'),
     ),
     events: events,
-    services: () => CoreServices(
-      turns: turns,
-      models: modelsService,
-      calls: calls,
-    ),
+    services: services,
   );
   unawaited(session.listen());
   final client = json_rpc.Peer(pipe.foreign);

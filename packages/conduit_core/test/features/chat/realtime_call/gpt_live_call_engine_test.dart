@@ -77,7 +77,11 @@ final class _Media implements RealtimeWebRtcMediaPort {
   Future<void> releaseMicrophone() async {
     sentBeforeHeld = sent.length;
     held = true;
+    await releaseGate?.future;
   }
+
+  /// Holds the microphone's release until it completes.
+  Completer<void>? releaseGate;
 
   @override
   Future<void> close() async => closed = true;
@@ -442,6 +446,8 @@ void main() {
       if (opening) back = engine.openAudio();
       // The session has yet to confirm its close.
       final ending = engine.end();
+      // Released as the call ends, not once the opening is through.
+      if (opening) check(media.held).isTrue();
       back ??= engine.openAudio();
       gate.complete();
       await back;
@@ -551,8 +557,9 @@ void main() {
     final ending = engine.end();
     await _settle();
     check(media.types.last).equals('session.close');
-    // Nothing more is heard while the session confirms.
+    // Nothing more is heard while the session confirms, either way.
     check(media.microphone).equals(false);
+    check(media.held).isTrue();
     check(media.closed).isFalse();
 
     media.receive({'type': 'session.closed', 'reason': 'close_requested'});
@@ -560,6 +567,39 @@ void main() {
     check(media.closed).isTrue();
     check(engine.state.phase).equals(RealtimeCallPhase.ended);
   });
+
+  for (final comes in [true, false]) {
+    test('a call has not ended before its microphone is let go'
+        '${comes ? '' : ', but is not kept by one that never is'}', () {
+      fakeAsync((async) {
+        media = _Media();
+        engine = GptLiveCallEngine(
+          media: media,
+          host: _Host(),
+          closeTimeout: const Duration(seconds: 15),
+          open: (_, _) async => 'v=0\r\nanswer\r\n',
+        );
+        unawaited(engine.connect(engine.openAudio()));
+        async.flushMicrotasks();
+        media.receive({'type': 'session.started'});
+        async.flushMicrotasks();
+
+        final release = media.releaseGate = Completer<void>();
+        var ended = false;
+        unawaited(engine.end().then((_) => ended = true));
+        media.receive({'type': 'session.closed'});
+        async.elapse(const Duration(seconds: 14));
+        check(ended).isFalse();
+        if (comes) {
+          release.complete();
+          async.flushMicrotasks();
+        } else {
+          async.elapse(const Duration(seconds: 1));
+        }
+        check(ended).isTrue();
+      });
+    });
+  }
 
   test('an answer handed over as the call ends goes on in the chat', () async {
     await start();
@@ -658,14 +698,17 @@ void main() {
     const quiet = Duration(seconds: 3);
     const note = 'Create a note about the shelf';
 
-    void live(void Function(FakeAsync async) body) => fakeAsync((async) {
+    void live(
+      void Function(FakeAsync async) body, {
+      Duration closeTimeout = const Duration(milliseconds: 20),
+    }) => fakeAsync((async) {
       media = _Media();
       host = _Host();
       engine = GptLiveCallEngine(
         media: media,
         host: host,
         clock: () => clock.now(),
-        closeTimeout: const Duration(milliseconds: 20),
+        closeTimeout: closeTimeout,
         open: (_, _) async => 'v=0\r\nanswer\r\n',
       );
       unawaited(engine.connect(engine.openAudio()));
@@ -705,6 +748,48 @@ void main() {
         says('Where is it?');
         async.flushMicrotasks();
         check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    for (final (what, words) in [
+      ('cut off by hanging up', "I've created "),
+      ('without a word', ' '),
+    ]) {
+      test('is not told of a reply $what', () {
+        live((async) {
+          says(note);
+          async.elapse(const Duration(seconds: 2));
+          voiceSays(words);
+          if (words == ' ') {
+            async.elapse(quiet);
+          } else {
+            // What was on its way still comes while the session closes.
+            async.flushMicrotasks();
+            unawaited(engine.end());
+            voiceSays('the note.');
+            async.elapse(quiet);
+            check(engine.state.phase).equals(RealtimeCallPhase.live);
+            check(engine.state.ownReply).isFalse();
+          }
+          check(engine.state.answeredByVoice).isFalse();
+        }, closeTimeout: const Duration(seconds: 15));
+      });
+    }
+
+    test('is told of a reply a space follows after a pause', () {
+      live((async) {
+        says(note);
+        async.elapse(const Duration(seconds: 2));
+        voiceSays('Done.');
+        async.elapse(const Duration(milliseconds: 1200));
+        voiceSays(' ');
+        async.elapse(quiet);
+        check(engine.state.answeredByVoice).isTrue();
+        voiceSays(' ');
+        says(' ');
+        async.elapse(quiet);
+        check(engine.state.answeredByVoice).isTrue();
+        check(engine.state.assistantCaption).equals('Done.');
       });
     });
 

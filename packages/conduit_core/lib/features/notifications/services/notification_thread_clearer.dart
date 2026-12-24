@@ -17,14 +17,53 @@ final deliveredNotificationsPortProvider = Provider<DeliveredNotificationsPort>(
   (ref) => DeliveredNotificationsPort.hostDefault,
 );
 
+/// How long a clear waits for the system's list.
+const _listWait = Duration(seconds: 5);
+
+DeliveredNotificationsPort _port(dynamic ref) =>
+    ref.read(deliveredNotificationsPortProvider) as DeliveredNotificationsPort;
+
+/// What the system shows now. A read that waits on anything asks for it at
+/// the press, before its first wait, and hands the answer to its clear, so a
+/// notification that arrives during the wait stays. Only the clear waits for
+/// it: the read itself never does. Empty when it can't be listed, or not
+/// within [_listWait]: then nothing is known to have been there, and nothing
+/// is removed. [ref] is a `Ref` or a `ProviderContainer`.
+Future<List<DeliveredNotification>> notificationsDeliveredNow(
+  dynamic ref,
+) async {
+  try {
+    return await _port(ref).delivered().timeout(_listWait);
+  } catch (error) {
+    DebugLogger.warning(
+      'list-delivered-failed',
+      scope: 'notifications/system',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    return const [];
+  }
+}
+
+/// Removes what is listed under [threads]: of [among] only, when given.
 /// [ref] is a `Ref` or a `ProviderContainer`.
-void _clear(dynamic ref, Set<String> threads) {
+void _clear(
+  dynamic ref,
+  Set<String> threads, {
+  Future<List<DeliveredNotification>>? among,
+}) {
   if (threads.isEmpty) return;
-  final port = ref.read(
-    deliveredNotificationsPortProvider,
-  ) as DeliveredNotificationsPort;
+  final port = _port(ref);
+  Future<void> clear() async {
+    if (among == null) return port.cancelThreads(threads.toList());
+    final ids = [
+      for (final shown in await among)
+        if (threads.contains(shown.thread)) shown.id,
+    ];
+    if (ids.isNotEmpty) await port.cancel(ids);
+  }
+
   unawaited(
-    port.cancelThreads(threads.toList()).catchError((Object error) {
+    clear().catchError((Object error) {
       DebugLogger.warning(
         'clear-threads-failed',
         scope: 'notifications/system',
@@ -34,33 +73,39 @@ void _clear(dynamic ref, Set<String> threads) {
   );
 }
 
-/// Removes the delivered notifications of Hermes session [sessionId] of
-/// [service]'s connection, once the user's Mark as Read of it is stored.
+/// Removes those of [among] that are of Hermes session [sessionId] of
+/// [service]'s connection, once the gateway has marked it read. [among] was
+/// asked for at the press ([notificationsDeliveredNow]).
 void clearHermesSessionThread(
   Ref ref,
   HermesBackendService service,
   String sessionId,
+  Future<List<DeliveredNotification>> among,
 ) {
   final connectionId = service.config.connectionId;
   if (connectionId == null) return;
-  _clear(ref, {notificationThreadOfHermesSession(connectionId, sessionId)});
+  _clear(ref, {
+    notificationThreadOfHermesSession(connectionId, sessionId),
+  }, among: among);
 }
 
 /// Removes the delivered notifications of chats [chatIds] (scoped ids) of
 /// Open WebUI account [openWebUiAccountId], once the user's own Mark as
 /// Read or Mark All as Read of them is stored. The account is the one the
 /// read was made for, taken before it was stored: a switch meanwhile does
-/// not move the clear to another account. [ref] is a `Ref` or a
-/// `ProviderContainer`.
+/// not move the clear to another account. A read that waited on the server
+/// passes [among], asked for at the press ([notificationsDeliveredNow]).
+/// [ref] is a `Ref` or a `ProviderContainer`.
 void clearReadChatThreads(
   dynamic ref,
   Iterable<String> chatIds,
-  String? openWebUiAccountId,
-) {
+  String? openWebUiAccountId, {
+  Future<List<DeliveredNotification>>? among,
+}) {
   _clear(ref, {
     for (final id in chatIds)
       ...notificationThreadsOfChat(id, openWebUiAccountId: openWebUiAccountId),
-  });
+  }, among: among);
 }
 
 /// Removes the delivered notifications of what is read here: a chat, a
