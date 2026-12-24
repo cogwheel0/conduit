@@ -279,7 +279,7 @@ impl PortPreview {
     fn follow_rule(
         cx: &mut Context<Self>,
     ) -> Option<crate::shell::sso::tailscale_proxy::Following> {
-        crate::shell::sso::tailscale_proxy::follow_page(String::new(), Self::take_rule, cx)
+        crate::shell::sso::tailscale_proxy::follow_page(String::new(), None, Self::take_rule, cx)
     }
 
     /// Tailscale changed while the page is open: it takes the rule as it is
