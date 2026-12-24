@@ -18,6 +18,7 @@ void main() {
   late _Server server;
   var channelsAllowed = true;
   Object? permissionsFailure;
+  var clientMissing = false;
 
   ProviderContainer signedIn({bool signedIn = true, Object? channels = true}) {
     server = _Server();
@@ -36,6 +37,7 @@ void main() {
             ..watch(openWebUiAuthSessionEpochProvider)
             ..watch(_route);
           if (permissionsFailure case final failure?) throw failure;
+          if (clientMissing) return {};
           return {
             'features': {'channels': channels ?? channelsAllowed},
           };
@@ -146,6 +148,13 @@ void main() {
         .then<void>((_) {}, onError: (_) {});
     check(container.read(channelRefusedProvider('c1'))).isTrue();
     permissionsFailure = null;
+    // Nor is it one when there is no client to ask with for a moment.
+    addTearDown(() => clientMissing = false);
+    clientMissing = true;
+    container.read(_route.notifier).change();
+    await container.read(userPermissionsProvider.future);
+    check(container.read(channelRefusedProvider('c1'))).isTrue();
+    clientMissing = false;
     channelsAllowed = true;
     container.read(_route.notifier).change();
     await container.read(userPermissionsProvider.future);

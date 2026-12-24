@@ -249,6 +249,7 @@ void main() {
           channelId: 'c-42',
           threadId: 'm-7',
         ));
+        expect(permissionsAsked, 0);
       },
     );
   }
@@ -286,15 +287,6 @@ void main() {
     expect(await readChannelLink(container, _thread), link);
     server.offline = true;
     expect(await readChannelLink(container, _thread), link);
-  });
-
-  test("a proxy's 401 opens the channel page without asking for the "
-      'permissions', () async {
-    server
-      ..status = 401
-      ..page = true;
-    expect((await readChannelLink(container, _thread))?.channelId, 'c-42');
-    expect(permissionsAsked, 0);
   });
 
   for (final status in [200, 401, 404]) {

@@ -47,9 +47,9 @@ class _ChannelsDenied extends Notifier<bool> {
   bool build() {
     final session = ref.watch(openWebUiAuthSessionEpochProvider);
     final answer = currentServerAnswer(ref.watch(userPermissionsProvider));
-    if (answer != null) {
-      final features = answer['features'];
-      _denied = features is Map && features['channels'] == false;
+    // Without features it is the stand-in for a client not there yet.
+    if (answer?['features'] case final Map<dynamic, dynamic> features) {
+      _denied = features['channels'] == false;
       _session = session;
     }
     return _denied && identical(_session, session);
