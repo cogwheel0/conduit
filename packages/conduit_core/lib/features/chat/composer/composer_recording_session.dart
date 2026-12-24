@@ -225,9 +225,9 @@ final class ComposerDictation {
         : '${baseText.trimRight()} $transcript';
     final next = snapshot(text);
     return _writing = apply(origin, _expected, next).then((changed) {
-      if (!changed) return;
-      _expected = next;
-      _written = text;
+      // Refused, the box holds something else than was said.
+      _written = changed ? text : null;
+      if (changed) _expected = next;
     });
   }
 
@@ -247,6 +247,7 @@ final class ComposerDictation {
       complete &&
       !_failed &&
       target == now &&
+      now.modelId != null &&
       text == _written &&
       sendsDictation(
         base: baseText,

@@ -5,6 +5,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart'
     show authStateManagerProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -242,7 +243,7 @@ class SettingsController {
             hydration.hydrateFlutterProfileDetail(currentAppLocalizations()),
           );
         } else {
-          unawaited(hydration.hydrateDetail(detailId));
+          unawaited(hydration.openDetail(detailId));
         }
       case NativeEditProfileCommitted():
         unawaited(_handleNativeEditProfileCommitted(event));
@@ -536,6 +537,13 @@ class SettingsController {
                 .read(appSettingsProvider.notifier)
                 .setVoiceSilenceDuration(ms);
           }
+        case nativeAccountAutoSendId || nativeDeviceAutoSendId:
+          if (value is! bool) return;
+          await ref
+              .read(dictationAutoSendProvider.notifier)
+              .set(value, account: event.id == nativeAccountAutoSendId)
+              .onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
           if (speed != null) {

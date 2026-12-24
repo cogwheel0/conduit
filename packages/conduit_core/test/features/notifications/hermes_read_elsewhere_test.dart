@@ -235,6 +235,49 @@ void main() {
     check(port.shown).isEmpty();
   });
 
+  test('scheduled runs push no chat out of the sessions asked for', () async {
+    port
+      ..shown['reply'] = 'hermes:home|hermes:s1'
+      ..builtAt['reply'] = 100;
+    gateway.sessions = [
+      for (var run = 0; run < 100; run++)
+        {'id': 'run-$run', 'source': 'cron', 'last_read_at': null},
+      {'id': 's1', 'source': 'cli', 'last_read_at': 200.0},
+    ];
+    await start();
+    check(port.shown).isEmpty();
+  });
+
+  test('the alert of a scheduled run stays, also when an older Hermes lists '
+      'the run all the same', () async {
+    port
+      ..shown['run'] = 'hermes:home|hermes:run'
+      ..builtAt['run'] = 100;
+    gateway
+      ..listsScheduledRuns = true
+      ..sessions = [
+        {'id': 'run', 'source': 'cron', 'last_read_at': 200.0},
+      ];
+    await start();
+    check(gateway.asked).equals(1);
+    check(port.shown).isNotEmpty();
+  });
+
+  test(
+    'a connection left while its alerts are looked at is not asked',
+    () async {
+      port
+        ..shown['reply'] = 'hermes:home|hermes:s1'
+        ..builtAt['reply'] = 100
+        ..held = Completer<void>();
+      await start();
+      container.read(_service.notifier).use(_Gateway(connectionId: 'work'));
+      port.held!.complete();
+      await pumpEventQueue();
+      check(gateway.asked).equals(0);
+    },
+  );
+
   test('nothing is asked for while the app is hidden', () async {
     port
       ..shown['reply'] = 'hermes:home|hermes:s1'
@@ -276,11 +319,17 @@ final class _Port extends NoDeliveredNotifications {
   final shown = <String, String>{};
   final builtAt = <String, int>{};
 
+  /// What the list of those shown waits for.
+  Completer<void>? held;
+
   @override
-  Future<List<DeliveredNotification>> delivered() async => [
-    for (final MapEntry(key: id, value: thread) in shown.entries)
-      (id: id, thread: thread),
-  ];
+  Future<List<DeliveredNotification>> delivered() async {
+    await held?.future;
+    return [
+      for (final MapEntry(key: id, value: thread) in shown.entries)
+        (id: id, thread: thread),
+    ];
+  }
 
   @override
   Future<Map<String, int>> replyTimes() async => {...builtAt};
@@ -300,6 +349,9 @@ final class _Gateway implements HermesBackendService {
   Object? failure;
   Completer<void>? answer;
 
+  /// An older gateway, which does not leave scheduled runs out.
+  bool listsScheduledRuns = false;
+
   /// What marking a session waits for.
   Completer<void>? saved;
 
@@ -312,7 +364,14 @@ final class _Gateway implements HermesBackendService {
     bool excludeScheduledRuns = false,
   }) async {
     asked += 1;
-    final listed = sessions;
+    // The newest page, as Hermes answers.
+    final listed = [
+      for (final session in sessions)
+        if (listsScheduledRuns ||
+            !excludeScheduledRuns ||
+            session['source'] != 'cron')
+          session,
+    ].take(100).toList();
     await answer?.future;
     if (failure case final failure?) throw failure;
     return listed;
