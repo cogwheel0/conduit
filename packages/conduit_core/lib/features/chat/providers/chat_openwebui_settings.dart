@@ -269,6 +269,9 @@ final class OpenWebUiUserSettingsCache {
   Map<String, dynamic>? copyFor(Object? ownerKey) =>
       _copyFor(ownerKey, _lasts)?.settings;
 
+  /// Whether the copy is new enough for a stored message to go by it unasked.
+  bool isFresh(Object? ownerKey) => _copyFor(ownerKey, _fresh) != null;
+
   _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
     final copy?
         when copy.owner == ownerKey &&
@@ -332,12 +335,14 @@ final class OpenWebUiUserSettingsCache {
   /// same time the turn asks once more, when the save is through; it has 10
   /// seconds then if the save took its copy. What a later read brought meanwhile
   /// serves every turn at once. With [stored], the message was stored on a read
-  /// and goes by the copy when there is one. [brief] (a message being stored)
+  /// and goes by the copy of the last minute; once it has waited longer,
+  /// something may have been switched off elsewhere. [brief] (a message being stored)
   /// waits 3 seconds without a copy too, on a read no older.
   ///
   /// With [own], the turn joins no read and takes nothing another one brought,
   /// but the copy once its time is up; [needed] takes no copy even then, and
-  /// waits the 10 seconds.
+  /// waits the 10 seconds. A turn that waited for another read before counts its
+  /// time from [since].
   ///
   /// Once the session has ended there is nothing for the turn, and nothing more
   /// is asked.
@@ -350,8 +355,9 @@ final class OpenWebUiUserSettingsCache {
     bool brief = false,
     bool own = false,
     bool needed = false,
+    Stopwatch? since,
   }) async {
-    final asked = _clock.stopwatch()..start();
+    final asked = since ?? (_clock.stopwatch()..start());
     // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy() =>
         needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
@@ -359,7 +365,9 @@ final class OpenWebUiUserSettingsCache {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
     };
-    if (stored && !own && copy() != null) return kept();
+    if (stored && !own && !needed && isFresh(ownerKey)) {
+      return kept();
+    }
     var joinedAt = Duration.zero;
     Duration left() =>
         (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
@@ -431,6 +439,7 @@ final class OpenWebUiUserSettingsCache {
     return kept();
   }
 
+  static const Duration _fresh = Duration(minutes: 1);
   static const Duration _slow = Duration(seconds: 3);
   static const Duration _late = Duration(seconds: 10);
 }

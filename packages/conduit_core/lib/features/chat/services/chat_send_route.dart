@@ -95,14 +95,6 @@ final class ChatContextNotTakenException implements Exception {
   String toString() => message;
 }
 
-/// Whether a send made offline is said to be queued: the app has a durable
-/// store and the chat is not temporary, whatever the model.
-bool chatSendMayQueueOffline(ChatSendRouteFacts facts) =>
-    facts.hasDatabase &&
-    !facts.reviewerMode &&
-    !facts.temporaryChatEnabled &&
-    !facts.temporaryChat;
-
 /// Why a new message will not be sent, as the send refuses it before
 /// anything is written. Each reason is one of the send's own checks.
 enum ChatSendRefusal {
