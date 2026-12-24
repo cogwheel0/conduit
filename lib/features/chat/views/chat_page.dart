@@ -1942,21 +1942,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Resolve model on-demand if none selected yet. An open chat with a model
     // of its own has it asked for below, which waits while it is loading and
     // knows why it can't be had.
-    if (selectedModel == null && !chatOwnsSelection(ref.read)) {
-      final fallback = await modelForUnpickedSend(ref.read);
+    if (selectedModel == null) {
+      final model = await takeModelForSend(
+        ProviderScope.containerOf(context, listen: false),
+        owner,
+      );
       if (!mounted ||
-          !chatSendOwnerIsCurrent(ref, owner) ||
+          model == ModelForSend.overtaken ||
           contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
         return false;
       }
-      // A model picked while that waited is the user's choice; the fallback
-      // only stands in for none.
-      selectedModel = ref.read(selectedModelProvider) ?? fallback;
-      if (selectedModel == null) {
+      if (model == ModelForSend.none) {
         showNoModelToSendWith(context);
         return false;
       }
-      ref.read(selectedModelProvider.notifier).offer(selectedModel);
+      selectedModel = ref.read(selectedModelProvider);
     }
 
     ChatSendPlaceholderHandle? pendingSend;

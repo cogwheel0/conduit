@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         UsesModel,
         captureChatSendOwner,
         chatMessagesProvider,
+        chatOwnsSelection,
         chatSendOwnerIsCurrent,
         isChatStreamingProvider,
         maxModelQuestions,
@@ -176,6 +177,40 @@ bool chatModelPickPersists(Conversation chat, Model model, String? userId) =>
     !isLocallyMintedDirectModel(model) &&
     !isHermesModel(model) &&
     (chat.userId == null || chat.userId == userId);
+
+/// What [takeModelForSend] found.
+enum ModelForSend {
+  /// The message has a model, or its chat has one of its own.
+  taken,
+
+  /// Nothing is picked and there is no default to take.
+  none,
+
+  /// Another chat, draft or account is open now: the message goes nowhere.
+  overtaken,
+}
+
+/// Makes sure the message asked for by [owner] has a model, before anything of
+/// it is sent. With none selected, the default is waited for and becomes the
+/// selection, unless one was picked meanwhile: that is the user's choice.
+///
+/// An open chat with a model of its own is left to it, also while that loads.
+Future<ModelForSend> takeModelForSend(
+  ProviderContainer container,
+  ChatSendOwner owner,
+) async {
+  if (!chatSendOwnerIsCurrent(container, owner)) return ModelForSend.overtaken;
+  if (container.read(selectedModelProvider) != null ||
+      chatOwnsSelection(container.read)) {
+    return ModelForSend.taken;
+  }
+  final fallback = await modelForUnpickedSend(container.read);
+  if (!chatSendOwnerIsCurrent(container, owner)) return ModelForSend.overtaken;
+  final model = container.read(selectedModelProvider) ?? fallback;
+  if (model == null) return ModelForSend.none;
+  container.read(selectedModelProvider.notifier).offer(model);
+  return ModelForSend.taken;
+}
 
 /// The chat and account a model picker opened for, captured as it opens and
 /// handed to [applyChatModelPick] with the pick.

@@ -49,10 +49,16 @@ String _modelBackendForDiagnostics(Model? model) {
   return 'openwebui';
 }
 
+/// How long a send with no model picked waits for the default once the models
+/// are listed: more than the three seconds the default itself gives the server
+/// before it takes the one last used on this device.
+const _defaultForSendWait = Duration(seconds: 5);
+
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
 /// charge, its catalog is waited for first. Null when there is none to take,
-/// or it can't be worked out.
+/// it can't be worked out, or a server that listed its models doesn't name its
+/// default in time; the header still shows it when it comes.
 ///
 /// An open Hermes chat takes no default but goes on with its gateway's model,
 /// also before that is listed: whether Hermes can take the turn is asked of
@@ -71,8 +77,15 @@ Future<Model?> modelForUnpickedSend(
       // those is taken, when there are any.
     }
   }
+  final answer = read(defaultModelProvider.future);
   try {
-    return await read(defaultModelProvider.future);
+    // Reading the list has limits of its own.
+    await Future.any<Object?>([answer, read(modelsProvider.future)]);
+  } catch (_) {
+    // Without a list the default may still have an answer.
+  }
+  try {
+    return await answer.timeout(_defaultForSendWait);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'default-for-send-failed',

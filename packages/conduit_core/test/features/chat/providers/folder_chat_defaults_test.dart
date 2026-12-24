@@ -382,6 +382,24 @@ void main() {
       check(c.read(folderDraftModelNoticeProvider)).isNull();
     });
 
+    for (final (saved, takes) in [
+      (['retired', 'm-b'], _modelB),
+      (['retired'], _previous),
+      (null, _previous),
+    ]) {
+      test('a send that waits for the default itself takes ${takes.id} here '
+          'in a folder that saved $saved', () async {
+        final c = await draftIn(saved: saved);
+        final started = restoreFolderDraftModel(c, 'f-1', orDefault: false);
+        modelsGate.complete(_offered);
+        await started;
+
+        check(c.read(selectedModelProvider)).identicalTo(takes);
+        check(c.read(folderDraftModelNoticeProvider))
+            .equals(saved != null && takes == _previous ? 'f-1' : null);
+      });
+    }
+
     test(
       'a folder without saved models leaves the user default alone',
       () async {

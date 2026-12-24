@@ -30,6 +30,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -52,6 +53,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -98,6 +100,7 @@ import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
 
 part 'folder_page_hermes_files.dart';
+part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
 part 'folder_page_temporary_chat.dart';
 
@@ -862,6 +865,7 @@ void main() {
 
   hermesFileTests();
   temporaryChatTests();
+  modelForSendTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -925,37 +929,6 @@ void main() {
       expect(find.byType(FolderPage), findsOneWidget);
     });
   }
-
-  testWidgets('a composer send with no model to take asks for one', (
-    tester,
-  ) async {
-    final container = _createContainer(
-      folders: const [Folder(id: 'work', name: 'Work')],
-      api: _ProjectApi(null, const {}),
-      isAuthenticated: true,
-      modelPicked: false,
-      availableModels: [hermesSyntheticModel()],
-      extraOverrides: [defaultModelProvider.overrideWith((ref) async => null)],
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(_buildHarnessFromContainer(container));
-    await container.read(modelsProvider.future);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Draft');
-    final composer = tester.widget<ModernChatInput>(
-      find.byType(ModernChatInput),
-    );
-    await tester.runAsync(
-      () async => await (composer.onSendMessage('Draft') as Future<Object?>),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Please select a model first'), findsOneWidget);
-    expect(find.text('Draft'), findsOneWidget);
-    expect(find.byType(FolderPage), findsOneWidget);
-    expect(container.read(chatMessagesProvider), isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 10));
-  });
 
   testWidgets(
     'folder Direct send commits draft and retires attachments when turn starts',

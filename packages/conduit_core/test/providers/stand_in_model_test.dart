@@ -30,6 +30,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/on_fake_time.dart';
+
 const _server = ServerConfig(
   id: 'harbour',
   name: 'Harbour',
@@ -378,6 +380,35 @@ void main() {
     check(done).isFalse();
     held.complete();
     check((await sent)?.id).equals(reef.id);
+  });
+
+  test('a send does not wait without end for the default of a server that '
+      'listed its models, and the header shows it once it comes', () {
+    onFakeTime(() async {
+      final c = await app(_List.one);
+      c.listen(defaultModelProvider, (_, _) {});
+      final held = server.heldDefault = Completer<void>();
+      final list = server.held = Completer<void>();
+      Model? sent;
+      var done = false;
+      unawaited(
+        modelForUnpickedSend(c.read).then((model) {
+          sent = model;
+          done = true;
+        }),
+      );
+      // The list has limits of its own: waiting for it is not counted.
+      await Future<void>.delayed(const Duration(seconds: 20));
+      list.complete();
+      await Future<void>.delayed(const Duration(seconds: 4));
+      check(done).isFalse();
+      await Future<void>.delayed(const Duration(seconds: 2));
+      check(done).isTrue();
+      check(sent).isNull();
+      held.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(c.read(selectedModelProvider)?.id).equals('tide');
+    });
   });
 
   test('once the list can be read after all, the default is taken', () async {

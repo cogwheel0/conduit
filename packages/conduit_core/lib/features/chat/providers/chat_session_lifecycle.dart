@@ -239,11 +239,19 @@ const _folderDetailWait = Duration(seconds: 4);
 /// and server, still this folder's unopened draft, and the selection still the
 /// object it saw. A pick the user made meanwhile, another folder's draft, an
 /// opened chat or a new account therefore keeps what it has.
-Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
+///
+/// Without [orDefault] only the folder's saved models are looked at, for a send
+/// that then waits for the default itself, and not without end
+/// ([modelForUnpickedSend]).
+Future<void> restoreFolderDraftModel(
+  dynamic ref,
+  String folderId, {
+  bool orDefault = true,
+}) async {
   final owner = captureOpenWebUiConversationSelectionOwner(ref);
   final api = ref.read(apiServiceProvider) as ApiService?;
   if (owner == null || api == null) {
-    await restoreDefaultModel(ref);
+    if (orDefault) await restoreDefaultModel(ref);
     return;
   }
 
@@ -280,7 +288,7 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
   );
   if (!untouched()) return;
   if (saved.isEmpty) {
-    await restoreDefaultModel(ref, isCurrent: untouched);
+    if (orDefault) await restoreDefaultModel(ref, isCurrent: untouched);
     return;
   }
 
@@ -306,7 +314,7 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
     return;
   }
 
-  await restoreDefaultModel(ref, isCurrent: untouched);
+  if (orDefault) await restoreDefaultModel(ref, isCurrent: untouched);
   if (models.isNotEmpty &&
       sameDraft() &&
       !(ref.read(isManualModelSelectionProvider) as bool)) {
