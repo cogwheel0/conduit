@@ -358,7 +358,7 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       // This handles the post-logout case where we want sign-in, not server setup
       if (isAuthLocation(location)) return null;
       // Another saved account may still be signed in, to switch to.
-      if (_isSavedAccountsLocation(location)) return null;
+      if (isSavedAccountsLocation(location)) return null;
       // Read again after an account change, the server can still be the
       // account just left: its sign-in would open for a server that is gone.
       if (activeServerAsync.isLoading) return null;
@@ -400,9 +400,12 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
   }
 }
 
-/// Accounts, and a saved server's addresses, which it opens.
-bool _isSavedAccountsLocation(String location) =>
+/// Accounts, and the pages of Settings it opens, a saved server's addresses
+/// among them. Opened over the sign-in; the router puts it under one that is
+/// not.
+bool isSavedAccountsLocation(String location) =>
     location == Routes.accounts ||
+    location.startsWith('/profile/page/') ||
     location == Routes.serverAddresses ||
     location == Routes.serverAddressEditor;
 
@@ -420,7 +423,7 @@ String? _libreChatRedirect(
   // a saved server's addresses, which Accounts opens, looked after. Chat
   // and the rest wait for the sign-in.
   if (primaryAuth == AuthNavigationState.needsLogin &&
-      _isSavedAccountsLocation(location)) {
+      isSavedAccountsLocation(location)) {
     return null;
   }
   switch (primaryAuth) {

@@ -19,7 +19,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
-import 'package:conduit/features/auth/views/authentication_page.dart';
+import 'package:conduit/features/auth/views/authentication_route.dart';
 import 'package:conduit/features/auth/views/backend_chooser_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
@@ -210,6 +210,16 @@ class AdaptiveAuthHarness {
   /// The saved LibreChat accounts.
   final List<LibreChatAccount> libreChatAccounts;
 
+  /// The account taken into use since the page opened ([switchTo]).
+  ServerConfig? _switchedTo;
+
+  /// Takes [account] into use, as a tap on it in Accounts does.
+  void switchTo(WidgetTester tester, ServerConfig account) {
+    _switchedTo = account;
+    ProviderScope.containerOf(tester.element(find.byType(Navigator).first))
+        .invalidate(activeServerProvider);
+  }
+
   /// When set, reading the account in use waits for it.
   Completer<void>? activeServerHeld;
 
@@ -265,8 +275,8 @@ class AdaptiveAuthHarness {
           builder: (_, _) => ValueListenableBuilder<bool>(
             valueListenable: routeExtraLost,
             builder: (_, extraLost, _) => extraLost
-                ? const AuthenticationPage()
-                : AuthenticationPage(
+                ? const AuthenticationRoute()
+                : AuthenticationRoute(
                     serverConfig: server,
                     backendConfig: backendConfig,
                     browserSignIn: chosenBrowserSignIn,
@@ -340,7 +350,10 @@ class AdaptiveAuthHarness {
         ],
         // A page opened without what the server offers asks it.
         if (authActions == null && backendConfig == null)
-          apiServiceProvider.overrideWithValue(_selectedServerApi()),
+          apiServiceProvider.overrideWith((ref) {
+            ref.watch(activeServerProvider);
+            return _selectedServerApi();
+          }),
         accountlessPrimaryBackendUsableProvider.overrideWithValue(
           accountlessBackendUsable,
         ),
@@ -392,7 +405,7 @@ class AdaptiveAuthHarness {
           ),
         activeServerProvider.overrideWith((_) async {
           await activeServerHeld?.future;
-          return activeServer ?? server;
+          return _switchedTo ?? activeServer ?? server;
         }),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
@@ -428,7 +441,7 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
-    when(() => api.serverConfig).thenReturn(server);
+    when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
       return serverSays;

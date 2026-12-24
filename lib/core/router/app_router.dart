@@ -18,7 +18,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 
-import '../../features/auth/views/authentication_page.dart';
+import '../../features/auth/views/authentication_route.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
 import '../../features/auth/views/connect_signin_page.dart';
 import '../../features/auth/views/connection_issue_page.dart';
@@ -316,7 +316,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         if (extra is AuthFlowConfig) {
           return _buildPlatformPage(
             state: state,
-            child: AuthenticationPage(
+            child: AuthenticationRoute(
               serverConfig: extra.serverConfig,
               backendConfig: extra.backendConfig,
               browserSignIn: extra.browserSignIn,
@@ -325,7 +325,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         }
         return _buildPlatformPage(
           state: state,
-          child: AuthenticationPage(
+          child: AuthenticationRoute(
             serverConfig: extra is ServerConfig ? extra : null,
           ),
         );
@@ -752,10 +752,38 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     },
   );
 
+  // Somebody signed out keeps Accounts, which a link can open and a session can
+  // end on, but Back must lead to the sign-in: it goes under it. Another page
+  // of Settings is left for it. Answers whether it was missing.
+  String? accountsOver;
+  bool putSignInUnder() {
+    final base = router.routerDelegate.currentConfiguration.uri.path;
+    if (!isSavedAccountsLocation(base)) return false;
+    final signIn = resolveRouteRedirect(Routes.chat, ref.read);
+    if (signIn != Routes.authentication && signIn != Routes.libreChatSignIn) {
+      return false;
+    }
+    accountsOver = base == Routes.accounts ? signIn : null;
+    router.go(signIn!);
+    return true;
+  }
+
+  void pagesChanged() {
+    if (putSignInUnder()) return;
+    final signIn = accountsOver;
+    accountsOver = null;
+    // Unless the sign-in was not needed any more by the time it opened.
+    if (signIn != null &&
+        router.routerDelegate.currentConfiguration.uri.path == signIn) {
+      unawaited(router.push(Routes.accounts));
+    }
+  }
+
   // Checks the redirects again on the pages open now. go_router's own refresh
   // starts from the route it last reported, which still has a page popped
   // since the last frame, and would open that page again.
   void recheckRedirects() {
+    if (putSignInUnder()) return;
     final open = router.routerDelegate.currentConfiguration;
     if (open.isEmpty) {
       router.refresh();
@@ -765,7 +793,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   }
 
   notifier.addListener(recheckRedirects);
-  ref.onDispose(() => notifier.removeListener(recheckRedirects));
+  router.routerDelegate.addListener(pagesChanged);
+  ref.onDispose(() {
+    notifier.removeListener(recheckRedirects);
+    router.routerDelegate.removeListener(pagesChanged);
+  });
 
   NavigationService.attachRouter(router);
   if (kNativeScreensBuilt) {

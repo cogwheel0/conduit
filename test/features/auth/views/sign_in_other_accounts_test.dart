@@ -2,8 +2,9 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/adaptive_auth_harness.dart';
@@ -60,6 +61,55 @@ void main() {
         }
         await harness.unmount(tester);
       }
+    });
+  }
+
+  // Accounts opens Sign In for the account tapped, which is the page already
+  // under it.
+  for (final given in [true, false]) {
+    testWidgets('taking another signed-out account into use, the form starts '
+        'afresh${given ? ', after one opened for a server' : ''}', (
+      tester,
+    ) async {
+      const other = ServerConfig(
+        id: 'other',
+        name: 'Other',
+        url: 'https://other.example',
+      );
+      final harness = AdaptiveAuthHarness(
+        server: server,
+        platform: TargetPlatform.android,
+        // Asked of each server.
+        backendConfig: null,
+        serverSays: const BackendConfig(),
+        savedAccounts: [server, other],
+      )..routeExtraLost.value = !given;
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await tester.pumpAndSettle();
+      final fields = find.byType(EditableText);
+      await tester.enterText(fields.at(0), 'ada@example.test');
+      await tester.enterText(fields.at(1), 'invented-password');
+      await tester.pumpAndSettle();
+
+      harness.switchTo(tester, server);
+      await tester.pumpAndSettle();
+      expect(find.text('ada@example.test'), findsOneWidget);
+
+      harness.switchTo(tester, other);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('other.example'), findsWidgets);
+      expect(find.textContaining('open-webui.example'), findsNothing);
+      expect(fields, findsNWidgets(2));
+      expect(
+        tester
+            .widgetList<EditableText>(fields)
+            .map((field) => field.controller.text),
+        everyElement(isEmpty),
+      );
+      await harness.unmount(tester);
     });
   }
 }

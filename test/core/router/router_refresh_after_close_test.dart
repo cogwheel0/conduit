@@ -5,6 +5,8 @@ import 'package:conduit/core/router/app_router.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart'
     show nativeAccountsDetailId;
 import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
+import 'package:conduit/features/settings/pages/server_address_settings_pages.dart'
+    show serverAddressesPageId;
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -236,7 +238,6 @@ void main() {
   testWidgets('signing out leads away from a page of Settings and the one '
       'under it', (tester) async {
     final container = await _pump(tester, const [], signedIn: true);
-    // Not over Accounts, which stays open to somebody signed out.
     NavigationService.router.goNamed(
       RouteNames.settingsPage,
       pathParameters: {'id': directMcpPageId(null)},
@@ -258,6 +259,44 @@ void main() {
         .equals(Routes.authentication);
     check(_open(tester)).isEmpty();
   });
+
+  for (final (how, reach) in <(String, void Function(_SignedIn))>[
+    ('signed out there', (auth) => auth.leave()),
+    (
+      'by a link, signed out',
+      (auth) {
+        auth.leave();
+        NavigationService.router.go(Routes.accounts);
+      },
+    ),
+  ]) {
+    testWidgets('Accounts reached $how: a server opens its page, and Back '
+        'leads to Sign In', (tester) async {
+      final container = await _pump(tester, const [], signedIn: true);
+      reach(container.read(authStateManagerProvider.notifier) as _SignedIn);
+      Future<void> frames() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+      }
+
+      await frames();
+      check(_open(tester)).deepEquals([nativeAccountsDetailId]);
+      final server = serverAddressesPageId(_server.id);
+      _openPage(server);
+      await frames();
+      check(_open(tester)).deepEquals([nativeAccountsDetailId, server]);
+
+      NavigationService.router.pop();
+      await frames();
+      check(_open(tester)).deepEquals([nativeAccountsDetailId]);
+      check(await tester.binding.handlePopRoute()).isTrue();
+      await frames();
+      check(_open(tester)).isEmpty();
+      check(NavigationService.router.state.matchedLocation)
+          .equals(Routes.authentication);
+    });
+  }
 
   testWidgets('switching to a signed-in account from Sign In leads to the '
       'chat', (tester) async {

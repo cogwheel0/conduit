@@ -225,6 +225,8 @@ void main() {
         Routes.accounts,
         Routes.serverAddresses,
         Routes.serverAddressEditor,
+        // As a server's title in Accounts opens its page.
+        Routes.settingsPageLocation('server-addresses:s'),
       ]) {
         check(
           because: location,
@@ -388,6 +390,8 @@ void main() {
         Routes.accounts,
         Routes.serverAddresses,
         Routes.serverAddressEditor,
+        // As a server's title in Accounts opens its page.
+        Routes.settingsPageLocation('server-addresses:s'),
       ]) {
         check(because: location, resolveRouteRedirect(location, read)).isNull();
       }
