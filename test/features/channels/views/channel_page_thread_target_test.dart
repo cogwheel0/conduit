@@ -8,6 +8,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -309,6 +310,72 @@ void main() {
     }
   });
 
+  testWidgets('a refused thread is said on the page and for the account that '
+      'asked, over no other thread, and not beside a refused channel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Future<Completer<Map<String, dynamic>?>> asked(String tap) async {
+      final held = api.hold('root-1');
+      await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: tap));
+      await settle(tester);
+      return held;
+    }
+
+    Future<void> leave() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+    }
+
+    final said = find.byType(SnackBar);
+
+    // The whole channel is closed: its page says it.
+    var held = await asked('1');
+    api.channelRefusal = _refused(403);
+    held.completeError(_refused(403));
+    await settle(tester);
+    expect(said, findsNothing);
+    check(container.read(channelRefusedProvider('channel-1'))).isTrue();
+    api.channelRefusal = null;
+    await leave();
+
+    // Another page lies over it.
+    held = await asked('2');
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+    );
+    await settle(tester, frames: 20);
+    held.completeError(_refused(404));
+    await settle(tester);
+    expect(said, findsNothing);
+    navigator.pop();
+    await settle(tester, frames: 20);
+    expect(said, findsNothing);
+    await leave();
+
+    // Another thread's sheet is open: it closes.
+    await tester.pumpWidget(page('channel-1', thread: 'root-2', tap: '3'));
+    await settle(tester);
+    check(shown(tester)).isNotNull();
+    held = await asked('4');
+    held.completeError(_refused(404));
+    await settle(tester, frames: 20);
+    check(shown(tester)).isNull();
+    expect(said, findsOneWidget);
+    await leave();
+
+    // The account changed, and no frame has come since.
+    held = await asked('5');
+    container.read(_authEpoch.notifier).rotate();
+    held.completeError(_refused(404));
+    await settle(tester);
+    expect(said, findsNothing);
+    await leave();
+  });
+
   testWidgets('a thread read that returns after the session or account '
       'changed opens nothing', (tester) async {
     for (final change in <void Function()>[
@@ -372,6 +439,7 @@ class _ThreadApi extends ApiService {
 
   final _held = <String, Completer<Map<String, dynamic>?>>{};
   List<Map<String, dynamic>> messages = const [];
+  DioException? channelRefusal;
 
   /// Holds the read of message [id] until completed.
   Completer<Map<String, dynamic>?> hold(String id) =>
@@ -381,7 +449,10 @@ class _ThreadApi extends ApiService {
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
-  }) async => {'id': channelId, 'name': 'Channel $channelId'};
+  }) async => switch (channelRefusal) {
+    final refusal? => throw refusal,
+    _ => {'id': channelId, 'name': 'Channel $channelId'},
+  };
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
