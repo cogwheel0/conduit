@@ -147,6 +147,11 @@ Future<String> deleteOpenWebUiMessages(
     }
     return null;
   },
+  store: (database, rawId, _) => database.chatsDao.deleteUnsentMessages(
+    rawId,
+    messageIds,
+    shown: shown,
+  ),
   // Its first question names such a chat, and may be gone.
   unsent: (database, rawId) async {
     await database.chatsDao.deleteUnsentMessages(

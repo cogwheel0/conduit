@@ -507,7 +507,6 @@ class PullSync {
   /// and the idempotent merge makes the next run safe.
   Future<PullResult> run() async {
     _fetchMemo?.beginCycle();
-    final unwantedBefore = await _db.syncMetaDao.unwantedCopies();
     // The list pages below describe the account as of now; a bulk barrier that
     // ends before a stub is stored invalidates them.
     final cycleGeneration = _locks.generation;
@@ -776,8 +775,6 @@ class PullSync {
     final watermarkAdvanced = advances && maxSeen > watermark;
     if (advances) {
       await _db.syncMetaDao.setPullWatermark(maxSeen);
-      // Noted before the lists were read, and so met if the server had them.
-      await _db.syncMetaDao.forgetUnwantedCopies(unwantedBefore);
     }
 
     final changedCount =
@@ -1143,11 +1140,6 @@ class PullSync {
       return (mustPush: false, staleRead: false, deletedHere: false);
     }
 
-    // After the heal: a copy a waiting create still asks for is that chat.
-    if (stored == null && await _deleteUnwantedCopy(id, rows)) {
-      return (mustPush: false, staleRead: false, deletedHere: true);
-    }
-
     // §7.4 three-way merge runs inside ONE drift transaction in the DAO
     // (REQ §10.1); the dirty read + decision + write are atomic under the chat
     // lock we already hold.
@@ -1225,34 +1217,6 @@ class PullSync {
     return _db.messagesDao.upsertLocalEcho(answerAt(copy, place));
   }
 
-  /// Deletes chat [serverId] on the server when it is a copy this device sent
-  /// and no longer wants ([SyncMetaDao.disownSentCreates]). A delete that fails
-  /// fails the read, so that the next pull tries again; one the server refuses
-  /// for good returns false, and the chat is stored for the person to see.
-  ///
-  /// The message ids make a fingerprint this device's own: a chat without
-  /// messages could be anyone's empty chat, and is left alone.
-  Future<bool> _deleteUnwantedCopy(String serverId, ChatRows rows) async {
-    if (rows.messages.isEmpty) return false;
-    final unwanted = await _db.syncMetaDao.unwantedCopies();
-    if (unwanted.isEmpty || !unwanted.contains(createChatContentHash(rows))) {
-      return false;
-    }
-    try {
-      await _client.deleteChat(serverId);
-    } on SyncTerminalException catch (error) {
-      DebugLogger.error(
-        'unwanted-copy-kept',
-        scope: 'sync/pull',
-        error: error,
-        data: {'chatId': serverId},
-      );
-      return false;
-    }
-    _db.chatsDao.noteEnvelopeChanged(serverId, deleted: true);
-    return true;
-  }
-
   /// Attempts the §7.3 content-hash crash-heal. Returns true when it ran the
   /// remap (caller must NOT then upsert a separate row). No-op (false) when no
   /// remapper is wired, the server id already matches the op's chat id (the row
@@ -1266,7 +1230,8 @@ class PullSync {
     bool? hasPendingCreateHashes,
   }) async {
     final remapper = _remapper;
-    if (remapper == null) return false;
+    // Every empty chat reads the same: it names no create.
+    if (remapper == null || rows.messages.isEmpty) return false;
 
     final hasPendingCreate =
         hasPendingCreateHashes ??
@@ -1309,6 +1274,17 @@ class PullSync {
       // concurrently claim it and enter pushCreateChat with the opposite lock
       // order.
       await _locks.runExclusive(localId, () async {
+        // A delete that held the lock made the create another one: this copy
+        // still has what was deleted.
+        final claimed = await _db.outboxDao.opBySeq(op.seq);
+        if (claimed != null && claimed.contentHash != hash) {
+          await _db.outboxDao.markDeferred(
+            op.seq,
+            error: 'create changed before its heal',
+            nextAttemptAt: 0,
+          );
+          return;
+        }
         final result = await remapper.remapChat(
           localId: localId,
           serverId: serverId,

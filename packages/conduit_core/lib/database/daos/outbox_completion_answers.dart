@@ -168,6 +168,34 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// Takes the [removed] answers out of the comparison [op] asks for, so that
+  /// it asks for those left: as a comparison, or for the only one as an
+  /// ordinary turn.
+  Future<void> dropComparisonAnswers(OutboxOp op, Set<String> removed) async {
+    final payload = jsonDecode(op.payload);
+    if (payload is! Map<String, dynamic> || payload['comparison'] == null) {
+      return;
+    }
+    final group = ComparisonGroupSnapshot.fromJson(payload['comparison']);
+    final left = [
+      for (final slot in group.slots)
+        if (!removed.contains(slot.assistantMessageId)) slot,
+    ];
+    if (!group.isUsable || left.isEmpty || left.length == group.slots.length) {
+      return;
+    }
+    if (left.length == 1) payload.remove('comparison');
+    await _write(op, payload, {
+      'assistantMessageId': left.first.assistantMessageId,
+      'model': left.first.model,
+      if (left.length > 1)
+        'comparison': ComparisonGroupSnapshot(
+          userMessageId: group.userMessageId,
+          slots: left,
+        ).toJson(),
+    });
+  }
+
   Future<void> _write(
     OutboxOp op,
     Map<String, dynamic> payload,

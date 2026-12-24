@@ -1,4 +1,3 @@
-import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -47,7 +46,6 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
       SyncMetaCompanion.insert(key: chatRemapKey(localId), value: serverId),
       mode: InsertMode.insertOrIgnore,
     );
-    await _forgetSentCreates(localId);
     final committed = await getChatRemapTarget(localId);
     if (committed == serverId) return;
     throw StateError(
@@ -106,76 +104,6 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
               ..limit(1))
             .getSingleOrNull();
     return row != null;
-  }
-
-  static String _sentCreatesKey(String localId) => 'sent_creates:$localId';
-
-  /// Notes that a create of chat [localId] is about to send the copy
-  /// [contentHash] names (`createChatContentHash`): from then on the server
-  /// may have it, even if no reply comes. Kept until the chat has its server
-  /// id ([setChatRemapTarget]) or a delete here disowns what was sent
-  /// ([disownSentCreates]).
-  ///
-  /// What is sent is wanted, also where a delete made the chat read again as a
-  /// copy disowned before: a pull can meet the new chat before it has its row
-  /// here, and must not delete it.
-  Future<void> noteCreateSent(String localId, String contentHash) =>
-      transaction(() async {
-        final sent = {...await _sentCreates(localId), contentHash};
-        await setValue(_sentCreatesKey(localId), sent.join(' '));
-        await (delete(
-          syncMeta,
-        )..where((t) => t.key.equals('$_unwantedCopyPrefix$contentHash'))).go();
-      });
-
-  Future<Set<String>> _sentCreates(String localId) async =>
-      {...?(await getValue(_sentCreatesKey(localId)))?.split(' ')};
-
-  Future<void> _forgetSentCreates(String localId) => (delete(
-    syncMeta,
-  )..where((t) => t.key.equals(_sentCreatesKey(localId)))).go();
-
-  static const String _unwantedCopyPrefix = 'unwanted_copy:';
-
-  /// How long an unwanted copy is looked for at least: a server can finish a
-  /// create long after this device gave up on it.
-  static const int _unwantedCopySeconds = 3600;
-
-  static int _now() => clock.now().millisecondsSinceEpoch ~/ 1000;
-
-  /// What the creates of chat [localId] sent, and [alsoSent], holds something
-  /// deleted here since: the pull that meets such a copy deletes it.
-  Future<void> disownSentCreates(String localId, {String? alsoSent}) async {
-    for (final hash in {...await _sentCreates(localId), ?alsoSent}) {
-      await setValue('$_unwantedCopyPrefix$hash', '${_now()}');
-    }
-    await _forgetSentCreates(localId);
-  }
-
-  /// The fingerprints of the copies [disownSentCreates] disowned.
-  Future<Set<String>> unwantedCopies() async {
-    final rows =
-        await (select(syncMeta)..where(
-              // A range, which the key's index serves; `;` follows `:`.
-              (t) =>
-                  t.key.isBiggerOrEqualValue(_unwantedCopyPrefix) &
-                  t.key.isSmallerThanValue('unwanted_copy;'),
-            ))
-            .get();
-    return {
-      for (final row in rows) row.key.substring(_unwantedCopyPrefix.length),
-    };
-  }
-
-  /// A pull that began with [contentHashes] unwanted read everything: those
-  /// disowned long enough ago are looked for no more.
-  Future<void> forgetUnwantedCopies(Iterable<String> contentHashes) async {
-    for (final hash in contentHashes) {
-      final key = '$_unwantedCopyPrefix$hash';
-      final since = int.tryParse(await getValue(key) ?? '') ?? 0;
-      if (_now() - since < _unwantedCopySeconds) continue;
-      await (delete(syncMeta)..where((t) => t.key.equals(key))).go();
-    }
   }
 
   static String noteRemapKey(String localId) => 'note_remap:$localId';

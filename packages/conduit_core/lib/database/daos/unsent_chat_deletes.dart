@@ -14,22 +14,19 @@ import 'outbox_dao.dart';
 
 /// Deletes in a chat made here whose server id is not known. Nothing is asked
 /// of the server, which may hold a copy all the same: a try to create the chat
-/// can have lost its reply. What such a try sent is disowned
-/// ([SyncMetaDao.disownSentCreates]), and the pull that meets it deletes it.
+/// can have lost its reply. Such a copy comes with the next pull, as a chat of
+/// its own.
 ///
 /// The caller holds the chat's lock, which a create holds from reading the
 /// rows until the chat has its server id: no create is out meanwhile.
 extension UnsentChatDeletes on ChatsDao {
-  Future<void> deleteUnsentChat(String chatId) => transaction(() async {
-    await _disownSent(chatId, await _createOf(chatId));
-    await dropLocalChat(chatId);
-  });
-
   /// Deletes the messages [shown] as deleted, and what Open WebUI's delete of
   /// [messageIds], in order, takes from the stored copy: a question's earlier
   /// answers are not messages of their own on screen. What followed a deleted
   /// message follows the last one kept before it. The requests for the deleted
-  /// answers go too, and the chat is created as what is left.
+  /// answers go too, and the chat is created as what is left. A chat that got
+  /// its server id while the delete waited is changed the same way, once the
+  /// server has deleted them: an update waiting for it is built from these rows.
   Future<void> deleteUnsentMessages(
     String chatId,
     List<String> messageIds, {
@@ -85,7 +82,9 @@ extension UnsentChatDeletes on ChatsDao {
         ),
       );
     }
-    final title = _titleAfter(chat.title, rows.messages, removed);
+    final title = chatId.startsWith('local:')
+        ? _titleAfter(chat.title, rows.messages, removed)
+        : chat.title;
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
         currentMessageId: Value(
@@ -104,14 +103,14 @@ extension UnsentChatDeletes on ChatsDao {
 
     final outbox = attachedDatabase.outboxDao;
     for (final op in await _opsOf(chatId, OutboxKind.requestCompletion)) {
-      // A comparison goes on for the answers it still has.
       if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
         await outbox.markDone(op.seq);
+      } else {
+        await outbox.dropComparisonAnswers(op, removed);
       }
     }
-    final create = await _createOf(chatId);
+    final create = (await _opsOf(chatId, OutboxKind.createChat)).firstOrNull;
     if (create == null) return;
-    await _disownSent(chatId, create);
     final hash = createChatContentHash(
       chatRowsFromDb(
         (await getChat(chatId))!,
@@ -141,16 +140,6 @@ extension UnsentChatDeletes on ChatsDao {
     }
     return 'New Chat';
   }
-
-  /// A try from before tries were noted shows only in the attempts.
-  Future<void> _disownSent(String chatId, OutboxOp? create) =>
-      attachedDatabase.syncMetaDao.disownSentCreates(
-        chatId,
-        alsoSent: (create?.attempts ?? 0) > 0 ? create!.contentHash : null,
-      );
-
-  Future<OutboxOp?> _createOf(String chatId) async =>
-      (await _opsOf(chatId, OutboxKind.createChat)).firstOrNull;
 
   Future<List<OutboxOp>> _opsOf(String chatId, OutboxKind kind) {
     final outbox = attachedDatabase.outboxDao;
