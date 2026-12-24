@@ -740,7 +740,12 @@ impl Connection {
             .begin(&mut sink, &mut inflight, &mut last_seq, handshake, early)
             .await
         {
-            return self.lost(inflight, error);
+            // No session yet: a peer that takes the handshake alone, each
+            // time, is given up on. No call has gone out.
+            return End::Lost {
+                error,
+                connected: false,
+            };
         }
 
         // Everything that waited for a session goes now.

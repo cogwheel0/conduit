@@ -2004,11 +2004,16 @@ impl ChatStore {
                 }
                 let generation = self.generation;
                 let before = (self.messages().iter())
-                    .find(|m| m.id == e.message_id && !m.streaming)
+                    .find(|m| m.id == e.message_id && !m.streaming && m.queued.is_none())
+                    // An empty one that did not fail was no attempt.
+                    .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
                     .map(|m| m.content.clone());
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
-                live.before = before;
+                // Told again after a reconnect, it is the same attempt.
+                if !(live.heard && live.streaming()) {
+                    live.before = before;
+                }
                 live.heard = true;
                 live.missed = false;
                 live.model = Some(e.model.clone());

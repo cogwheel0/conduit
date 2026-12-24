@@ -190,6 +190,7 @@ impl ChatStore {
                 };
                 if (turn.stale_text.iter().chain(&turn.before)).any(|before| before == text)
                     || text.trim_end().len() < turn.text.trim_end().len()
+                    || (!failed && text.trim().is_empty())
                 {
                     return None;
                 }

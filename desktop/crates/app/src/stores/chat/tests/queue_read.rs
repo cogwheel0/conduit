@@ -527,3 +527,62 @@ fn the_word_that_nothing_runs_reaches_the_views(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!shown.get());
 }
+
+/// An answer that waited in the outbox and fails before a word is told, its
+/// end missed: the empty row it waited in was no attempt. After an attempt
+/// that failed as empty, the same row may still be that one, and is not.
+#[gpui_kit::test]
+fn a_queued_answer_that_fails_before_a_word_is_told(cx: &mut TestAppContext) {
+    let failed = || {
+        let mut messages = answered("", false);
+        messages[1].error_code = Some("server.error".into());
+        messages
+    };
+    let waiting = |queued: bool| {
+        let mut messages = answered("", false);
+        messages[1].queued = queued.then(QueuedCompletionDto::default);
+        messages
+    };
+    for (stored, told) in [(waiting(true), 1), (waiting(false), 1), (failed(), 0)] {
+        cx.update(|cx| cx.set_global(ToldFailures::default()));
+        let daemon = FakeDaemon::new();
+        now(&daemon, stored, facts(false, false));
+        let (store, _) = open(&daemon, "c1", cx);
+        let failures = told_failures(&store, cx);
+        hears(&store, turn_started("a1", &[]), cx);
+        now(&daemon, failed(), facts(false, false));
+        gap(&store, cx);
+        assert_eq!(failures.borrow().len(), told);
+    }
+}
+
+/// An answer stored as over with neither words nor an error is no end to
+/// tell: it is waited for until its words are there.
+#[gpui_kit::test]
+fn an_empty_stored_answer_is_waited_for(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    let finished = told_finished(&store, cx);
+    now(&daemon, answered("", false), facts(false, false));
+    gap(&store, cx);
+    assert!(finished.borrow().is_empty(), "{:?}", finished.borrow());
+    now(&daemon, answered("Tide", false), facts(false, false));
+    hears(&store, chat_changed(), cx);
+    assert_eq!(*finished.borrow(), [("a1".to_string(), "Tide".to_string())]);
+}
+
+/// After a reconnect a running turn's start is told again: the answer stored
+/// by then is that turn's own, not one from before it.
+#[gpui_kit::test]
+fn a_start_told_again_does_not_hide_the_missed_end(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    let finished = told_finished(&store, cx);
+    now(&daemon, answered("Tide", false), facts(true, true));
+    hears(&store, chat_changed(), cx);
+    hears(&store, turn_started("a1", &[]), cx);
+    assert!(finished.borrow().is_empty(), "{:?}", finished.borrow());
+    now(&daemon, answered("Tide", false), facts(false, false));
+    gap(&store, cx);
+    assert_eq!(*finished.borrow(), [("a1".to_string(), "Tide".to_string())]);
+}
