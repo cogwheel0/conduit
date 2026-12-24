@@ -62,29 +62,38 @@ class HermesDashboardSignIn {
   /// ([TailscaleWebViewGate]): it opens only once the rule covers this
   /// server, and not at all when a rule it needs is not in force, which
   /// the sign-in answers for Settings to say. A page it goes on to is asked
-  /// about too; its frames, which the sheet does not tell, are not.
+  /// about too; its frames, which the sheet does not tell, are not. The
+  /// sheet's words for a failed load are set before it opens, so a page kept
+  /// out by an unread saved-server list is not left to fail there.
   Future<HermesDashboardSignInOutcome> _signInOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
     var covered = true;
+    var unread = false;
     try {
       if (await _presentOverSheet(
         bridge,
         config,
-        () async => covered = await gate.ready(),
-        (url) async {
-          final stopped = await gate.stopsAddress(url);
-          if (stopped) covered = false;
-          return stopped;
+        () async {
+          covered = await gate.ready();
+          unread = gate.serversUnread();
+          return covered = covered && !unread;
         },
-        gate.why((l10n) => l10n.hermesDashboardSignInLoadFailed),
+        (url) async {
+          // Asked again before the sheet has gone: why it stopped stays.
+          if (!covered) return true;
+          final stopped = await gate.stopsAddress(url);
+          unread = gate.serversUnread(stopped: url);
+          if (stopped || unread) covered = false;
+          return !covered;
+        },
       )) {
         return HermesDashboardSignInOutcome.signedIn;
       }
       if (covered) return HermesDashboardSignInOutcome.notSignedIn;
-      return gate.serversUnread()
+      return unread
           ? HermesDashboardSignInOutcome.serversUnread
           : HermesDashboardSignInOutcome.notCovered;
     } finally {
@@ -97,7 +106,6 @@ class HermesDashboardSignIn {
     HermesConfig config,
     Future<bool> Function() mayLoad,
     Future<bool> Function(Uri url) stops,
-    WhyNotShown loadFailed,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -121,7 +129,7 @@ class HermesDashboardSignIn {
       url: hermesDashboardLoginUrl(root).toString(),
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
-      loadFailedMessage: loadFailed(l10n),
+      loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;

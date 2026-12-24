@@ -152,7 +152,8 @@ final class TailscaleWebViewGate {
     ServerTailscaleRouting routing, {
     TailscaleRouter? router,
     WebViewProxySync<TailscaleRouter>? sync,
-  }) {
+  }) : _page = Uri.tryParse(url),
+       _routing = routing {
     final proxy = sync ?? debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) {
       _ready = () async => true;
@@ -177,7 +178,7 @@ final class TailscaleWebViewGate {
         active.decide(page, explicitOverride: routing, waited: true)
             is! TailscaleDirectRoute ||
         _ruleCovers(active, tailscaleHostKey(page.host));
-    final page = Uri.tryParse(url);
+    final page = _page;
     _ready = () async {
       await active.waitForServers();
       proxy.request(active);
@@ -185,12 +186,7 @@ final class TailscaleWebViewGate {
       return page == null || page.host.isEmpty || !needsRule(page, routing);
     };
     _refuses = (later) async {
-      final own =
-          page != null &&
-          tailscaleHostKey(later.host) == tailscaleHostKey(page.host);
-      if (!needsRule(later, own ? routing : ServerTailscaleRouting.auto)) {
-        return false;
-      }
+      if (!needsRule(later, _routingOf(later))) return false;
       if (!proxy.isFor(active)) proxy.request(active);
       return !await applied();
     };
@@ -272,24 +268,40 @@ final class TailscaleWebViewGate {
       ? null
       : _webViewProxySync;
 
+  final Uri? _page;
+  final ServerTailscaleRouting _routing;
   late final Future<bool> Function() _ready;
   late final Future<bool> Function(Uri later) _refuses;
   void Function()? _release;
   TailscaleRouter? _router;
 
-  /// Whether an unread saved-server list is why the page is not shown: any
-  /// page, or with [at] the one that failed to load.
-  bool serversUnread({Uri? at}) =>
-      _router?.webViewRefusalFor(
-        at,
-        leavesOutDirect: defaultTargetPlatform == TargetPlatform.android,
-      ) !=
-      null;
+  /// Whether a saved-server list that could not be read is why a page is not
+  /// shown: this gate's own, not [ready]; the one [at], whose load failed; or
+  /// [stopped], which it was not let go on to.
+  bool serversUnread({Uri? at, Uri? stopped}) {
+    final page = at ?? stopped ?? _page;
+    if (page == null) return false;
+    return _router?.webViewRefusalFor(
+          page,
+          routing: _routingOf(page),
+          leavesOutDirect:
+              at != null && defaultTargetPlatform == TargetPlatform.android,
+        ) !=
+        null;
+  }
 
   /// What a page not [ready], or whose load of [at] failed, says: that
   /// ([serversUnread]), else its own words. [stops] asks it itself.
-  WhyNotShown why(WhyNotShown otherwise, {Uri? at}) =>
-      serversUnread(at: at) ? (l10n) => l10n.webPageServersUnread : otherwise;
+  WhyNotShown why(WhyNotShown otherwise, {Uri? at, Uri? stopped}) =>
+      serversUnread(at: at, stopped: stopped)
+      ? (l10n) => l10n.webPageServersUnread
+      : otherwise;
+
+  /// The page's own host is reached as its server is, any other as saved.
+  ServerTailscaleRouting _routingOf(Uri page) =>
+      tailscaleHostKey(page.host) == tailscaleHostKey(_page?.host ?? '')
+      ? _routing
+      : ServerTailscaleRouting.auto;
 
   /// Whether the page may load: once the saved servers are read and the
   /// rule is applied, true unless the page needs a rule not in force.
@@ -312,7 +324,7 @@ final class TailscaleWebViewGate {
     final url = action.request.url;
     if (url == null || !await stopsAddress(url)) return false;
     if (action.isForMainFrame) {
-      onPage(why((l10n) => l10n.signInNeedsTailscale(url.host)));
+      onPage(why((l10n) => l10n.signInNeedsTailscale(url.host), stopped: url));
     }
     return true;
   }

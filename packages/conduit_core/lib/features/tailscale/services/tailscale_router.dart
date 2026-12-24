@@ -350,22 +350,35 @@ final class TailscaleRouter {
     };
   }
 
-  /// Why a web view shows no page of [uri] (of any, without one), when that is
-  /// an unread saved-server list ([webViewsHeldBack]) and no node ready to
-  /// carry it. [leavesOutDirect] is whether the platform's rule leaves out
-  /// [heldBackDirectHosts].
+  /// Why a web view shows no page of [uri], reached by [routing], when that
+  /// is a saved-server list that could not be read ([webViewsHeldBack]) and
+  /// nothing else: not one still being read, nor a page the node carries, or
+  /// that would need it all the same. [leavesOutDirect] is whether the rule
+  /// in force leaves out [heldBackDirectHosts].
   TailscaleRefusalReason? webViewRefusalFor(
-    Uri? uri, {
+    Uri uri, {
+    ServerTailscaleRouting? routing,
     bool leavesOutDirect = false,
   }) {
-    if (!_heldBack || (_config.enabled && _status.hasProxyReady)) return null;
+    if (!_heldBack || !_overridesLoaded) return null;
+    if (_config.enabled && _status.hasProxyReady) return null;
+    if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
     bool isOwn(Uri direct) =>
-        direct.isScheme(uri?.scheme ?? '') &&
-        direct.host == uri?.host &&
-        direct.port == uri?.port;
-    return leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)
-        ? null
-        : TailscaleRefusalReason.savedServersUnread;
+        direct.isScheme(uri.scheme) &&
+        direct.host == uri.host &&
+        direct.port == uri.port;
+    if (leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)) {
+      return null;
+    }
+    const unread = TailscaleRefusalReason.savedServersUnread;
+    return switch (decide(uri, explicitOverride: routing, waited: true)) {
+      TailscaleRefusedRoute(reason: unread) => unread,
+      // The rule is by host: one set to Always there needs the node.
+      TailscaleDirectRoute()
+          when !alwaysHosts.contains(tailscaleHostKey(uri.host)) =>
+        unread,
+      _ => null,
+    };
   }
 
   /// Completes once no saved-server list is loading ([serversRead]), or

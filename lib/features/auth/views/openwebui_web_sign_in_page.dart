@@ -6,6 +6,10 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show alwaysRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRefusalReason;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -265,7 +269,12 @@ class _OpenWebUiWebSignInPageState
       if (begun != null) {
         _manager.cancelOpenWebUiWebSignIn(callbackPrefix: begun);
       }
-      if (mounted && isCurrent()) _fail(null);
+      if (!mounted || !isCurrent()) return;
+      // Asked before the page is, the server is refused for the same list.
+      final unread =
+          alwaysRefusalIn(error)?.reason ==
+          TailscaleRefusalReason.savedServersUnread;
+      _fail(null, why: unread ? (l10n) => l10n.savedServersUnread : null);
     }
   }
 

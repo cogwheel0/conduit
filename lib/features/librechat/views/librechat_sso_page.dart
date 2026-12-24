@@ -125,7 +125,10 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
     // A page the Tailscale rule must cover never loads without it.
     final ready = cleared && await gate.ready();
     if (!mounted) return;
-    if (!ready) return stop(gate.why((l10n) => l10n.ssoAuthFailed));
+    if (!ready) {
+      String failed(AppLocalizations l10n) => l10n.ssoAuthFailed;
+      return stop(cleared ? gate.why(failed) : failed);
+    }
     setState(() => _ready = true);
   }
 

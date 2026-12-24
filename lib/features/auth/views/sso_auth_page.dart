@@ -241,7 +241,8 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
 
     if (!mounted) return;
     if (!ready) {
-      return stop(gate.why((l10n) => l10n.ssoAuthFailed));
+      String failed(AppLocalizations l10n) => l10n.ssoAuthFailed;
+      return stop(cookiesCleared ? gate.why(failed) : failed);
     }
 
     setState(() => _showing = true);

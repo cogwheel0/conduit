@@ -140,46 +140,77 @@ void main() {
     },
   );
 
-  // #2240: the sheet says it of a page that fails to load, and Settings of
-  // one that is not opened.
-  test('a sign-in over the sheet says that the saved servers could not be '
-      'read', () async {
-    String? loadFailed;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
-          message,
-        ) async {
-          final request = (message! as List).single as PlatformWebSignInRequest;
-          loadFailed = request.loadFailedMessage;
-          return <Object?>[false];
-        });
-    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
-    for (final (inForce, outcome) in [
-      (true, HermesDashboardSignInOutcome.notSignedIn),
-      (false, HermesDashboardSignInOutcome.serversUnread),
-    ]) {
+  // #2240: the sheet's own words are set before anything is known, so a page
+  // that list keeps out is not left to fail there: Settings says it.
+  for (final (point, inForce, unreadAt) in [
+    ('before it opens, with no rule in force', false, 0),
+    ('before it opens, with the rule in force', true, 0),
+    ('when it goes on, with no rule in force', false, 1),
+    ('when it goes on, with the rule in force', true, 1),
+    ('never', true, 2),
+  ]) {
+    test('a sign-in over the sheet asks whether the saved servers could be '
+        'read when a page is to load: $point', () async {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      void unread(bool heldBack) =>
+          router.setServerOverrides(const [], heldBack: heldBack);
+      // As the sign-in begins, the opposite of what is so when it counts.
+      unread(unreadAt != 0);
       TailscaleWebViewGate.debugEmbedRule = (
-        router: TailscaleRouter()
-          ..updateState(
-            config: const TailscaleConfig(),
-            status: const TailscaleStatus(),
-          )
-          ..setServerOverrides(const [], heldBack: true),
+        router: router,
         sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
         takesRules: Future.value(true),
       );
-      check(
-        await const HermesDashboardSignIn().signIn(
-          const HermesConfig(
-            enabled: true,
-            baseUrl: 'https://hermes.example',
-            mode: HermesBackendMode.desktopGateway,
-          ),
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      final bridge = NativeSheetBridge.instance;
+      final said = <String>[];
+      final answers = <bool?>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+            message,
+          ) async {
+            final request =
+                (message! as List).single as PlatformWebSignInRequest;
+            said.add(request.loadFailedMessage);
+            if (unreadAt == 1) unread(true);
+            answers.add(
+              await bridge.webSignInAllowsNavigation(
+                request.sessionId,
+                'https://idp.example.org/authorize',
+              ),
+            );
+            // Read again before the sheet has gone: why it stopped stays.
+            unread(false);
+            return <Object?>[false];
+          });
+
+      final signingIn = const HermesDashboardSignIn().signIn(
+        const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
         ),
-      ).equals(outcome);
-    }
-    check(loadFailed).equals(currentAppLocalizations().webPageServersUnread);
-  });
+      );
+      unread(unreadAt == 0);
+      final outcome = await signingIn;
+
+      check(outcome).equals(
+        unreadAt == 2
+            ? HermesDashboardSignInOutcome.notSignedIn
+            : HermesDashboardSignInOutcome.serversUnread,
+      );
+      check(answers)
+          .deepEquals([if (unreadAt == 1) null, if (unreadAt == 2) true]);
+      check(said).deepEquals([
+        if (unreadAt != 0)
+          currentAppLocalizations().hermesDashboardSignInLoadFailed,
+      ]);
+    });
+  }
 
   test('a page asked about while the sheet closes is not loaded', () async {
     final asked = Completer<void>();

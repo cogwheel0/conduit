@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:flutter/services.dart';
@@ -239,6 +240,60 @@ void main() {
       await says('stopped on the way');
     });
   }
+
+  // The rule was not asked yet: Retry clears the store again, and a restart
+  // is not what is needed.
+  for (final (name, page) in [
+    ('SSO', const SsoAuthPage(serverConfig: server)),
+    (
+      'LibreChat',
+      LibreChatSsoPage(
+        server: const LibreChatServer(baseUrl: url),
+        info: const LibreChatServerInfo(appTitle: 'LibreChat'),
+        provider: const LibreChatSsoProvider(kind: LibreChatSsoKind.openid),
+        prepareSession: () async => false,
+      ),
+    ),
+  ]) {
+    testWidgets('the $name window whose store stays full says that, not that '
+        'the saved servers could not be read', (tester) async {
+      final rig = WebSignInRig(server)..storeStays = true;
+      InAppWebViewPlatform.instance = rig.webViews;
+      _noRuleInForce(heldBack: true);
+      await tester.pumpWidget(rig.app(page));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(page.runtimeType)),
+      )!;
+      expect(find.text(l10n.ssoAuthFailed), findsWidgets);
+      expect(find.text(l10n.webPageServersUnread), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets("the server's sign-in window says it too when its request for "
+      'the page is refused', (tester) async {
+    final rig = WebSignInRig(server)
+      ..sessionRequest = const TailscaleRouteRefused(
+        TailscaleRefusalReason.savedServersUnread,
+      );
+    InAppWebViewPlatform.instance = rig.webViews;
+    await tester.pumpWidget(
+      rig.app(const OpenWebUiWebSignInPage(serverConfig: server)),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(OpenWebUiWebSignInPage)),
+    )!;
+    expect(find.text(l10n.savedServersUnread), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   // A step of the stopped window that still waits touches nothing of the one
   // Retry opens.
@@ -571,7 +626,7 @@ final class _Finishing extends Fake implements AuthActions {
 }
 
 /// A device whose web views take no rule, with one server set to Always.
-void _noRuleInForce() {
+void _noRuleInForce({bool heldBack = false}) {
   TailscaleWebViewGate.debugEmbedRule = (
     router: TailscaleRouter()
       ..updateState(
@@ -583,7 +638,7 @@ void _noRuleInForce() {
           url: 'https://ai.internal.lan',
           routing: ServerTailscaleRouting.always,
         ),
-      ]),
+      ], heldBack: heldBack),
     sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
     takesRules: Future.value(false),
   );

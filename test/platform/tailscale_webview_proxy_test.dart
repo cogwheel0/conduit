@@ -586,6 +586,60 @@ void main() {
   });
 
   group('a sign-in page gate', () {
+    // Which list, address and node count is the router's own test
+    // (tailscale_router_drafts_test.dart).
+    test('asks about an unread saved-server list with the routing its own '
+        'host has', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final own = Uri.parse('https://chat.example/login');
+      final other = Uri.parse('https://idp.example.org/');
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides(const [], heldBack: true);
+      for (final (platform, routing, notReady, failed, stopped) in [
+        (TargetPlatform.iOS, ServerTailscaleRouting.auto, true, true, true),
+        (TargetPlatform.iOS, ServerTailscaleRouting.never, true, true, true),
+        // Android's rule leaves it out, where one is in force: what failed to
+        // load under it did for a reason of its own.
+        (
+          TargetPlatform.android,
+          ServerTailscaleRouting.never,
+          true,
+          false,
+          true,
+        ),
+        (
+          TargetPlatform.iOS,
+          ServerTailscaleRouting.always,
+          false,
+          false,
+          false,
+        ),
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final gate = TailscaleWebViewGate(
+          'https://chat.example',
+          routing,
+          router: router,
+          sync: WebViewProxySync<TailscaleRouter>((_, _) async => true),
+        );
+        expect(
+          [
+            gate.serversUnread(),
+            gate.serversUnread(at: own),
+            gate.serversUnread(stopped: own),
+            gate.serversUnread(at: other),
+          ],
+          [notReady, failed, stopped, true],
+          reason: '$platform, $routing',
+        );
+        gate.dispose();
+      }
+    });
+
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()
       ..updateState(
