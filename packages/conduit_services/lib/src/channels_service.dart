@@ -66,6 +66,13 @@ final class ChannelsService {
         if (next != null && next != _focusedAccount) _setFocused(null);
       }),
     );
+    _watches.add(
+      // Another account's messages, under what can be the same ids.
+      _container.listen<Object>(openWebUiAuthSessionEpochProvider, (_, _) {
+        _snapshots.clear();
+        _roots.clear();
+      }),
+    );
     if (events == null) return;
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<AsyncValue<List<Channel>>>(channelsListProvider, (
@@ -170,6 +177,11 @@ final class ChannelsService {
   /// What each watched list held when last announced.
   final Map<String, List<ChannelMessage>> _snapshots =
       <String, List<ChannelMessage>>{};
+
+  /// The message each thread read hangs off, by `channelId/parentId`: in no
+  /// list when it is older than the channel's page. [_changeRoot] is the one
+  /// way it changes.
+  final Map<String, ChannelMessage> _roots = <String, ChannelMessage>{};
 
   /// Lists reloaded from scratch (after a reconnect): the next change is
   /// announced whole.
@@ -382,6 +394,7 @@ final class ChannelsService {
 
   /// A channel's messages or a thread's, starting to listen to them.
   Future<ChannelMessages> messages(ChannelMessagesQuery query) async {
+    final session = _session();
     final channelId = query.channelId;
     final parentId = query.parentId;
     if (parentId == null) {
@@ -394,6 +407,7 @@ final class ChannelsService {
         await _container.read(provider.notifier).loadMore();
       }
       final messages = await readSettled(_container, provider.future);
+      _sameAccount(session);
       _snapshots[channelId] = messages;
       return ChannelMessages(
         channelId: channelId,
@@ -410,6 +424,7 @@ final class ChannelsService {
       await _container.read(provider.notifier).loadMore();
     }
     final messages = await readSettled(_container, provider.future);
+    _sameAccount(session);
     _snapshots[key] = messages;
     return ChannelMessages(
       channelId: channelId,
@@ -431,14 +446,10 @@ final class ChannelsService {
     String channelId,
     String parentId,
   ) async {
-    final shown = _snapshots[channelId]?.firstWhereOrNull(
-      (message) => message.id == parentId,
-    );
-    if (shown != null) return _message(shown);
     final session = _session();
-    ChannelMessage? root;
+    var root = _onPage(channelId, parentId);
     try {
-      root = await readThreadRoot(_api(), channelId, parentId);
+      root ??= await readThreadRoot(_api(), channelId, parentId);
     } on Object catch (error) {
       DebugLogger.warning(
         'thread-root-failed',
@@ -447,7 +458,57 @@ final class ChannelsService {
       );
     }
     _sameAccount(session);
-    return root == null ? null : _message(root);
+    if (root == null) return null;
+    _roots['$channelId/$parentId'] = root;
+    return _message(root);
+  }
+
+  /// The message [id] when the channel's own list holds it.
+  ChannelMessage? _onPage(String channelId, String id) =>
+      _snapshots[channelId]?.firstWhereOrNull((message) => message.id == id);
+
+  /// Applies [change] to the message the thread [id] hangs off, when that
+  /// thread was read, and tells the windows; null when it is gone.
+  void _changeRoot(
+    String channelId,
+    String id,
+    ChannelMessage? Function(ChannelMessage root) change,
+  ) {
+    final key = '$channelId/$id';
+    final root = _roots[key];
+    if (root == null) return;
+    final next = change(root);
+    if (next == root) return;
+    next == null ? _roots.remove(key) : _roots[key] = next;
+    _events?.emit(
+      ConduitEventSpecs.channelsMessage,
+      ChannelMessagesChanged(
+        channelId: channelId,
+        parentId: id,
+        upserts: [if (next != null) _message(next)],
+        removed: [if (next == null) id],
+      ),
+      scope: scopeFor(channelId),
+    );
+  }
+
+  /// The socket's word on a message a thread hangs off. The core's lists take
+  /// it for what they hold; this is for the one they need not.
+  void _onRootEvent(Map<String, dynamic> event, Object? type, Object? data) {
+    final channelId = event['channel_id'];
+    final id = data is Map ? data['message_id'] ?? data['id'] : data;
+    if (channelId is! String || id is! String) return;
+    if (!_roots.containsKey('$channelId/$id')) return;
+    switch (type) {
+      case 'message:delete':
+        _changeRoot(channelId, id, (_) => null);
+      case 'message:update' ||
+              'message:reply' ||
+              'message:reaction:add' ||
+              'message:reaction:remove'
+          when _onPage(channelId, id) == null:
+        _refresh(channelId, id).ignore();
+    }
   }
 
   Future<ChannelMessageDto> post(ChannelPost post) async {
@@ -519,7 +580,15 @@ final class ChannelsService {
         .read(channelMessagesProvider(edit.channelId).notifier)
         .applyEditResponse(response);
     _forThreads(edit.channelId, (thread) => thread.updateMessage(response));
-    final shown = _find(edit.channelId, edit.messageId) ?? response;
+    _changeRoot(
+      edit.channelId,
+      edit.messageId,
+      (root) => root.withEditResponse(response),
+    );
+    final shown =
+        _find(edit.channelId, edit.messageId) ??
+        _roots['${edit.channelId}/${edit.messageId}'] ??
+        response;
     return _message(shown);
   }
 
@@ -568,6 +637,11 @@ final class ChannelsService {
       _container
           .read(channelMessagesProvider(pin.channelId).notifier)
           .applyPinResponse(response);
+      _changeRoot(
+        pin.channelId,
+        pin.messageId,
+        (root) => root.withPinResponse(response),
+      );
     } else {
       await _refresh(pin.channelId, pin.messageId);
     }
@@ -984,6 +1058,7 @@ final class ChannelsService {
       }
       final envelope = event['data'];
       final type = envelope is Map ? envelope['type'] : null;
+      if (envelope is Map) _onRootEvent(event, type, envelope['data']);
       // A direct message someone started, or a channel the user was added
       // to: the list learns of it.
       if (type == 'channel:created') {
@@ -1153,7 +1228,7 @@ final class ChannelsService {
     }
     final removed = <String>[
       for (final id in previous.keys)
-        if (!present.contains(id)) id,
+        if (!present.contains(id) && id != parentId) id,
     ];
     if (upserts.isEmpty && removed.isEmpty) return;
     events.emit(
@@ -1182,6 +1257,13 @@ final class ChannelsService {
       _container
           .read(channelMessagesProvider(channelId).notifier)
           .updateMessage(message);
+      // The read of one message names a webhook's maker ([readThreadRoot]).
+      final named = message.webhookId == null || message.namesItsWebhook;
+      _changeRoot(
+        channelId,
+        messageId,
+        (root) => named ? message : message.copyWith(user: root.user),
+      );
       return;
     }
     final thread = threadMessagesProvider(channelId, parentId);

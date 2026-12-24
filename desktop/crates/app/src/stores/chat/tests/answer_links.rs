@@ -60,17 +60,19 @@ fn an_answer_carries_whose_its_links_are(cx: &mut TestAppContext) {
         chat_id: "c1".into(),
         message_id: "n1".into(),
         model: "m".into(),
-        companion_ids: vec!["n2".into()],
+        companion_ids: vec!["n2".into(), "n3".into()],
         over: vec![],
     });
     store.update(cx, |s, cx| {
         s.on_event(&started, cx);
         s.on_event(&blocks("n1", Some(true)), cx);
         s.on_event(&blocks("n2", Some(false)), cx);
+        s.on_event(&blocks("n3", Some(true)), cx);
         s.on_event(&blocks("n1", None), cx);
+        s.on_event(&blocks("n3", None), cx);
         let live = s.item(Row::Live).unwrap();
         assert!(live.open_web_ui_links);
         let links: Vec<bool> = live.columns.iter().map(|c| c.open_web_ui_links).collect();
-        assert_eq!(links, [true, false]);
+        assert_eq!(links, [true, false, true]);
     });
 }

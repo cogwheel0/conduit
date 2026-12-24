@@ -401,36 +401,109 @@ void main() {
     expect(gone.upserts, isEmpty);
   });
 
-  for (final (name, older, reads, expected) in [
-    ('older than the page, read from the server', false, true, 'Sow in May'),
-    ('one the server will not give', false, false, null),
-    ("not again with the thread's earlier page", true, true, null),
-  ]) {
-    test('a thread comes with its first message: $name', () async {
+  group("a thread's first message", () {
+    late _ThreadServer server;
+    late Object account;
+
+    setUp(() {
+      server = _ThreadServer();
+      account = Object();
       final api = ApiService(
         serverConfig: _server,
         workerManager: WorkerManager(),
         authToken: 'token-a',
-      )..dio.httpClientAdapter = _ThreadRoot(reads: reads);
+      )..dio.httpClientAdapter = server;
       addTearDown(api.dispose);
-      container.updateOverrides([
-        socketServiceProvider.overrideWithValue(socket),
-        apiServiceProvider.overrideWithValue(api),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        currentUserProvider2.overrideWithValue(null),
-        channelsListProvider.overrideWith(_Listed.new),
-        userPermissionsProvider.overrideWith((ref) async => const {}),
-      ]);
-
-      final thread = await channels.messages(
-        ChannelMessagesQuery(channelId: 'c1', parentId: 'm1', older: older),
+      channels.dispose();
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWithValue(socket),
+          apiServiceProvider.overrideWithValue(api),
+          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
+          currentUserProvider2.overrideWithValue(null),
+          channelsListProvider.overrideWith(_Listed.new),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+        ],
       );
-
-      expect(thread.messages, isEmpty);
-      expect(thread.parent?.content, expected);
+      channels = ChannelsService(container, events: events);
     });
-  }
+
+    Future<ChannelMessageDto?> root({bool older = false}) async =>
+        (await channels.messages(
+          ChannelMessagesQuery(channelId: 'c1', parentId: 'm1', older: older),
+        )).parent;
+
+    List<ChannelMessagesChanged> told() => [
+      for (final e in heard)
+        if (e.event == ConduitEvents.channelsMessage)
+          if (ChannelMessagesChanged.fromJson(e.payload) case final change
+              when change.parentId == 'm1' && !change.full)
+            change,
+    ];
+
+    Future<void> say(String type, Object data) async {
+      socket.channel({
+        'channel_id': 'c1',
+        'data': {'type': type, 'data': data},
+      });
+      await pumpEventQueue();
+    }
+
+    test('comes with the newest page, when the server gives it', () async {
+      expect((await root())?.content, 'Sow in May');
+      expect(await root(older: true), isNull);
+      server.root = null;
+      expect(await root(), isNull);
+    });
+
+    test('is never the one an earlier account saw', () async {
+      server.page = [server.root!];
+      final page = await channels.messages(
+        const ChannelMessagesQuery(channelId: 'c1'),
+      );
+      expect(page.messages.single.content, 'Sow in May');
+      account = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      server.root = {...server.root!, 'content': 'Harvest in June'};
+
+      expect((await root())?.content, 'Harvest in June');
+    });
+
+    test('keeps its reactions and replies through an edit', () async {
+      await root();
+      final edited = await channels.editMessage(
+        const ChannelMessageEdit(
+          channelId: 'c1',
+          messageId: 'm1',
+          content: 'Sow in April',
+        ),
+      );
+      expect(edited.content, 'Sow in April');
+      expect(edited.replyCount, 80);
+      expect(edited.reactions.single.name, 'seedling');
+      expect(edited.user?.name, 'Juniper');
+      expect(told().single.upserts.single, edited);
+    });
+
+    test('changes by itself with what the server says of it', () async {
+      await root();
+      server.asked.clear();
+      server.root = {...server.root!, 'reply_count': 81};
+      await say('message:reply', {'id': 'm1'});
+      expect(told().last.upserts.single.replyCount, 81);
+      server.root = {...server.root!, 'reactions': <Object?>[]};
+      await say('message:reaction:remove', {'message_id': 'm1'});
+      expect(told().last.upserts.single.reactions, isEmpty);
+      expect(server.asked, isNot(contains(endsWith('/thread'))));
+      final before = told().length;
+      await say('message:reply', {'id': 'another'});
+      expect(told(), hasLength(before));
+      await say('message:delete', {'id': 'm1'});
+      expect(told().last.removed, ['m1']);
+    });
+  });
 
   test('an app answering the user alone reaches the channel', () async {
     socket.app(<String, dynamic>{
@@ -698,11 +771,31 @@ final class _EditedChannel implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// A thread with no replies yet, and the message it hangs off.
-final class _ThreadRoot implements HttpClientAdapter {
-  _ThreadRoot({required this.reads});
+/// A channel's page, and a thread whose first message ([root]) it need not
+/// hold.
+final class _ThreadServer implements HttpClientAdapter {
+  Map<String, dynamic>? root = {
+    'id': 'm1',
+    'channel_id': 'c1',
+    'user_id': 'u2',
+    'user': {'id': 'u2', 'name': 'Juniper'},
+    'content': 'Sow in May',
+    'created_at': 1790000000000000000,
+    'reply_count': 80,
+    'reactions': [
+      {
+        'name': 'seedling',
+        'users': [
+          {'id': 'u3', 'name': 'Rowan'},
+        ],
+        'count': 1,
+      },
+    ],
+  };
+  List<Object?> page = const [];
 
-  final bool reads;
+  /// The paths read.
+  final asked = <String>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -710,20 +803,27 @@ final class _ThreadRoot implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final thread = options.path.endsWith('/thread');
+    asked.add(options.path);
+    final Object? answer;
+    if (options.path.endsWith('/update')) {
+      // The bare row, as Open WebUI answers an edit.
+      answer = {
+        'id': 'm1',
+        'channel_id': 'c1',
+        'user_id': 'u2',
+        'content': (options.data as Map)['content'],
+        'created_at': 1790000000000000000,
+      };
+    } else if (options.path.endsWith('/thread')) {
+      answer = const <Object?>[];
+    } else if (options.path.endsWith('/messages')) {
+      answer = page;
+    } else {
+      answer = root;
+    }
     return ResponseBody.fromString(
-      jsonEncode(
-        thread
-            ? const <Object?>[]
-            : {
-                'id': 'm1',
-                'channel_id': 'c1',
-                'user_id': 'u2',
-                'content': 'Sow in May',
-                'created_at': 1790000000000000000,
-              },
-      ),
-      thread || reads ? 200 : 403,
+      jsonEncode(answer),
+      answer == null ? 403 : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

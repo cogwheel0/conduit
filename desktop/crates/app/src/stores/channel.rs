@@ -195,7 +195,7 @@ impl MessageList {
 #[derive(Clone, Debug)]
 pub struct Thread {
     pub parent_id: String,
-    /// The message it hangs off, as it was when the thread was read: shown
+    /// The message it hangs off, as the daemon last told of it: shown
     /// while the channel's page does not hold it. One message at most.
     pub parent: MessageList,
     pub list: MessageList,
@@ -455,6 +455,15 @@ impl ChannelStore {
                         else {
                             return;
                         };
+                        // The message it hangs off changes by itself, and is
+                        // none of its replies.
+                        if let Some(m) = change.upserts.iter().find(|m| &m.id == parent) {
+                            thread.parent.upsert(m.clone());
+                            return self.changed(cx);
+                        }
+                        if change.removed.contains(parent) {
+                            thread.parent = MessageList::default();
+                        }
                         if thread.list.apply(change) {
                             self.changed(cx);
                         } else {
@@ -614,15 +623,6 @@ impl ChannelStore {
         }
     }
 
-    /// The daemon tells of changes to what its lists hold. The open thread's
-    /// first message, when only the thread has it, is read again instead.
-    fn reread_parent(&mut self, id: &str, cx: &mut Context<Self>) {
-        let held = |t: &Thread| t.parent.get(id).is_some();
-        if self.list.get(id).is_none() && self.thread.as_ref().is_some_and(held) {
-            self.fetch_thread(cx);
-        }
-    }
-
     pub fn start_editing(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.editing != id {
             self.editing = id;
@@ -731,16 +731,13 @@ impl ChannelStore {
             emoji: emoji.to_string(),
             add,
         });
-        let id = id.to_string();
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(_) => s.reread_parent(&id, cx),
-                Err(e) => {
-                    log::warn!("channels.react: {e}");
-                    cx.emit(ChannelStoreEvent::Failed(Failure::React));
-                }
-            });
+            if let Err(e) = call.await {
+                log::warn!("channels.react: {e}");
+                let _ = this.update(cx, |_, cx| {
+                    cx.emit(ChannelStoreEvent::Failed(Failure::React))
+                });
+            }
         });
         self.keep(task);
     }
@@ -751,16 +748,11 @@ impl ChannelStore {
             message_id: id.to_string(),
             pinned,
         });
-        let id = id.to_string();
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(_) => s.reread_parent(&id, cx),
-                Err(e) => {
-                    log::warn!("channels.pin: {e}");
-                    cx.emit(ChannelStoreEvent::Failed(Failure::Pin));
-                }
-            });
+            if let Err(e) = call.await {
+                log::warn!("channels.pin: {e}");
+                let _ = this.update(cx, |_, cx| cx.emit(ChannelStoreEvent::Failed(Failure::Pin)));
+            }
         });
         self.keep(task);
     }
@@ -1290,12 +1282,11 @@ pub mod tests {
     }
 
     /// A thread opened by a link can hang off a message older than the
-    /// channel's page: it is shown with that message, which is read again
-    /// once a reaction to it is in, as no list the daemon follows holds it.
+    /// channel's page: it is shown with that message, which then changes by
+    /// itself, never as one of the replies loaded.
     #[gpui_kit::test]
     fn a_threads_first_message_older_than_the_page_shows(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChannelsReact>(OkResult { ok: true });
         daemon.on::<methods::ChannelsMessages>(|params| {
             let page = match params["parentId"].as_str() {
                 Some(_) => ChannelMessages {
@@ -1311,21 +1302,31 @@ pub mod tests {
         cx.run_until_parked();
         store.update(cx, |s, cx| s.open_thread(Some("m1".into()), cx));
         cx.run_until_parked();
-        let shown = store.read_with(cx, |s, _| s.parent_version("m1"));
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.message("m1").unwrap().display, "Who waters plot B4?");
-        });
         let reads = daemon.calls::<methods::ChannelsMessages>().len();
-        store.update(cx, |s, cx| s.toggle_reaction("m9", "👍", cx));
+        let told = |upserts: Vec<ChannelMessageDto>, removed: Vec<String>| {
+            Event::ChannelsMessage(ChannelMessagesChanged {
+                channel_id: "c1".into(),
+                parent_id: Some("m1".into()),
+                upserts,
+                removed,
+                full: false,
+                has_older: None,
+            })
+        };
+        store.update(cx, |s, cx| {
+            assert_eq!(s.message("m1").unwrap().display, "Who waters plot B4?");
+            let shown = s.parent_version("m1");
+            let mut counted = message("m1", 1, "Who waters it now?");
+            counted.reply_count = 80;
+            s.on_event(&told(vec![counted], vec![]), cx);
+            assert_eq!(s.message("m1").unwrap().reply_count, 80);
+            assert_ne!(s.parent_version("m1"), shown);
+            assert_eq!(s.thread.as_ref().unwrap().list.len(), 1);
+            s.on_event(&told(vec![], vec!["m1".into()]), cx);
+            assert!(s.message("m1").is_none(), "gone from the server");
+            assert_eq!(s.thread.as_ref().unwrap().list.len(), 1);
+        });
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::ChannelsMessages>().len(), reads);
-        store.update(cx, |s, cx| s.toggle_reaction("m1", "👍", cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ChannelsMessages>().len(), reads + 1);
-        store.update(cx, |s, _| s.patch(message("m1", 1, "Who waters it now?")));
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.message("m1").unwrap().display, "Who waters it now?");
-            assert_ne!(s.parent_version("m1"), shown);
-        });
     }
 }

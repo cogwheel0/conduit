@@ -2197,6 +2197,7 @@ impl ChatStore {
             Event::TurnDelta(e) if c.streaming() => c.text = e.text.clone(),
             Event::TurnBlocks(e) => {
                 c.blocks = known_blocks(&e.blocks);
+                c.open_web_ui_links = e.open_web_ui_links.unwrap_or(c.open_web_ui_links);
                 if c.artifacts != e.artifacts {
                     c.artifacts = e.artifacts.clone();
                     self.artifacts_rev += 1;

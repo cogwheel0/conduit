@@ -6,8 +6,8 @@
 use std::rc::Rc;
 
 use conduit_protocol::{
-    ChannelAppContentDto, ChannelLinkTarget, MessageBlockDto, ServerWrittenRowDto,
-    SharedLinkOpened, methods,
+    ChannelAppContentDto, ChannelAppReplyEvent, ChannelLinkTarget, MessageBlockDto,
+    ServerWrittenRowDto, SharedLinkOpened, methods,
 };
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
@@ -100,7 +100,40 @@ fn entries() -> Vec<(&'static str, bool, Make)> {
             })
         })
     };
+    // One block of an answer, its details open.
+    let block = |content: fn(String) -> serde_json::Value| -> Make {
+        Box::new(move |url, store, cx| {
+            let block = serde_json::from_value(content(format!("[{LABEL}]({url})"))).unwrap();
+            let item = RowItem {
+                blocks: vec![block],
+                ..item(url, true)
+            };
+            let mut flags = RowFlags::default();
+            flags.interface.expand_details = true;
+            answer(item, flags, store, cx)
+        })
+    };
     vec![
+        (
+            "an answer's reasoning",
+            true,
+            block(|md| json!({"kind": "reasoning", "done": true, "body": md})),
+        ),
+        (
+            "an answer's callout",
+            true,
+            block(|md| json!({"kind": "alert", "type": "note", "markdown": md})),
+        ),
+        (
+            "what an answer's code printed",
+            true,
+            block(|md| json!({"kind": "codeInterpreter", "done": true, "code": "1", "output": md})),
+        ),
+        (
+            "an answer's details",
+            true,
+            block(|md| json!({"kind": "details", "summary": "More", "body": md})),
+        ),
         (
             "an Open WebUI answer",
             true,
@@ -191,6 +224,35 @@ fn entries() -> Vec<(&'static str, bool, Make)> {
             ),
         ),
         (
+            "an app card's field",
+            true,
+            app(|url| {
+                json!({"appId": "p", "embeds": [
+                    {"fields": [{"name": "Plot", "value": format!("[{LABEL}]({url})")}]},
+                ]})
+            }),
+        ),
+        (
+            "an app's answer to the user alone",
+            true,
+            Box::new(|url, _, _| {
+                let event: ChannelAppReplyEvent = serde_json::from_value(json!({
+                    "channelId": "c1", "messageId": "m1", "appId": "p",
+                    "reply": {"content": format!("[{LABEL}]({url})")},
+                }))
+                .unwrap();
+                Rc::new(move |_, cx| {
+                    use crate::l10n::ActiveL10n as _;
+                    use conduit_components::ActiveConduitTheme as _;
+                    let (l, t) = (cx.l10n().clone(), cx.conduit().clone());
+                    let mut state = |_: &str, md: &str, cx: &mut Context<Page>| text(md, cx);
+                    let dismiss = Rc::new(|_: &mut App| {});
+                    let save: apps::SaveReport = Rc::new(|_, _, _| {});
+                    apps::private_reply("k", &event, dismiss, save, &mut state, &l, &t, cx)
+                })
+            }),
+        ),
+        (
             "an app's button",
             true,
             app(|url| json!({"appId": "p", "actions": [{"label": LABEL, "url": url}]})),
@@ -225,10 +287,10 @@ fn every_entry_opens_each_kind_of_link_alike(cx: &mut TestAppContext) {
                 daemon.calls::<methods::ChatsOpenShared>().len(),
             );
             page.update(|_, cx| cx.open_url("about:none"));
-            // Down the entry until the link is met: each draws other lines
-            // above it.
+            // Up the entry until the link is met: each draws other lines above
+            // it, some of which close it.
             let mut opened = None;
-            for y in (4..400).step_by(8) {
+            for y in (4..400).step_by(8).rev() {
                 page.simulate_click(point(px(40.), px(y as f32)), Modifiers::none());
                 page.run_until_parked();
                 opened = if daemon.calls::<methods::ChannelsResolveLink>().len() > before.0 {
