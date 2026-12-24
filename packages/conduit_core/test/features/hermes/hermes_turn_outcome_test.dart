@@ -17,6 +17,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
@@ -115,12 +116,14 @@ void main() {
       ('half sent', _failed(DioExceptionType.sendTimeout), true),
       ('an answer nobody can read', const FormatException('no'), true),
       ('one too large', const HermesStreamGuardException('no'), true),
+      ('an answer without a body', StateError('no'), true),
       (
-        "the Desktop gateway's before the prompt",
-        const HermesDesktopRpcException('no', timedOut: true),
+        'a file it does not take',
+        const HermesChatInputException(
+          FileRefusal(FileRefusalReason.attachedElsewhere),
+        ),
         false,
       ),
-      ("Conduit's own", StateError('no'), false),
     ]) {
       test('$what: $mayHaveRun', () {
         check(hermesMayHaveRun(error, HermesTurnStart.sent)).equals(mayHaveRun);
@@ -241,6 +244,10 @@ void main() {
       for (final (frame, code) in [
         ({'type': 'run.interrupted'}, AnswerErrorCode.hermesUnsure),
         ({'status': 'interrupted'}, AnswerErrorCode.hermesUnsure),
+        (
+          {'status': 'interrupted', 'error': 'Restarted.'},
+          AnswerErrorCode.hermesUnsure,
+        ),
         (response('in_progress'), AnswerErrorCode.hermesUnsure),
         (response('new_status'), AnswerErrorCode.hermesUnsure),
         (response('cancelled'), AnswerErrorCode.cutOff),

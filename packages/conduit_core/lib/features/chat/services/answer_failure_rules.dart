@@ -396,6 +396,21 @@ String? withoutSecrets(String? text, Iterable<String> secrets) =>
     ? text
     : withoutKeys(text, sensitiveValues: secrets);
 
+/// [json] with each text in it that holds one of [secrets] as [withoutSecrets]
+/// leaves it, empty when that gives up.
+Object? withoutSecretsIn(Object? json, Iterable<String> secrets) =>
+    switch (json) {
+      final String text => withoutSecrets(text, secrets) ?? '',
+      final List<Object?> list => [
+        for (final value in list) withoutSecretsIn(value, secrets),
+      ],
+      final Map<Object?, Object?> map => <String, dynamic>{
+        for (final MapEntry(:key, :value) in map.entries)
+          '$key': withoutSecretsIn(value, secrets),
+      },
+      _ => json,
+    };
+
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
 final RegExp _invisible = RegExp(

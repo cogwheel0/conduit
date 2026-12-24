@@ -493,7 +493,9 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
 
   // A Hermes restart interrupted the run (v0.23+). Its `error` field is a
   // fixed server sentence; show Conduit's own explanation instead.
-  if (eventType == 'run.interrupted') {
+  final isToolLifecycle = eventType?.contains('tool') ?? false;
+  if (eventType == 'run.interrupted' ||
+      !isToolLifecycle && _lifecycleStatus(eventType, data) == 'interrupted') {
     yield _runInterrupted;
     yield const HermesRunDone();
     return;
@@ -503,7 +505,6 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   // non-error events (e.g. `tool.completed` carries `error: "False"`). Tool
   // failures remain scoped to their tool row; they do not fail the whole run.
   final error = data['error'];
-  final isToolLifecycle = eventType?.contains('tool') ?? false;
   if (_isTruthyError(error) && !isToolLifecycle) {
     yield _failure(error);
     return;

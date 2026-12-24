@@ -162,6 +162,12 @@ typedef HermesTurnStarter = Future<HermesResponseStream> Function(
   CancelToken cancelToken,
 );
 
+/// The chat got a turn from elsewhere since what is asked for was chosen:
+/// nothing was changed or sent.
+final class HermesChatChanged extends StateError {
+  HermesChatChanged() : super('The Hermes chat changed. Try again.');
+}
+
 /// A model switch Hermes held for the user's confirmation (a pricier,
 /// data-sharing or smaller-context model): the chat is still on its old
 /// model, so the message was not sent. [message] says why, for the chat.

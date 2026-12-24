@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -23,6 +22,9 @@ ChatMessageError? hermesAnswerErrorOf(
 }) {
   // What the person has to answer or knows already keeps its own words.
   if (error is HermesModelSwitchHeld) {
+    return ChatMessageError(content: error.message);
+  }
+  if (error is HermesChatChanged) {
     return ChatMessageError(content: error.message);
   }
   if (tailscaleAlwaysRefusalMessage(error) case final refused?) {
@@ -158,6 +160,8 @@ bool hermesMayHaveRun(Object error, HermesTurnStart start) => switch (start) {
 
 bool _didNotStart(Object error) {
   if (tailscaleAlwaysRefusalMessage(error) != null) return true;
+  // Of Conduit's own, before it sends anything.
+  if (fileRefusalOf(error) != null) return true;
   return switch (error) {
     // Its own, by a code it gives before it runs anything.
     HermesApiException(
@@ -180,13 +184,8 @@ bool _didNotStart(Object error) {
     ) =>
       _neverConnected(error),
     DioException(error: HandshakeException()) => true,
-    DioException() ||
-    HermesStreamGuardException() ||
-    FormatException() ||
-    TimeoutException() => false,
-    // The Desktop gateway's prompt has an outcome of its own; what its start
-    // throws came before it. So did every check of Conduit's.
-    _ => true,
+    // Whatever else goes wrong, an answer that can't be read included.
+    _ => false,
   };
 }
 

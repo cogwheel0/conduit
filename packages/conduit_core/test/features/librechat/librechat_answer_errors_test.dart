@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -47,6 +48,23 @@ void main() {
     final error = libreChatReplyError(failed.message, _harbour);
     check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
     check(error.failure!.words).isNull();
+  });
+
+  test('a typed error frame says what its saved reply says', () {
+    const typed = '{"type":"api_error","message":"The tide is out."}';
+    final live =
+        LibreChatStreamEvent.fromFrame(event: 'error', data: typed)!
+            as LibreChatStreamFailed;
+    check(libreChatReplyError(live.message, _harbour))
+        .equals(libreChatReplyError(typed, _harbour));
+    // One without a type keeps its words alone.
+    final plain =
+        LibreChatStreamEvent.fromFrame(
+              event: 'error',
+              data: '{"error":"The tide is out."}',
+            )!
+            as LibreChatStreamFailed;
+    check(plain.message).equals('The tide is out.');
   });
 
   for (final (text, code, words) in [
@@ -133,6 +151,7 @@ void main() {
       check(live.failure!.words!).not((it) => it.contains('tide'));
       check(live.content!).not((it) => it.contains('tide'));
       check((payload['error'] as Map)['content']).equals(live.content);
+      check(jsonEncode(payload)).not((it) => it.contains('tide'));
     }
   });
 

@@ -131,9 +131,13 @@ abstract final class LibreChatMessageMapper {
     }
     if (citations.sources.isNotEmpty) payload['sources'] = citations.sources;
     final error = errorOf(message, source);
-    if (error != null) payload['error'] = error.toJson();
     payload[kLibreChatPayloadKey] = message.raw;
-    return payload;
+    if (error == null) return payload;
+    // The refusal's text is in the payload and in the server's record too.
+    return {
+      ...withoutSecretsIn(payload, source.secrets)! as Map<String, dynamic>,
+      'error': error.toJson(),
+    };
   }
 
   /// [message] as plain text: a reply's text parts (citation markers turned

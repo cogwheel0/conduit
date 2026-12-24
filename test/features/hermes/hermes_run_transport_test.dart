@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
@@ -1454,7 +1455,7 @@ void main() {
       debugPrint = previousDebugPrint;
     }
 
-    check(message.error?.failure?.code).equals('serverProblem');
+    check(message.error?.failure?.code).equals('hermesUnsure');
     check(finished).isTrue();
     check(completedUi).isTrue();
     final combinedLogs = logs.join('\n');
@@ -2964,6 +2965,7 @@ void main() {
     );
 
     await dispatchHermesTurn(
+      startThrows: HermesTurnStart.notSent,
       startTurn: (_) async =>
           throw const HermesModelSwitchHeld('Synthetic held switch.'),
       sensitiveValues: const [],
@@ -2996,6 +2998,7 @@ void main() {
     );
 
     await dispatchHermesTurn(
+      startThrows: HermesTurnStart.notSent,
       startTurn: (_) async => throw kept,
       sensitiveValues: const [],
       registry: HermesRunRegistry(),
@@ -3057,6 +3060,7 @@ void main() {
     );
 
     await dispatchHermesTurn(
+      startThrows: HermesTurnStart.notSent,
       startTurn: (_) async =>
           throw const HermesDesktopGatewayStartingException(),
       sensitiveValues: const [],
