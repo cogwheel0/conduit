@@ -1007,10 +1007,10 @@ Future<void> runComparisonCompletion(
       );
       return;
     } on ChatCompletionHttpException catch (refusal) {
-      // As for one answer: a status a later attempt may pass goes back to the
-      // outbox; any other refusal, a failed relay to a device's included,
-      // settles every answer, since sending it again could run it twice.
+      // As for one answer: any other refusal, a failed relay to a device's
+      // included, settles every answer. Sent again, it could run twice.
       if (refusal.mayPassLater) rethrow;
+      await _deferUnlessServerRefused(ref, refusal);
       await _refuseComparison(
         ref,
         owner: owner,
