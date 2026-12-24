@@ -1088,6 +1088,7 @@
   "moreSignInOptions": "Más opciones de inicio de sesión",
   "ldapNotEnabled": "La autenticación LDAP no está habilitada en este servidor",
   "openWebUiAppSessionsDisabled": "Este servidor no permite iniciar sesión desde apps. Un administrador puede activarlo con ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "El inicio de sesión continuó en {host}, que necesita Tailscale. Este dispositivo no puede abrirlo así en una ventana de inicio de sesión.",
   "webSignInNotFinished": "El inicio de sesión no se completó. Inténtalo de nuevo.",
   "earlierSignInNotCleared": "Conduit no pudo borrar un inicio de sesión anterior de este dispositivo. Inténtalo de nuevo o reinicia Conduit.",
   "openWebUiPastedTokenRetired": "Este servidor ya no acepta tokens pegados. Elige otro método de inicio de sesión.",
