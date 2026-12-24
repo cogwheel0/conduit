@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "Интерактивное содержимое из этого ответа. Откройте его, чтобы показать здесь.",
   "desktopEmbedClose": "Закрыть просмотр",
   "desktopEmbedLoadFailed": "Не удалось показать это содержимое.",
+  "desktopEmbedNeedsTailscale": "Этой странице нужен Tailscale, а Tailscale не подключён.",
   "desktopImageViewerZoomIn": "Увеличить",
   "desktopImageViewerZoomOut": "Уменьшить",
   "desktopImageViewerActualSize": "Фактический размер",

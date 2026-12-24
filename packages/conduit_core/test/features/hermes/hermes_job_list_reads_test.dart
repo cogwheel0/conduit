@@ -5,11 +5,16 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -70,8 +75,23 @@ final class _Lifecycle implements AppLifecyclePort {
   @override
   AppLifecyclePhase? current = AppLifecyclePhase.resumed;
 
+  final _changes = StreamController<AppLifecyclePhase>.broadcast(sync: true);
+
   @override
-  Stream<AppLifecyclePhase> get changes => const Stream.empty();
+  Stream<AppLifecyclePhase> get changes => _changes.stream;
+
+  void move(List<AppLifecyclePhase> phases) {
+    for (final phase in phases) {
+      _changes.add(current = phase);
+    }
+  }
+}
+
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool online) => state = online;
 }
 
 HermesDesktopApiService _service(
@@ -221,6 +241,124 @@ void main() {
       check(container.read(hermesJobsProvider))
         ..has((s) => s.hasError, 'hasError').isFalse()
         ..has((s) => s.value, 'value').isNotNull().isEmpty();
+    });
+  });
+
+  group('conversations that could not be read', () {
+    const chats = 'GET /api/sessions';
+    const jobs = 'GET /api/cron/jobs';
+    const failure = (503, <String, Object?>{});
+    const listed = (
+      200,
+      {
+        'sessions': [
+          {'id': 'chat-1', 'title': 'Tide tables'},
+        ],
+        'total': 1,
+      },
+    );
+    final online = NotifierProvider<_Online, bool>(_Online.new);
+
+    late ProviderSubscription<void> onScreen;
+    void look(ProviderContainer container) => onScreen = container.listen(
+      hermesFailedListReadsProvider,
+      (_, _) {},
+    );
+
+    /// [event] makes the lists be read again while they are on screen, and
+    /// only once it happens.
+    void readOn(
+      String name,
+      void Function(
+        FakeAsync async,
+        ProviderContainer container,
+        _Lifecycle lifecycle,
+        _RoutesAdapter adapter,
+      )
+      event, {
+      bool reads = true,
+    }) => test('$name ${reads ? 'reads them again' : 'does not'}', () {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      fakeAsync((async) {
+        final adapter = _RoutesAdapter({chats: failure, jobs: failure});
+        final lifecycle = _Lifecycle();
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(_service(adapter)),
+            appLifecycleProvider.overrideWithValue(lifecycle),
+            isOnlineProvider.overrideWith((ref) => ref.watch(online)),
+          ],
+        );
+        addTearDown(container.dispose);
+        int asked() =>
+            adapter.requests.where((r) => r.path == '/api/sessions').length;
+        container
+          ..listen(hermesSessionsProvider, (_, _) {})
+          ..listen(hermesArchivedSessionsProvider, (_, _) {})
+          ..listen(hermesJobsProvider, (_, _) {})
+          ..listen(isOnlineProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        look(container);
+        async.elapse(const Duration(seconds: 1));
+        check(container.read(hermesSessionsProvider).hasError).isTrue();
+        final before = asked();
+
+        // Nothing happens, so nothing is asked.
+        async.elapse(const Duration(minutes: 5));
+        check(asked()).equals(before);
+
+        adapter.routes[chats] = listed;
+        event(async, container, lifecycle, adapter);
+        async.elapse(const Duration(seconds: 1));
+        check(container.read(hermesSessionsProvider).hasError).equals(!reads);
+        check(container.read(hermesArchivedSessionsProvider).hasError)
+            .equals(!reads);
+        if (!reads) return check(asked()).equals(before);
+
+        // Read, they are left alone; and so is a list nobody sees.
+        final read = asked();
+        lifecycle.move([.paused, .resumed]);
+        async.elapse(const Duration(seconds: 1));
+        check(asked()).equals(read);
+        adapter.routes[chats] = failure;
+        onScreen.close();
+        container.invalidate(hermesSessionsProvider);
+        async.elapse(const Duration(seconds: 1));
+        final hidden = asked();
+        lifecycle.move([.paused, .resumed]);
+        async.elapse(const Duration(seconds: 1));
+        check(asked()).equals(hidden);
+      });
+    });
+
+    readOn('the app coming to the front', (async, _, lifecycle, _) {
+      lifecycle.move([.inactive, .hidden, .paused, .hidden, .inactive]);
+      lifecycle.move([.resumed]);
+    });
+    readOn(
+      'a pulled notification shade',
+      (async, _, lifecycle, _) => lifecycle.move([.inactive, .resumed]),
+      reads: false,
+    );
+    readOn('the network coming back', (async, container, _, _) {
+      container.read(online.notifier).set(false);
+      async.elapse(const Duration(seconds: 1));
+      container.read(online.notifier).set(true);
+    });
+    readOn('a schedules list that can be read again', (
+      async,
+      container,
+      _,
+      adapter,
+    ) {
+      adapter.routes[jobs] = (200, <Object>[]);
+      container.read(hermesJobsProvider.notifier).looking('page', true);
+    });
+    readOn('coming on screen', (async, container, _, _) {
+      onScreen.close();
+      async.elapse(const Duration(seconds: 1));
+      look(container);
     });
   });
 
