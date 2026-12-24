@@ -88,7 +88,9 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
     if (ref.read(isAuthLoadingProvider2) as bool) {
       throw const OpenWebUiAccountChangedException();
     }
-    return null;
+    // A session refused but kept for Retry is still an account's. Asked now,
+    // the server would refuse the session, not the channel.
+    return ref.read(authTokenProvider3) == null ? null : link;
   }
 
   var there = true;

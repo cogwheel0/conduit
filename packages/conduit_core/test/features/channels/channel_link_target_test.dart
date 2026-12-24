@@ -39,6 +39,7 @@ void main() {
   late Completer<ServerConfig?> serverRead;
   late bool signedIn;
   late bool signingOut;
+  late String? token;
 
   ApiService clientFor(ServerConfig config) {
     final api = ApiService(
@@ -60,6 +61,7 @@ void main() {
         activeServerProvider.overrideWith((ref) => serverRead.future),
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),
         isAuthLoadingProvider2.overrideWith((ref) => signingOut),
+        authTokenProvider3.overrideWith((ref) => token),
         primaryAccountKindProvider.overrideWithValue(kind),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         openWebUiAccountsProvider.overrideWith(
@@ -80,6 +82,7 @@ void main() {
     serverRead = Completer()..complete(_inUse);
     signedIn = true;
     signingOut = false;
+    token = 'token-a';
     container = open();
     await container.read(activeServerProvider.future);
   });
@@ -180,8 +183,22 @@ void main() {
 
   test('no account asks nothing: its links open as any other', () async {
     signedIn = false;
-    container.invalidate(isAuthenticatedProvider2);
+    token = null;
+    container
+      ..invalidate(isAuthenticatedProvider2)
+      ..invalidate(authTokenProvider3);
     expect(await readChannelLink(container, _thread), isNull);
+    expect(server.asked, isEmpty);
+  });
+
+  test('an account whose session was refused, and is kept for Retry, leaves it '
+      'to the channel page', () async {
+    signedIn = false;
+    container.invalidate(isAuthenticatedProvider2);
+    expect(await readChannelLink(container, _thread), (
+      channelId: 'c-42',
+      threadId: 'm-7',
+    ));
     expect(server.asked, isEmpty);
   });
 
