@@ -1,7 +1,13 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -30,7 +36,62 @@ final class _Catalog extends Models {
   void updateImages(bool images) => state = AsyncData(_offers(images));
 }
 
+final class _Config extends BackendConfigNotifier {
+  @override
+  Future<BackendConfig?> build() async => _with(images: true);
+
+  static BackendConfig _with({required bool images}) =>
+      BackendConfig(serverId: 'harbour', enableImageGeneration: images);
+
+  void updateImages(bool images) => state = AsyncData(_with(images: images));
+}
+
 void main() {
+  test('windows hear that the server switched pictures, and that the '
+      'account may not call', () async {
+    final permissions = Completer<Map<String, dynamic>>();
+    final container = ProviderContainer(
+      overrides: [
+        modelsProvider.overrideWith(_Catalog.new),
+        currentUserProvider2.overrideWithValue(null),
+        activeServerProvider.overrideWith(
+          (ref) async => const ServerConfig(
+            id: 'harbour',
+            name: 'Harbour',
+            url: 'https://harbour.example.test',
+          ),
+        ),
+        backendConfigProvider.overrideWith(_Config.new),
+        userPermissionsProvider.overrideWith((ref) => permissions.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    final bus = EventBus();
+    final changes = <String>[];
+    final models = ModelsService(container, events: bus);
+    addTearDown(models.dispose);
+    await container.read(activeServerProvider.future);
+    await container.read(backendConfigProvider.future);
+    await container.read(modelsProvider.future);
+    await pumpEventQueue();
+    bus.tap((name, _, _) => changes.add(name));
+    final config = container.read(backendConfigProvider.notifier) as _Config;
+    for (final images in [false, true]) {
+      config.updateImages(images);
+      await pumpEventQueue();
+      expect(changes, [ConduitEvents.modelsChanged]);
+      changes.clear();
+      config.updateImages(images);
+      await pumpEventQueue();
+      expect(changes, isEmpty);
+    }
+    permissions.complete({
+      'chat': {'call': false},
+    });
+    await pumpEventQueue();
+    expect(changes, [ConduitEvents.modelsChanged]);
+  });
+
   test('stable ids announce image support and model name changes', () async {
     final container = ProviderContainer(
       overrides: [modelsProvider.overrideWith(_Catalog.new)],

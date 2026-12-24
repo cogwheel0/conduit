@@ -1586,7 +1586,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUiMovedToTether": true,
   "preferred": true,
   "usable": true,
-  "openWebUiLoadFailed": true
+  "openWebUiLoadFailed": true,
+  "savedId": "ollama"
 }''',
 
   'directPreferred': r'''

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -24,6 +25,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -123,13 +125,14 @@ const _model = Model(id: 'model-1', name: 'Model 1');
 
 /// The account's models, which the server may hold back.
 final class _Models extends Models {
-  _Models(this.server);
+  _Models(this.server, this.model);
   final _Server server;
+  final Model model;
 
   @override
   Future<List<Model>> build() async {
     await server.hold(_Wait.model);
-    return const [_model];
+    return [model];
   }
 }
 
@@ -146,8 +149,11 @@ final class _Folders extends Folders {
 }
 
 final class _Selected extends SelectedModel {
+  _Selected(this.model);
+  final Model model;
+
   @override
-  Model? build() => _model;
+  Model? build() => model;
 }
 
 /// Whether the account may keep chats, which it is told late.
@@ -196,7 +202,12 @@ void main() {
   setUp(() => store = AppDatabase(NativeDatabase.memory()));
   tearDown(() => store.close());
 
-  ProviderContainer signedInTo(_Server server, {bool enforced = false}) {
+  ProviderContainer signedInTo(
+    _Server server, {
+    bool enforced = false,
+    Model model = _model,
+    List<Override> overrides = const [],
+  }) {
     final client = NotifierProvider<_Client, ApiService>(() => _Client(server));
     final rights = NotifierProvider<_Rights, bool>(() => _Rights(enforced));
     final container = ProviderContainer(
@@ -208,12 +219,13 @@ void main() {
           ref.watch(client);
           return Object();
         }),
-        modelsProvider.overrideWith(() => _Models(server)),
+        modelsProvider.overrideWith(() => _Models(server, model)),
         foldersProvider.overrideWith(() => _Folders(server)),
-        selectedModelProvider.overrideWith(_Selected.new),
+        selectedModelProvider.overrideWith(() => _Selected(model)),
         reviewerModeProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
         socketServiceProvider.overrideWithValue(null),
+        ...overrides,
       ],
     );
     changeAccount = () => container.read(client.notifier).change();
@@ -319,6 +331,98 @@ void main() {
           check(container.read(activeConversationProvider)?.id).equals(shown);
         });
       }
+    }
+  }
+
+  // The composer offers no pictures then, but the server may still make or
+  // edit one, as it did before.
+  final incapable = _model.copyWith(
+    metadata: const {
+      'info': {
+        'meta': {
+          'capabilities': {'image_generation': false},
+        },
+      },
+    },
+  );
+  for (final (what, model, enabled, permissions, asks) in [
+    ('the server has them off', _model, false, const <String, dynamic>{}, true),
+    (
+      'the model is without them',
+      incapable,
+      true,
+      const <String, dynamic>{},
+      true,
+    ),
+    ('the permissions are not read yet', _model, true, null, true),
+    (
+      'the account may not have them',
+      _model,
+      true,
+      const <String, dynamic>{
+        'features': {'image_generation': false},
+      },
+      false,
+    ),
+  ]) {
+    for (final (how, regenerate) in [
+      (
+        'last',
+        (ProviderContainer c) => c.read(regenerateLastMessageProvider)(),
+      ),
+      (
+        'chosen',
+        (ProviderContainer c) => regenerateHistoricalMessageById(c, 'a1'),
+      ),
+    ]) {
+      test('Regenerate of the $how answer, a picture, asks for '
+          '${asks ? 'a picture' : 'text'} when $what', () async {
+        final server = _Server();
+        final container = signedInTo(
+          server,
+          model: model,
+          overrides: [
+            backendConfigProvider.overrideWithBuild(
+              (_, _) => BackendConfig(enableImageGeneration: enabled),
+            ),
+            userPermissionsProvider.overrideWith(
+              (ref) => permissions ?? Completer<Map<String, dynamic>>().future,
+            ),
+          ],
+        );
+        await container.read(backendConfigProvider.future);
+        if (permissions != null) {
+          await container.read(userPermissionsProvider.future);
+        }
+        container.read(imageGenerationEnabledProvider.notifier).set(false);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              chat('local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10', [
+                ChatMessage(
+                  id: 'q1',
+                  role: 'user',
+                  content: 'Draw a heron',
+                  timestamp: DateTime.utc(2026),
+                ),
+                ChatMessage(
+                  id: 'a1',
+                  role: 'assistant',
+                  content: '',
+                  timestamp: DateTime.utc(2026),
+                  model: _model.id,
+                  files: const [
+                    {'type': 'image', 'url': '/api/v1/files/heron/content'},
+                  ],
+                  metadata: const {'parentId': 'q1'},
+                ),
+              ]),
+            );
+        await regenerate(container);
+        check(
+          (server.completions.single['features'] as Map)['image_generation'],
+        ).equals(asks);
+      });
     }
   }
 

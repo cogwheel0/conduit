@@ -253,7 +253,7 @@ final class DirectService {
         debugMessage: error.message,
       );
     }
-    return list();
+    return (await list()).copyWith(savedId: profile.id);
   }
 
   /// A connection kept in the Open WebUI account: the core's store writes
@@ -298,13 +298,28 @@ final class DirectService {
           authType: openWebUiAuthType(named, record.authType),
         );
       }
+    } on OpenWebUiDirectConnectionConflictException {
+      throw record == null
+          ? connectionsChangedElsewhere
+          : connectionChangedElsewhere;
     } on StateError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         debugMessage: error.message,
       );
     }
-    return list();
+    // Its id is made of what it holds, so an edit changes it, and another
+    // device may have moved its place: it is the one that holds what was
+    // written, or not known.
+    final written = _container
+        .read(openWebUiDirectConnectionsProvider)
+        .value
+        ?.records
+        .where((r) => _holdsTheSame(r.profile, profile))
+        .toList();
+    return (await list()).copyWith(
+      savedId: written?.length == 1 ? written!.single.profile.id : null,
+    );
   }
 
   Future<DirectConnectionList> remove(String id) async {
@@ -692,6 +707,21 @@ final class DirectService {
         previous.mtlsPrivateKeyPassword,
       ),
     );
+  }
+
+  /// Whether two connections of the account hold the same. Open WebUI keeps
+  /// no name, and no slash at the end of an address.
+  static bool _holdsTheSame(
+    DirectConnectionProfile a,
+    DirectConnectionProfile b,
+  ) {
+    DirectConnectionSummary held(DirectConnectionProfile p) =>
+        _summarize(p).copyWith(
+          id: '',
+          name: '',
+          baseUrl: p.baseUrl.replaceFirst(RegExp(r'/+$'), ''),
+        );
+    return held(a) == held(b) && (a.apiKey ?? '') == (b.apiKey ?? '');
   }
 
   static DirectConnectionSummary _summarize(DirectConnectionProfile profile) =>

@@ -57,8 +57,7 @@
       switch ChatFileWay(file) {
       case .inline(let dataUrl):
         guard let data = InlineImage.data(dataUrl) else { return stepAside() }
-        let turn = begin()
-        show(file, data, name: file.name, contentType: file.contentType, turn: turn)
+        show(file, ChatFiles.inline(file, data, dataUrl: dataUrl), turn: begin())
       case .server, .terminal:
         guard let files else { return stepAside() }
         guard !isOpening(file) else { return }
@@ -67,14 +66,7 @@
           let opened = await files.open(file)
           guard let self, self.previewFiles.turn == turn else { return }
           self.task = nil
-          switch opened {
-          case .file(let data, let contentType, let name)?:
-            self.show(file, data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn)
-          case .words(let data)?:
-            self.show(file, data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn)
-          case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
-          case .ignored?, nil: break
-          }
+          if let opened { self.show(file, opened, turn: turn) }
         }
       case .standardPage: stepAside()
       case .nameOnly: break
@@ -118,6 +110,17 @@
       DispatchQueue.main.async { [weak self] in
         guard let self, self.previewFiles.turn == turn else { return }
         self.say(self.strings.nativeChatPageFileNotOpened)
+      }
+    }
+
+    private func show(_ file: ChatFileDto, _ opened: ChatFiles.Opened, turn: Int) {
+      switch opened {
+      case .file(let data, let contentType, let name):
+        show(file, data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn)
+      case .words(let data):
+        show(file, data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn)
+      case .failed: say(strings.nativeChatPageFileNotOpened)
+      case .ignored: break
       }
     }
 
