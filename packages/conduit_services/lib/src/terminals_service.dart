@@ -103,7 +103,9 @@ final class TerminalsService {
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
       (previous, next) {
-        _endedWithSession.addAll(_handles.keys);
+        _endedWithSession
+          ..clear()
+          ..addAll(_handles.keys);
         unawaited(_closeHandles());
       },
     );
@@ -115,7 +117,8 @@ final class TerminalsService {
   late final ProviderSubscription<Object?> _accountWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
 
-  /// The handles an ended session took along.
+  /// The handles the last ended session took along: what a window may still
+  /// ask for before it hears of the change.
   final Set<String> _endedWithSession = <String>{};
   final Random _random = Random.secure();
 

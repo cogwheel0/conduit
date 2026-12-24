@@ -97,11 +97,12 @@ fn chip(
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::methods;
+    use conduit_protocol::{Event, methods};
     use gpui_kit::{Context, TestAppContext};
     use serde_json::json;
 
     use super::*;
+    use crate::stores::connection::ConnectionEvent;
     use crate::stores::navigation::{AreaItem, NavigationStore};
     use crate::views::main_window::chat_menu_tests::{bench_on_a_chat, chats};
     use crate::views::{sheet, terminal::viewer::FileSheet};
@@ -168,5 +169,39 @@ mod tests {
             daemon.calls::<methods::TerminalAttach>(),
             [json!({"serverId": "box", "scopeId": "chat-a", "modelId": "nova"})]
         );
+    }
+
+    /// A live file is read on the machine of the model its event names, or of
+    /// the one the window has picked where it names none.
+    #[gpui_kit::test]
+    fn a_live_file_names_its_model(cx: &mut TestAppContext) {
+        let daemon = chats();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(json!({
+                "models": [{"id": "nova", "name": "Nova"}, {"id": "otter", "name": "Otter"}],
+                "selectedId": "nova",
+            }))
+            .unwrap(),
+        );
+        daemon.returns::<methods::TerminalServers>(
+            serde_json::from_value(json!({
+                "servers": [{"id": "box", "name": "Bench", "kind": "system"}],
+                "selectedId": "box",
+            }))
+            .unwrap(),
+        );
+        let (stores, _, vcx) = bench_on_a_chat(&daemon, cx);
+        for model in [Some("otter"), None] {
+            let shown = serde_json::from_value(json!({
+                "chatId": "chat-a", "path": "tides.txt", "modelId": model,
+            }))
+            .unwrap();
+            let event = ConnectionEvent::Daemon(Box::new(Event::TerminalDisplayFile(shown)));
+            stores.connection.update(vcx, |_, cx| cx.emit(event));
+            vcx.run_until_parked();
+        }
+        let asked = daemon.calls::<methods::TerminalAttach>();
+        let models: Vec<_> = asked.iter().map(|a| a["modelId"].as_str()).collect();
+        assert_eq!(models, [Some("otter"), Some("nova")]);
     }
 }

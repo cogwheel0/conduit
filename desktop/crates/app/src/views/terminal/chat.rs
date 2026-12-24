@@ -188,6 +188,12 @@ pub fn forget_handles(cx: &mut App) {
     cx.default_global::<ShowHandles>().0.clear();
 }
 
+/// Forgets `handle` alone, which its ended session took along.
+pub fn forget_handle(handle: &str, cx: &mut App) {
+    let handles = &mut cx.default_global::<ShowHandles>().0;
+    handles.retain(|_, (_, of)| !matches!(of.peek(), Some(Ok(known)) if known == handle));
+}
+
 /// What the header offers for a chat.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComputerOffer {

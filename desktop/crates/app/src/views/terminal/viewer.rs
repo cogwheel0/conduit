@@ -122,9 +122,8 @@ pub fn show(
         }
         let content = match read {
             Ok(content) => content,
-            // A handle kept from that session is of no use any more.
             Err(e) if e.code.as_str() == SESSION_ENDED => {
-                return cx.update(super::chat::forget_handles);
+                return cx.update(|cx| super::chat::forget_handle(&handle, cx));
             }
             Err(e) => {
                 log::warn!("terminal.read: {e}");
