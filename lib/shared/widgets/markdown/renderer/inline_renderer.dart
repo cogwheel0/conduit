@@ -393,7 +393,7 @@ class InlineRenderer {
     return switch (element.tag) {
       'strong' => _renderStyled(
         element,
-        currentStyle.copyWith(fontWeight: FontWeight.bold),
+        currentStyle.copyWith(fontWeight: style.weight(FontWeight.bold)),
       ),
       'em' => _renderStyled(
         element,
@@ -420,7 +420,7 @@ class InlineRenderer {
       element.textContent,
       currentStyle.copyWith(
         color: style.linkColor,
-        fontWeight: FontWeight.w600,
+        fontWeight: style.weight(FontWeight.w600),
       ),
     );
   }

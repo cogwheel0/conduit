@@ -91,7 +91,7 @@ void main() {
         minute: 30,
       ),
     );
-    expect(hermesCadenceDto(parseHermesCronSchedule('every 1h')), isNull);
+    expect(hermesCadenceDto(parseHermesCronSchedule('once in 1h')), isNull);
   });
 
   test("core's own status lines carry their phrase, count and query", () {

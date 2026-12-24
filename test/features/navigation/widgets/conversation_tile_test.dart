@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -522,9 +523,12 @@ void main() {
   });
   group('when a chat last changed', () {
     const stampKey = ValueKey<String>('conversation-updated-stamp');
-    final now = DateTime.now();
-    // Always today, whenever the test runs.
-    final earlyToday = DateTime(now.year, now.month, now.day, 0, 1);
+    final earlyToday = DateTime(2026, 3, 15, 0, 1);
+
+    Future<void> pumpAtNoon(WidgetTester tester, Widget widget) => withClock(
+      Clock.fixed(DateTime(2026, 3, 15, 12)),
+      () => tester.pumpWidget(widget),
+    );
 
     final stampText = find.descendant(
       of: find.byKey(stampKey),
@@ -536,7 +540,8 @@ void main() {
     ) async {
       const title =
           'A chat title long enough that it has to stop before the time';
-      await tester.pumpWidget(
+      await pumpAtNoon(
+        tester,
         _harness(
           SizedBox(
             width: 360,
@@ -581,7 +586,8 @@ void main() {
     });
 
     testWidgets('follows the device 24-hour setting', (tester) async {
-      await tester.pumpWidget(
+      await pumpAtNoon(
+        tester,
         _harness(
           MediaQuery(
             data: const MediaQueryData(alwaysUse24HourFormat: true),
@@ -631,7 +637,8 @@ void main() {
     testWidgets('gives way to the spinner while the chat works', (
       tester,
     ) async {
-      await tester.pumpWidget(
+      await pumpAtNoon(
+        tester,
         _harness(
           ConversationTile(
             title: 'Busy chat',
@@ -651,7 +658,8 @@ void main() {
     testWidgets('drops under the title at the accessibility text sizes', (
       tester,
     ) async {
-      await tester.pumpWidget(
+      await pumpAtNoon(
+        tester,
         _harness(
           MediaQuery(
             data: const MediaQueryData(textScaler: TextScaler.linear(2)),

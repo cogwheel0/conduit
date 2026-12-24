@@ -43,11 +43,9 @@ class TerminalFullscreenPage extends ConsumerWidget {
               Spacing.md,
               Spacing.sm,
             ),
-            child: Row(
-              children: [
-                const Spacer(),
-                TerminalConnectionBadge(state: connectionState),
-              ],
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TerminalConnectionBadge(state: connectionState),
             ),
           ),
           Expanded(
