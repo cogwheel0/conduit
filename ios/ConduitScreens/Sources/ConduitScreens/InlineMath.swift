@@ -31,25 +31,25 @@ import Foundation
 /// checks the producer against too.
 enum InlineMath {
   static let key = NSAttributedString.Key("conduit.inlineMath")
-  private static let open: Character = "\u{E000}"
-  private static let close: Character = "\u{E001}"
 
-  /// What a token stands for: a formula's TeX, or a private-use character
-  /// the input already held. Every marker in lifted text is a token this
-  /// wrote, so none can be taken for another.
-  enum Piece: Equatable {
-    case math(String)
-    case literal(Character)
+  /// Markdown with each formula a token, `open` and the formula's index and
+  /// `close`, and the TeX each stands for. The two are private-use
+  /// characters the markdown holds neither as written nor as an entity, so
+  /// everything else in it, links' addresses too, stays as written, and
+  /// each pair in the parsed text is a token.
+  struct Lifted {
+    var text: String
+    var tex: [String] = []
+    var open: Unicode.Scalar = "\u{E000}"
+    var close: Unicode.Scalar = "\u{E001}"
   }
 
   /// The formulas `markdown` holds, their TeX in order, and the markdown
   /// with each one (delimiters and all) taken out: what the shared cases
   /// (`inline_math.json`) hold a host to.
   static func spans(_ markdown: String) -> (tex: [String], outside: String) {
-    let (text, pieces) = lift(markdown)
-    let tex = pieces.compactMap { if case .math(let tex) = $0 { tex } else { nil } }
-    let outside = restore(text, pieces) { _ in "" }
-    return (tex, outside)
+    let lifted = lift(markdown)
+    return (lifted.tex, restore(lifted.text, lifted) { _ in "" })
   }
 
   /// Where a segment's layout with its formulas drawn is kept: apart from
@@ -59,18 +59,21 @@ enum InlineMath {
     SegmentKey(chunk: key.chunk + "\u{0}maths \(look)", segment: key.segment, width: key.width, textSize: key.textSize)
   }
 
-  /// `markdown` with each formula, and each private-use marker it held, a
-  /// token; and what each token stands for. A paragraph at a time, as the
+  /// `markdown` with its formulas lifted out, a paragraph at a time, as the
   /// markdown parser reads it.
-  static func lift(_ markdown: String) -> (text: String, pieces: [Piece]) {
-    guard markdown.contains("$") || markdown.contains(open) || markdown.contains(close) else { return (markdown, []) }
-    var pieces: [Piece] = []
+  static func lift(_ markdown: String) -> Lifted {
+    var lifted = Lifted(text: markdown)
+    guard markdown.contains("$") else { return lifted }
+    let held = privateUse(in: markdown)
+    let unused = (0xE000...0xF8FF).lazy.filter { !held.contains($0) }.compactMap(Unicode.Scalar.init).prefix(2)
+    guard let open = unused.first, let close = unused.dropFirst().first else { return lifted }
+    (lifted.open, lifted.close) = (open, close)
     var out: [String] = []
     var paragraph: [Substring] = []
     var fence: (Character, Int)?
     func flush() {
       guard !paragraph.isEmpty else { return }
-      out.append(liftParagraph(Array(paragraph.joined(separator: "\n")), into: &pieces))
+      out.append(liftParagraph(Array(paragraph.joined(separator: "\n")), into: &lifted))
       paragraph = []
     }
     for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -95,7 +98,38 @@ enum InlineMath {
       paragraph.append(line)
     }
     flush()
-    return (out.joined(separator: "\n"), pieces)
+    lifted.text = out.joined(separator: "\n")
+    return lifted
+  }
+
+  /// The private-use characters `markdown` holds, as written or as numeric
+  /// entities (`&#xE000;`), which the parser decodes. No named entity is
+  /// one. Read once, however many there are: the text is a model's.
+  private static func privateUse(in markdown: String) -> Set<UInt32> {
+    var held: Set<UInt32> = []
+    func note(_ value: UInt32) {
+      if (0xE000...0xF8FF).contains(value) { held.insert(value) }
+    }
+    var scalars = markdown.unicodeScalars.makeIterator()
+    var next = scalars.next()
+    while let scalar = next {
+      next = scalars.next()
+      note(scalar.value)
+      guard scalar == "&", next == "#" else { continue }
+      next = scalars.next()
+      var radix: UInt32 = 10
+      if next == "x" || next == "X" {
+        radix = 16
+        next = scalars.next()
+      }
+      var value: UInt32 = 0
+      while let digit = next.flatMap({ Character($0).hexDigitValue }), digit < radix {
+        value = min(value * radix + UInt32(digit), 0x110000)
+        next = scalars.next()
+      }
+      note(value)
+    }
+    return held
   }
 
   /// A fence opening on `line`: its character and run.
@@ -118,23 +152,14 @@ enum InlineMath {
     return run >= fence.1 && rest.dropFirst(run).allSatisfy { $0 == " " || $0 == "\t" }
   }
 
-  private static func liftParagraph(_ text: [Character], into pieces: inout [Piece]) -> String {
+  private static func liftParagraph(_ text: [Character], into lifted: inout Lifted) -> String {
     var out = ""
     out.reserveCapacity(text.count)
     let spanEnds = codeSpans(text)
     var index = 0
-    func token(_ piece: Piece) {
-      pieces.append(piece)
-      out.append(open)
-      out += String(pieces.count - 1)
-      out.append(close)
-    }
     func copy(to end: Int) {
-      while index < end {
-        let character = text[index]
-        if character == open || character == close { token(.literal(character)) } else { out.append(character) }
-        index += 1
-      }
+      out += String(text[index..<end])
+      index = end
     }
     while index < text.count {
       let character = text[index]
@@ -151,11 +176,13 @@ enum InlineMath {
       } else if character == "]", index + 1 < text.count, text[index + 1] == "(",
         let end = destinationEnd(text, from: index + 1)
       {
-        // The link's address, as written: never maths, never tokens.
-        out += String(text[index..<end])
-        index = end
+        // The link's address: never maths.
+        copy(to: end)
       } else if character == "$", !escaped(text, index), let (tex, end) = formula(text, from: index) {
-        token(.math(tex))
+        out.unicodeScalars.append(lifted.open)
+        out += String(lifted.tex.count)
+        out.unicodeScalars.append(lifted.close)
+        lifted.tex.append(tex)
         index = end
       } else if character == "$" {
         var end = index
@@ -334,39 +361,30 @@ enum InlineMath {
   }
 
   /// Each token put back: a formula as `$tex$`, in the token's attributes,
-  /// marked with `key`; a private-use character as itself.
-  static func restore(_ text: NSAttributedString, _ pieces: [Piece]) -> NSAttributedString {
-    guard !pieces.isEmpty, text.string.contains(open) else { return text }
+  /// marked with `key`.
+  static func restore(_ text: NSAttributedString, _ lifted: Lifted) -> NSAttributedString {
+    let found = tokens(in: text.string, lifted)
+    guard !found.isEmpty else { return text }
     let result = NSMutableAttributedString(attributedString: text)
-    for (range, index) in tokens(in: result.string).reversed() where pieces.indices.contains(index) {
+    for (range, index) in found.reversed() {
       var attributes = result.attributes(at: range.location, effectiveRange: nil)
-      let shown: String
-      switch pieces[index] {
-      case .math(let tex):
-        attributes[key] = Span(tex: tex, index: index)
-        shown = "$\(tex)$"
-      case .literal(let character):
-        shown = String(character)
-      }
-      result.replaceCharacters(in: range, with: NSAttributedString(string: shown, attributes: attributes))
+      let tex = lifted.tex[index]
+      attributes[key] = Span(tex: tex, index: index)
+      result.replaceCharacters(in: range, with: NSAttributedString(string: "$\(tex)$", attributes: attributes))
     }
     return result
   }
 
   /// Each token in a plain string (a table's cell) put back as written.
-  static func restore(_ string: String, _ pieces: [Piece]) -> String {
-    restore(string, pieces) { "$\($0)$" }
+  static func restore(_ string: String, _ lifted: Lifted) -> String {
+    restore(string, lifted) { "$\($0)$" }
   }
 
-  private static func restore(_ string: String, _ pieces: [Piece], math: (String) -> String) -> String {
-    guard !pieces.isEmpty, string.contains(open) else { return string }
+  private static func restore(_ string: String, _ lifted: Lifted, math: (String) -> String) -> String {
+    let found = tokens(in: string, lifted)
+    guard !found.isEmpty else { return string }
     let result = NSMutableString(string: string)
-    for (range, index) in tokens(in: string).reversed() where pieces.indices.contains(index) {
-      switch pieces[index] {
-      case .math(let tex): result.replaceCharacters(in: range, with: math(tex))
-      case .literal(let character): result.replaceCharacters(in: range, with: String(character))
-      }
-    }
+    for (range, index) in found.reversed() { result.replaceCharacters(in: range, with: math(lifted.tex[index])) }
     return result as String
   }
 
@@ -383,19 +401,23 @@ enum InlineMath {
     return result as String
   }
 
-  private static func tokens(in string: String) -> [(NSRange, Int)] {
+  /// The tokens in parsed text, and the formula each stands for.
+  private static func tokens(in string: String, _ lifted: Lifted) -> [(NSRange, Int)] {
+    guard !lifted.tex.isEmpty else { return [] }
     let text = string as NSString
+    let (open, close) = (unichar(lifted.open.value), unichar(lifted.close.value))
     var found: [(NSRange, Int)] = []
-    var location = 0
-    while location < text.length {
-      let start = text.range(of: String(open), range: NSRange(location: location, length: text.length - location))
-      guard start.location != NSNotFound else { break }
-      let after = start.location + start.length
-      let end = text.range(of: String(close), range: NSRange(location: after, length: text.length - after))
-      guard end.location != NSNotFound, let index = Int(text.substring(with: NSRange(location: after, length: end.location - after)))
-      else { break }
-      found.append((NSRange(location: start.location, length: end.location + end.length - start.location), index))
-      location = end.location + end.length
+    var start: Int?
+    for (location, unit) in string.utf16.enumerated() {
+      if unit == open {
+        start = location
+      } else if unit == close, let opened = start {
+        let index = Int(text.substring(with: NSRange(location: opened + 1, length: location - opened - 1)))
+        if let index, lifted.tex.indices.contains(index) {
+          found.append((NSRange(location: opened, length: location - opened + 1), index))
+        }
+        start = nil
+      }
     }
     return found
   }

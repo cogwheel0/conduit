@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -960,7 +961,9 @@ void main() {
             id == null ? null : 'browser_sign_in_session_v1:$id';
         secure
           ..undeletableOnceKey = key(once)
-          ..undeletableKey = key(always);
+          ..undeletableKey = key(always)
+          // Nor can it be emptied.
+          ..refusedKey = key(always);
 
         final dropped = await droppedBy(() async {
           try {
@@ -978,6 +981,24 @@ void main() {
         }
       });
     }
+
+    test('when a sign-out finds one it can only empty, and cannot read by '
+        'itself', () async {
+      await saveAccounts(['a', 'b']);
+      final sessions = [
+        for (final id in ['a', 'b'])
+          (accountId: id, session: await signInWithBrowser(id)),
+      ];
+      const key = 'browser_sign_in_session_v1:a';
+      secure.undeletableKey = key;
+
+      secure.unansweredKey = key;
+      check(await droppedBy(storage.clearAuthData)).unorderedEquals(sessions);
+
+      final kept = await secure.readAll();
+      check(kept[key]).equals('');
+      check(kept).not((it) => it.containsKey('browser_sign_in_session_v1:b'));
+    });
 
     test('never for a sign-out, which revokes its own', () async {
       await saveAccounts(['a', 'b']);
@@ -1419,6 +1440,9 @@ final class _RefusingSecureStore extends InMemorySecureKeyValueStore {
   String? unreadableOnceKey;
   String? undeletableKey;
   String? undeletableOnceKey;
+
+  /// A read of it is never answered.
+  String? unansweredKey;
   bool Function(String key, String? value)? refuseWhen;
 
   /// Every key deleted so far.
@@ -1450,6 +1474,7 @@ final class _RefusingSecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<String?> read({required String key}) {
+    if (key == unansweredKey) return Completer<String?>().future;
     if (key == unreadableKey) throw StateError('keychain locked');
     if (key == unreadableOnceKey) {
       unreadableOnceKey = null;
