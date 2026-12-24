@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -439,15 +440,12 @@ final class HermesAdminService {
     return edited;
   }
 
-  static bool _sameHeaders(Map<String, String> a, Map<String, String> b) {
-    if (a.length != b.length) return false;
-    final ak = a.keys.toList();
-    final bk = b.keys.toList();
-    for (var i = 0; i < ak.length; i++) {
-      if (ak[i] != bk[i] || a[ak[i]] != b[bk[i]]) return false;
-    }
-    return true;
-  }
+  /// The order counts too: it is how the editor lists them.
+  static bool _sameHeaders(Map<String, String> a, Map<String, String> b) =>
+      const ListEquality<String>().equals(
+        [...a.keys, ...a.values],
+        [...b.keys, ...b.values],
+      );
 
   /// The draft [edit] makes, or the reason it cannot be used: an address
   /// Hermes cannot use (`invalidUrl`), an API server without its key
