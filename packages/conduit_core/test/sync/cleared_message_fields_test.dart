@@ -225,6 +225,31 @@ void main() {
     }
   }
 
+  test('a stopped answer\'s output does not come back after a try that fails '
+      'before the next sync', () async {
+    await start(older: false, old: {'output': old['output']!});
+    // Stopped, where only its text is held; then asked again, in vain.
+    for (final payload in [
+      answer('The old answer.'),
+      answer(''),
+      answer('', {'error': old['error']!}),
+    ]) {
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: 'c1',
+        enqueueCompletion: false,
+        messages: [row(payload)],
+      );
+    }
+    now += 100;
+    await push.pushUpdateChat('c1');
+    await syncAgain();
+    for (final message in [onServer(), await here()]) {
+      check(message['content']).equals('');
+      check(message['error'] as Map).deepEquals(old['error']! as Map);
+      check(message['output'] as List).isEmpty();
+    }
+  });
+
   test('what an answer still has goes as it is, and what it never had is not '
       'named', () async {
     await start(older: false);

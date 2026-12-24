@@ -609,6 +609,38 @@ void main() {
       });
     }
 
+    // Before 0.13.5 the save asks for `user_id` alone; the rows since name
+    // the author their message carried in `user` too.
+    for (final before in [false, true]) {
+      test('a message that names another author only in "user" '
+          '${before ? 'can be changed before' : 'stays as it was since'} '
+          '0.13.5', () {
+        server.messagesInChat = before;
+        server.seedChat(
+          id: 'named',
+          blob: history([
+            message('q1', null, also: {
+              'user': {'id': 'other'},
+            }),
+          ], 'q1'),
+          createdAt: 10,
+          updatedAt: 10,
+        );
+        server.updateChat(
+          'named',
+          history([
+            {...message('q1', null), 'content': 'Any herons?'},
+          ], 'q1'),
+        );
+        final messages =
+            ((server.getChatById('named')!['chat'] as Map)['history']
+                    as Map)['messages']
+                as Map;
+        check(messages['q1'] as Map)['content']
+            .equals(before ? 'Any herons?' : 'text of q1');
+      });
+    }
+
     test('each names its author', () {
       check((stored()['a1'] as Map)['user_id'])
           .equals(FakeOpenWebUiServer.userId);

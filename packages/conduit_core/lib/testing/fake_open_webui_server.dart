@@ -486,7 +486,10 @@ class FakeOpenWebUiServer {
         final unfinished =
             value['role'] == 'assistant' &&
             (value['done'] == false || messages[key]!['done'] == false);
-        if (unfinished || authorOf(value, owner) != owner) {
+        // Unlike [authorOf], the save asks for no author but `user_id`.
+        final author = value['user_id'];
+        final others = author is String && author.isNotEmpty && author != owner;
+        if (unfinished || others) {
           messages[key] = value;
         }
       }

@@ -213,8 +213,9 @@ const _keptWhenLeftOut = {
 /// list, whatever was stored: servers up to 0.13.4 go through `files` without
 /// asking for null.
 ///
-/// An `output` that shows the words [incoming] has is not named: a writer that
-/// holds only an answer's text leaves it out without dropping it.
+/// An `output` that shows the words [incoming] has is not named as empty: a
+/// writer that holds only an answer's text leaves it out without dropping it
+/// ([_outputBehind]).
 /// Returns [incoming] itself when nothing is gone.
 Map<String, dynamic> withGoneFieldsNamed(
   Map<String, dynamic> incoming,
@@ -233,28 +234,40 @@ Map<String, dynamic> withGoneFieldsNamed(
     return incoming;
   }
   if (decoded is! Map) return incoming;
+  final Map<dynamic, dynamic> old = decoded;
+  bool gone(String key) => !incoming.containsKey(key) && old.containsKey(key);
   return <String, dynamic>{
     ...incoming,
     for (final key in _keptWhenLeftOut)
-      if (!incoming.containsKey(key) &&
-          decoded.containsKey(key) &&
-          !(key == 'output' && _showsWordsOf(decoded, incoming)))
+      if (key != 'output' && gone(key))
         key: key == 'error' || key == 'usage' ? null : const <Object?>[],
+    if (gone('output')) 'output': ?_outputBehind(old, incoming),
   };
 }
 
-/// Whether [stored], an answer with an output, shows the words [incoming] has
-/// as its text, and no less in its reasoning and tool blocks.
-bool _showsWordsOf(Map<dynamic, dynamic> stored, Map<String, dynamic> incoming) {
+/// The output of [stored] once [incoming], which names none, takes its place:
+/// the same one while it shows what [incoming] has, for the writer after this
+/// one has to know that the server has it, and an empty one when it shows
+/// anything else. Null, to leave it out, when it shows the same words and more
+/// in its reasoning and tool blocks: those were not shown here, and a push
+/// still has to find that out.
+List<Object?>? _outputBehind(
+  Map<dynamic, dynamic> stored,
+  Map<String, dynamic> incoming,
+) {
+  const none = <Object?>[];
   final (output, text) = (stored['output'], incoming['content']);
-  if (output is! List || output.isEmpty || text is! String) return false;
+  if (output is! List || output.isEmpty || text is! String) return none;
   final content = stored['content'];
   final shown = storedAnswerShows(content is String ? content : '', [
     for (final item in output)
       if (item is Map) Map<String, dynamic>.from(item),
   ]);
-  return comparableAssistantBody(shown) == comparableAssistantBody(text) &&
-      !showsMoreTextThan(text, shown);
+  if (comparableAssistantBody(shown) != comparableAssistantBody(text) ||
+      showsMoreTextThan(text, shown)) {
+    return none;
+  }
+  return showsMoreTextThan(shown, text) ? null : output;
 }
 
 /// The compaction summaries Open WebUI stored in a chat blob's

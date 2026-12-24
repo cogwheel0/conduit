@@ -111,8 +111,7 @@ void main() {
         (await db.messagesDao.getMessage('c1', 'a1'))!.payload,
       ) as Map;
       check(stored['done']).equals(true);
-      // Left out, or cleared by name.
-      check(stored.containsKey('output')).equals(!kept);
+      check(stored['output'] as List).deepEquals(kept ? output : const []);
 
       // Storing it asked for a drain already.
       await db.select(db.outboxOps).watch().firstWhere((ops) => ops.isEmpty);
