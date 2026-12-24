@@ -36,6 +36,10 @@ class FlutterCookieJar implements CookieJarPort {
   Future<bool> clearAll() => WebViewCookieHelper.clearAllWebViewData();
 
   @override
+  Future<bool> clearBeforeNextSignIn() =>
+      WebViewCookieHelper.clearBeforeNextSignIn();
+
+  @override
   Future<bool> completePendingClear() =>
       WebViewCookieHelper.ensurePendingLogoutDataCleared();
 }

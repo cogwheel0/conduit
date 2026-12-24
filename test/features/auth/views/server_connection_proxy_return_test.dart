@@ -117,6 +117,14 @@ void main() {
         await tester.runAsync(() async {});
         await settle(tester);
         expect(find.text('Proxy page'), findsOneWidget);
+        // Not let in as whoever signed in at this proxy before.
+        expect(
+          tester
+              .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
+              .config!
+              .freshSession,
+          isTrue,
+        );
 
         if (refreshed) {
           harness.router.refresh();

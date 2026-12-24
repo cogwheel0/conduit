@@ -174,7 +174,7 @@ public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
   static let reasons: Set<String> = [
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]
 

@@ -419,6 +419,7 @@ Future<void> _pumpComposer(
         ],
         composerRedirectOfferedProvider.overrideWithValue(redirectOffered),
         isChatStreamingProvider.overrideWithValue(isStreaming),
+        isOwnChatStreamingProvider.overrideWithValue(isStreaming),
         hermesCapabilitiesProvider.overrideWith(
           (ref) => pendingCapabilities ?? Future.value(capabilities!),
         ),

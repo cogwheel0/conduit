@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../channel_connection.dart';
+
 final _apiOwner = NotifierProvider<_ApiOwner, ApiService?>(_ApiOwner.new);
 final _authEpoch = NotifierProvider<_AuthEpoch, Object>(_AuthEpoch.new);
 
@@ -35,7 +37,7 @@ void main() {
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_authEpoch),
         ),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
       ],
     );
     addTearDown(container.dispose);

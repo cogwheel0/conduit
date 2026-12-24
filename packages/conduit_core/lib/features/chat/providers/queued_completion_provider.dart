@@ -35,7 +35,9 @@ import 'chat_providers.dart'
     show
         chatMessagesProvider,
         conversationUsesOpenWebUiStorage,
-        errorMentionsReasoningEffort;
+        errorMentionsReasoningEffort,
+        followedMessages,
+        stopAnswerProvider;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
@@ -394,7 +396,8 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 ///
 /// [blockedBy] is an earlier op of the same chat that is stuck the same way
 /// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
-/// waiting for what holds it up.
+/// waiting for what holds it up. So does one [behind] an earlier request of the
+/// chat, whatever that one does: it goes out once that answer has ended.
 ///
 /// A pending op the server has accepted never shows: its answer is being
 /// written there, and Retry and Cancel are for one still to go out.
@@ -402,6 +405,7 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   OutboxOp op, {
   required bool isOnline,
   OutboxOp? blockedBy,
+  bool behind = false,
 }) {
   final id = _assistantMessageIdFromPayload(op.payload);
   if (id == null) return null;
@@ -409,7 +413,9 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
       ? QueuedCompletionPhase.failed
       : QueuedCompletionPhase.pending;
   if (phase == QueuedCompletionPhase.pending &&
-      ((!_queuedOpIsStuck(op, isOnline: isOnline) && blockedBy == null) ||
+      ((!_queuedOpIsStuck(op, isOnline: isOnline) &&
+              blockedBy == null &&
+              !behind) ||
           requestCompletionSubmitted(op.payload))) {
     return null;
   }
@@ -455,23 +461,48 @@ Map<String, QueuedCompletionDisplay> queuedCompletionDisplaysOf(
   return displays;
 }
 
-/// The answers in [ops], by chat, that show as queued
-/// ([queuedCompletionDisplaysOf]), every column of a comparison among them:
-/// Cancel takes them back, and there is nothing to stop.
-Map<String, Set<String>> queuedAnswerIds(
+/// What an answer with a request in the outbox is at.
+enum AnswerState {
+  /// Its request waits to be sent, and it shows as queued
+  /// ([queuedCompletionDisplaysOf]): nothing writes it, there is nothing to
+  /// stop, and Cancel takes it back.
+  waiting,
+
+  /// Its request is on its way, or the server has it: it is being written, and
+  /// Stop ends it.
+  written,
+}
+
+/// The one answer to whether an unfinished answer waits or is being written, by
+/// chat and answer, from the requests in [ops], every column of a comparison
+/// among them. An answer that is not here has no request: it is being written
+/// if its message says so. One stopped is neither.
+Map<String, Map<String, AnswerState>> answerStates(
   Iterable<OutboxOp> ops, {
   required bool isOnline,
 }) {
-  final queued = <String, Set<String>>{};
-  for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
-    ops,
-    isOnline: isOnline,
-  )) {
-    if (op.chatId case final chatId?) {
-      (queued[chatId] ??= {}).addAll(requestCompletionAnswerIds(op.payload));
+  final waiting = {
+    for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
+      ops,
+      isOnline: isOnline,
+    ))
+      op.seq,
+  };
+  final states = <String, Map<String, AnswerState>>{};
+  for (final op in ops) {
+    final chatId = op.chatId;
+    if (chatId == null || op.kind != OutboxKind.requestCompletion.name) {
+      continue;
+    }
+    if (requestCompletionStopped(op.payload)) continue;
+    final waits = waiting.contains(op.seq);
+    for (final id in requestCompletionAnswerIds(op.payload)) {
+      (states[chatId] ??= {})[id] = waits
+          ? AnswerState.waiting
+          : AnswerState.written;
     }
   }
-  return queued;
+  return states;
 }
 
 /// Each request-completion in [ops] that shows, with what it shows and the
@@ -483,6 +514,7 @@ _queuedCompletionDisplayEntries(
   required bool isOnline,
 }) sync* {
   final stuck = <String, OutboxOp>{};
+  final asked = <String>{};
   for (final op in ops) {
     final chatId = op.chatId;
     final blocker = chatId == null ? null : stuck[chatId];
@@ -491,8 +523,12 @@ _queuedCompletionDisplayEntries(
         op,
         isOnline: isOnline,
         blockedBy: blocker,
+        behind: chatId != null && !asked.add(chatId),
       );
-      if (shown != null) yield (op: op, shown: shown, blocker: blocker);
+      // A stopped one is not sent again: nothing to retry or cancel.
+      if (shown != null && !requestCompletionStopped(op.payload)) {
+        yield (op: op, shown: shown, blocker: blocker);
+      }
     }
     // Only the chat's own ops hold its answers up: a note or folder op that
     // shares the id runs in its own domain.
@@ -717,20 +753,31 @@ class QueuedCompletionActions {
       mutation: () => db.chatsDao.cancelQueuedCompletion(
         info.chatId,
         assistantMessageId: info.assistantMessageId,
+        followed: info._ownsActiveConversation(_ref)
+            ? followedMessages(_ref.read(chatMessagesProvider))
+            : const {},
       ),
     );
     if (!result.committed) return 0;
     final removed = result.value ?? 0;
-    if (removed == 0) return 0;
+    if (removed == 0) return await _stoppedOnItsWay(info) ? 1 : 0;
     if (!info._isCurrent(_ref)) return removed;
 
     final active = _ref.read(activeConversationProvider);
     if (active != null && info._ownsActiveConversation(_ref)) {
       final messages = _ref.read(chatMessagesProvider);
-      final updatedMessages = messages
-          .where((message) => message.id != info.assistantMessageId)
-          .toList(growable: false);
-      if (updatedMessages.length != messages.length) {
+      // One that a message follows stays, ended, as it does in storage.
+      final followed = messages.any(
+        (m) => m.metadata?['parentId'] == info.assistantMessageId,
+      );
+      final updatedMessages = [
+        for (final message in messages)
+          if (message.id != info.assistantMessageId)
+            message
+          else if (followed)
+            message.copyWith(isStreaming: false),
+      ];
+      if (followed || updatedMessages.length != messages.length) {
         _ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
       }
 
@@ -751,6 +798,16 @@ class QueuedCompletionActions {
       },
     );
     return removed;
+  }
+
+  /// A Cancel that came as the request went out is Stop: whether [info]'s
+  /// answer is now being written in the open chat, and was stopped. As for a
+  /// Stop, one the server did not take is owed, and asked again.
+  Future<bool> _stoppedOnItsWay(QueuedCompletionInfo info) async {
+    if (!info._isCurrent(_ref) || !info._ownsActiveConversation(_ref)) {
+      return false;
+    }
+    return await _ref.read(stopAnswerProvider)(info.assistantMessageId) != null;
   }
 
   /// Holds a managed database lifetime lease and wraps the complete DAO write

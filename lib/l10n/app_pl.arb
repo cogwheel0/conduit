@@ -7794,6 +7794,7 @@
     }
   },
   "chatBranchWaitForResponse": "Poczekaj, aż ta odpowiedź się zakończy.",
+  "chatBranchWaitForSend": "Wiadomość w tym czacie nie została jeszcze wysłana. Poczekaj na jej wysłanie lub anuluj ją, a potem spróbuj ponownie.",
   "chatBranchUnavailable": "Gałęzi tego czatu nie można tutaj zmieniać.",
   "chatBranchOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zmieniono.",
   "chatBranchMessageMissing": "Ta wersja nie jest już dostępna.",
