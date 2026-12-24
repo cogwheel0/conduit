@@ -50,6 +50,7 @@ class _RecordingShareApiService extends ApiService {
 
   int shareCalls = 0;
   int deleteCalls = 0;
+  int reads = 0;
   final sharedConversationIds = <String>[];
   final deletedConversationIds = <String>[];
 
@@ -67,6 +68,7 @@ class _RecordingShareApiService extends ApiService {
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    reads += 1;
     await heldReads?.future;
     if (unansweredReads > 0) {
       unansweredReads -= 1;
@@ -201,39 +203,63 @@ void main() {
     testWidgets('a chat its server does not have yet says so on '
         '${platform.name}, with no sheet and nothing asked', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
-      final api = _RecordingShareApiService();
-      final chat = withChatStorageProvenance(
-        _chat().copyWith(id: 'local:tides'),
-        ChatStorageKind.openWebUi,
+      NativeSheetBridge.instance.debugIsIOSOverride =
+          platform == TargetPlatform.iOS;
+      final nativeSheets = <Object?>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(
+        _presentResultSheetChannel,
+        (message) async {
+          nativeSheets.add(message);
+          return <Object?>[null];
+        },
       );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: _signedInOverrides(api),
-          child: MaterialApp(
-            theme: AppTheme.light(TweakcnThemes.t3Chat),
-            localizationsDelegates: conduitLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () =>
-                      showChatShareSheet(context: context, conversation: chat),
-                  child: const Text('Share'),
+      try {
+        final api = _RecordingShareApiService();
+        final chat = withChatStorageProvenance(
+          _chat().copyWith(id: 'local:tides'),
+          ChatStorageKind.openWebUi,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: _signedInOverrides(api),
+            child: MaterialApp(
+              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: conduitLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showChatShareSheet(
+                      context: context,
+                      conversation: chat,
+                    ),
+                    child: const Text('Share'),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('Share'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+        );
+        await tester.tap(find.text('Share'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text(l10n.chatShareUnavailableUnsent), findsOneWidget);
-      expect(find.byType(ChatShareSheet), findsNothing);
-      check(api.shareCalls).equals(0);
-      await _settleToasts(tester);
-      debugDefaultTargetPlatformOverride = null;
+        expect(find.text(l10n.chatShareUnavailableUnsent), findsOneWidget);
+        expect(find.byType(ChatShareSheet), findsNothing);
+        check(nativeSheets).isEmpty();
+        check(api.shareCalls).equals(0);
+        check(api.reads).equals(0);
+        await _settleToasts(tester);
+      } finally {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentResultSheetChannel,
+          null,
+        );
+        NativeSheetBridge.instance.debugIsIOSOverride = null;
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   }
 
