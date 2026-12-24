@@ -17,7 +17,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{Button, Segment, Segmented, icon_tile};
-use conduit_components::views::onboarding::{back_link, title_block};
+use conduit_components::views::onboarding::{back_link, link, title_block};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     ApiKeyLogin, AuthPhase, AuthSnapshot, ErrorCode, ExternalAuthCompletion, PasswordLogin,
@@ -613,6 +613,7 @@ impl SignInView {
                 active.is_some_and(|a| a.user.is_some()),
             )
         };
+        let others = expired && self.others_saved(cx);
         let back_label: Option<SharedString> = if adding {
             Some(l10n.cancel().into())
         } else if can_go_back {
@@ -767,7 +768,26 @@ impl SignInView {
                 .on_click(handler(|s, window, cx| s.submit(window, cx)))
                 .into_any_element(),
             ]))
+            .when(others, |d| d.child(manage_accounts(cx)))
     }
+
+    /// Whether Accounts has another account to switch to. While one is being
+    /// added, Cancel leads to where that began.
+    fn others_saved(&self, cx: &App) -> bool {
+        let a = self.stores.accounts.read(cx);
+        !a.adding() && (a.accounts().len() > 1 || !a.libre_chat_accounts().is_empty())
+    }
+}
+
+/// Under the form of an account whose session ended: opens the saved accounts.
+/// Another may still be signed in, and switching to it needs no sign-in here.
+pub fn manage_accounts(cx: &App) -> AnyElement {
+    let open = |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+        crate::open_settings(Some(crate::views::settings::Tab::Accounts), cx)
+    };
+    let label = SharedString::from(cx.l10n().accounts_manage());
+    let link = link("sign-in-accounts", label, Some(Rc::new(open)), cx);
+    div().flex().justify_center().child(link).into_any_element()
 }
 
 /// The active account's server, as a chip above the page's title: its name
@@ -1010,6 +1030,43 @@ mod scope_tests {
             assert_eq!(v.error.as_deref(), Some(words.as_str()))
         });
     }
+    /// The way to the other saved accounts, not while one is being added.
+    #[gpui_kit::test]
+    fn the_page_offers_the_other_saved_accounts(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        let ended = || account("a", "Avery", true, false);
+        let libre_chat: conduit_protocol::LibreChatAccountSummary = serde_json::from_value(
+            serde_json::json!({"id": "l", "baseUrl": "http://localhost:9", "title": "Library"}),
+        )
+        .unwrap();
+        for (other, libre, adding, offered) in [
+            (false, false, false, false),
+            (true, false, false, true),
+            (false, true, false, true),
+            (true, true, true, false),
+        ] {
+            let mut saved = list(vec![ended()]);
+            if other {
+                saved.accounts.push(account("b", "Blake", false, true));
+            }
+            if libre {
+                saved.libre_chat_accounts.push(libre_chat.clone());
+            }
+            saved.adding_account = adding;
+            stores.accounts.update(vcx, |a, cx| a.adopt(saved, cx));
+            let offers = view.read_with(vcx, |v, cx| v.others_saved(cx));
+            assert_eq!(offers, offered, "{other} {libre} {adding}");
+        }
+    }
+
     /// #1916: the page says why the saved sign-in was refused as the app
     /// started, until something is typed; nothing for an account being
     /// added, over a notice, or for a page opened with no refusal.

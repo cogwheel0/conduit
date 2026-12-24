@@ -46,6 +46,7 @@ use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{self, field, field_hinted, form_buttons, form_error, form_group};
+use crate::views::sign_in::manage_accounts;
 use crate::views::{privacy, words};
 
 /// Where the form stands.
@@ -916,14 +917,7 @@ impl Render for LibreChatSignInView {
         // A session that ended: another saved account may still be signed
         // in, and switching to it needs no sign-in here.
         if self.ended.is_some() && self.step == Step::Methods {
-            body = body.child(div().flex().justify_center().child(link(
-                "librechat-manage-accounts",
-                SharedString::from(l10n.accounts_manage()),
-                Some(Rc::new(|_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    crate::open_settings(Some(crate::views::settings::Tab::Accounts), cx)
-                })),
-                cx,
-            )));
+            body = body.child(manage_accounts(cx));
         }
         let (show_primary, primary_text) = match self.step {
             Step::Server => (
