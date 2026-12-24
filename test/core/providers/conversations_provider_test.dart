@@ -1187,6 +1187,13 @@ void main() {
         await seedServerChat('local:mine', updatedAt: 200, folderId: 'f1');
         // Moved out or deleted on another device, which no sync brought yet.
         await seedServerChat('gone', updatedAt: 300, folderId: 'f1');
+        // Moved in here, which the server has not been told yet.
+        await seedServerChat('moving', updatedAt: 100);
+        await db.chatsDao.updateEnvelopeWithOutbox(
+          'moving',
+          folderId: const Value('f1'),
+          enqueue: true,
+        );
         final container = makeContainer(
           extraOverrides: [
             foldersProvider.overrideWith(_SharedFolder.new),
@@ -1200,7 +1207,8 @@ void main() {
         await waitFor(() => !container.read(listing).isLoading);
         final read = container.read(listing);
         if (answers) {
-          check(idsOf(read.requireValue)).deepEquals(['local:mine', 'theirs']);
+          check(idsOf(read.requireValue))
+              .deepEquals(['local:mine', 'moving', 'theirs']);
         } else {
           check(read.hasError).isTrue();
         }
