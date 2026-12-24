@@ -620,7 +620,16 @@ class OutboxDrainer {
     return true;
   }
 
-  Future<bool> _execute(OutboxOp op, OutboxKind kind) async {
+  Future<bool> _execute(OutboxOp claimed, OutboxKind kind) async {
+    var op = claimed;
+    for (final adapter in _adapters) {
+      if (adapter is! ReadsBeforePush || !adapter.ownsKind(kind)) continue;
+      if (await (adapter as ReadsBeforePush).readBeforePush(op)) {
+        final now = await _db.outboxDao.opBySeq(op.seq);
+        if (now == null) return true;
+        op = now;
+      }
+    }
     // requestCompletion must be consumed here before the adapter loop. The
     // ChatAdapter owns the kind for FIFO partitioning, but its pushOp
     // intentionally throws for requestCompletion; falling through is a bug.

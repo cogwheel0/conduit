@@ -137,6 +137,16 @@ typedef AllReadBoundary = ({
   int began,
 });
 
+extension ChatServerCopy on ChatRow {
+  /// Whether the chat took the server's id and no copy of the server's was
+  /// stored since: there is nothing yet to merge a change with.
+  bool get lacksServerCopy =>
+      !deleted &&
+      bodySynced &&
+      serverUpdatedAt == null &&
+      !id.startsWith('local:');
+}
+
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
     with _$ChatsDaoMixin, ChatEnvelopeChanges {
@@ -3805,13 +3815,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
-  /// The chats held for the server's text that no pull has stored here yet
-  /// ([Chats.heldTextAt]), with the server date stored for each.
-  Future<List<({String id, int serverUpdatedAt})>>
-  chatsAwaitingHeldText() async {
+  /// The chats a pull reads whatever their date: those held for the server's
+  /// text that none has stored here yet ([Chats.heldTextAt]), and those that
+  /// lack the server's copy ([ChatServerCopy]). With the server date stored for
+  /// each.
+  Future<List<({String id, int serverUpdatedAt})>> chatsAwaitingRead() async {
     final rows = await customSelect(
-      'SELECT id, coalesce(server_updated_at, held_text_at) AS at '
-      'FROM chats WHERE held_text_at IS NOT NULL AND deleted = 0',
+      'SELECT id, coalesce(server_updated_at, held_text_at, updated_at) AS at '
+      'FROM chats WHERE deleted = 0 AND (held_text_at IS NOT NULL OR '
+      "(server_updated_at IS NULL AND body_synced = 1 AND id NOT LIKE 'local:%'))",
       readsFrom: {chats},
     ).get();
     return [
