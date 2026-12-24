@@ -30,8 +30,9 @@ Future<void> openMessageLink(
   String url, {
   required String scope,
 }) async {
+  final tap = ++_linkTaps;
   if (url.contains('/channels/')) {
-    if (await _openChannelLink(context, url)) return;
+    if (await _openChannelLink(context, url, tap)) return;
     if (!context.mounted) return;
   }
   final api = ref.read(apiServiceProvider);
@@ -116,13 +117,14 @@ Future<void> openMessageLink(
   }
 }
 
-/// Links to channels tapped so far: only the last one opens or says something.
-int _channelLinkTaps = 0;
+/// Links tapped so far: a channel opens, or says something, only while its
+/// link is the last one.
+int _linkTaps = 0;
 
 /// Whether [url] is a link to a channel, or to a thread in one, on the
 /// account's own server ([readChannelLink]): opened here, or said not to be
 /// there for this account, which leaves the person where they are.
-Future<bool> _openChannelLink(BuildContext context, String url) async {
+Future<bool> _openChannelLink(BuildContext context, String url, int tap) async {
   // The container outlives a row that leaves the screen during the read.
   final container = ProviderScope.containerOf(context, listen: false);
   (Object, PrimaryAccountKind) inCharge() => (
@@ -132,8 +134,7 @@ Future<bool> _openChannelLink(BuildContext context, String url) async {
   final askedAs = inCharge();
   // Asked in the turn that opens or says something: the core's answer can come
   // a turn after its last look at the account.
-  final tap = ++_channelLinkTaps;
-  bool stillWanted() => inCharge() == askedAs && tap == _channelLinkTaps;
+  bool stillWanted() => inCharge() == askedAs && tap == _linkTaps;
   try {
     final link = await readChannelLink(container, url);
     if (!stillWanted()) return true;

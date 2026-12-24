@@ -522,23 +522,28 @@ void main() {
       expect(api.reads, isEmpty);
     });
 
-    for (final refusal in [null, 404]) {
-      testWidgets('${refusal == null ? 'read' : 'refused'} after a later one '
-          'was tapped leaves that one open', (tester) async {
+    for (final (refusal, later, reads, target) in [
+      (null, '/channels/c-1?thread=m-8', ['message c-1 m-8'], ('c-1', 'm-8')),
+      (404, '/channels/c-1?thread=m-8', ['message c-1 m-8'], ('c-1', 'm-8')),
+      (null, 'https://other.example.test/page', <String>[], null),
+      (404, 'https://other.example.test/page', <String>[], null),
+    ]) {
+      testWidgets('${refusal == null ? 'read' : 'refused'} after $later was '
+          'tapped changes nothing any more', (tester) async {
         final api = _Api()..holdsFirstRead = true;
         await openLink(
           tester,
           api,
           url: '/channels/c-1?thread=m-7',
           afterTap: (tap) async {
-            await tap('/channels/c-1?thread=m-8');
+            await tap(later);
             api
               ..refusal = refusal
               ..firstRead.complete();
           },
         );
-        expect(api.reads, ['message c-1 m-7', 'message c-1 m-8']);
-        expect(opened(), ('c-1', 'm-8'));
+        expect(api.reads, ['message c-1 m-7', ...reads]);
+        expect(opened(), target);
         expect(
           find.text("This channel or message isn't available to you."),
           findsNothing,
