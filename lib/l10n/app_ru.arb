@@ -1444,6 +1444,7 @@
   "channelLoadError": "Не удалось загрузить каналы",
   "channelSendError": "Не удалось отправить сообщение",
   "channelDeleted": "Этот канал был удалён",
+  "channelLinkUnavailable": "Этот канал или сообщение вам недоступны.",
   "searchChannels": "Поиск каналов...",
   "channelUnreadCount": "{count, plural, one{{count} непрочитанное сообщение} few{{count} непрочитанных сообщения} many{{count} непрочитанных сообщений} other{{count} непрочитанных сообщений}}",
   "channelCreateError": "Не удалось создать канал",

@@ -20,5 +20,25 @@
       "savedName": "X-Old-Gate"
     }
   ],
-  "memoryKey": "demo-memory"
+  "memoryKey": "demo-memory",
+  "filledWith": {
+    "id": "c1",
+    "name": "Home",
+    "baseUrl": "",
+    "mode": "responses",
+    "desktopAuthKind": "legacyToken",
+    "desktopProfile": "default",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "active": false,
+    "plainHttp": false,
+    "hasApiKey": false,
+    "hasLegacyToken": false,
+    "desktopSignedIn": false,
+    "accessHeaderNames": [
+      "X-Old-Gate"
+    ],
+    "hasMemoryKey": false,
+    "dashboardSignedIn": false
+  }
 }

@@ -2,15 +2,17 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
     show kNoteFileShareMaxBytes;
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/utils/server_file_share.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/network/openwebui_file_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,13 +22,19 @@ import '../widgets/enhanced_image_attachment.dart';
 /// Opens a link tapped in a message Open WebUI holds. One to a file on the
 /// account's own server opens as that file does when attached: an image in
 /// the viewer, any other shared, read as the account in use at the tap
-/// ([sendAuthorizedInOpenWebUiSession]). Any other link goes to [launchExternalLink].
+/// ([sendAuthorizedInOpenWebUiSession]). One to a channel there, or a thread in
+/// it, opens in the app. Any other link goes to [launchExternalLink].
 Future<void> openMessageLink(
   BuildContext context,
   WidgetRef ref,
   String url, {
   required String scope,
 }) async {
+  final tap = ++_linkTaps;
+  if (url.contains('/channels/')) {
+    if (await _openChannelLink(context, url, tap)) return;
+    if (!context.mounted) return;
+  }
   final api = ref.read(apiServiceProvider);
   if (api == null || !url.contains('/api/v1/files/')) {
     await launchExternalLink(url, scope: scope);
@@ -42,7 +50,10 @@ Future<void> openMessageLink(
 
   final fileId =
       openWebUiLinkedFileId(url, serverUrls: [api.serverConfig.url]) ??
-      openWebUiLinkedFileId(url, serverUrls: await _savedAddresses(ref, api));
+      openWebUiLinkedFileId(
+        url,
+        serverUrls: await savedOpenWebUiAddresses(ref, api.serverConfig.id),
+      );
   if (!context.mounted || !stillOpen()) return;
   if (fileId == null) {
     await launchExternalLink(url, scope: scope);
@@ -106,17 +117,44 @@ Future<void> openMessageLink(
   }
 }
 
-/// Every address saved for the server of [api]'s account: a link can name
-/// one the account is not using now, such as its public address at home.
-Future<List<String>> _savedAddresses(WidgetRef ref, ApiService api) async {
+/// Links tapped so far: a channel opens, or says something, only while its
+/// link is the last one.
+int _linkTaps = 0;
+
+/// Whether [url] is a link to a channel, or to a thread in one, on the
+/// account's own server ([readChannelLink]): opened here, or said not to be
+/// there for this account, which leaves the person where they are.
+Future<bool> _openChannelLink(BuildContext context, String url, int tap) async {
+  // The container outlives a row that leaves the screen during the read.
+  final container = ProviderScope.containerOf(context, listen: false);
+  (Object, PrimaryAccountKind) inCharge() => (
+    container.read(openWebUiAuthSessionEpochProvider),
+    container.read(primaryAccountKindProvider),
+  );
+  final askedAs = inCharge();
+  // Asked in the turn that opens or says something: the core's answer can come
+  // a turn after its last look at the account.
+  bool stillWanted() => inCharge() == askedAs && tap == _linkTaps;
   try {
-    final accounts = await ref.read(openWebUiAccountsProvider.future);
-    return [
-      for (final account in accounts)
-        if (account.id == api.serverConfig.id)
-          for (final endpoint in account.server.endpoints) endpoint.url,
-    ];
-  } catch (_) {
-    return const [];
+    final link = await readChannelLink(container, url);
+    if (!stillWanted()) return true;
+    if (link == null) return false;
+    if (context.mounted) {
+      NavigationService.navigateToChannel(
+        link.channelId,
+        threadId: link.threadId,
+      );
+    }
+  } on ChannelLinkUnavailableException {
+    if (context.mounted && stillWanted()) {
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.channelLinkUnavailable,
+        type: AdaptiveSnackBarType.error,
+      );
+    }
+  } on OpenWebUiAccountChangedException {
+    // The next account's screen: nothing opens over it.
   }
+  return true;
 }
