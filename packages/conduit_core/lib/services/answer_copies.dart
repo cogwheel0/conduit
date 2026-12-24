@@ -55,15 +55,20 @@ int answerBlockTextLength(String content) =>
     content.replaceAll(_detailsMarkup, '').replaceAll(_whitespace, '').length -
     comparableAssistantBody(content).replaceAll(_whitespace, '').length;
 
-/// What a stored answer with [content] and [output] shows when it is read
-/// again: its output rendered, as the chat's parser and Open WebUI's web
-/// client take it, or [content] when it has none.
-String storedAnswerShows(String content, List<Map<String, dynamic>>? output) =>
+/// What [output] shows of itself, rendered as the chat's parser and Open
+/// WebUI's web client take it. Null when it shows nothing: there is none, or
+/// it is a Direct answer's, kept only to be replayed to its provider.
+String? outputShows(List<Map<String, dynamic>>? output) =>
     output == null ||
         output.isEmpty ||
         parseConduitDirectReplayOutput(output) != null
-    ? content
+    ? null
     : renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
+
+/// What a stored answer with [content] and [output] shows when it is read
+/// again: what its output does ([outputShows]), else [content].
+String storedAnswerShows(String content, List<Map<String, dynamic>>? output) =>
+    outputShows(output) ?? content;
 
 /// Whether [shown] holds more text than [other], each as a copy of one
 /// answer shows it ([storedAnswerShows]): more of its own text, or more in

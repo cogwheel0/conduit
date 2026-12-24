@@ -2891,12 +2891,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // output of the stored row's would replace the answer's text.
           if (!settled.containsKey('output')) {
             payload.remove('output');
-            // One that shows less text is cleared by name: Open WebUI
-            // 0.13.5 keeps a stored field an update leaves out.
-            if (storedOutput != null &&
-                showsMoreTextThan(shownNow, storedNow)) {
-              payload['output'] = null;
-            }
           }
           rows.add(
             MessageRowData(
@@ -4431,7 +4425,7 @@ ChatMessage _withOutputAsShown(ChatMessage answer) {
   }
   final extended = _outputContinuedWith(output, shown.substring(stored.length));
   return extended != null &&
-          _words(comparableAssistantBody(storedAnswerShows('', extended))) ==
+          _words(comparableAssistantBody(outputShows(extended) ?? '')) ==
               _words(shown)
       ? answer.copyWith(output: extended)
       : answer.copyWith(output: null);
