@@ -612,10 +612,31 @@ void main() {
   });
 
   group('a message that was stored', () {
-    onTime('goes by the copy at once, however old', _Server.new,
+    onTime('goes by what the server says now, once it has waited',
+        () => _Server([_newer]), (time, server, cache, turn) {
+      cache.remember(_account, _settings);
+      time.elapse(const Duration(minutes: 2));
+      check(turn(stored: true)()).equals((settings: _newer, seconds: 0));
+    });
+
+    onTime('waits 3 seconds at most once it has waited, together with the next',
+        _Server.new, (time, server, cache, turn) {
+      cache.remember(_account, _settings);
+      time.elapse(const Duration(minutes: 2));
+      final first = turn(stored: true);
+      time.elapse(const Duration(seconds: 2));
+      final second = turn(stored: true);
+      time.elapse(const Duration(seconds: 1));
+      check(first()).equals((settings: _settings, seconds: 3));
+      check(second()).equals((settings: _settings, seconds: 1));
+      check(turn(stored: true)()).equals((settings: _settings, seconds: 0));
+      check(server.reads).equals(1);
+    });
+
+    onTime('goes by the copy of the last minute at once', _Server.new,
         (time, server, cache, turn) {
       cache.remember(_account, _settings);
-      time.elapse(const Duration(minutes: 20));
+      time.elapse(const Duration(seconds: 50));
       check(turn(stored: true)()).equals((settings: _settings, seconds: 0));
       check(server.own).equals(false);
       check(server.reads).equals(0);

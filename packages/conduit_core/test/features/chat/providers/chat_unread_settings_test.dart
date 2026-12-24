@@ -1169,6 +1169,58 @@ void main() {
   }
 
   for (final turn in _turns.take(3)) {
+    test('${turn.name} that waited two minutes waits on, and spends no try, '
+        'when the connection goes while its settings are read', () {
+      onFakeTime(() async {
+        late final ProviderContainer container;
+        Future<Object?> read() async {
+          container.read(_online.notifier).drop();
+          return Completer<Object?>().future;
+        }
+
+        final server = _Server([read]);
+        container = await open(turn.messages, server);
+        keep(container);
+        await Future<void>.delayed(const Duration(minutes: 2));
+
+        await check(
+          turn.run(container, const []),
+        ).throws<OutboxDeferralException>();
+        check(server.completions).isEmpty();
+      });
+    });
+
+    test('${turn.name} waits 3 seconds in all for a read it joins and then one '
+        'of its own', () {
+      onFakeTime(() async {
+        final server = _Server([
+          () => Future.delayed(const Duration(milliseconds: 2900), () => _sharing),
+          () => Completer<Object?>().future,
+        ]);
+        final container = await open(turn.messages, server);
+        keep(container);
+        await Future<void>.delayed(const Duration(minutes: 2));
+
+        // Another message's read, which this one joins.
+        final cache = container.read(openWebUiUserSettingsCacheProvider);
+        final api = container.read(apiServiceProvider)!;
+        unawaited(
+          cache.read(
+            openWebUiSettingsOwnerKey(container, api),
+            first: () => api.getUserSettings(),
+            again: () => api.getUserSettings(),
+            current: () => true,
+            stored: true,
+          ),
+        );
+        final waited = clock.stopwatch()..start();
+        await Future.any([server.asked.future, turn.run(container, const [])]);
+        check(server.settingsReads).equals(2);
+        check(server.completions).length.equals(1);
+        check(waited.elapsed).isLessThan(const Duration(milliseconds: 3500));
+      });
+    });
+
     test('${turn.name} with a copy of the settings waits, and spends no try, '
         'when the connection goes while they are read', () async {
       late final ProviderContainer container;
