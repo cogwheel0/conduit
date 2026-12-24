@@ -2,16 +2,21 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
+    show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
     show SidebarOverlayDismissListener;
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:flutter/material.dart';
@@ -287,4 +292,80 @@ void main() {
       check(started()).isFalse();
     });
   });
+
+  // The root navigator, whose context a tap opens with, is above the sidebar:
+  // the tap itself has to close it.
+  for (final opens in [true, false]) {
+    testWidgets(
+      'a Hermes session that ${opens ? 'opens closes' : 'does not '
+                'open leaves'} the sidebar',
+      (tester) async {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            hermesActiveConnectionIdProvider.overrideWithValue('conn-home'),
+            hermesApiServiceProvider.overrideWithValue(_Transcripts(opens)),
+            hermesSessionsProvider.overrideWith(
+              () => _PendingSessions(Future.value(const [])),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          navigatorKey: NavigationService.navigatorKey,
+          initialLocation: Routes.profile,
+          routes: [
+            for (final path in [Routes.chat, Routes.profile])
+              GoRoute(
+                path: path,
+                builder: (_, _) => Scaffold(body: Text(path)),
+              ),
+          ],
+        );
+        addTearDown(router.dispose);
+        NavigationService.attachRouter(router);
+        addTearDown(NavigationService.detachRouter);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+            ),
+          ),
+        );
+
+        await container
+            .read(_navigatorProvider)
+            .openHermesSession('s-1', connectionId: 'conn-home', title: 'Plan');
+        await tester.pumpAndSettle();
+
+        check(find.text(Routes.chat).evaluate().isNotEmpty).equals(opens);
+        check(container.read(sidebarOverlayDismissRequestProvider))
+            .equals(opens ? 1 : 0);
+      },
+    );
+  }
+}
+
+/// A connection whose sessions can be read, or not.
+class _Transcripts extends HermesApiService {
+  _Transcripts(this.readable)
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          connectionId: 'conn-home',
+          baseUrl: 'https://hermes.example',
+          apiKey: 'test-key',
+        ),
+      );
+
+  final bool readable;
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => readable ? const [] : throw StateError('socket closed');
 }
