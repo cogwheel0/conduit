@@ -12,7 +12,7 @@ import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
-import 'outbox_completion_answers.dart' show kindsLetPast;
+import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -402,26 +402,25 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
   /// must block a dependent op (a requestCompletion behind a parked createChat,
   /// say; §7.2), but for one of the [kindsLetPast]. [requeueParked] re-arms it.
+  /// A waiting one of the [kindsWaitingLetPast] does not either.
   Future<bool> _isChatHead(OutboxOp op) async {
-    final live = [OutboxStatus.pending, OutboxStatus.inFlight];
-    final predecessor =
-        await (select(outboxOps)
-              ..where(
-                (t) =>
-                    t.kind.isIn(_domainKindNamesForName(op.kind)) &
-                    (op.chatId == null
-                        ? t.chatId.isNull()
-                        : t.chatId.equals(op.chatId!)) &
-                    t.seq.isSmallerThanValue(op.seq) &
-                    (_failedPredecessorsBlock(op)
-                        ? t.status.isIn(live) |
-                              (t.status.equals(OutboxStatus.failed) &
-                                  t.kind.isNotIn(kindsLetPast(op.kind)))
-                        : t.status.isIn(live)),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return predecessor == null;
+    final earlier = select(outboxOps)
+      ..where(
+        (t) =>
+            t.kind.isIn(_domainKindNamesForName(op.kind)) &
+            (op.chatId == null
+                ? t.chatId.isNull()
+                : t.chatId.equals(op.chatId!)) &
+            t.seq.isSmallerThanValue(op.seq) &
+            (t.status.equals(OutboxStatus.inFlight) |
+                (t.status.equals(OutboxStatus.pending) &
+                    t.kind.isNotIn(kindsWaitingLetPast(op.kind))) |
+                (Constant(_failedPredecessorsBlock(op)) &
+                    t.status.equals(OutboxStatus.failed) &
+                    t.kind.isNotIn(kindsLetPast(op.kind)))),
+      )
+      ..limit(1);
+    return await earlier.getSingleOrNull() == null;
   }
 
   /// Whether [op], parked, holds up the later ops of its chat. The delete of a

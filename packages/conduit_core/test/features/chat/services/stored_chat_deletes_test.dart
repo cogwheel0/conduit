@@ -308,6 +308,72 @@ void main() {
     check(app.web.answersAskedIn).length.equals(asks + 1);
   });
 
+  test('a message deleted after its chat was moved into a folder the server '
+      'does not make leaves the server all the same', () async {
+    final (app, chatId) = await stored();
+    client.folderError = answered(500);
+    const folderId = 'local:marsh';
+    await db.foldersDao.upsertFolderWithOutbox(
+      id: folderId,
+      name: 'Marsh',
+      createIfAbsent: true,
+    );
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      chatId,
+      folderId: const Value(folderId),
+      enqueue: true,
+    );
+    await deleteQuestion(app, 'Any herons?');
+    await tries(app, 2);
+    check(onServer(chatId)).deepEquals(['And egrets?']);
+    check(await waiting()).unorderedEquals(['folderUpsert', 'updateChat']);
+
+    // The move goes once there is a folder, and brings nothing back.
+    client.folderError = null;
+    await db.customStatement('UPDATE outbox_ops SET next_attempt_at = NULL');
+    await tries(app, 1);
+    await db.customStatement('UPDATE outbox_ops SET next_attempt_at = NULL');
+    await tries(app, 1);
+    check(await waiting()).isEmpty();
+    check(server.getChatById(chatId)?['folder_id']).isNotNull();
+    check(onServer(chatId)).deepEquals(['And egrets?']);
+    check(await asked(chatId)).deepEquals(['And egrets?']);
+  });
+
+  for (final (kind, status, goes) in [
+    (OutboxKind.updateChat, OutboxStatus.pending, true),
+    (OutboxKind.updateChat, OutboxStatus.inFlight, false),
+    (OutboxKind.createChat, OutboxStatus.pending, false),
+    (OutboxKind.requestCompletion, OutboxStatus.pending, false),
+  ]) {
+    test('a delete ${goes ? 'goes past' : 'waits for'} a ${kind.name} that is '
+        '$status', () async {
+      for (final (kind, status) in [
+        (kind, status),
+        (OutboxKind.deleteMessages, OutboxStatus.pending),
+      ]) {
+        await db
+            .into(db.outboxOps)
+            .insert(
+              OutboxOpsCompanion.insert(
+                kind: kind.name,
+                chatId: const Value('c1'),
+                status: Value(status),
+                // Put off, so that only the delete can be claimed.
+                nextAttemptAt: Value(
+                  kind == OutboxKind.deleteMessages ? null : 9000,
+                ),
+              ),
+            );
+      }
+      final claimed = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: 7000,
+        busyChatIds: const {},
+      );
+      check(claimed?.kind).equals(goes ? 'deleteMessages' : null);
+    });
+  }
+
   // An administrator may delete there, and the server says who may.
   test('a message in another account\'s chat is not taken from the device '
       'before the server deletes it', () async {
