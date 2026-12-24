@@ -852,9 +852,10 @@
       super.traitCollectionDidChange(previous)
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
         || previous?.userInterfaceStyle != traitCollection.userInterfaceStyle
+        || previous?.legibilityWeight != traitCollection.legibilityWeight
       else { return }
       // Settled chunks keep their attributed strings by text: made again in
-      // the new size or colours.
+      // the new size, weight or colours.
       renderer = ChunkRenderer()
       reconfigureAll()
     }

@@ -23,6 +23,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../calendar/calendar_text.dart';
 import '../../calendar/views/calendar_format.dart' show calendarErrorText;
 import '../../navigation/providers/conversation_selection_provider.dart';
+import '../../navigation/providers/sidebar_providers.dart';
 import '../../workspace/widgets/workspace_access_grants.dart';
 import '../settings_controller.dart';
 import '../settings_page_module.dart';
@@ -499,6 +500,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         RouteNames.channel,
         pathParameters: {'id': destination.id},
       );
+      _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
       return;
     }
     final originRoute = NavigationService.currentRoute;
@@ -522,6 +524,7 @@ class CalendarSettingsPages extends SettingsPageModule {
     switch (result.disposition) {
       case ConversationSelectionDisposition.committed:
         NavigationService.router.go(Routes.chat);
+        _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
       case ConversationSelectionDisposition.canceled:
         break;
       case ConversationSelectionDisposition.failed:

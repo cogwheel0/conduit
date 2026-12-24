@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:conduit/core/utils/current_localizations.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
@@ -111,6 +114,9 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     ref.listen<Locale?>(appLocaleProvider, (prev, next) {
       _scheduleShortcutRefresh();
     });
+    ref.listen(systemLanguageTagsProvider, (_, _) {
+      _scheduleShortcutRefresh();
+    });
     ref.listen<bool>(chatEntryReadyProvider, (prev, next) {
       unawaited(_maybeProcessPendingActions());
     });
@@ -152,22 +158,11 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
   }
 
   _QuickActionTitles _resolveTitles() {
-    final configuredLocale = ref.read(appLocaleProvider);
-    final platformLocale = WidgetsBinding.instance.platformDispatcher.locale;
-    final locale = configuredLocale ?? platformLocale;
-    final l10n = _lookupLocalizations(locale);
+    final l10n = currentAppLocalizations();
     return _QuickActionTitles(
       newChat: l10n.newChat,
       voiceCall: l10n.voiceCallTitle,
     );
-  }
-
-  AppLocalizations _lookupLocalizations(Locale locale) {
-    try {
-      return lookupAppLocalizations(locale);
-    } catch (_) {
-      return lookupAppLocalizations(const Locale('en'));
-    }
   }
 
   void _enqueueEvent(_QuickActionEvent event) {
@@ -247,11 +242,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
           if (context == null || !context.mounted) return;
           final l10n = AppLocalizations.of(context);
           final message = error is VoiceCallStartException && l10n != null
-              ? voiceModeErrorText(
-                  l10n,
-                  kind: error.kind,
-                  message: error.message,
-                )!
+              ? voiceCallStartErrorText(l10n, error)
               : error is StateError
               ? error.message.toString()
               : l10n?.errorMessage ?? 'Unable to start a voice call.';

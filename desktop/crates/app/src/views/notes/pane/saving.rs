@@ -297,6 +297,8 @@ impl NotePane {
         // A pane whose save is still out stays alive a while after it is
         // left: its recording stops now, not when the pane goes.
         self.stop_audio(cx);
+        // Before dictation is told to stop: how that ends is still said.
+        self.unsay_microphone(cx);
         if self.dictation.read(cx).is_active() {
             self.dictation.update(cx, |d, cx| d.stop(cx));
         }

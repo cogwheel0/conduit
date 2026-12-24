@@ -109,6 +109,17 @@ pub fn open_settings_label(l10n: &crate::l10n::L10n) -> String {
 }
 
 impl Notice {
+    /// Whether another choice in Settings › Audio gets past it.
+    pub fn helped_by_audio_settings(&self) -> bool {
+        matches!(
+            self,
+            Self::NotOnThisMac(_)
+                | Self::ServerUnavailable
+                | Self::WhisperNeedsModel
+                | Self::SpeechDenied
+        )
+    }
+
     /// Where the OS's settings show the permission this notice is about.
     pub fn settings_url(&self) -> Option<&'static str> {
         self.settings_url_on(crate::keymap::KeyOs::CURRENT)
@@ -198,6 +209,9 @@ pub struct DictationStore {
     /// voice processing on, a reading left alone (the call's own answer),
     /// and nothing heard said by the call, not a toast.
     call: bool,
+    /// What the message that nothing was heard is about, where its owner
+    /// takes it back ([`crate::stores::toasts::ToastStore::dismiss_about`]).
+    pub silence_about: Option<String>,
     _run: Option<Task<()>>,
     _list: Option<Task<()>>,
     _busy: Option<Task<()>>,
@@ -232,6 +246,7 @@ impl DictationStore {
             next_held: 0,
             last_end: None,
             call: false,
+            silence_about: None,
             _run: None,
             _list: None,
             _busy: None,
@@ -735,8 +750,7 @@ impl DictationStore {
             self.finish_recording(false, cx);
             self.phase = Phase::Idle;
             if !self.call {
-                let text = nothing_heard(cx);
-                self.toast(text, cx);
+                self.say_nothing_heard(cx);
             }
             cx.emit(DictationEvent::Ended { restore: true });
             cx.notify();
@@ -806,8 +820,7 @@ impl DictationStore {
                         }
                         Ok(_) => {
                             if !s.call {
-                                let text = nothing_heard(cx);
-                                s.toast(text, cx);
+                                s.say_nothing_heard(cx);
                             }
                             cx.emit(DictationEvent::Ended { restore: true });
                         }
@@ -888,10 +901,16 @@ impl DictationStore {
         }
     }
 
-    fn toast(&self, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn say_nothing_heard(&self, cx: &mut Context<Self>) {
+        use crate::l10n::ActiveL10n as _;
+        use conduit_protocol::NoticeLevel::Info;
+        let text = cx.l10n().desktop_nothing_heard();
         if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
-            stores.toasts.update(cx, |t, cx| {
-                t.show(conduit_protocol::NoticeLevel::Info, text, cx)
+            stores.toasts.update(cx, |t, cx| match &self.silence_about {
+                // Said since this run began: a failure, which matters more.
+                Some(about) if t.toasts.iter().any(|t| t.about.as_ref() == Some(about)) => {}
+                Some(about) => t.show_about(Info, about.clone(), text, cx),
+                None => t.show(Info, text, cx),
             });
         }
     }
@@ -949,8 +968,7 @@ impl DictationStore {
                             cx.emit(DictationEvent::Transcribed(text.trim().to_string()));
                         }
                         Ok(_) => {
-                            let text = nothing_heard(cx);
-                            s.toast(text, cx);
+                            s.say_nothing_heard(cx);
                         }
                         Err(e) => {
                             log::warn!("transcribing a recording: {e}");
@@ -1068,11 +1086,6 @@ pub fn clock(duration: Duration) -> String {
 /// A saved recording's length.
 pub fn recording_length(recording: &RecordingDto) -> Duration {
     Duration::from_millis(recording.duration_ms.max(0) as u64)
-}
-
-fn nothing_heard(cx: &App) -> String {
-    use crate::l10n::ActiveL10n as _;
-    cx.l10n().desktop_nothing_heard()
 }
 
 /// Runs `f` (an HTTP call) on the daemon's tokio runtime; any executor can

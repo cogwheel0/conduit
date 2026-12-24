@@ -167,6 +167,33 @@ void main() {
           .has((p) => p.single.port, 'port')
           .equals(8080);
     });
+
+    test('one that could not be opened starts over once the settings are put '
+        'right', () async {
+      final terminals = TerminalsService(container);
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'box'),
+      );
+      final watch = TerminalWatch(handle: attached.handle, path: '/srv');
+      final broken = ApiService(
+        serverConfig: api.serverConfig.copyWith(
+          mtlsCertificateChainPem: 'not a certificate',
+          mtlsPrivateKeyPem: 'nor a key',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'token-a',
+      );
+      addTearDown(broken.dispose);
+
+      signedIn = broken;
+      container.invalidate(apiServiceProvider);
+      check(terminals.watch(watch).live).isFalse();
+
+      signedIn = api;
+      container.invalidate(apiServiceProvider);
+      check(terminals.watch(watch).live).isTrue();
+    });
   });
 
   group(

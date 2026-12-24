@@ -100,9 +100,8 @@ ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
 
 enum ChatVoiceModeStartResult { started, alreadyActive, cancelled, failed }
 
-/// Why core refused to start a call, beside its English
-/// [ChatVoiceModeSnapshot.errorMessage]: a code a client words in its own
-/// language (the phone shows the English as it is).
+/// Why core refused to start a call: a code each app words in its own
+/// language.
 enum VoiceCallRefusal {
   /// No model is chosen.
   modelRequired,
@@ -174,8 +173,8 @@ class ChatVoiceModeSnapshot {
   /// Why [errorMessage] is set; null when there is none.
   final ChatVoiceModeError? errorKind;
 
-  /// When core refused to start the call, why, as a code; [errorMessage]
-  /// is its English. It goes with the error it came with: a new
+  /// When core refused to start the call, why; [errorMessage] is then only
+  /// for logs. It goes with the error it came with: a new
   /// [errorMessage] replaces it, and clearing the error clears it.
   final VoiceCallRefusal? refusal;
   final bool isCollapsed;

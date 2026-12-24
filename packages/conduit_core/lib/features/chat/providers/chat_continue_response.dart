@@ -60,7 +60,6 @@ Future<void> continueOpenWebUiAnswer(
       conversation == null ||
       ref.read(reviewerModeProvider) == true ||
       isTemporaryChat(conversation.id) ||
-      ref.read(temporaryChatEnabledProvider) == true ||
       !conversationUsesOpenWebUiStorage(conversation)) {
     throw const ContinueAnswerUnsupported();
   }

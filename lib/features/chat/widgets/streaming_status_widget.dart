@@ -26,10 +26,14 @@ class StreamingStatusWidget extends StatefulWidget {
     super.key,
     required this.updates,
     this.isStreaming = true,
+    this.whole = const {},
   });
 
   final List<ChatStatusUpdate> updates;
   final bool isStreaming;
+
+  /// The updates whose line wraps where another is cut to one line.
+  final Set<ChatStatusUpdate> whole;
 
   @override
   State<StreamingStatusWidget> createState() => _StreamingStatusWidgetState();
@@ -74,6 +78,7 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
           title: groupedHermesTitle,
           isPending: isPending,
           hasDetails: hasDetails,
+          allowWrap: widget.whole.contains(current),
         ),
       ),
     );
@@ -281,6 +286,7 @@ class _MinimalStatusRow extends StatelessWidget {
     required this.update,
     required this.isPending,
     required this.hasDetails,
+    required this.allowWrap,
     this.title,
   });
 
@@ -288,12 +294,14 @@ class _MinimalStatusRow extends StatelessWidget {
   final String? title;
   final bool isPending;
   final bool hasDetails;
+  final bool allowWrap;
 
   @override
   Widget build(BuildContext context) {
     return AssistantDetailHeader(
       title: title ?? _statusText(context, update),
       showShimmer: isPending,
+      allowWrap: allowWrap,
       showChevron: hasDetails,
     );
   }
