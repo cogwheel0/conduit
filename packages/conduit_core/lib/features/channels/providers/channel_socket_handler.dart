@@ -160,14 +160,8 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   }
 
   /// Emits a read-status update to the server via socket.
-  void emitLastReadAt(String channelId) {
-    final socket = ref.read(socketServiceProvider);
-    if (socket == null) return;
-    socket.emit('events:channel', {
-      'channel_id': channelId,
-      'data': {'type': 'last_read_at'},
-    });
-  }
+  void emitLastReadAt(String channelId) =>
+      sendChannelRead(ref.read(socketServiceProvider), channelId);
 
   /// Emits a typing indicator to the server.
   void emitTyping(String channelId, {bool typing = true}) {

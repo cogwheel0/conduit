@@ -14,6 +14,8 @@ import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import 'own_answer_cases.dart';
+
 /// A bridge that holds the engine to Open WebUI's rules: every command goes
 /// through the same checks the server makes, and any it would refuse is
 /// recorded in [refused].
@@ -342,6 +344,49 @@ void main() {
     check(audio.ended).deepEquals(['resp-1']);
   });
 
+  test('a reply that was not finished is no answer of the voice\'s own',
+      () async {
+    void replies(String n) {
+      say('item-$n', 'Create a note');
+      replyStarts('resp-$n', {'input_item_id': 'item-$n'});
+      speaks('resp-$n', 'speech-$n', "I've created");
+    }
+
+    for (final status in ['incomplete', 'failed', 'cancelled']) {
+      replies(status);
+      transport.receive({
+        'type': 'response.done',
+        'response': {'id': 'resp-$status', 'status': status},
+      });
+      await _settle();
+      audio.idle();
+      await _settle();
+      check(because: status, engine.state.answeredByVoice).isFalse();
+    }
+
+    // Every new reply starts without what the one before was.
+    replies('first');
+    await replyEnds('resp-first');
+    check(engine.state.answeredByVoice).isTrue();
+    replyStarts('resp-next', {});
+    await _settle();
+    check(engine.state.answeredByVoice).isFalse();
+    await replyEnds('resp-next');
+
+    // Finished, and cut off while it still plays.
+    replies('played');
+    transport.receive({
+      'type': 'response.done',
+      'response': {'id': 'resp-played', 'status': 'completed'},
+    });
+    await _settle();
+    check(engine.state.assistantSpeaking).isTrue();
+    engine.interrupt();
+    await _settle();
+    check(engine.state.assistantSpeaking).isFalse();
+    check(engine.state.answeredByVoice).isFalse();
+  });
+
   test('words that could not be made out are noticed, not answered', () async {
     transport.receive({
       'type': 'conversation.item.input_audio_transcription.failed',
@@ -523,6 +568,56 @@ void main() {
     check(host.exchanges.single.userText).equals('Thanks');
   });
 
+  for (final (steps, own) in ownAnswerCases) {
+    test('an answer of its own is ${own ? 'told' : 'not told'} after '
+        '${steps.map((step) => step.name).join(', ')}', () async {
+      var item = 0;
+      for (final (i, step) in steps.indexed) {
+        switch (step) {
+          case CallStep.asks:
+            say('item-$i', 'Create note $i');
+            // The voice was already asked for a reply to the words before.
+            if (i > 0 && steps[i - 1] == CallStep.asks) {
+              replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+              transport.receive({
+                'type': 'response.done',
+                'response': {'id': 'resp-$item', 'status': 'cancelled'},
+              });
+            }
+            item = i;
+          case CallStep.answers || CallStep.beginsAnswer:
+            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+            speaks(
+              'resp-$item',
+              'speech-$item',
+              step == CallStep.answers ? 'Done.' : 'Still on it.',
+            );
+            if (step == CallStep.answers) await replyEnds('resp-$item');
+          case CallStep.endsAnswer:
+            await replyEnds('resp-$item');
+          case CallStep.passesOn:
+            host.turn = _Turn();
+            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+            delegates('resp-$item', 'fn-$item');
+            await replyEnds('resp-$item');
+          case CallStep.pauses:
+            engine.setPaused(true);
+          case CallStep.finishes:
+            host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+          case CallStep.tells:
+            final result = transport.sent.lastWhere(
+              (command) => command['type'] == 'bridge.result',
+            );
+            replyStarts('tells-$i', {'call_id': result['call_id']});
+            speaks('tells-$i', 'speech-$i', 'Done.');
+            await replyEnds('tells-$i');
+        }
+        await _settle();
+      }
+      check(engine.state.answeredByVoice).equals(own);
+    });
+  }
+
   test('small talk held behind an answer is saved after it at the end',
       () async {
     say('item-1', 'Plan my week');
@@ -682,35 +777,38 @@ void main() {
     check(engine.state.assistantSpeaking).isFalse();
   });
 
-  test('noise heard over the voice resumes it where it paused', () async {
-    say('item-1', 'Tell me a story');
-    await _settle();
-    replyStarts('resp-1', {'input_item_id': 'item-1'});
-    speaks('resp-1', 'speech-1', 'Once upon a time');
-    await _settle();
-    final clears = List.of(audio.clears);
+  for (final heard in ['  ', 'Um, uh.']) {
+    test('noise heard over the voice as "$heard" resumes it', () async {
+      say('item-1', 'Tell me a story');
+      await _settle();
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      speaks('resp-1', 'speech-1', 'Once upon a time');
+      await _settle();
+      final clears = List.of(audio.clears);
 
-    transport.receive({
-      'type': 'input_audio_buffer.speech_started',
-      'item_id': 'noise-1',
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'noise-1',
+      });
+      await _settle();
+      check(audio.pauses.last).isTrue();
+
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'noise-1',
+        'transcript': heard,
+      });
+      await _settle();
+
+      check(audio.pauses.last).isFalse();
+      check(audio.clears).deepEquals(clears);
+      check(transport.types)
+        ..not((it) => it.contains('response.cancel'))
+        ..not((it) => it.contains('conversation.item.truncate'));
+      check(engine.state.assistantSpeaking).isTrue();
+      check(engine.state.userCaption).equals('Tell me a story');
     });
-    await _settle();
-    check(audio.pauses.last).isTrue();
-
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.completed',
-      'item_id': 'noise-1',
-      'transcript': '  ',
-    });
-    await _settle();
-
-    check(audio.pauses.last).isFalse();
-    check(audio.clears).deepEquals(clears);
-    check(transport.types)
-      ..not((it) => it.contains('response.cancel'))
-      ..not((it) => it.contains('conversation.item.truncate'));
-    check(engine.state.assistantSpeaking).isTrue();
-  });
+  }
 
   test('a voice that cancels itself when speech starts stays stopped', () async {
     // Open WebUI 0.12.0 has the voice cancel its reply on any speech.

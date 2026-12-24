@@ -1038,6 +1038,24 @@ abstract final class ConduitMethodSpecs {
         params: ComposerTemporary.fromJson,
         result: OkResult.fromJson,
       );
+  static const composerBeginToolSignIn =
+      ConduitMethodSpec<ToolSignInStart, ToolSignInStarted>(
+        ConduitMethods.composerBeginToolSignIn,
+        params: ToolSignInStart.fromJson,
+        result: ToolSignInStarted.fromJson,
+      );
+  static const composerCompleteToolSignIn =
+      ConduitMethodSpec<WebSignInCallback, ToolSummary>(
+        ConduitMethods.composerCompleteToolSignIn,
+        params: WebSignInCallback.fromJson,
+        result: ToolSummary.fromJson,
+      );
+  static const composerCancelToolSignIn =
+      ConduitMethodSpec<ToolSignInCancel, CancelledResult>(
+        ConduitMethods.composerCancelToolSignIn,
+        params: ToolSignInCancel.fromJson,
+        result: CancelledResult.fromJson,
+      );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*
 
   static const draftsGet = ConduitMethodSpec<DraftRef, Draft>(
@@ -2972,6 +2990,12 @@ abstract final class ConduitMethodSpecs {
         params: LibreChatSsoCompletion.fromJson,
         result: LibreChatSignInResult.fromJson,
       );
+  static const librechatSetRouting =
+      ConduitMethodSpec<LibreChatSetRouting, LibreChatSetRoutingResult>(
+        ConduitMethods.librechatSetRouting,
+        params: LibreChatSetRouting.fromJson,
+        result: LibreChatSetRoutingResult.fromJson,
+      );
   static const librechatComposer =
       ConduitMethodSpec<LibreChatComposerTarget, LibreChatComposer>(
         ConduitMethods.librechatComposer,
@@ -3215,6 +3239,9 @@ abstract final class ConduitMethodSpecs {
         composerOptions,
         composerKnowledge,
         composerSetTemporary,
+        composerBeginToolSignIn,
+        composerCompleteToolSignIn,
+        composerCancelToolSignIn,
         draftsGet,
         draftsSave,
         queueGet,
@@ -3551,6 +3578,7 @@ abstract final class ConduitMethodSpecs {
         librechatVerify,
         librechatSsoStart,
         librechatCompleteSso,
+        librechatSetRouting,
         librechatComposer,
         librechatMemoriesList,
         librechatMemoriesSave,

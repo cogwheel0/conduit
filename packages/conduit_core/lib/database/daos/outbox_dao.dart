@@ -1110,16 +1110,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create whose chat already has its server id: it reached the
-        // server, and run again it sends nothing (`PushSync.pushCreateChat`),
-        // so the edit needs an update of its own, and the create's
-        // fingerprint must stay the snapshot it sent.
+        // Not a create that was tried, or whose chat has its server id: it may
+        // have reached the server, so its fingerprint must stay the snapshot
+        // it sent, and the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
+            create.attempts == 0 &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&
@@ -1445,7 +1445,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         );
         break;
       case OutboxKind.noteDelete:
-        _require(payload.isEmpty, 'noteDelete payload must be empty');
+        _require(isNoteDeletePayload(payload), 'noteDelete names who asked');
         break;
       case OutboxKind.noteUpdate:
         // Carries the patch map; `title` is ALWAYS present (WARNING B: the

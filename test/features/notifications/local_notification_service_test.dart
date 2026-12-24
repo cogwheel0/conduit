@@ -75,6 +75,27 @@ void main() {
     });
   });
 
+  test('messages are blocked with notifications off or their channel '
+      'blocked, not another channel', () {
+    AndroidNotificationChannel channel(String id, Importance importance) =>
+        AndroidNotificationChannel(id, id, importance: importance);
+    bool blocked(bool? enabled, List<AndroidNotificationChannel>? channels) =>
+        LocalNotificationService.messagesBlocked(
+          enabled: enabled,
+          channels: channels,
+        );
+    check(blocked(false, null)).isTrue();
+    check(blocked(true, [channel('conduit_messages', Importance.none)]))
+        .isTrue();
+    check(
+      blocked(true, [
+        channel('conduit_messages', Importance.low),
+        channel('conduit_calendar', Importance.none),
+      ]),
+    ).isFalse();
+    check(blocked(null, null)).isFalse();
+  });
+
   group('notificationDisplayTitle', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -184,6 +205,40 @@ void main() {
         ),
       ).equals('');
     });
+  });
+
+  test('a banner always says something', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String text(String title, String body) => notificationBannerText(
+      AppNotification(
+        kind: NotificationKind.chatCompletion,
+        scope: 'owui:a',
+        title: title,
+        body: body,
+        sourceId: 'c1',
+        dedupKey: 'owui:a|chat:c1:m',
+      ),
+      l10n,
+    );
+    check(text('Trip ideas', 'Six stops.')).equals('Trip ideas: Six stops.');
+    check(text('', 'Six stops.')).equals('Six stops.');
+    // A reply with no text of its own: an image, or only a tool's result.
+    check(text('Trip ideas', '')).equals('Trip ideas');
+    check(text('', '')).equals(l10n.notificationDefaultTitle);
+    check(text('   ', '')).equals(l10n.notificationDefaultTitle);
+    check(
+      notificationDisplayTitle(
+        const AppNotification(
+          kind: NotificationKind.chatCompletion,
+          scope: 'owui:a',
+          title: '   ',
+          body: '',
+          sourceId: 'c1',
+          dedupKey: 'owui:a|chat:c1:m',
+        ),
+        l10n,
+      ),
+    ).equals(l10n.notificationDefaultTitle);
   });
 
   group('nextNotificationId', () {

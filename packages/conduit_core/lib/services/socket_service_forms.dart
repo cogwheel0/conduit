@@ -25,6 +25,7 @@ extension _SocketForms on SocketService {
         for (final chat in _joinedChats) {
           _sendJoin(socket, chat);
         }
+        roomsJoinedHandler?.call();
       },
     );
   }

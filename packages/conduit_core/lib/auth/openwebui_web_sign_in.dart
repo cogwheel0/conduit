@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:clock/clock.dart';
-import 'package:meta/meta.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
@@ -52,11 +51,34 @@ WebSignInNavigation classifyWebSignInNavigation(
   required String callbackPrefix,
   required Iterable<String> serverUrls,
 }) {
-  final Uri uri;
   final Uri callback;
   try {
-    uri = Uri.parse(url.trim());
     callback = Uri.parse(callbackPrefix);
+  } on FormatException {
+    return WebSignInNavigation.block;
+  }
+  return _classify(
+    url,
+    serverUrls: serverUrls,
+    isCallback: (uri, ipv4) =>
+        uri.scheme.toLowerCase() == 'http' &&
+        uri.hasPort &&
+        uri.port == callback.port &&
+        ipv4 != null &&
+        ipv4.join('.') == callback.host,
+  );
+}
+
+/// The rules every sign-in page shares, around its own [isCallback], which
+/// is asked of web addresses only.
+WebSignInNavigation _classify(
+  String url, {
+  required Iterable<String> serverUrls,
+  required bool Function(Uri uri, List<int>? ipv4) isCallback,
+}) {
+  final Uri uri;
+  try {
+    uri = Uri.parse(url.trim());
   } on FormatException {
     return WebSignInNavigation.block;
   }
@@ -72,18 +94,43 @@ WebSignInNavigation classifyWebSignInNavigation(
   final host = _webHost(uri.host);
   if (host == null) return WebSignInNavigation.block;
   final ipv4 = _ipv4(host);
-  if (scheme == 'http' &&
-      uri.hasPort &&
-      uri.port == callback.port &&
-      ipv4 != null &&
-      ipv4.join('.') == callback.host) {
-    return WebSignInNavigation.callback;
-  }
+  if (isCallback(uri, ipv4)) return WebSignInNavigation.callback;
   if (serverUrls.any((server) => _sameOrigin(uri, host, server))) {
     return WebSignInNavigation.allow;
   }
   if (_isLoopback(host, ipv4)) return WebSignInNavigation.block;
   return WebSignInNavigation.allow;
+}
+
+/// [classifyWebSignInNavigation] for a tool's own sign-in, which waits for
+/// [callback], the server's public address of its callback: that exact origin
+/// and path. The page starts on [signInUrl], whose origin loads even on this
+/// device ([isOnThisDevice]); the core has checked it by then. Its cases are
+/// in the core's `test/fixtures/tool_sign_in_navigation.json`.
+WebSignInNavigation classifyToolSignInNavigation(
+  String url, {
+  required String callback,
+  required String signInUrl,
+}) {
+  final Uri expected;
+  try {
+    expected = Uri.parse(callback);
+  } on FormatException {
+    return WebSignInNavigation.block;
+  }
+  return _classify(
+    url,
+    serverUrls: [signInUrl],
+    isCallback: (uri, _) =>
+        uri.path == expected.path &&
+        _sameOrigin(uri, _webHost(uri.host)!, callback),
+  );
+}
+
+/// Whether a web view reads [url]'s host as this device's own.
+bool isOnThisDevice(Uri url) {
+  final host = _webHost(url.host);
+  return host != null && _isLoopback(host, _ipv4(host));
 }
 
 /// [host] as a web view reads it before loading: percent-decoded, lower
@@ -261,13 +308,15 @@ const Set<String> openWebUiOwnCookieNames = {
 Map<String, String> webSignInProxyCookies(ServerConfig server) =>
     _proxyCookiesIn(cookiesFromHeaders(server.customHeaders));
 
-/// What a new sign-in at the proxy that turned [server]'s request away left
-/// in the browser: [server] is the refusal's own
-/// ([OpenWebUiWebSignInException.server]), so the cookies go nowhere else.
-typedef OpenWebUiProxySignIn = ({
-  ServerConfig server,
-  Map<String, String> cookies,
-});
+/// The [cookies] a new sign-in left in the browser, at the proxy that turned
+/// a web sign-in away with [refusal]. They go to that refusal's address
+/// only, and only that sign-in goes on with them: a sign-out since ended it.
+final class OpenWebUiProxySignIn {
+  const OpenWebUiProxySignIn(this.refusal, this.cookies);
+
+  final OpenWebUiWebSignInException refusal;
+  final Map<String, String> cookies;
+}
 
 /// [server] with [captured], what a new sign-in at its proxy left in the
 /// browser, in place of the whole session it kept: the window's store was
@@ -331,21 +380,32 @@ enum OpenWebUiWebSignInFailure {
   /// The sign-in proxy in front of the server turned the request away: the
   /// account keeps no session for it, or one that has run out.
   proxySignInRequired,
+
+  /// The same, while an earlier sign-out is unfinished on this device: what
+  /// it left could not be cleared now either, and no proxy cookie is sent
+  /// until it is. Signing in at the proxy would not help.
+  signOutUnfinished,
 }
 
 final class OpenWebUiWebSignInException implements Exception {
   const OpenWebUiWebSignInException(this.failure)
-    : server = null;
+    : server = null,
+      turn = null;
 
   /// The proxy in front of [server] turned the request away.
-  const OpenWebUiWebSignInException.atProxy(ServerConfig this.server)
-    : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
+  const OpenWebUiWebSignInException.atProxy(
+    ServerConfig this.server, {
+    required int this.turn,
+  }) : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
 
   final OpenWebUiWebSignInFailure failure;
 
   /// The account at the address whose proxy turned it away, with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired] only.
   final ServerConfig? server;
+
+  /// Which of the app's web sign-ins was turned away, with [server].
+  final int? turn;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';
@@ -474,7 +534,6 @@ final class OpenWebUiWebSignInRequest {
 
 /// Whether [a] and [b] are equal, in a time that depends on their lengths
 /// only.
-@visibleForTesting
 bool constantTimeEquals(String a, String b) {
   if (a.length != b.length) return false;
   var difference = 0;

@@ -19,6 +19,12 @@ final class ChatFilesTests: XCTestCase {
     ChatFiles(client: host) { [unowned self] in self.shown }
   }
 
+  func testATerminalsFileIsNotDrawnYet() {
+    let shown = ChatFileDto(name: "tides.html", terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/tides.html"))
+    XCTAssertTrue(TranscriptModel.parts([MessageBlockDto(kind: .files, files: [shown])]).isEmpty)
+    XCTAssertEqual(MessageBlockDto(kind: .files, files: [report, shown]).drawnFiles, [report])
+  }
+
   private let report = ChatFileDto(id: "file-tides", name: "tide-table.pdf", contentType: "application/pdf")
   private let path = Routes.file(serverId: "account-a", fileId: "file-tides")
 

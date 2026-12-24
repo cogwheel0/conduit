@@ -133,8 +133,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   });
 
   // The LibreChat account in charge changing (to another LibreChat account,
-  // to Open WebUI, or signed out) ends what it owned on screen: its open
-  // chat, a chat still loading for it, and the composer's attachments.
+  // to Open WebUI, or signed out) ends what it owned on screen: a chat still
+  // loading for it and the composer's attachments. Its open chat closes by
+  // itself ([ActiveConversationNotifier.followsAccount]).
   ref.listen<PrimaryAccountRef>(primaryAccountProvider, (previous, next) {
     if (previous == null ||
         previous.kind != PrimaryAccountKind.libreChat ||
@@ -143,10 +144,6 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
       return;
     }
     ref.read(conversationSelectionProvider.notifier).cancel();
-    final active = ref.read(activeConversationProvider);
-    if (active != null && isLibreChatConversation(active)) {
-      ref.read(activeConversationProvider.notifier).set(null);
-    }
     ref.read(contextAttachmentsProvider.notifier).clear();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
@@ -816,6 +813,7 @@ class AppStartupFlow extends _$AppStartupFlow {
   Timer? _defaultModelPreloadTimer;
   final _postAuthStartupRunner = _QueuedLatestRunner();
   final _startupTaskQueue = _FrameBudgetedStartupQueue();
+  final _held = <Object>{};
 
   bool _hasAuthenticatedSession() =>
       ref.mounted &&
@@ -827,8 +825,9 @@ class AppStartupFlow extends _$AppStartupFlow {
     _defaultModelPreloadTimer = null;
   }
 
+  /// Once each: the work after signing in runs again at every sign-in.
   void _keepAlive<T>(ProviderListenable<T> provider) {
-    ref.listen<T>(provider, (previous, value) {});
+    if (_held.add(provider)) ref.listen<T>(provider, (previous, value) {});
   }
 
   void _keepDefaultModelAutoSelectionAlive() {
@@ -1011,9 +1010,9 @@ class AppStartupFlow extends _$AppStartupFlow {
       pushCoordinatorProvider,
       label: 'push-coordinator',
     );
-    _scheduleAfterDelay(
+    _scheduleDeferredKeepAlive(
       const Duration(milliseconds: 80),
-      () => ref.read(shareReceiverInitializerProvider),
+      shareReceiverInitializerProvider,
       label: 'share-receiver',
     );
     // The assistant can open the app before any chat page exists, and its
@@ -1166,8 +1165,8 @@ class AppStartupFlow extends _$AppStartupFlow {
     _warmApiConnection(api);
     // Activate the active-chats sync (global chat:active handler + initial bulk
     // fetch) so the sidebar generating spinner is correct app-wide, including
-    // for generations started by other sessions. keepAlive keeps it running.
-    ref.read(activeChatsSyncProvider);
+    // for generations started by other sessions.
+    _keepAlive(activeChatsSyncProvider);
     // Match Open WebUI's layout-scoped direct-completion RPC handler. It must
     // be listening before a completion POST can ask this client to contact the
     // saved provider and relay its stream through the server.
@@ -1176,14 +1175,15 @@ class AppStartupFlow extends _$AppStartupFlow {
     // the NotificationRouter). The router gates on the master toggle, so this is
     // safe to run unconditionally. Then drain a cold-launch notification tap,
     // which may point into this account.
-    ref.read(notificationSocketListenerProvider);
+    _keepAlive(notificationSocketListenerProvider);
     unawaited(
       ref
           .read(notificationTapListenerProvider.notifier)
           .handleLaunchTap(openWebUiReady: true),
     );
     // Schedule this account's calendar reminders; the scheduler keeps them in
-    // line from here on (settings, account switches, calendar edits).
+    // line from here on (settings, accounts, calendar access and edits).
+    _keepAlive(calendarReminderSchedulerProvider);
     unawaited(ref.read(calendarReminderSchedulerProvider).sync());
     unawaited(
       ref

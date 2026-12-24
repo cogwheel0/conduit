@@ -54,9 +54,8 @@ enum CallStandardReason {
   noAudio,
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; [CallState.error] keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 enum CallRefusal {
   modelRequired,
   hermesLoading,
@@ -93,6 +92,11 @@ abstract class CallState with _$CallState {
     /// voice's caption in a realtime one.
     @Default('') String reply,
 
+    /// In a realtime call, whether [reply] is the voice's own answer to what
+    /// the user said last: the chat's model was not asked, so nothing it says
+    /// was done was. False while the voice still speaks.
+    @Default(false) bool answeredByVoice,
+
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     @Default(0.0) double level,
@@ -117,7 +121,7 @@ abstract class CallState with _$CallState {
     CallStandardReason? standardReason,
 
     /// With [errorKind] `message`: why core would not start the call, when
-    /// that is the error ([error] is its English).
+    /// that is the error ([error] is then null).
     CallRefusal? refusal,
   }) = _CallState;
 

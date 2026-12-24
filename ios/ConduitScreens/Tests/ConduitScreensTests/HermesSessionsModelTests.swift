@@ -1312,8 +1312,7 @@ final class HermesSchedulesSummaryFixtureTests: XCTestCase {
         HermesJobDto(id: "job-\($0.offset)", enabled: $0.element)
       }
       let summary = HermesSchedulesSummary(
-        jobs: jobs, loading: testCase["loading"] as? Bool ?? false,
-        failed: testCase["failed"] as? Bool ?? false)
+        jobs: jobs, failed: testCase["failed"] as? Bool ?? false)
       XCTAssertEqual(hermesJobsOffered(testCase["offered"] as? Bool), testCase["shown"] as? Bool, name)
       XCTAssertEqual("\(summary.kind)", testCase["kind"] as? String, name)
       XCTAssertEqual(summary.active, testCase["active"] as? Int, name)

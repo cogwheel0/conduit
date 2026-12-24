@@ -235,6 +235,129 @@ void main() {
     expect(unread('c1'), 1);
   });
 
+  test('messages in front of the user count as shown, behind another window '
+      'they do not', () async {
+    await container.read(channelsListProvider.future);
+    await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+    final list = container.read(channelMessagesProvider('c1').notifier);
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+    void arrives(int at) => list.prependMessage(
+      ChannelMessage(id: 'm$at', channelId: 'c1', createdAt: at),
+    );
+
+    arrives(1);
+    await settle();
+    expect(shown(), isNull);
+    await channels.focus('c1');
+    expect(shown(), 1);
+    arrives(2);
+    await settle();
+    expect(shown(), 2);
+
+    // Loaded behind another window, then brought to the front.
+    await channels.focus(null);
+    arrives(3);
+    await settle();
+    expect(shown(), 2);
+    await channels.focus('c1');
+    expect(shown(), 3);
+
+    // The connection joins its rooms: the list is read again, to tell reads.
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    final before = listed.refreshes;
+    socket.roomsJoinedHandler!();
+    expect(listed.refreshes, before + 1);
+
+    await channels.focus(null);
+    arrives(4);
+    await settle();
+    expect(shown(), 3);
+  });
+
+  test('the channel in front goes with the account it was shown for, and stays '
+      'while that account signs in again', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    final account =
+        container.read(settledActiveAccountIdProvider.notifier)
+            as _SettledAccount;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1');
+    account
+      ..settle(null)
+      ..settle('account-robin');
+    expect(onScreen(), ['c1']);
+
+    account.settle('account-wren');
+    expect(onScreen(), isEmpty);
+    await channels.focus('c1');
+    expect(onScreen(), ['c1']);
+  });
+
+  test('the channel in front goes with the window that showed it, and no other '
+      'window\'s', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1', window: 'w1');
+    await channels.focus('c2', window: 'w2');
+    channels.forgetWindow('w1');
+    expect(onScreen(), ['c2']);
+    channels.forgetWindow('w2');
+    expect(onScreen(), isEmpty);
+  });
+
+  test('a service that goes takes its channel in front with it, and no other '
+      'one\'s', () async {
+    await container.read(channelsListProvider.future);
+    final other = ChannelsService(container, keepsChannelList: false);
+    addTearDown(other.dispose);
+    await other.focus('c1');
+    await channels.focus('c1');
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+
+    channels.dispose();
+    expect(onScreen(), ['c1']);
+    other.dispose();
+    expect(onScreen(), isEmpty);
+
+    container
+        .read(channelMessagesProvider('c1').notifier)
+        .prependMessage(
+          const ChannelMessage(id: 'm1', channelId: 'c1', createdAt: 1),
+        );
+    await settle();
+    expect(container.read(newestShownInChannelsProvider), isEmpty);
+  });
+
+  test('Mark as Read on a channel that is not open covers what the list has '
+      'of it, once the connection is back too', () async {
+    await container.read(channelsListProvider.future);
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    listed.publish(
+      const AsyncData([
+        Channel(id: 'c1', name: 'garden-club', unreadCount: 2, lastMessageAt: 7),
+      ]),
+    );
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+
+    // Opening it reads it too, but nothing of it has been seen yet.
+    await channels.focus('c1');
+    expect(shown(), isNull);
+    await channels.focus(null);
+
+    await channels.markRead('c1');
+    expect(shown(), 7);
+    expect(unread('c1'), 0);
+
+    // One that came since, counted as it came.
+    final event = message('c1', 'm9');
+    ((event['data'] as Map)['data'] as Map)['created_at'] = 9;
+    socket.channel(event);
+    await settle();
+    expect(unread('c1'), 1);
+    await channels.markRead('c1');
+    expect(shown(), 9);
+  });
+
   test('a list a window shows is patched with what changed', () async {
     final opened = await channels.messages(
       const ChannelMessagesQuery(channelId: 'c1'),
@@ -584,7 +707,12 @@ final class _Api extends ApiService {
 }
 
 class _Listed extends ChannelsList {
+  int refreshes = 0;
+
   void publish(AsyncValue<List<Channel>> next) => state = next;
+
+  @override
+  Future<void> refresh({bool quiet = false}) async => refreshes += 1;
 
   @override
   Future<List<Channel>> build() async => const <Channel>[
@@ -614,6 +742,12 @@ class _Socket implements SocketService {
   final List<SocketAppEventHandler> _app = <SocketAppEventHandler>[];
   final StreamController<void> _reconnects = StreamController<void>.broadcast();
   final List<String> emitted = <String>[];
+
+  @override
+  void Function()? roomsJoinedHandler;
+
+  @override
+  bool get isConnected => true;
 
   void channel(Map<String, dynamic> event) {
     for (final handler in List.of(_channel)) {
@@ -659,4 +793,6 @@ class _Socket implements SocketService {
 class _SettledAccount extends SettledActiveAccountId {
   @override
   String? build() => 'account-robin';
+
+  void settle(String? id) => state = id;
 }

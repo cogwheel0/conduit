@@ -37,17 +37,11 @@ bool voiceCallConversationAllowed({
   required bool libreChatConversation,
 }) => startNewConversation || !libreChatConversation;
 
-/// Why a LibreChat model's call is refused, in English. A host that words
-/// refusals itself can recognise it by this text.
-const String voiceCallLibreChatRefusal =
-    "Voice calls aren't available in LibreChat chats.";
-
 @immutable
 class VoiceCallEligibility {
   const VoiceCallEligibility._({
     required this.reason,
     required this.model,
-    this.errorMessage,
     this.refusal,
   });
 
@@ -56,23 +50,18 @@ class VoiceCallEligibility {
 
   const VoiceCallEligibility.blocked({
     required VoiceCallEligibilityReason reason,
-    required String errorMessage,
     required VoiceCallRefusal refusal,
     Model? model,
   }) : this._(
          reason: reason,
          model: model,
-         errorMessage: errorMessage,
          refusal: refusal,
        );
 
   final VoiceCallEligibilityReason reason;
   final Model? model;
 
-  /// Why the call can't start, in English (the phone shows it as it is).
-  final String? errorMessage;
-
-  /// [errorMessage] as a code, for a client that words it itself.
+  /// Why the call can't start, for each app to word in its own language.
   final VoiceCallRefusal? refusal;
 
   bool get canStart => reason == VoiceCallEligibilityReason.eligible;
@@ -103,7 +92,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     return const VoiceCallEligibility.blocked(
       reason: VoiceCallEligibilityReason.modelRequired,
       refusal: VoiceCallRefusal.modelRequired,
-      errorMessage: 'Choose a model before starting a voice call.',
     );
   }
 
@@ -117,7 +105,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
         reason: VoiceCallEligibilityReason.backendInitializing,
         model: model,
         refusal: VoiceCallRefusal.hermesLoading,
-        errorMessage: 'Hermes is still loading. Try again in a moment.',
       );
     }
     if (ref.watch(hermesConfigProvider).isUsable) {
@@ -127,7 +114,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
       reason: VoiceCallEligibilityReason.backendUnavailable,
       model: model,
       refusal: VoiceCallRefusal.hermesUnavailable,
-      errorMessage: 'Hermes is unavailable. Check its server URL and API key.',
     );
   }
 
@@ -141,7 +127,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
         reason: VoiceCallEligibilityReason.backendUnavailable,
         model: model,
         refusal: VoiceCallRefusal.directUnavailable,
-        errorMessage: 'The selected direct connection is unavailable.',
       );
     }
     if (binding.source == DirectModelSource.device) {
@@ -157,7 +142,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
       reason: VoiceCallEligibilityReason.backendUnsupported,
       model: model,
       refusal: VoiceCallRefusal.backendUnsupported,
-      errorMessage: voiceCallLibreChatRefusal,
     );
   }
 
@@ -170,7 +154,6 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     reason: VoiceCallEligibilityReason.authenticationRequired,
     model: model,
     refusal: VoiceCallRefusal.signInRequired,
-    errorMessage: 'Sign in to start a voice call.',
   );
 }
 
@@ -202,7 +185,6 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
         return const VoiceCallEligibility.blocked(
           reason: VoiceCallEligibilityReason.backendInitializing,
           refusal: VoiceCallRefusal.hermesLoading,
-          errorMessage: 'Hermes is still loading. Try again in a moment.',
         );
       }
       // Re-evaluate selection as well as hydration. The user may have changed
@@ -217,8 +199,6 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
         return const VoiceCallEligibility.blocked(
           reason: VoiceCallEligibilityReason.backendUnavailable,
           refusal: VoiceCallRefusal.hermesUnavailable,
-          errorMessage:
-              'Hermes is unavailable. Check its server URL and API key.',
         );
       }
       if (_remainingReadinessTime(deadline) == Duration.zero) {
