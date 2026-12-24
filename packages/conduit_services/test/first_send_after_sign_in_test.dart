@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show
         appDatabaseProvider,
@@ -31,6 +32,7 @@ void main() {
   late ProviderContainer app;
   late FakeOwuiAuthServer owui;
   late TurnsService turns;
+  late ChatsService chats;
   late AuthService auth;
   late Completer<void> cleared;
   late Future<void> clearing;
@@ -105,6 +107,7 @@ void main() {
     addTearDown(services.closeTransports);
     services.attach(app);
     turns = services.turns;
+    chats = services.chats;
     app
         .read(selectedModelProvider.notifier)
         .set((await app.read(modelsProvider.future)).single);
@@ -154,6 +157,42 @@ void main() {
     await asked.future.timeout(const Duration(seconds: 8));
     expect(owui.chats.stored, isEmpty);
   });
+
+  // The folder goes with the request, not with what the app shows.
+  for (final temporary in [true, false]) {
+    test('a ${temporary ? 'temporary' : 'stored'} one sent in a folder is in '
+        'it on the server', () async {
+      owui.folders = const [
+        {'id': 'folder-kiln', 'name': 'Kiln'},
+      ];
+      final opened = Completer<AppDatabase>();
+      app.listen(appDatabaseProvider, (_, store) {
+        if (store != null && !opened.isCompleted) opened.complete(store);
+      });
+      cleared.complete();
+      final store = await opened.future;
+      await store.foldersDao.watchFolders().firstWhere((all) => all.isNotEmpty);
+      final sent = await turns.send(
+        SendTurn(
+          text: 'Herons?',
+          model: 'gpt-5',
+          temporary: temporary,
+          openChat: !temporary,
+          shownTray: temporary ? null : const [],
+          folderId: 'folder-kiln',
+        ),
+      );
+      var chatId = sent.chatId;
+      if (temporary) {
+        expect(owui.chats.completions.single['folder_id'], 'folder-kiln');
+        expect(owui.chats.stored, isEmpty);
+        final shown = await chats.get(chatId);
+        expect(shown?.summary.folderId, 'folder-kiln');
+        chatId = (await turns.saveTemporary(chatId)).chatId;
+      }
+      expect(owui.chats.stored[chatId]?['folder_id'], 'folder-kiln');
+    });
+  }
 
   test('one that names no model goes nowhere once another is picked', () async {
     expect(app.read(appDatabaseProvider), isNull);
