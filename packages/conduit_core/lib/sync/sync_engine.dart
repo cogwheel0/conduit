@@ -15,6 +15,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show hostNoteDeleteRefusedProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/services/conversation_parsing.dart';
@@ -786,8 +788,14 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       db: db,
       noteLocks: noteLocks,
       remapper: remapper,
-      currentAccountId: () => ref.read(currentUserProvider2)?.id,
+      currentAccountId: () =>
+          ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
+      onDeleteRefused: (title) {
+        if (!ref.mounted) return;
+        requestPull(reason: 'note-delete-refused').ignore();
+        if (title != null) ref.read(hostNoteDeleteRefusedProvider)(title);
+      },
     );
   }
 

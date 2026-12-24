@@ -19,6 +19,7 @@ final class RealtimeCallState {
     this.voice,
     this.userCaption = '',
     this.assistantCaption = '',
+    this.ownReply = false,
     this.error,
   });
 
@@ -44,6 +45,17 @@ final class RealtimeCallState {
   /// What the voice is saying, or last said.
   final String assistantCaption;
 
+  /// Whether the voice answered the user's latest words by itself: they went
+  /// to nobody, and it finished its reply.
+  final bool ownReply;
+
+  /// [ownReply], while the call goes on and the reply is not still playing.
+  bool get answeredByVoice =>
+      ownReply &&
+      !assistantSpeaking &&
+      !working &&
+      phase == RealtimeCallPhase.live;
+
   /// Why the call ended, safe to show; null when it ended normally.
   final String? error;
 
@@ -60,6 +72,7 @@ final class RealtimeCallState {
     String? voice,
     String? userCaption,
     String? assistantCaption,
+    bool? ownReply,
     String? error,
   }) => RealtimeCallState(
     phase: phase ?? this.phase,
@@ -74,6 +87,7 @@ final class RealtimeCallState {
     voice: voice ?? this.voice,
     userCaption: userCaption ?? this.userCaption,
     assistantCaption: assistantCaption ?? this.assistantCaption,
+    ownReply: ownReply ?? this.ownReply,
     error: error ?? this.error,
   );
 }
