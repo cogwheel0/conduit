@@ -133,6 +133,14 @@ class AdaptiveSnackBar {
     return dismiss;
   }
 
+  /// Takes away the message on screen and those waiting behind it. Not iOS's
+  /// own toast.
+  static void clear(BuildContext context) {
+    ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    _activeIOSEntry?.remove();
+    _activeIOSEntry = null;
+  }
+
   static void _nothing() {}
 
   /// Palette-driven status colors, or null outside a Conduit theme.
