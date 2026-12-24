@@ -3202,6 +3202,7 @@
   "assistantSummarizePage": "Кратко изложить страницу",
   "assistantAskAboutPage": "Спросить о странице",
   "shareImportInterrupted": "Импорт переданного содержимого прерван. Поделитесь файлами ещё раз.",
+  "shareImportTimedOut": "Conduit больше не ждёт переданные файлы. Они ещё могут появиться, поэтому проверьте чат, прежде чем делиться ими снова.",
   "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {
