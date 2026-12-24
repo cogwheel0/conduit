@@ -65,7 +65,10 @@ fn run_with_proxy(
             WebSignInOutcome::Failed,
         );
         let complete = |callback_url| {
-            rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
+            rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback {
+                callback_url,
+                proxy_cookies: None,
+            })
         };
         follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {
             close(handle, cx)

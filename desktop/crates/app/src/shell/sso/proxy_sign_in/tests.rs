@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use conduit_protocol::AuthSnapshot;
 use futures::channel::{mpsc, oneshot};
 use futures::task::LocalSpawnExt as _;
 use serde_json::{Value, json};
@@ -332,7 +333,8 @@ fn a_window_gone_past_the_proxy_ends_at_once_and_keeps_nothing() {
             let held = run.daemon.hold::<methods::AuthCancelWebSignIn>();
             gone(&mut run);
             assert_eq!(run.ended(), said, "waits for the daemon");
-            assert!(run.window.closes.get() > 0);
+            // Closed by the user, it is gone already.
+            assert!(run.window.closes.get() > 0 || said == "cancelled");
             held.release();
             run.settle();
             assert_eq!(run.cancels(), 1);

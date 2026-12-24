@@ -139,7 +139,10 @@ impl ComposerStore {
                 };
                 let outcome = match end {
                     PageEnd::Caught(callback_url) => {
-                        let callback = WebSignInCallback { callback_url };
+                        let callback = WebSignInCallback {
+                            callback_url,
+                            proxy_cookies: None,
+                        };
                         let done = rpc.call::<methods::ComposerCompleteToolSignIn>(&callback);
                         match done.await {
                             Ok(tool) => break 'ended Outcome::SignedIn(tool),
