@@ -518,9 +518,12 @@ void main() {
     }
 
     Future<void> answered() async {
-      while (app.read(isChatStreamingProvider)) {
-        await pumpEventQueue();
-      }
+      final done = Completer<void>();
+      final watch = app.listen(isChatStreamingProvider, (_, streaming) {
+        if (!streaming && !done.isCompleted) done.complete();
+      }, fireImmediately: true);
+      await done.future;
+      watch.close();
     }
 
     Future<void> ask(String model, String text, {List<String>? files}) {
