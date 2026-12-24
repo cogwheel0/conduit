@@ -198,8 +198,6 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   // not read what that refresh rebuilds: the read builds it before all it
   // follows is ready, and it is then built a second time.
   SocketService? _socket;
-  AsyncValue<List<Conversation>>? _listed;
-  late Conversations _conversations;
   Object? _boundAuthSessionEpoch;
   int _bindingGeneration = 0;
 
@@ -220,12 +218,11 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
     _boundApi = ref.read(apiServiceProvider);
     _boundAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    _conversations = ref.read(conversationsProvider.notifier);
     _bindSocket(_socket = ref.read(socketServiceProvider));
     ref.listen<SocketService?>(socketServiceProvider, (prev, next) {
       _bindSocket(_socket = next);
       // An answer still on its way was asked for over the socket before.
-      if (_boundSocket != null) _refreshListed();
+      if (_boundSocket != null) _refreshSoon();
     });
     ref.listen<ApiService?>(apiServiceProvider, (prev, next) {
       if (identical(prev, next)) return;
@@ -235,7 +232,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
       // The same account reached another way keeps its list, which is then
       // not given again.
-      _refreshListed();
+      _refreshSoon();
     });
     ref.listen<Object>(openWebUiAuthSessionEpochProvider, (prev, next) {
       if (identical(prev, next)) return;
@@ -250,8 +247,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       prev,
       next,
     ) {
-      _listed = next;
-      _refreshListed();
+      _refreshSoon();
     }, fireImmediately: true);
   }
 
@@ -319,10 +315,15 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         return;
       }
       _asked = null;
-      _listed = ref.read(conversationsProvider);
       _refreshListed();
     });
   }
+
+  /// [_refreshListed] for a listener here, once the refresh it runs in is
+  /// over: only then does the list say whether it is the new one.
+  void _refreshSoon() => scheduleMicrotask(() {
+    if (ref.mounted) _refreshListed();
+  });
 
   /// Asks the server about its account's chats listed now, unless this
   /// connection has asked. Others are none of its business: Direct and
@@ -330,11 +331,14 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// shows them. The new list asks when it is there.
   void _refreshListed() {
     if (_asked != null) return;
-    final accountId = _boundApi?.serverConfig.id;
-    final rows = _listed?.asData?.value;
+    final accountId = ref.read(apiServiceProvider)?.serverConfig.id;
+    final listed = ref.read(conversationsProvider);
+    final rows = listed.asData?.value;
     if (accountId == null ||
         rows == null ||
-        _conversations.openWebUiAccountOf(rows) != accountId) {
+        listed.isLoading ||
+        ref.read(conversationsProvider.notifier).openWebUiAccountOf(rows) !=
+            accountId) {
       return;
     }
     unawaited(
@@ -441,7 +445,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   }
 
   Future<void> _refresh(List<String> chatIds) async {
-    final api = _boundApi;
+    final api = ref.read(apiServiceProvider);
     if (api == null) {
       return;
     }

@@ -252,13 +252,15 @@ class _FakeConversations extends Conversations {
 
 /// A list built again whenever one of what it follows changes.
 class _FollowingConversations extends _FakeConversations {
-  _FollowingConversations(this._follows) : super([_conv('c1')]);
+  _FollowingConversations(this._follows, this._rows) : super(const []);
   final List<ProviderListenable<Object?>> _follows;
+  final List<Conversation> Function() _rows;
 
   @override
   Future<List<Conversation>> build() async {
     _follows.forEach(ref.watch);
-    return super.build();
+    await Future<void>.delayed(Duration.zero);
+    return _rows();
   }
 }
 
@@ -818,7 +820,8 @@ void main() {
           ref.watch(openWebUiAuthSessionEpochProvider);
           return Object();
         });
-        final container = ProviderContainer(
+        late final ProviderContainer container;
+        container = ProviderContainer(
           overrides: [
             openWebUiAuthSessionEpochProvider.overrideWith((ref) {
               ref.watch(session);
@@ -835,7 +838,7 @@ void main() {
               () => _FollowingConversations([
                 repository,
                 if (due == 'the list') other,
-              ]),
+              ], () => [_conv('c${container.read(session) ?? 0}')]),
             ),
           ],
         );
@@ -851,7 +854,10 @@ void main() {
           await pumpEventQueue();
           check(sockets[next - 1].registrations).isEmpty();
           check(sockets[next].registrations).length.equals(1);
-          check(apis[next].lastCheckedIds).isNotNull().deepEquals(['c1']);
+          // The new list's chats alone: the old one's say nothing of them.
+          check(apis[next].checkedIds).isNotEmpty();
+          check(apis[next].checkedIds.expand((ids) => ids).toSet())
+              .deepEquals({'c$next'});
         }
       });
     }
