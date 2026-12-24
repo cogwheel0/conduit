@@ -158,6 +158,11 @@ Future<GeneratedConversationTitle> generateConversationTitle(
       );
     }
     if (title == titleAsked) {
+      // Asked for by the person, as a saved one is.
+      await chatLocks.runExclusive(
+        rawConversationId,
+        () async => database?.outboxDao.nameCompletions(rawConversationId),
+      );
       return (
         outcome: ConversationTitleOutcome.unchanged,
         title: title,

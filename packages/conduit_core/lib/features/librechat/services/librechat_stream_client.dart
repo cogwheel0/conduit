@@ -273,6 +273,9 @@ final class LibreChatStreamClient {
       );
     } on DioException catch (error) {
       final status = error.response?.statusCode;
+      if (status == 404) {
+        _requireServers404(await _withBodyRead(error, errorBodyTimeout));
+      }
       // 404: the generation finished and was cleaned up; 409: a newer turn
       // replaced it. Either way the saved conversation has the answer.
       if (status == 404 || status == 409) {
@@ -373,10 +376,34 @@ final class LibreChatStreamClient {
       return Map<String, dynamic>.from(data);
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
+        _requireServers404(error);
         return const <String, dynamic>{'active': false};
       }
       throw libreChatErrorOf(error);
     }
+  }
+
+  /// Throws, as for a server that can't be asked, unless the 404 [error] is
+  /// LibreChat's own: the stream route's for a reply it doesn't know, or the
+  /// server's for a route it doesn't have. A proxy in between has its own,
+  /// a page or JSON, when the server is away.
+  static void _requireServers404(DioException error) {
+    Object? body = error.response?.data;
+    if (body is String) {
+      try {
+        body = jsonDecode(body);
+      } on FormatException {
+        // A page.
+      }
+    }
+    if (body is Map &&
+        (body['error'] == 'Stream not found' ||
+            body['message'] == 'Endpoint not found')) {
+      return;
+    }
+    throw const LibreChatApiException(
+      message: 'The LibreChat server sent an unexpected reply.',
+    );
   }
 
   /// The conversations with a generation running for this user.

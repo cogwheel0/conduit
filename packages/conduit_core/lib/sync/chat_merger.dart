@@ -11,7 +11,9 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
+import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
+import 'refused_answers.dart';
 
 /// Which §7.4 branch produced a [ChatMergeResult].
 enum MergeOutcome {
@@ -375,36 +377,31 @@ ChatRows withAnswersFinishedHere(
       messages.add(message);
     }
   }
-  if (!kept) return server;
-  return ChatRows(
-    chat: server.chat,
-    messages: messages,
-    unmappableMessages: server.unmappableMessages,
-    unmappableMessageOrder: server.unmappableMessageOrder,
-    blobHadTitle: server.blobHadTitle,
-    blobTitleValue: server.blobTitleValue,
-    blobHadHistory: server.blobHadHistory,
-    historyHadMessages: server.historyHadMessages,
-    historyHadCurrentId: server.historyHadCurrentId,
-    historyExtra: server.historyExtra,
-  );
+  return kept ? server.withMessages(messages) : server;
 }
 
-/// Whether [local], an answer this device has finished with text, is kept
-/// over [server], the server's copy of it, which is unfinished and empty.
+/// Whether [local], an answer this device has finished with text, or refused to
+/// ask for, is kept over [server], the server's copy of it, which is unfinished
+/// and empty.
 ///
 /// Open WebUI saves an answer that way as its task starts, and saves it again
 /// only once the task ends. A Stop the server never took (conduitd's client cut
 /// at quit, the server out of reach) keeps its answers here alone, and a task
 /// that then died leaves that copy for good: taking it would lose the text.
+/// Of a refused answer the server only ever gets that copy
+/// ([ChatRowsForServer.withRefusedAnswersWaiting]): why is told here alone,
+/// until an answer lands there, if only as output, a file or an error. Over
+/// text finished here those do not count: a task saves some of them before its
+/// text, and may have died then.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
     local.role == 'assistant' &&
     local.payload['done'] == true &&
-    local.content.isNotEmpty &&
     server.payload['done'] != true &&
-    server.content.isEmpty;
+    server.content.isEmpty &&
+    (local.content.isNotEmpty ||
+        isRefusedHere(local) && !savedAnswerLanded(server.payload));
 
 /// The payload keys that place a message in the graph.
 const _graphKeys = {'parentId', 'childrenIds', 'timestamp'};

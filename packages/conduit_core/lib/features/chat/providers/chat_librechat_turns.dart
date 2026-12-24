@@ -815,6 +815,7 @@ Future<void> _runLibreChatTurn(
     sleep: sleep,
     cancelToken: run._requests,
     lifecycle: runRef.read(appLifecycleProvider),
+    network: runRef.read(connectivityPortProvider),
   );
   run._endWait = runner.endWait;
   registry._add(run);
