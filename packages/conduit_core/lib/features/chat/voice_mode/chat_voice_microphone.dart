@@ -148,10 +148,14 @@ final class MicrophoneFacts {
   }
 
   /// The system gives the audio back. A call taken off hold is back whole,
-  /// whatever else was never said to be over.
-  void giveBack(SystemHold hold) {
+  /// whatever else was never said to be over; [alone], only [hold] is.
+  void giveBack(SystemHold hold, {bool alone = false}) {
     final wasPaused = paused;
-    hold == SystemHold.call ? _holds.clear() : _holds.remove(hold);
+    if (hold == SystemHold.call && !alone) {
+      _holds.clear();
+    } else {
+      _holds.remove(hold);
+    }
     if (wasPaused && !paused) _returns++;
     _changed();
   }

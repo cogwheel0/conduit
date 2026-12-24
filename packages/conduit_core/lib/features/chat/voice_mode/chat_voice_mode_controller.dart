@@ -1103,7 +1103,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     SystemHold hold, {
     required bool began,
   }) {
-    began ? _facts.hold(hold) : _facts.giveBack(hold);
+    // Alone: audio that does not open ends the call, so none is tried while
+    // something else may still have it.
+    began ? _facts.hold(hold) : _facts.giveBack(hold, alone: true);
     _realtimeAudio?.look();
     _onRealtimeState(realtime.state, _token);
   }

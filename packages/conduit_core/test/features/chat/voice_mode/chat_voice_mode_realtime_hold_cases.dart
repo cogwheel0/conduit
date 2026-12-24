@@ -72,6 +72,30 @@ void _realtimeHoldCases() {
     });
   }
 
+  for (final last in ['a phone call', 'an interruption']) {
+    test('held twice over, it stays paused until $last is over too', () async {
+      final call = _HeldCall();
+      await call.start();
+      await call.hold(true);
+      await call.interrupt(true);
+      final (first, second) = last == 'a phone call'
+          ? (call.interrupt, call.hold)
+          : (call.hold, call.interrupt);
+      // The system still has the audio, and would not give a microphone.
+      call.audio.startError = StateError('in use');
+      await first(false);
+      check(call.phase).equals(ChatVoiceModePhase.paused);
+      check(call.audio.open).isFalse();
+      check(call.bridge.wasClosed).isFalse();
+
+      call.audio.startError = null;
+      await second(false);
+      check(call.phase).equals(ChatVoiceModePhase.listening);
+      check(call.audio.open).isTrue();
+      await call.controller.stop();
+    });
+  }
+
   test('Resume takes back a call nobody says is given back', () async {
     final call = _HeldCall();
     await call.start();
