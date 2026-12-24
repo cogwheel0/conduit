@@ -203,6 +203,10 @@ pub struct NotePane {
     pub recordings: Vec<NoteRecordingDto>,
     pub ai: Option<AiAction>,
     pub dictation: Entity<DictationStore>,
+    /// What this note's messages about dictation and recordings are about
+    /// ([`crate::stores::toasts::Toast::about`]): the note it was opened as,
+    /// so opened again it takes back what was said of it, and no other's.
+    microphone: String,
     run: Option<DictationRun>,
     pub recorder: Option<Entity<Recorder>>,
     /// What records instead of the microphone (a dev build's WAV; the E2E).
@@ -268,6 +272,7 @@ impl NotePane {
     ) -> Self {
         let l = cx.l10n().clone();
         let rpc = stores.connection.read(cx).rpc();
+        let microphone = format!("note-microphone:{id}");
         let audio = cx.new(|_| NoteAudio::new());
         let editor = cx.new(|cx| {
             let mut e = NoteEditor::new(window, cx);
@@ -301,8 +306,10 @@ impl NotePane {
         });
         let dictation = {
             let connection = stores.connection.clone();
+            let about = microphone.clone();
             cx.new(|cx| {
                 let mut d = DictationStore::for_connection(connection, cx);
+                d.silence_about = Some(about);
                 d.set_input(InputOverride::current());
                 d.set_target(
                     Target {
@@ -376,6 +383,7 @@ impl NotePane {
             recordings: vec![],
             ai: None,
             dictation,
+            microphone,
             run: None,
             recorder: None,
             record_input: InputOverride::current(),
@@ -1303,5 +1311,5 @@ mod recordings;
 mod saving;
 mod strip;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod toolbar;

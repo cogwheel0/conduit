@@ -1283,7 +1283,11 @@ final class _FakeTerminalGateway
   final List<FakeEventsChannel> channels = [];
 
   @override
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind}) {
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  }) {
     openedChannels.add((uri: uri, kind: kind));
     final channel = FakeEventsChannel();
     channels.add(channel);

@@ -102,7 +102,7 @@
       line.text = "\(mcp.serverName) · \(mcp.toolName)"
       // Text only, as the model wrote it: nothing in it is a link or markup.
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-      arguments.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
+      arguments.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: BoldText.code)
       arguments.text = mcp.shownArguments
       arguments.isHidden = mcp.arguments.isEmpty
       problem.text = failed ? strings.errorMessage : strings.directMcpApprovalSaveFailed
@@ -192,7 +192,8 @@
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
       super.traitCollectionDidChange(previous)
-      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let shown
+      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        || previous?.legibilityWeight != traitCollection.legibilityWeight, let shown
       else { return }
       show(shown.mcp, deciding: shown.deciding, failed: shown.failed, strings: shown.strings)
     }

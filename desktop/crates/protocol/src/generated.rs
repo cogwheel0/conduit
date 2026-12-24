@@ -3967,9 +3967,8 @@ pub enum CallStandardReason {
     Unknown,
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; `CallState.error` keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CallRefusal {
     #[serde(rename = "modelRequired")]
@@ -4048,7 +4047,7 @@ pub struct CallState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standard_reason: Option<CallStandardReason>,
     /// With `errorKind` `message`: why core would not start the call, when
-    /// that is the error (`error` is its English).
+    /// that is the error (`error` is then null).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<CallRefusal>,
 }
@@ -9788,9 +9787,8 @@ pub enum HermesCadenceKind {
     Unknown,
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// `HermesJobDto.scheduleText` says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HermesCadenceDto {
@@ -9825,11 +9823,8 @@ pub struct HermesJobDto {
     /// Cron, or Hermes's own words for it (`every 1h`).
     #[serde(default)]
     pub schedule: String,
-    /// The schedule in words, when it could be read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schedule_text: Option<String>,
-    /// `scheduleText` as data, when core read the schedule: the window
-    /// words it in its own language (the English is the fallback).
+    /// `schedule` as data, when core could read it; else it is shown as
+    /// written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadence: Option<HermesCadenceDto>,
     #[serde(default = "default_hermes_job_dto_enabled")]
@@ -33229,7 +33224,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61c478941a2e, // dto HermesGatewayTasksChange
     0x0e732996b237, // dto HermesGatewayTasksDto
     0x1ef34841b7df, // dto HermesGatewayTasksReset
-    0x0e8f5a268423, // dto HermesJobDto
+    0x5df3bc851df2, // dto HermesJobDto
     0x39a62e2d2bfa, // dto HermesJobEdit
     0x3ae081f721bd, // dto HermesJobNotice
     0x6ee955e5b87e, // dto HermesJobRef

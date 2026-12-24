@@ -8,13 +8,14 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 /// request and its credentials only ever reach the host that was asked.
 ///
 /// [httpClient] carries the connection's trust policy and client
-/// certificate. The socket answers pings every [pingInterval] once open.
+/// certificate, and is closed once the handshake ends. The socket pings
+/// every [pingInterval] once open, or never when null.
 WebSocketChannel connectNoRedirectWebSocket(
   Uri uri,
   Map<String, String> headers, {
   HttpClient? httpClient,
   Duration connectTimeout = const Duration(seconds: 15),
-  Duration pingInterval = const Duration(seconds: 20),
+  Duration? pingInterval = const Duration(seconds: 20),
 }) {
   final client = _NoRedirectHttpClient(httpClient ?? HttpClient());
   final socket = WebSocket.connect(

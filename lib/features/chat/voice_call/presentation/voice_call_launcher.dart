@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../../shared/services/navigation_service.dart';
+import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
@@ -12,9 +13,20 @@ import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dar
 /// A voice call that did not start. [kind] says why, so a host can show it in
 /// the user's language (see `voiceModeErrorText`); [message] is the log text.
 class VoiceCallStartException implements Exception {
-  const VoiceCallStartException({required this.kind, required this.message});
+  const VoiceCallStartException({
+    required this.kind,
+    required this.message,
+    this.refusal,
+  });
+
+  VoiceCallStartException.refused(VoiceCallRefusal this.refusal)
+    : kind = ChatVoiceModeError.message,
+      message = refusal.name;
 
   final ChatVoiceModeError? kind;
+
+  /// When the call was refused before it started, why.
+  final VoiceCallRefusal? refusal;
   final String message;
 
   @override
@@ -31,12 +43,7 @@ class VoiceCallLauncher {
     _refuseOpenLibreChatChat(startNewConversation);
     final eligibility = await resolveVoiceCallEligibility(_ref);
     if (!eligibility.canStart) {
-      // Why the call can't start is meant for the user; the host words it
-      // through `voiceModeErrorText`.
-      throw VoiceCallStartException(
-        kind: ChatVoiceModeError.message,
-        message: eligibility.errorMessage!,
-      );
+      throw VoiceCallStartException.refused(eligibility.refusal!);
     }
 
     final socketService = _ref.read(socketServiceProvider);
@@ -48,6 +55,7 @@ class VoiceCallLauncher {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+    _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
     // A LibreChat chat may have opened during the waits above; the
     // controller reads the open chat as it starts.
@@ -63,6 +71,7 @@ class VoiceCallLauncher {
       throw VoiceCallStartException(
         kind: snapshot.errorKind,
         message: snapshot.errorMessage ?? 'Unable to start a voice call.',
+        refusal: snapshot.refusal,
       );
     }
   }
@@ -74,9 +83,8 @@ class VoiceCallLauncher {
         _ref.read(activeConversationProvider),
       ),
     )) {
-      throw const VoiceCallStartException(
-        kind: ChatVoiceModeError.message,
-        message: voiceCallLibreChatRefusal,
+      throw VoiceCallStartException.refused(
+        VoiceCallRefusal.backendUnsupported,
       );
     }
   }

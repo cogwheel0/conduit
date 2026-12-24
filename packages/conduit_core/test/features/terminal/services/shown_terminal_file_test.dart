@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/shown_terminal_file.dart';
@@ -28,20 +29,43 @@ void main() {
         // As Open Terminal 0.19 answers: `read` gives a PDF's text and
         // refuses other binary files but pictures, `view` any as it is.
         reads.add(request);
+        if (path.endsWith('/cwd')) {
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode({'cwd': '/home/demo/tides'}));
+          return request.response.close();
+        }
         final file = request.uri.queryParameters['path']!;
         final kind = switch (file.split('.').last) {
           'pdf' => ContentType('application', 'pdf'),
           'mp4' => ContentType('video', 'mp4'),
           'png' => ContentType('image', 'png'),
+          'zip' => ContentType('application', 'zip'),
           _ => null,
         };
         final view = path.endsWith('/view');
         if (view || kind?.primaryType == 'image') {
           request.response.headers.contentType = kind;
-          request.response.add(utf8.encode('bytes of $file'));
+          if (file.contains('huge')) {
+            // Never ends: only a client that leaves by itself is done.
+            final unsaid = file.contains('unsaid');
+            if (!unsaid) {
+              request.response.contentLength = kTerminalPreviewMaxBytes + 1;
+            }
+            final part = Uint8List(1024 * 1024);
+            final parts = unsaid ? kTerminalPreviewMaxBytes ~/ part.length : 0;
+            for (var sent = 0; sent <= parts; sent++) {
+              request.response.add(part);
+              await request.response.flush();
+            }
+            return;
+          }
+          final real = file.endsWith('.pdf') && !file.contains('saved-as');
+          request.response.add(
+            utf8.encode('${real ? '%PDF-1.7 ' : ''}bytes of $file'),
+          );
           return request.response.close();
         }
-        if (kind?.primaryType == 'video') {
+        if (kind != null && !file.endsWith('.pdf')) {
           request.response.statusCode = HttpStatus.unsupportedMediaType;
           return request.response.close();
         }
@@ -194,8 +218,60 @@ void main() {
       ('/a/pier.mp4', 'video/mp4', ['read', 'view']),
     ]) {
       reads.clear();
-      expect(await read(path), (null, type, 'bytes of $path'));
+      final head = path.endsWith('.pdf') ? '%PDF-1.7 ' : '';
+      expect(await read(path), (null, type, '${head}bytes of $path'));
       expect([for (final r in reads) r.uri.pathSegments.last], routes);
+    }
+    // A text saved under a PDF's name is a text.
+    expect(await read('/a/saved-as.pdf'), (
+      'High water 06:12',
+      'text/plain',
+      null,
+    ));
+  });
+
+  test('a preview loads no file no viewer shows, and none over its limit',
+      () async {
+    final box = (await find('box'))!;
+    for (final path in [
+      '/a/huge.zip',
+      '/a/huge.mp4',
+      '/a/huge.png',
+      '/a/huge.pdf',
+    ]) {
+        final file = await service.readFile(box, path, sessionScopeId: 'c1');
+      expect(file.bytes, isNull, reason: path);
+      expect(file.text, isNull, reason: path);
+    }
+    // A size the server does not say is counted.
+    final unsaid = await service.readFile(
+      box,
+      '/a/huge-unsaid.mp4',
+      sessionScopeId: 'c1',
+    );
+    expect(unsaid.bytes, isNull);
+    final small = await service.readFile(box, '/a/a.zip', sessionScopeId: 'c1');
+    expect(small.bytes, isNull);
+    expect(small.contentType, 'application/zip');
+  });
+
+  test("a relative path is the session's folder's, whatever reads it",
+      () async {
+    final box = (await find('box'))!;
+    for (final path in ['a/tides.pdf', 'pier.mp4', 'notes.txt', '../b.png']) {
+      reads.clear();
+      await service.readFile(box, path, sessionScopeId: 'c1');
+      await service.downloadFile(box, path, sessionScopeId: 'c1');
+      final files = reads.where((r) => !r.uri.path.endsWith('/cwd'));
+      expect(files, isNotEmpty);
+      expect(
+        {for (final r in files) r.uri.queryParameters['path']},
+        {'/home/demo/tides/$path'},
+      );
+      expect(
+        {for (final r in reads) r.headers.value('X-Session-Id')},
+        {'c1'},
+      );
     }
   });
 }

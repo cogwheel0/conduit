@@ -208,7 +208,7 @@ struct CardState<'a> {
 }
 
 /// A job's schedule in this language, from what core read of its cron
-/// (`scheduleText` is the English): the time of day as this Mac writes it.
+/// expression: the time of day as this Mac writes it.
 /// None for a cadence this build doesn't know.
 pub fn cadence_text(c: &HermesCadenceDto, l: &L10n) -> Option<String> {
     let at = || {
@@ -218,25 +218,25 @@ pub fn cadence_text(c: &HermesCadenceDto, l: &L10n) -> Option<String> {
     let past = || format!("{:02}", c.minute.unwrap_or(0));
     let every = c.every.unwrap_or(2);
     Some(match c.kind {
-        HermesCadenceKind::None => l.desktop_hermes_cadence_none(),
-        HermesCadenceKind::EveryMinute => l.desktop_hermes_cadence_every_minute(),
-        HermesCadenceKind::EveryMinutes => l.desktop_hermes_cadence_every_minutes(every),
-        HermesCadenceKind::EveryHour if c.minute.unwrap_or(0) == 0 => {
-            l.desktop_hermes_cadence_every_hour()
-        }
-        HermesCadenceKind::EveryHour => l.desktop_hermes_cadence_every_hour_at(&past()),
+        HermesCadenceKind::None => l.hermes_cadence_none(),
+        HermesCadenceKind::EveryMinute => l.hermes_cadence_every_minute(),
+        HermesCadenceKind::EveryMinutes => l.hermes_cadence_every_minutes(every),
+        HermesCadenceKind::EveryHour if c.minute.unwrap_or(0) == 0 => l.hermes_cadence_every_hour(),
+        HermesCadenceKind::EveryHour => l.hermes_cadence_every_hour_at(&past()),
         HermesCadenceKind::EveryHours if c.minute.unwrap_or(0) == 0 => {
-            l.desktop_hermes_cadence_every_hours(every)
+            l.hermes_cadence_every_hours(every)
         }
-        HermesCadenceKind::EveryHours => l.desktop_hermes_cadence_every_hours_at(every, &past()),
-        HermesCadenceKind::Daily => l.desktop_hermes_cadence_daily(&at()),
-        HermesCadenceKind::Weekdays => l.desktop_hermes_cadence_weekdays(&at()),
-        HermesCadenceKind::Weekends => l.desktop_hermes_cadence_weekends(&at()),
+        HermesCadenceKind::EveryHours => l.hermes_cadence_every_hours_at(every, &past()),
+        HermesCadenceKind::Daily => l.hermes_cadence_daily(&at()),
+        HermesCadenceKind::Weekdays => l.hermes_cadence_weekdays(&at()),
+        HermesCadenceKind::Weekends => l.hermes_cadence_weekends(&at()),
         HermesCadenceKind::Weekly => {
             let day = c.weekday.unwrap_or(0).rem_euclid(7).to_string();
-            l.desktop_hermes_cadence_weekly(&day, &at())
+            l.hermes_cadence_weekly(&day, &at())
         }
-        HermesCadenceKind::Monthly => l.desktop_hermes_cadence_monthly(c.day.unwrap_or(1), &at()),
+        HermesCadenceKind::Monthly => {
+            l.hermes_cadence_monthly(&c.day.unwrap_or(1).to_string(), &at())
+        }
         HermesCadenceKind::Unknown => return None,
     })
 }
@@ -336,6 +336,19 @@ enum Tone {
     Danger,
 }
 
+/// Whether the schedule shows as written beside its words, as the core's
+/// `hermesScheduleNeedsRawDisplay` has it. The core gives a cadence only for
+/// what it could read: a cron expression, or an interval (`every 120m`), whose
+/// words say as much.
+fn needs_raw(job: &HermesJobDto) -> bool {
+    let interval = job
+        .schedule
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("every"));
+    job.cadence.is_some() && !job.schedule.trim().is_empty() && !interval
+}
+
 fn card(
     stores: &Stores,
     job: &HermesJobDto,
@@ -354,10 +367,10 @@ fn card(
         .cadence
         .as_ref()
         .and_then(|c| cadence_text(c, l))
-        .or_else(|| job.schedule_text.clone())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| job.schedule.clone());
-    let raw = (schedule != job.schedule).then(|| job.schedule.clone());
+    // Without words for its cadence, the schedule is the text already.
+    let raw = (needs_raw(job) && schedule != job.schedule).then(|| job.schedule.clone());
     let toggle = {
         let stores = stores.clone();
         let id = id.clone();
@@ -887,6 +900,26 @@ mod tests {
             .hermes_admin
             .update(vcx, |a, cx| a.adopt_connections(list, cx));
         vcx.run_until_parked();
+    }
+
+    /// The cases the core's `hermesScheduleNeedsRawDisplay` runs too.
+    #[test]
+    fn the_core_shared_raw_schedule_cases() {
+        use crate::shared_cases::{bool_at, cases, same, verdict};
+
+        let results = cases("hermes_schedule_raw.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["schedule", "read", "raw"]);
+                let job: HermesJobDto = serde_json::from_value(json!({
+                    "id": "j1", "prompt": "Water", "schedule": f["schedule"],
+                    "cadence": bool_at(f, "read", false).then(|| json!({"kind": "daily"})),
+                }))
+                .unwrap();
+                (case.name.clone(), same(needs_raw(&job), f["raw"] == true))
+            })
+            .collect();
+        verdict("hermes_schedule_raw.json", results, &[]);
     }
 
     /// A Run Now answered after a newer poll does not put back its older

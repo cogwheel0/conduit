@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/profile/widgets/adaptive_segmented_selector.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -620,12 +621,13 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byKey(calendarShellKey), findsOneWidget);
         expect(find.byKey(calendarChannelKey('chan-1')), findsOneWidget);
+        expect(session.container.read(sidebarOverlayDismissRequestProvider), 1);
         expect(session.wire.writes, isEmpty);
       });
     }
 
     testWidgets('a chat result opens that chat in the shell', (tester) async {
-      await pumpCalendar(tester, configureWire: withScheduled);
+      final session = await pumpCalendar(tester, configureWire: withScheduled);
 
       await tester.tap(item('run_chat|'));
       await tester.pumpAndSettle();
@@ -633,6 +635,8 @@ void main() {
       expect(FakeSelection.selected.single.id, 'chat-9');
       expect(find.byKey(calendarShellKey), findsOneWidget);
       expect(find.byKey(calendarChatKey), findsOneWidget);
+      // Settings opened over a phone's open sidebar, which closes too.
+      expect(session.container.read(sidebarOverlayDismissRequestProvider), 1);
     });
 
     testWidgets('a run with no result opens its task', (tester) async {

@@ -5027,7 +5027,7 @@ impl Render for ChatPane {
         self.apply_top_inset(cx);
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
-        let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
+        let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, 0., window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
