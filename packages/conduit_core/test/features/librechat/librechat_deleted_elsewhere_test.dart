@@ -8,6 +8,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -15,10 +16,13 @@ import 'package:test/test.dart';
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
-  test('a copy read before a conversation deleted elsewhere was found gone '
-      'does not bring it back', () async {
+  final now = DateTime.now().toUtc();
+
+  /// An account's sync over a server of its own.
+  Future<(FakeLibreChatServer, AppDatabase, LibreChatSyncEngine)> start({
+    bool Function(String id)? isGenerating,
+  }) async {
     const server = LibreChatServer(baseUrl: 'https://chat.example.com');
-    final now = DateTime.now().toUtc();
     final fake = FakeLibreChatServer(clock: () => now)..addUser();
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -41,8 +45,15 @@ void main() {
     final engine = LibreChatSyncEngine(
       db: db,
       api: LibreChatApiService(client),
+      isGenerating: isGenerating,
     );
     addTearDown(engine.close);
+    return (fake, db, engine);
+  }
+
+  test('a copy read before a conversation deleted elsewhere was found gone '
+      'does not bring it back', () async {
+    final (fake, db, engine) = await start();
     fake
       ..addConversation('keep', updatedAt: now)
       ..addConversation('gone', updatedAt: now);
@@ -61,4 +72,53 @@ void main() {
     await engine.pull(forceReconcile: true);
     check(await db.chatsDao.getChat('gone')).isNotNull();
   });
+
+  // A proxy in front of the server says "not found" for a moment.
+  for (final (name, passedOver, times) in [
+    ('listed', false, 1),
+    ('passed over earlier', true, 1),
+    ('passed over earlier', true, 2),
+  ]) {
+    test(
+      'a conversation $name that is not found '
+      '${times == 1 ? 'once is asked for again' : 'twice is given up'}',
+      () async {
+        final generating = <String>{if (passedOver) 'c1'};
+        final (fake, db, engine) = await start(
+          isGenerating: generating.contains,
+        );
+        fake
+          ..addConversation(
+            'c1',
+            updatedAt: now.subtract(const Duration(hours: 1)),
+          )
+          ..addConversation('c2', updatedAt: now);
+        if (passedOver) await engine.pull();
+        generating.clear();
+
+        final read = passedOver ? '/api/convos/c1' : '/api/messages/c1';
+        int asked() =>
+            fake.requests.where((request) => request.uri.path == read).length;
+        fake.beforeAnswer = (request) async {
+          if (request.uri.path == read && asked() <= times) {
+            throw DioException.badResponse(
+              statusCode: 404,
+              requestOptions: RequestOptions(path: read),
+              response: Response(
+                requestOptions: RequestOptions(path: read),
+                statusCode: 404,
+                data: 'Not Found',
+              ),
+            );
+          }
+        };
+        for (var i = 0; i < 3; i++) {
+          await engine.pull();
+        }
+        check(await db.chatsDao.getChat('c1'))
+            .which((it) => times == 1 ? it.isNotNull() : it.isNull());
+        if (passedOver) check(asked()).equals(2);
+      },
+    );
+  }
 }
