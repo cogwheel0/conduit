@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -312,20 +314,18 @@ void main() {
         model: model.id,
       );
       final conversation = Conversation(
-        id: 'direct-local:device-route',
+        // A temporary chat, stored nowhere.
+        id: 'local:device-route',
         title: 'Device direct route',
         createdAt: now,
         updatedAt: now,
         messages: <ChatMessage>[user, previousAssistant],
-        metadata: const <String, dynamic>{
-          'conduit.chatStorageKind': 'directLocal',
-        },
+        metadata: const <String, dynamic>{'backend': kDirectTransport},
       );
       container.read(activeConversationProvider.notifier).set(conversation);
       container
           .read(chatMessagesProvider.notifier)
           .setMessages(conversation.messages);
-      container.read(temporaryChatEnabledProvider.notifier).set(true);
 
       await regenerateMessage(container, user.content, null);
 
@@ -802,9 +802,12 @@ void main() {
       addTearDown(adapter.dispose);
       final openWebUiDatabase = AppDatabase(NativeDatabase.memory());
       addTearDown(openWebUiDatabase.close);
+      final directDatabase = AppDatabase(NativeDatabase.memory());
+      addTearDown(directDatabase.close);
       final setup = _makeDirectRegenerationContainer(
         adapter: adapter,
         extraOverrides: [
+          directLocalDatabaseProvider.overrideWithValue(directDatabase),
           appDatabaseProvider.overrideWithValue(openWebUiDatabase),
         ],
       );
@@ -858,13 +861,27 @@ void main() {
         assistantA,
         ChatStorageKind.openWebUi,
       );
+      Future<void> store(AppDatabase database, Conversation chat) =>
+          database.chatsDao.upsertLocalOnlyChat(
+            rows: ChatBlobMapper.blobToRows(
+              chatId: chat.id,
+              blob: directNewChatBlob(
+                title: chat.title,
+                modelId: model.id,
+                messages: chat.messages,
+              ),
+              title: chat.title,
+              createdAt: now.millisecondsSinceEpoch ~/ 1000,
+              updatedAt: now.millisecondsSinceEpoch ~/ 1000,
+            ),
+          );
+      await store(openWebUiDatabase, conversationA);
       container.read(activeConversationProvider.notifier).set(conversationA);
       container.read(chatMessagesProvider.notifier).setMessages([
         userA,
         assistantA,
       ]);
       container.read(imageGenerationEnabledProvider.notifier).set(false);
-      container.read(temporaryChatEnabledProvider.notifier).set(true);
 
       final aStarted = adapter.nextRun();
       final regenerationA = regenerateHistoricalMessageById(
@@ -894,6 +911,7 @@ void main() {
         assistantB,
         ChatStorageKind.directLocal,
       );
+      await store(directDatabase, conversationB);
       container.read(activeConversationProvider.notifier).set(conversationB);
       container.read(chatMessagesProvider.notifier).setMessages([
         userB,
