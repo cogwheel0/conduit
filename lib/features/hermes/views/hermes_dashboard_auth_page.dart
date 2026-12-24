@@ -114,9 +114,12 @@ final class _HermesWindowState extends State<_HermesWindow>
     gate.ready().then((ready) {
       if (!mounted) return;
       if (ready) return setState(() => _gateOpen = true);
-      stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
+      stop(gate.why(_loadFailed));
     });
   }
+
+  static String _loadFailed(AppLocalizations l10n) =>
+      l10n.hermesDashboardSignInLoadFailed;
 
   void _signedIn() => Navigator.of(context).pop(true);
 
@@ -230,12 +233,12 @@ final class _HermesWindowState extends State<_HermesWindow>
                     return setState(() => _loading = false);
                   }
                   if (!webViewLoadFailed(request, error)) return;
-                  stop((l10n) => l10n.hermesDashboardSignInLoadFailed);
+                  stop(_gate!.why(_loadFailed, at: request.url));
                 },
                 shouldOverrideUrlLoading: (controller, action) async {
                   final stopped = await _gate?.stops(
                     action,
-                    (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+                    stop,
                   );
                   if (stopped != false || !mounted) {
                     return NavigationActionPolicy.CANCEL;

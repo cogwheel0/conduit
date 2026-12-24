@@ -234,6 +234,36 @@ toolSignOutConfirm
 toolSignOutFailed
 signOut
 
+# Why an answer failed, in English, where only text can be kept: an answer's
+# stored error (features/chat/services/answer_failure_rules.dart).
+answerErrorUnreachable
+answerErrorTimedOut
+answerErrorCutOff
+answerErrorKeyRejected
+answerErrorSignedOut
+answerErrorNoCredit
+answerErrorTooManyRequests
+answerErrorDailyLimit
+answerErrorServerProblem
+answerErrorRefused
+answerErrorModelUnavailable
+answerErrorChatTooLong
+answerErrorDeclined
+answerErrorUnreadable
+answerErrorToolServer
+answerErrorTooManyTools
+answerErrorOptionsConflict
+answerErrorAccountBlocked
+answerErrorHermesReadOnly
+answerErrorHermesChatGone
+answerErrorHermesUnsure
+answerErrorHermesTooOld
+answerErrorHermesSavedMessage
+answerErrorUnknown
+answerErrorServerSays
+directModelToolsUnsupported
+directModelTooManyImages
+
 # A call the server has switched off, for the Mac's window
 # (packages/conduit_services, calls_service.dart).
 voiceCallNotAllowed

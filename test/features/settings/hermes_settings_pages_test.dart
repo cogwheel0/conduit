@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
@@ -174,11 +175,15 @@ final class _DashboardEditor {
       .read(hermesConfigProvider.notifier)
       .savedConnectionConfig(_work);
 
+  Future<void> signInToDashboard() =>
+      module.handleChange(_row('sign-in-dashboard', _work), true, _l10n);
+
   /// Opens the editor, and completes once it shows the offer.
   static Future<_DashboardEditor> open({
     required _OpenGateway gateway,
     required SecureKeyValueStore secrets,
     HermesDashboardBridge? dashboard,
+    HermesDashboardSignIn? signIn,
     InMemoryKeyValueStore Function(Map<String, Object?> seed) preferences =
         InMemoryKeyValueStore.new,
   }) async {
@@ -198,6 +203,8 @@ final class _DashboardEditor {
       overrides: [
         secureStorageProvider.overrideWithValue(secrets),
         browserAuthPortProvider.overrideWithValue(browser),
+        if (signIn != null)
+          hermesDashboardSignInProvider.overrideWithValue(signIn),
         if (dashboard != null)
           hostHermesDashboardBridgeFactoryProvider.overrideWithValue(
             ({required root, required accessHeaders}) => dashboard,
@@ -229,6 +236,15 @@ final class _DashboardEditor {
     listening.close();
     return editor;
   }
+}
+
+typedef _Outcome = HermesDashboardSignInOutcome;
+
+final class _EndsWith extends HermesDashboardSignIn {
+  late _Outcome outcome;
+
+  @override
+  Future<_Outcome> signIn(HermesConfig config) async => outcome;
 }
 
 /// Once Hermes has read its connections' secrets, as it does on start.
@@ -430,11 +446,7 @@ void main() {
   testWidgets('a sign-in its server recommends lists the profiles for it', (
     tester,
   ) async {
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_OpenGateway.start))!;
-    addTearDown(gateway.close);
+    final gateway = (await tester.runAsync(_openGateway))!;
     _store(
       enabled: false,
       connections: _connections(
@@ -471,12 +483,7 @@ void main() {
 
   test('a dashboard sign-in is offered native sign-in, and keeps its own '
       'until that one signs in', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final storage = _LocksAfterNativeTokens({
       'hermes_api_key_v1:$_home': 'home-key',
       'hermes_api_key_v1:$_work': 'work-key',
@@ -550,12 +557,7 @@ void main() {
 
   test('the switch to native sign-in saves from a read taken after the '
       'connection changed during it', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final storage = _RotatesWhileSwitching({
       'hermes_api_key_v1:$_home': 'home-key',
       'hermes_api_key_v1:$_work': 'work-key',
@@ -585,12 +587,7 @@ void main() {
 
   test('a new address sent with the tap withdraws the native sign-in offer '
       'before any browser opens', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final editor = await _DashboardEditor.open(
       gateway: gateway,
       secrets: secrets,
@@ -612,11 +609,7 @@ void main() {
 
     // Saved there by a dashboard sign-in, which keeps the editor open, the
     // offer the first server made is not the new one's.
-    await editor.module.handleChange(
-      _row('sign-in-dashboard', _work),
-      true,
-      _l10n,
-    );
+    await editor.signInToDashboard();
     check(
       (await editor.saved()).baseUrl,
     ).equals('${gateway.baseUrl}/elsewhere');
@@ -627,12 +620,7 @@ void main() {
 
   test('an access header saved after the offer appeared withdraws it, even '
       'once the draft drops the header', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final editor = await _DashboardEditor.open(
       gateway: gateway,
       secrets: secrets,
@@ -650,11 +638,7 @@ void main() {
       _l10n,
     );
     await editor.module.handleChange(_row('header-add', _work), true, _l10n);
-    await editor.module.handleChange(
-      _row('sign-in-dashboard', _work),
-      true,
-      _l10n,
-    );
+    await editor.signInToDashboard();
     check((await editor.saved()).accessHeaders).isNotEmpty();
     await editor.module.handleChange(
       hermesConnectionRowId('header-remove', _key(_work), 'X-Synthetic-Gate'),
@@ -667,13 +651,28 @@ void main() {
     check(editor.browser.opened).equals(0);
   });
 
+  test('says why a dashboard sign-in did not open', () async {
+    final signIn = _EndsWith();
+    final editor = await _DashboardEditor.open(
+      gateway: await _openGateway(),
+      secrets: secrets,
+      signIn: signIn,
+    );
+    for (final (outcome, says) in [
+      (_Outcome.notCovered, _l10n.hermesDashboardSignInLoadFailed),
+      (_Outcome.serversUnread, _l10n.webPageServersUnread),
+    ]) {
+      signIn.outcome = outcome;
+      await editor.signInToDashboard();
+      final page = editor.container.read(
+        settingsPagesProvider,
+      )[_DashboardEditor.page]!;
+      check(page.announcement).equals(says);
+    }
+  });
+
   test('a second tap during the switch opens no second sign-in', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final editor = await _DashboardEditor.open(
       gateway: gateway,
       secrets: secrets,
@@ -695,12 +694,7 @@ void main() {
   });
 
   test('leaving the editor as the switch starts opens no sign-in', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     final editor = await _DashboardEditor.open(
       gateway: gateway,
       secrets: secrets,
@@ -722,12 +716,7 @@ void main() {
 
   test('a switch that cannot be saved is undone, and a second tap '
       'switches', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _OpenGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _openGateway();
     late final _RefusesConnectionsWrite preferences;
     final editor = await _DashboardEditor.open(
       gateway: gateway,
@@ -943,11 +932,7 @@ void main() {
     tester,
   ) async {
     // The binding blocks real HTTP; the refresh must really be in flight.
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_RotatingGateway.start))!;
-    addTearDown(gateway.close);
+    final gateway = (await tester.runAsync(_rotatingGateway))!;
     // Hermes stays off, so no live client refreshes the tokens itself.
     _store(
       enabled: false,
@@ -1009,11 +994,7 @@ void main() {
   testWidgets('switching from the Hermes page waits for the token refresh '
       'its editor started', (tester) async {
     // The binding blocks real HTTP; the refresh must really be in flight.
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_RotatingGateway.start))!;
-    addTearDown(gateway.close);
+    final gateway = (await tester.runAsync(_rotatingGateway))!;
     // Hermes stays off, so no live client refreshes the tokens itself.
     _store(
       enabled: false,
@@ -1079,11 +1060,7 @@ void main() {
   testWidgets('a token refresh that ends after its editor closed is kept', (
     tester,
   ) async {
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_RotatingGateway.start))!;
-    addTearDown(gateway.close);
+    final gateway = (await tester.runAsync(_rotatingGateway))!;
     _store(
       enabled: false,
       connections: _connections(
@@ -1142,11 +1119,7 @@ void main() {
   // client of its own does: it takes turns with the live client's renewal
   // rather than spend the refresh token that renewal is spending.
   test('a listing over a new route waits for the renewal in use', () async {
-    final blockedHttp = HttpOverrides.current;
-    HttpOverrides.global = _RealHttpOverrides();
-    addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = await _RotatingGateway.start();
-    addTearDown(gateway.close);
+    final gateway = await _rotatingGateway();
     _store(
       connections: _connections(
         workBaseUrl: gateway.baseUrl,
@@ -1773,6 +1746,28 @@ final class _HiddenSessions extends HermesSessionsController {
 }
 
 class _RealHttpOverrides extends HttpOverrides {}
+
+/// Lets this test ask its own local server, which the test binding blocks.
+void _allowHttp() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final blockedHttp = HttpOverrides.current;
+  HttpOverrides.global = _RealHttpOverrides();
+  addTearDown(() => HttpOverrides.global = blockedHttp);
+}
+
+Future<_OpenGateway> _openGateway() async {
+  _allowHttp();
+  final gateway = await _OpenGateway.start();
+  addTearDown(gateway.close);
+  return gateway;
+}
+
+Future<_RotatingGateway> _rotatingGateway() async {
+  _allowHttp();
+  final gateway = await _RotatingGateway.start();
+  addTearDown(gateway.close);
+  return gateway;
+}
 
 /// A Desktop gateway that, under `/hermes`, needs only a token, and whose
 /// profiles there answer only once its status was asked for. At its root it

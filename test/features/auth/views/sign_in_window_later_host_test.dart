@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:flutter/services.dart';
@@ -156,6 +157,143 @@ void main() {
       await wait();
     });
   }
+
+  // #2240: a list of saved servers that can't be read refuses every page.
+  for (final (:name, clears: _, :page) in windows) {
+    testWidgets('$name says that the saved servers could not be read, at each '
+        'point it can fail', (tester) async {
+      var inForce = false;
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      void unread(bool heldBack) =>
+          router.setServerOverrides(const [], heldBack: heldBack);
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: router,
+        sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
+        takesRules: Future.value(true),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      final controller = InAppWebViewController.fromPlatform(
+        platform: _Controller(),
+      );
+      const provider = 'https://idp.example.org/authorize';
+      PlatformInAppWebViewWidgetCreationParams view() => tester
+          .widget<InAppWebView>(find.byType(InAppWebView))
+          .platform
+          .params;
+      Future<void> open() async {
+        final rig = WebSignInRig(server);
+        InAppWebViewPlatform.instance = rig.webViews;
+        await tester.pumpWidget(rig.app(page));
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      Future<void> says(String point) async {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.text(
+            "This page can't be shown because Conduit couldn't read your list "
+            'of saved servers. Restart Conduit.',
+          ),
+          findsOneWidget,
+          reason: point,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      unread(true);
+      await open();
+      await says('not ready');
+
+      inForce = true;
+      await open();
+      view().onReceivedError!(
+        controller,
+        WebResourceRequest(url: WebUri(provider), isForMainFrame: true),
+        WebResourceError(
+          type: WebResourceErrorType.CANNOT_CONNECT_TO_HOST,
+          description: 'refused',
+        ),
+      );
+      await says('a load that failed');
+
+      inForce = false;
+      unread(false);
+      await open();
+      unread(true);
+      check(
+        await view().shouldOverrideUrlLoading!(
+          controller,
+          NavigationAction(
+            request: URLRequest(url: WebUri(provider)),
+            isForMainFrame: true,
+          ),
+        ),
+      ).equals(NavigationActionPolicy.CANCEL);
+      await says('stopped on the way');
+    });
+  }
+
+  // The rule was not asked yet: Retry clears the store again, and a restart
+  // is not what is needed.
+  for (final (name, page) in [
+    ('SSO', const SsoAuthPage(serverConfig: server)),
+    (
+      'LibreChat',
+      LibreChatSsoPage(
+        server: const LibreChatServer(baseUrl: url),
+        info: const LibreChatServerInfo(appTitle: 'LibreChat'),
+        provider: const LibreChatSsoProvider(kind: LibreChatSsoKind.openid),
+        prepareSession: () async => false,
+      ),
+    ),
+  ]) {
+    testWidgets('the $name window whose store stays full says that, not that '
+        'the saved servers could not be read', (tester) async {
+      final rig = WebSignInRig(server)..storeStays = true;
+      InAppWebViewPlatform.instance = rig.webViews;
+      _noRuleInForce(heldBack: true);
+      await tester.pumpWidget(rig.app(page));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(page.runtimeType)),
+      )!;
+      expect(find.text(l10n.ssoAuthFailed), findsWidgets);
+      expect(find.text(l10n.webPageServersUnread), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets("the server's sign-in window says it too when its request for "
+      'the page is refused', (tester) async {
+    final rig = WebSignInRig(server)
+      ..sessionRequest = const TailscaleRouteRefused(
+        TailscaleRefusalReason.savedServersUnread,
+      );
+    InAppWebViewPlatform.instance = rig.webViews;
+    await tester.pumpWidget(
+      rig.app(const OpenWebUiWebSignInPage(serverConfig: server)),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(OpenWebUiWebSignInPage)),
+    )!;
+    expect(find.text(l10n.savedServersUnread), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   // A step of the stopped window that still waits touches nothing of the one
   // Retry opens.
@@ -488,7 +626,7 @@ final class _Finishing extends Fake implements AuthActions {
 }
 
 /// A device whose web views take no rule, with one server set to Always.
-void _noRuleInForce() {
+void _noRuleInForce({bool heldBack = false}) {
   TailscaleWebViewGate.debugEmbedRule = (
     router: TailscaleRouter()
       ..updateState(
@@ -500,7 +638,7 @@ void _noRuleInForce() {
           url: 'https://ai.internal.lan',
           routing: ServerTailscaleRouting.always,
         ),
-      ]),
+      ], heldBack: heldBack),
     sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
     takesRules: Future.value(false),
   );

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
+import 'package:conduit_core/models/chat_message.dart';
 
 /// The transport mode chosen by the server for a chat completion request.
 enum ChatCompletionTransport { httpStream, taskSocket, jsonCompletion }
@@ -12,10 +13,18 @@ final class ChatCompletionHttpException implements Exception {
     this.statusCode,
     this.detail, {
     this.viaTether = false,
+    this.failure,
+    this.words,
   });
 
   final int statusCode;
   final String detail;
+
+  /// [detail] as it may be stored and shown: without what the app sent.
+  final String? words;
+
+  /// Why, read from the whole answer for the server that gave it.
+  final AnswerFailure? failure;
 
   /// Whether the request went to a model one of the user's devices offers,
   /// as it recorded when it was sent.
@@ -88,6 +97,7 @@ final class ChatCompletionSession {
     this.byteStream,
     this.jsonPayload,
     this.abort,
+    this.refusal,
   });
 
   /// Direct HTTP streamed completion.
@@ -97,6 +107,7 @@ final class ChatCompletionSession {
     String? conversationId,
     required Stream<List<int>> byteStream,
     required Future<void> Function() abort,
+    ChatMessageError? refusal,
   }) => ChatCompletionSession._(
     transport: ChatCompletionTransport.httpStream,
     messageId: messageId,
@@ -104,6 +115,7 @@ final class ChatCompletionSession {
     conversationId: conversationId,
     byteStream: byteStream,
     abort: abort,
+    refusal: refusal,
   );
 
   /// Task/socket-based completion where content arrives via WebSocket events.
@@ -170,6 +182,10 @@ final class ChatCompletionSession {
 
   /// Which transport mode the server chose.
   final ChatCompletionTransport transport;
+
+  /// What the server refused the request with, whose saved answer this session
+  /// reads instead: an error saved with it often has the words alone.
+  final ChatMessageError? refusal;
 
   /// The assistant message ID for this completion.
   final String messageId;

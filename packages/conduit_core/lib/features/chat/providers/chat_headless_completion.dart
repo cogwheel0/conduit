@@ -1020,7 +1020,9 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       await owner.database?.messagesDao.markAssistantCompletionRefused(
         chatId: owner.chatId,
         messageId: assistantMessageId,
-        error: parentGone ? null : chatMessageErrorFor(refusal),
+        error: parentGone
+            ? null
+            : chatMessageErrorFor(refusal, _openWebUiSource(ref)),
       );
     });
   } catch (cause, stackTrace) {

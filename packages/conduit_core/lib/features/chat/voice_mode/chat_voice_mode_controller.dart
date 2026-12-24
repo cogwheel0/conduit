@@ -46,6 +46,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dar
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -1995,15 +1996,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final error = active.error;
     if (error != null) {
       _assistantFinalized = true;
-      unawaited(
-        _fail(
-          error.content ?? 'The assistant response failed.',
-          _token,
-          error.content == null
-              ? ChatVoiceModeError.other
-              : ChatVoiceModeError.message,
-        ),
-      );
+      // Without a text the host has its own ("couldn't continue").
+      final text = answerErrorWithoutWords(error) ?? '';
+      unawaited(_fail(text, _token, ChatVoiceModeError.message));
       return;
     }
     _handleAssistantContentChanged(messages);
