@@ -116,6 +116,15 @@ final class ChatFiles {
     accounts = AccountChanges(client)
   }
 
+  /// Ends the last tap: its file shows and says nothing, and a tap on the
+  /// same file fetches it anew.
+  func forget() {
+    taps += 1
+    guard opening != nil else { return }
+    opening = nil
+    onChange?()
+  }
+
   /// Nil when nothing was sent: no file to fetch, or it is arriving.
   /// `model` is the answer's, for a terminal made per model, and `shown`
   /// whether the page still shows that answer.

@@ -27,7 +27,7 @@
     private let previewFiles = PreviewFiles()
     /// The fetch out, and which one it is: a cancelled fetch that ends
     /// later does not clear a newer one.
-    private var task: (ticket: Int, task: Task<Void, Never>)?
+    private var task: (ticket: Int, answer: String, task: Task<Void, Never>)?
     private var tickets = 0
 
     init(files: ChatFiles?, strings: ConduitStrings) {
@@ -42,8 +42,8 @@
     }
 
     /// `model` is the answer's, which a terminal made per model is used for,
-    /// and `shown` whether the page still shows that answer.
-    func open(_ file: ChatFileDto, model: String? = nil, shown: @escaping () -> Bool = { true }) {
+    /// and `shown` whether the page still shows that answer, the row `answer`.
+    func open(_ file: ChatFileDto, in answer: String, model: String? = nil, shown: @escaping () -> Bool = { true }) {
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
@@ -56,7 +56,7 @@
         tickets += 1
         let ticket = tickets
         task = (
-          ticket,
+          ticket, answer,
           Task { [weak self] in
             let opened = await files.open(file, model: model, shown: shown)
             guard let self else { return }
@@ -74,6 +74,19 @@
       }
     }
 
+    /// Row `answer` shows another version: a file tapped in the last one is
+    /// not opened, also when the person comes back to it.
+    func leave(_ answer: String) {
+      guard task?.answer == answer else { return }
+      endTap()
+    }
+
+    private func endTap() {
+      task?.task.cancel()
+      task = nil
+      files?.forget()
+    }
+
     /// The page stopped, or shows another chat: a file still arriving is
     /// let go (the host is told at once), and a preview of the last chat's
     /// goes with its file once its dismissal completes.
@@ -81,8 +94,7 @@
       // A show still waiting on a closing sheet was for this chat: it is
       // not written over the next one.
       previewFiles.leave()
-      task?.task.cancel()
-      task = nil
+      endTap()
       guard let source else { return }
       guard let preview, let presenter = preview.presentingViewController, !preview.isBeingDismissed else {
         end(source)

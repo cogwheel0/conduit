@@ -243,6 +243,11 @@ final class ChatFilesTests: XCTestCase {
     var answerShown = true
     let otherAnswer = await open(shown: { answerShown }) { _ in answerShown = false }
     XCTAssertEqual(otherAnswer, .ignored)
+    let ended = await open { _ in
+      files.forget()
+      XCTAssertNil(files.opening)
+    }
+    XCTAssertEqual(ended, .ignored)
     let left = await open { $0.cancel() }
     XCTAssertEqual(left, .ignored)
   }
