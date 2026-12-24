@@ -587,9 +587,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// (because [_isChatHead] treats inFlight as a live predecessor) it
   /// permanently blocks every later op for the same chat. This makes each one
   /// `pending` again, with `attempts`/`nextAttemptAt` kept for backoff/N=5; a
-  /// `noteCreate`, which has no such budget, counts as tried
-  /// ([pendingCreateForHash]). MUST run once at drainer/engine startup BEFORE
-  /// the first drain. Returns the number of ops reclaimed.
+  /// `noteCreate`, which has no such budget, counts as tried. MUST run once at
+  /// drainer/engine startup BEFORE the first drain. Returns the number of ops
+  /// reclaimed.
   Future<int> resetInFlightToPending() {
     return customUpdate(
       'UPDATE outbox_ops SET status = ?, attempts = attempts + (kind = ?) '
@@ -602,60 +602,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       updates: {outboxOps},
       updateKind: UpdateKind.update,
     );
-  }
-
-  /// Looks up a PENDING create op carrying [contentHash] (§7.3 crash heal).
-  /// Used by pull-merge paths to find a local create that reached the server but
-  /// crashed before its remap, and to complete that instead of a duplicate.
-  ///
-  /// `inFlight` is deliberately EXCLUDED: an inFlight op is owned by a live
-  /// drain worker (mid-push/mid-remap), so the heal must not race it. Stranded
-  /// inFlight ops are first reset to `pending` by [resetInFlightToPending] at
-  /// startup, after which they become eligible here. `failed`/parked rows, not
-  /// awaiting heal, and a `noteCreate` never tried are also excluded.
-  Future<OutboxOp?> pendingCreateForHash(
-    String contentHash, {
-    OutboxKind kind = OutboxKind.createChat,
-  }) {
-    return (select(outboxOps)
-          ..where(
-            (t) =>
-                t.kind.equals(kind.name) &
-                t.contentHash.equals(contentHash) &
-                t.status.equals(OutboxStatus.pending) &
-                t.attempts.isBiggerOrEqualValue(
-                  kind == OutboxKind.noteCreate ? 1 : 0,
-                ),
-          )
-          ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-          ..limit(1))
-        .getSingleOrNull();
-  }
-
-  /// Atomically reserves the pending create op carrying [contentHash] for
-  /// crash-heal. The row is flipped to `inFlight` before pull-side remap takes
-  /// any local-id lock, so a drain worker cannot claim the same create and form
-  /// an opposite-order lock cycle.
-  Future<OutboxOp?> claimPendingCreateForHash(
-    String contentHash, {
-    OutboxKind kind = OutboxKind.createChat,
-  }) {
-    return transaction(() async {
-      final op = await pendingCreateForHash(contentHash, kind: kind);
-      if (op == null) return null;
-
-      final updated =
-          await (update(outboxOps)..where(
-                (t) =>
-                    t.seq.equals(op.seq) &
-                    t.status.equals(OutboxStatus.pending),
-              ))
-              .write(
-                const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
-              );
-      if (updated == 0) return null;
-      return op.copyWith(status: OutboxStatus.inFlight);
-    });
   }
 
   /// Cheap preflight for the §7.3 crash-heal path. Lets pull skip expensive

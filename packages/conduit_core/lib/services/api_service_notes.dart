@@ -8,6 +8,7 @@ mixin _NotesApi on _ApiServiceBase {
   /// Get all notes with user information.
   /// Returns a record with (notes data, feature enabled flag).
   /// When the notes feature is disabled server-side (403), returns ([], false).
+  /// Throws when the answer is no list.
   Future<(List<Map<String, dynamic>>, bool)> getNotes({
     int? page,
     ApiAuthSnapshot? authSnapshot,
@@ -38,7 +39,8 @@ mixin _NotesApi on _ApiServiceBase {
           scope: 'api/notes',
           data: {'type': data.runtimeType},
         );
-        return (const <Map<String, dynamic>>[], true);
+        // Taken for no notes, it would let a note be sent twice.
+        throw const FormatException('The notes list is not a list');
       }
     } on DioException catch (e) {
       // 401/403 indicates notes feature is disabled server-side or user lacks permission
