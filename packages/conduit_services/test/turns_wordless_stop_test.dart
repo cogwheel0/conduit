@@ -271,7 +271,9 @@ void main() {
       final chats = owui.chats..textOfStopped = (text: 'The', late: late);
       if (late) meanwhile = () {};
       if (once) {
+        // No sync cycle takes the one read.
         chats
+          ..holdChatLists = Completer<void>()
           ..chatReadsToPass = 1
           ..dropHeldChats = true
           ..holdChatReads = (Completer<void>()..complete());
