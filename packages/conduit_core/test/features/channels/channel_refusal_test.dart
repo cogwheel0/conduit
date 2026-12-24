@@ -12,10 +12,12 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 final _session = NotifierProvider<_Session, Object>(_Session.new);
+final _route = NotifierProvider<_Session, Object>(_Session.new);
 
 void main() {
   late _Server server;
   var channelsAllowed = true;
+  Object? permissionsFailure;
 
   ProviderContainer signedIn({bool signedIn = true, Object? channels = true}) {
     server = _Server();
@@ -30,7 +32,10 @@ void main() {
         ),
         isAuthenticatedProvider2.overrideWithValue(signedIn),
         userPermissionsProvider.overrideWith((ref) async {
-          ref.watch(openWebUiAuthSessionEpochProvider);
+          ref
+            ..watch(openWebUiAuthSessionEpochProvider)
+            ..watch(_route);
+          if (permissionsFailure case final failure?) throw failure;
           return {
             'features': {'channels': channels ?? channelsAllowed},
           };
@@ -130,12 +135,31 @@ void main() {
     await container.read(userPermissionsProvider.future);
     check(container.read(channelRefusedProvider('c1'))).isTrue();
 
+    // Asked again by another route, for the same account: the no holds until
+    // there is another answer.
+    addTearDown(() => permissionsFailure = null);
+    permissionsFailure = _noConnection();
+    container.read(_route.notifier).change();
+    check(container.read(channelRefusedProvider('c1'))).isTrue();
+    await container
+        .read(userPermissionsProvider.future)
+        .then<void>((_) {}, onError: (_) {});
+    check(container.read(channelRefusedProvider('c1'))).isTrue();
+    permissionsFailure = null;
+    channelsAllowed = true;
+    container.read(_route.notifier).change();
+    await container.read(userPermissionsProvider.future);
+    check(container.read(channelRefusedProvider('c1'))).isFalse();
+    channelsAllowed = false;
+    container.read(_route.notifier).change();
+    await container.read(userPermissionsProvider.future);
+    check(container.read(channelRefusedProvider('c1'))).isTrue();
+
     // Read anew for another account, it is not known yet.
     container.read(_session.notifier).change();
-    container.read(refusedChannelsProvider.notifier).readEnded(
-      'c1',
-      _refusal(401),
-    );
+    container
+        .read(refusedChannelsProvider.notifier)
+        .readEnded('c1', _refusal(401));
     check(container.read(channelRefusedProvider('c1'))).isFalse();
 
     const open = Channel(id: 'c1', name: 'harbour');
