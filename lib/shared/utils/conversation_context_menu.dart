@@ -443,9 +443,11 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       if (!context.mounted) return;
       await _showConversationError(
         context,
-        error.reason == ChatBranchFailure.responseRunning
-            ? l10n.chatBranchWaitForResponse
-            : failed,
+        switch (error.reason) {
+          ChatBranchFailure.responseRunning => l10n.chatBranchWaitForResponse,
+          ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
+          _ => failed,
+        },
       );
     } catch (_) {
       if (!context.mounted) return;

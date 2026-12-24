@@ -17,6 +17,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show queuedCompletionMutationAdmissionProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart'
+    show DirectModelId;
 import 'package:conduit_core/models/chat_comparison.dart'
     show kMessageModelIdxMetadataKey;
 import 'package:conduit_core/models/model.dart';
@@ -31,6 +33,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/fake_openai.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
 import 'support/window.dart';
@@ -285,11 +288,53 @@ void main() {
     expect(retried, const RetryQueuedResult());
   });
 
+  test('a message to a Direct model is refused while an answer waits for the '
+      'server, and nothing is written', () async {
+    await queuedAnswer();
+    final provider = await FakeOpenAi.start();
+    addTearDown(provider.close);
+    final direct = DirectService(runtime.container);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Shed',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const ['fake-model'],
+      ),
+    );
+    final model = DirectModelId.encode(
+      saved.connections.single.id,
+      'fake-model',
+    );
+    final db = runtime.container.read(appDatabaseProvider)!;
+    final before = await db.messagesDao.idsForChat(chatId);
+
+    await expectLater(
+      clock.during(
+        turns.send(
+          SendTurn(chatId: chatId, model: model, text: 'And storks?'),
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', 'generating'),
+      ),
+    );
+
+    expect(await db.messagesDao.idsForChat(chatId), before);
+    // One that waits in the outbox itself goes behind the answer.
+    await clock.during(
+      turns.send(
+        const SendTurn(chatId: chatId, model: 'gpt-5', text: 'And storks?'),
+      ),
+    );
+    expect(await db.messagesDao.idsForChat(chatId), hasLength(before.length + 2));
+  });
+
   // Tailscale back, the drain claims the answer after Cancel looked it up
   // and before it removes it: nothing is removed, and the answer, going out
   // now, is still followed as the queued turn it was.
   test(
-    'a Cancel that loses the answer to the drain keeps following it',
+    'a Cancel that loses the answer to the drain stops it, and it is not sent',
     () async {
       final answerId = await queuedAnswer();
       expect(queued.wasQueued(chatId, answerId), isTrue);
@@ -315,14 +360,18 @@ void main() {
         turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
       );
 
-      expect(removed, const OkResult(ok: false));
-      expect(queued.wasQueued(chatId, answerId), isTrue);
+      expect(removed, const OkResult(ok: true));
 
-      // The drain sends it once the server is back: the window hears it.
+      // The attempt it lost to fails, and the server is back: every later one
+      // reads the mark, and sends nothing.
+      expect((await db.outboxDao.opBySeq(answerSeq!))!.payload, contains('"stopped":true'));
       await db.outboxDao.markOfflineDeferred(answerSeq!, nextAttemptAt: 0);
+      final asked = owui.chats.completions.length;
       owui.chats.startServer();
       runtime.reportNetwork(online: true);
-      await until(() => completed.contains(answerId));
+      await db.outboxDao.watchOpBySeq(answerSeq!).firstWhere((op) => op == null);
+      expect(owui.chats.completions, hasLength(asked));
+      expect(completed, isNot(contains(answerId)));
     },
   );
 

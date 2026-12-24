@@ -33,7 +33,7 @@ extension TurnsQueue on TurnsService {
       stored.messages,
       userId: _container.read(currentUserProvider2)?.id,
       ownerId: stored.userId,
-      waiting: _queuedCompletions?.queuedAnswers(chatId) ?? const {},
+      states: _queuedCompletions?.answersOf(chatId) ?? const {},
     );
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
@@ -586,6 +586,42 @@ extension TurnsQueue on TurnsService {
       },
     );
     await sending;
+  }
+}
+
+extension _QueuedAnswers on TurnsService {
+  Future<QueuedCompletionInfo?> _queuedInfoOrNull(
+    _ChatSession session,
+    String messageId,
+  ) async => (await readSettled(
+    session.scope.container,
+    queuedCompletionInfoByMessageProvider.future,
+  ))[messageId];
+
+  Future<QueuedCompletionInfo> _queuedInfo(
+    _ChatSession session,
+    String messageId,
+  ) async =>
+      await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
+
+  Never _throwNotQueued() => throw const RpcError(
+    code: ConduitErrorCodes.notFound,
+    debugMessage: 'that answer is not waiting to go out',
+  );
+
+  /// Cancel came as the request of answer [ref] went out: Stop is what is left,
+  /// of that answer alone.
+  Future<void> _stopAsItWent(_ChatSession session, QueuedTurnRef ref) async {
+    final turn = session.turn;
+    if (turn != null && !turn.finished && turn.messageId == ref.messageId) {
+      await _stopTurn(session, turn);
+    } else if (await session.scope.container.read(stopAnswerProvider)(
+          ref.messageId,
+        ) ==
+        null) {
+      _throwNotQueued();
+    }
+    _announce(session.chatId ?? ref.chatId);
   }
 }
 

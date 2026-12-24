@@ -140,6 +140,8 @@ final class ChatPageMenuTests: XCTestCase {
   func testADuplicateRefusedWhileTheChatAnswersSaysSo() {
     let running = RpcError(code: .conflict, args: ["reason": "responseRunning"], debugMessage: "")
     XCTAssertEqual(ChatActionFailure.duplicate(running), .duplicateWhileAnswering)
+    let waiting = RpcError(code: .conflict, args: ["reason": "responseWaiting"], debugMessage: "")
+    XCTAssertEqual(ChatActionFailure.duplicate(waiting), .duplicateWhileWaiting)
     XCTAssertEqual(
       ChatActionFailure.duplicate(RpcError(code: .serverError, debugMessage: "")), .duplicate)
   }

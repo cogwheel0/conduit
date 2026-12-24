@@ -374,6 +374,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Zahrnuje změny, které server ještě nepřijal."),
         "chatExportPreparing": .text("Připravuje se export…"),
         "chatBranchWaitForResponse": .text("Počkejte, až tato odpověď skončí."),
+        "chatBranchWaitForSend": .text("Zpráva v tomto chatu ještě nebyla odeslána. Počkejte, až se odešle, nebo ji zrušte a zkuste to znovu."),
         "copyLink": .text("Kopírovat odkaz"),
         "updateAndCopyLink": .text("Aktualizovat a zkopírovat odkaz"),
         "chatShareAudience": .text("Kdo má přístup"),
@@ -992,6 +993,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Dies enthält Änderungen, die der Server noch nicht erhalten hat."),
         "chatExportPreparing": .text("Export wird vorbereitet…"),
         "chatBranchWaitForResponse": .text("Warte, bis diese Antwort fertig ist."),
+        "chatBranchWaitForSend": .text("Eine Nachricht in diesem Chat wurde noch nicht gesendet. Warte, bis sie gesendet ist, oder brich sie ab und versuche es dann erneut."),
         "copyLink": .text("Link kopieren"),
         "updateAndCopyLink": .text("Aktualisieren und Link kopieren"),
         "chatShareAudience": .text("Wer hat Zugriff"),
@@ -1610,6 +1612,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Incluye cambios que el servidor aún no ha recibido."),
         "chatExportPreparing": .text("Preparando la exportación…"),
         "chatBranchWaitForResponse": .text("Espera a que termine esta respuesta."),
+        "chatBranchWaitForSend": .text("Un mensaje de este chat aún no se ha enviado. Espera a que se envíe o cancélalo y vuelve a intentarlo."),
         "copyLink": .text("Copiar enlace"),
         "updateAndCopyLink": .text("Actualizar y copiar enlace"),
         "chatShareAudience": .text("Quién tiene acceso"),
@@ -2228,6 +2231,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Cela inclut des modifications que le serveur n'a pas encore reçues."),
         "chatExportPreparing": .text("Préparation de l'export…"),
         "chatBranchWaitForResponse": .text("Attendez la fin de cette réponse."),
+        "chatBranchWaitForSend": .text("Un message de cette discussion n'a pas encore été envoyé. Attendez son envoi ou annulez-le, puis réessayez."),
         "copyLink": .text("Copier le lien"),
         "updateAndCopyLink": .text("Mettre à jour et copier le lien"),
         "chatShareAudience": .text("Qui a accès"),
@@ -2846,6 +2850,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Include modifiche che il server non ha ancora ricevuto."),
         "chatExportPreparing": .text("Preparazione dell'esportazione…"),
         "chatBranchWaitForResponse": .text("Attendi che questa risposta finisca."),
+        "chatBranchWaitForSend": .text("Un messaggio in questa chat non è ancora stato inviato. Attendi l'invio o annullalo, poi riprova."),
         "copyLink": .text("Copia link"),
         "updateAndCopyLink": .text("Aggiorna e copia link"),
         "chatShareAudience": .text("Chi ha accesso"),
@@ -3464,6 +3469,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("サーバーがまだ受信していない変更も含まれます。"),
         "chatExportPreparing": .text("エクスポートを準備しています…"),
         "chatBranchWaitForResponse": .text("この回答が完了するまでお待ちください。"),
+        "chatBranchWaitForSend": .text("このチャットには未送信のメッセージがあります。送信されるまで待つか、キャンセルしてから、もう一度お試しください。"),
         "copyLink": .text("リンクをコピー"),
         "updateAndCopyLink": .text("更新してリンクをコピー"),
         "chatShareAudience": .text("アクセスできるユーザー"),
@@ -4082,6 +4088,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("서버가 아직 받지 못한 변경 사항도 포함됩니다."),
         "chatExportPreparing": .text("내보내기 준비 중…"),
         "chatBranchWaitForResponse": .text("이 응답이 끝날 때까지 기다려 주세요."),
+        "chatBranchWaitForSend": .text("이 채팅에 아직 전송되지 않은 메시지가 있습니다. 전송될 때까지 기다리거나 취소한 후 다시 시도해 주세요."),
         "copyLink": .text("링크 복사"),
         "updateAndCopyLink": .text("업데이트하고 링크 복사"),
         "chatShareAudience": .text("액세스 권한이 있는 사람"),
@@ -4700,6 +4707,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Dit omvat wijzigingen die de server nog niet heeft ontvangen."),
         "chatExportPreparing": .text("Export voorbereiden…"),
         "chatBranchWaitForResponse": .text("Wacht tot dit antwoord klaar is."),
+        "chatBranchWaitForSend": .text("Een bericht in deze chat is nog niet verzonden. Wacht tot het is verzonden of annuleer het en probeer het opnieuw."),
         "copyLink": .text("Link kopiëren"),
         "updateAndCopyLink": .text("Bijwerken en link kopiëren"),
         "chatShareAudience": .text("Wie heeft toegang"),
@@ -5318,6 +5326,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Obejmuje zmiany, których serwer jeszcze nie otrzymał."),
         "chatExportPreparing": .text("Przygotowywanie eksportu…"),
         "chatBranchWaitForResponse": .text("Poczekaj, aż ta odpowiedź się zakończy."),
+        "chatBranchWaitForSend": .text("Wiadomość w tym czacie nie została jeszcze wysłana. Poczekaj na jej wysłanie lub anuluj ją, a potem spróbuj ponownie."),
         "copyLink": .text("Kopiuj link"),
         "updateAndCopyLink": .text("Zaktualizuj i skopiuj link"),
         "chatShareAudience": .text("Kto ma dostęp"),
@@ -5936,6 +5945,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Включает изменения, которые сервер ещё не получил."),
         "chatExportPreparing": .text("Подготовка экспорта…"),
         "chatBranchWaitForResponse": .text("Дождитесь завершения этого ответа."),
+        "chatBranchWaitForSend": .text("Сообщение в этом чате ещё не отправлено. Дождитесь отправки или отмените его, затем попробуйте снова."),
         "copyLink": .text("Копировать ссылку"),
         "updateAndCopyLink": .text("Обновить и копировать ссылку"),
         "chatShareAudience": .text("У кого есть доступ"),
@@ -6554,6 +6564,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("Zahŕňa zmeny, ktoré server ešte neprijal."),
         "chatExportPreparing": .text("Pripravuje sa export…"),
         "chatBranchWaitForResponse": .text("Počkajte, kým sa táto odpoveď dokončí."),
+        "chatBranchWaitForSend": .text("Správa v tomto chate ešte nebola odoslaná. Počkajte, kým sa odošle, alebo ju zrušte a skúste to znova."),
         "copyLink": .text("Kopírovať odkaz"),
         "updateAndCopyLink": .text("Aktualizovať a skopírovať odkaz"),
         "chatShareAudience": .text("Kto má prístup"),
@@ -7172,6 +7183,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("其中包含服务器尚未收到的更改。"),
         "chatExportPreparing": .text("正在准备导出…"),
         "chatBranchWaitForResponse": .text("请等待此回复完成。"),
+        "chatBranchWaitForSend": .text("此聊天中有一条消息尚未发送。请等待发送完成或取消该消息，然后重试。"),
         "copyLink": .text("复制链接"),
         "updateAndCopyLink": .text("更新并复制链接"),
         "chatShareAudience": .text("谁有访问权限"),
@@ -7790,6 +7802,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("其中包含伺服器尚未收到的變更。"),
         "chatExportPreparing": .text("正在準備匯出…"),
         "chatBranchWaitForResponse": .text("請等待此回覆完成。"),
+        "chatBranchWaitForSend": .text("此聊天中有一則訊息尚未傳送。請等待傳送完成或取消該訊息，然後再試一次。"),
         "copyLink": .text("複製連結"),
         "updateAndCopyLink": .text("更新並複製連結"),
         "chatShareAudience": .text("誰有存取權"),
@@ -8408,6 +8421,7 @@ extension ConduitStrings {
         "chatExportUnsentNote": .text("This includes changes the server has not received yet."),
         "chatExportPreparing": .text("Preparing export…"),
         "chatBranchWaitForResponse": .text("Wait for this response to finish."),
+        "chatBranchWaitForSend": .text("A message in this chat hasn't been sent yet. Wait for it to send or cancel it, then try again."),
         "copyLink": .text("Copy Link"),
         "updateAndCopyLink": .text("Update and Copy Link"),
         "chatShareAudience": .text("Who Has Access"),
@@ -8993,6 +9007,7 @@ extension ConduitStrings {
     ("chatExportUnsentNote", \.chatExportUnsentNote),
     ("chatExportPreparing", \.chatExportPreparing),
     ("chatBranchWaitForResponse", \.chatBranchWaitForResponse),
+    ("chatBranchWaitForSend", \.chatBranchWaitForSend),
     ("copyLink", \.copyLink),
     ("updateAndCopyLink", \.updateAndCopyLink),
     ("chatShareAudience", \.chatShareAudience),
@@ -11092,6 +11107,11 @@ extension ConduitStrings {
   ///
   /// Shown instead of changing branches or forking while a response is still being generated.
   public var chatBranchWaitForResponse: String { self.table.text("chatBranchWaitForResponse") }
+
+  /// A message in this chat hasn't been sent yet. Wait for it to send or cancel it, then try again.
+  ///
+  /// Shown instead of duplicating a chat, changing its branches or editing its answers while a message in it is still waiting to be sent (offline, or its sending failed). The waiting message has a Cancel button.
+  public var chatBranchWaitForSend: String { self.table.text("chatBranchWaitForSend") }
 
   /// Copy Link
   ///
