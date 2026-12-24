@@ -236,6 +236,113 @@ void main() {
     });
   }
 
+  group('older messages loaded before some were missed', () {
+    final messages = channelMessagesProvider('c1');
+
+    /// Has all of 72 messages loaded, 'p0' to 'p69' on 'm1' and 'm2', while
+    /// the connection is not in the rooms yet.
+    Future<void> openAll() async {
+      for (var i = 0; i < 70; i++) {
+        server.post('p$i');
+      }
+      await open();
+      await container.read(messages.notifier).loadMore();
+      check(shown()).length.equals(72);
+      server.socket.inRooms = true;
+    }
+
+    for (final (name, missed, loaded) in <(String, void Function(), int)>[
+      ('stay with the few missed', () => server.post('x'), 74),
+      ('stay but for one deleted', () => server.delete('p60'), 72),
+      (
+        'go when more than a page was missed',
+        () {
+          for (var i = 0; i < 50; i++) {
+            server.post('x$i');
+          }
+        },
+        50,
+      ),
+    ]) {
+      test(name, () async {
+        await openAll();
+        missed();
+        final asked = server.pages;
+        server.post('new');
+        arrive();
+        await pumpEventQueue();
+        // As the server has them, with none left out in between.
+        check(shown()).deepEquals(server.ids.take(loaded));
+        check(server.pages).equals(asked + 1);
+        check(server.unread).equals(0);
+
+        await container.read(messages.notifier).loadMore();
+        check(shown()).deepEquals(server.ids.take(loaded + 50));
+      });
+    }
+
+    test('stay, and what happened here meanwhile counts', () async {
+      await openAll();
+      final held = server.page = Completer<void>();
+      server.post('new');
+      arrive();
+      await pumpEventQueue();
+      final list = container.read(messages.notifier);
+      server.delete('p60');
+      list
+        ..removeMessage('p60')
+        ..updateMessage(
+          ChannelMessage.fromJson({
+            'id': 'p59',
+            'channel_id': 'c1',
+            'content': 'Edited',
+          }),
+        );
+      server.post('newer');
+      arrive();
+      held.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals(server.ids);
+      check(
+        container
+            .read(messages)
+            .requireValue
+            .singleWhere((message) => message.id == 'p59')
+            .content,
+      ).equals('Edited');
+      check(server.unread).equals(0);
+    });
+
+    test('go when they were deleted from a channel of one page', () async {
+      await open();
+      server
+        ..socket.inRooms = true
+        ..delete('m1')
+        ..post('new');
+      arrive();
+      await pumpEventQueue();
+      check(shown()).deepEquals(['new', 'm2']);
+    });
+
+    test('stay when the page fails, and the next message asks again', () async {
+      await openAll();
+      server.post('missed');
+      final held = server.page = Completer<void>();
+      server.post('new');
+      arrive();
+      held.completeError(TimeoutException('the page'));
+      await pumpEventQueue();
+      check(shown()).deepEquals(['new', ...server.ids.skip(2)]);
+      check(container.read(messages).hasError).isFalse();
+
+      server.page = null;
+      server.post('newer');
+      arrive();
+      await pumpEventQueue();
+      check(shown()).deepEquals(server.ids);
+    });
+  });
+
   test('a message of one\'s own posted without the live connection does not '
       'read what was missed', () async {
     server.socket.inRooms = true;
@@ -381,6 +488,17 @@ class _Server implements ApiService {
   void post(String id) =>
       _posts.insert(0, {'id': id, 'channel_id': 'c1', 'created_at': ++_now});
 
+  void delete(String id) => _posts.removeWhere((post) => post['id'] == id);
+
+  /// The channel's own messages, newest first.
+  List<String> get ids => [
+    for (final post in _posts)
+      if (post['parent_id'] == null) post['id'] as String,
+  ];
+
+  /// How often a page was asked for.
+  int pages = 0;
+
   /// Someone else answers [to] in its thread, over the live connection.
   void reply(String id, {required String to}) {
     final reply = {
@@ -439,10 +557,12 @@ class _Server implements ApiService {
     int limit = 50,
   }) async {
     requests += 1;
-    final posts = [
-      for (final post in _posts)
-        if (post['parent_id'] == null) post,
-    ];
+    pages += 1;
+    final posts = _posts
+        .where((post) => post['parent_id'] == null)
+        .skip(skip)
+        .take(limit)
+        .toList();
     await page?.future;
     return posts;
   }
