@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:meta/meta.dart';
 
 const _redirectStatusCodes = {
   HttpStatus.movedPermanently,
@@ -36,7 +35,8 @@ bool isCredentialSafeRedirectTarget(Uri from, Uri to) {
       _effectiveHttpPort(to) == 443;
 }
 
-@visibleForTesting
+/// The request that follows [response], a redirect of [options], with what it
+/// carried; null when it is none, or not one that may keep credentials.
 RequestOptions? nextSameOriginRedirectRequest({
   required RequestOptions options,
   required Response<dynamic> response,

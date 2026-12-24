@@ -40,6 +40,9 @@ final class _Server implements HttpClientAdapter {
   final arrived = Completer<void>();
   ResponseBody Function() authorize = () => redirect(signIn());
   ResponseBody Function()? callback;
+
+  /// What a proxy in front answers a sign-in's request with, if anything.
+  ResponseBody? Function(Uri uri)? proxy;
   bool listFails = false;
   int signOutStatus = 200;
 
@@ -101,6 +104,9 @@ final class _Server implements HttpClientAdapter {
       await hold;
     }
     final path = options.uri.path;
+    if (path.contains('/oauth/clients/')) {
+      if (proxy?.call(options.uri) case final answer?) return answer;
+    }
     if (path.endsWith('/authorize')) return authorize();
     if (options.method == 'DELETE') {
       if (signOutWorks) signedIn = false;
@@ -283,6 +289,97 @@ void main() {
       check(
         server.requests.last.headers['Cookie'],
       ).equals('proxy=the-proxy');
+    });
+
+    group('behind a proxy that redirects the server\'s address', () {
+      const endpoint = '/oauth/clients/mcp:ferry/authorize';
+      ResponseBody moved(String to) => _Server.redirect(to, cookies: const []);
+
+      test('goes where the proxy keeps the same endpoint, with the account\'s '
+          'credentials', () async {
+        server.proxy = (uri) => uri.path.startsWith('/webui/')
+            ? null
+            : moved('${uri.replace(path: '/webui${uri.path}')}');
+        await signIns().begin(_ferry);
+        check(await failure(signIns().complete(answer()))).isNull();
+
+        for (final (end, cookie) in [
+          ('/authorize', 'proxy=the-proxy'),
+          ('/callback', 'proxy=the-proxy; owui-session=synthetic-session'),
+        ]) {
+          final asked = server.asked(end);
+          check(asked.map((r) => r.uri.path.startsWith('/webui/')))
+              .deepEquals([false, true]);
+          check(asked.last.uri.query).equals(asked.first.uri.query);
+          for (final request in asked) {
+            check(request.headers['Authorization']).equals('Bearer the-token');
+            check(request.headers['X-Key']).equals('the-key');
+            check(request.headers['Cookie']).equals(cookie);
+          }
+        }
+      });
+
+      for (final (what, to) in [
+        ('another host', 'https://elsewhere.example$endpoint'),
+        ('no encryption', 'http://chat.example$endpoint'),
+        ('another port', 'https://chat.example:8443$endpoint'),
+        ('a page of its own', 'https://chat.example/login?next=$endpoint'),
+      ]) {
+        test('does not follow it to $what', () async {
+          server.proxy = (_) => moved(to);
+          check(
+            await failure(signIns().begin(_ferry)),
+          ).equals(ToolSignInFailure.notFinished);
+          check(server.requests).length.equals(1);
+        });
+      }
+
+      test('follows it from http to https', () async {
+        final workers = WorkerManager();
+        addTearDown(workers.dispose);
+        final api = ApiService(
+          serverConfig: const ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'http://chat.example',
+          ),
+          workerManager: workers,
+          authToken: 'the-token',
+        )..dio.httpClientAdapter = server;
+        server.proxy = (uri) => uri.isScheme('https')
+            ? null
+            : moved('${uri.replace(scheme: 'https', port: 443)}');
+        final started = await api.beginToolSignIn(
+          'ferry',
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(started?.signInUrl.host).equals('login.example');
+        check([
+          for (final request in server.requests)
+            (request.uri.scheme, request.headers['Authorization']),
+        ]).deepEquals([
+          ('http', 'Bearer the-token'),
+          ('https', 'Bearer the-token'),
+        ]);
+      });
+
+      test('gives up on one that goes round in circles', () async {
+        server.proxy = (uri) => moved('$uri');
+        check(
+          await failure(signIns().begin(_ferry)),
+        ).equals(ToolSignInFailure.notFinished);
+        check(server.requests).length.equals(6);
+      });
+
+      test('leaves a sign-in site on the server\'s own host to the page',
+          () async {
+        server.authorize = () => _Server.redirect(
+          _Server.signIn(site: 'https://chat.example/sso/authorize'),
+        );
+        final started = await signIns().begin(_ferry);
+        check(started.signInUrl.path).equals('/sso/authorize');
+        check(server.requests).length.equals(1);
+      });
     });
 
     test('takes its callback once', () async {
