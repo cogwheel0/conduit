@@ -92,6 +92,12 @@ Future<void> main(List<String> args) async {
         'test/${file.path.replaceAll(r'\', '/').substring(testRootPath.length + 1)}':
             file.readAsStringSync(),
   };
+  if (sources.isEmpty) {
+    // Without files the runner would look for a suite of its own.
+    stderr.writeln('No test files under ${testRoot.path}.');
+    exitCode = 64;
+    return;
+  }
   final plan = planTestShards(
     sources,
     shardCount: shardCount,

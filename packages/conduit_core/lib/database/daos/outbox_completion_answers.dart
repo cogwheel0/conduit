@@ -27,6 +27,11 @@ Set<String> requestCompletionAnswerIds(String rawPayload) {
   return ids;
 }
 
+/// Payload key of a `deleteMessages` op for the answers a Cancel or a Stop took
+/// back before anything was known to be written: the server may have written
+/// one all the same, and then it stays.
+const String kDeleteOnlyEmptyKey = 'onlyEmpty';
+
 /// The kinds of op that, parked, hold up no op of [kind] behind them: a held
 /// answer's delete, and for a change of the chat an answer given up on.
 List<String> kindsLetPast(String kind) => [

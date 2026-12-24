@@ -231,6 +231,33 @@ final class FakeOwuiChats {
     ])}',
   );
 
+  /// An MCP server's form for the answer [messageId], asked on the socket with
+  /// an acknowledgement, as Open WebUI asks (`request:elicitation`). Completes
+  /// with the first answer to it, as sent (`431[...]`).
+  Future<String> askForm(String chatId, String messageId) {
+    _push(
+    '421${jsonEncode(<Object>[
+      'events',
+      <String, dynamic>{
+        'chat_id': chatId,
+        'message_id': messageId,
+        'data': <String, dynamic>{
+          'type': 'request:elicitation',
+          'data': <String, dynamic>{'mode': 'form', 'message': 'Which hide tonight?', 'server_name': 'Marsh Desk', 'interaction_id': 'form-1', 'requestedSchema': <String, dynamic>{
+            'type': 'object',
+            'properties': <String, dynamic>{
+              'hide': <String, dynamic>{'type': 'string', 'title': 'Hide'},
+            },
+          }},
+        },
+      },
+    ])}',
+    );
+    return _formAnswer.future;
+  }
+
+  final Completer<String> _formAnswer = Completer<String>();
+
   /// Says on the socket whether [chatId] has a task running, as Open WebUI's
   /// `chat:active` does when the chat's first task starts and its last ends.
   void chatActive(String chatId, {required bool active}) =>
@@ -372,6 +399,11 @@ final class FakeOwuiChats {
       );
       socket.listen(
         (data) {
+          if (data is String &&
+              data.startsWith('431') &&
+              !_formAnswer.isCompleted) {
+            _formAnswer.complete(data);
+          }
           // A Socket.IO CONNECT to the default namespace, with its auth.
           if (data is String && (data == '40' || data.startsWith('40{'))) {
             try {

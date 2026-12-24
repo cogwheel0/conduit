@@ -66,6 +66,13 @@ abstract interface class ParkedOpRecovery {
   Future<bool> rearmRecoverable({required int nowEpochSeconds});
 }
 
+/// An adapter some of whose ops need the server's copy read first.
+abstract interface class ReadsBeforePush {
+  /// Reads what [op] needs, if anything. Whether it did, which may have changed
+  /// or ended the op. Throws when it could not: then the op waits.
+  Future<bool> readBeforePush(OutboxOp op);
+}
+
 /// The honest shared surface of the two real sync entities — chats and notes
 /// (CDT-RFC-001 Phase 5). Extracted AFTER both concrete impls existed, per the
 /// design's "lift from the two real adapters, never speculatively" rule.
@@ -273,20 +280,19 @@ Future<AdapterPullResult> runPullFor(
 
   final success = failedFetches == 0;
   final advances = success && !asksAgain;
-  final watermarkAdvanced = advances && maxSeen > watermark;
-  if (advances) {
-    await _writeWatermark(
-      db,
-      adapter.watermarkKey,
-      maxSeen,
-      readAt: watermark,
-    );
-  }
+  final written =
+      advances &&
+      await _writeWatermark(
+        db,
+        adapter.watermarkKey,
+        maxSeen,
+        readAt: watermark,
+      );
   return AdapterPullResult(
     success: success,
     changed: toFetch.length,
     failedFetches: failedFetches,
-    watermarkAdvanced: watermarkAdvanced,
+    watermarkAdvanced: written && maxSeen > watermark,
     maxSeen: maxSeen,
   );
 }
@@ -297,13 +303,14 @@ Future<int> _readWatermark(AppDatabase db, String key) async {
 }
 
 /// Not over one set back since the pull read it ([NotesDao.dropRefusedDelete]):
-/// the next pull is to look back that far.
-Future<void> _writeWatermark(
+/// the next pull is to look back that far. Whether it was written.
+Future<bool> _writeWatermark(
   AppDatabase db,
   String key,
   int value, {
   required int readAt,
 }) => db.transaction(() async {
-  if (await _readWatermark(db, key) < readAt) return;
+  if (await _readWatermark(db, key) < readAt) return false;
   await db.syncMetaDao.setValue(key, '$value');
+  return true;
 });
