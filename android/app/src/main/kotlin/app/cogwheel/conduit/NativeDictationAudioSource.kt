@@ -126,16 +126,17 @@ internal class NativeDictationAudioSource private constructor(
          * [onUnread] runs once after [UNREAD_LIMIT_BYTES] go unread in a row.
          * The pipe itself holds about two seconds before that.
          *
-         * In a [voiceCall] the assistant answers out loud, often on the
-         * loudspeaker, so the microphone is the voice-communication source
+         * A voice call asks for the [callMicrophone]: the assistant answers out
+         * loud, often on the loudspeaker, so it is the voice-communication source
          * with the platform's echo canceller, which takes the call's own
          * output back out. A phone that cannot open that source records as
          * dictation does. Each call microphone logs the source and echo
-         * canceller it got.
+         * canceller it got. Dictation over Bluetooth asks for it too, since it
+         * holds the route a call would.
          */
         @SuppressLint("MissingPermission")
         fun create(
-            voiceCall: Boolean,
+            callMicrophone: Boolean,
             onAudio: ((ByteArray) -> Unit)?,
             onFailure: () -> Unit,
             onUnread: (() -> Unit)? = null,
@@ -148,7 +149,7 @@ internal class NativeDictationAudioSource private constructor(
                 .build()
             val minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             check(minimum > 0)
-            val sources = if (voiceCall) {
+            val sources = if (callMicrophone) {
                 listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION)
             } else {
                 listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION)
@@ -159,7 +160,7 @@ internal class NativeDictationAudioSource private constructor(
             checkNotNull(recorder)
             var echoCanceler: AcousticEchoCanceler? = null
             try {
-                if (voiceCall) {
+                if (callMicrophone) {
                     if (recorder.audioSource != MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
                         Log.w(TAG, "Call microphone: VOICE_COMMUNICATION would not open, recording VOICE_RECOGNITION without an echo canceller")
                     } else if (!AcousticEchoCanceler.isAvailable()) {

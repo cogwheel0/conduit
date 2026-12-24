@@ -2893,6 +2893,16 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "Ten serwer nie pozwala na logowanie z aplikacji. Administrator może to włączyć za pomocą ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "Logowanie przeszło do {host}, gdzie potrzebny jest Tailscale. To urządzenie nie może tego tak otworzyć w oknie logowania.",
+  "@signInNeedsTailscale": {
+    "description": "Shown in a sign-in window in place of the page, with Retry, when the sign-in was sent on to another server that goes only through Tailscale and this device's web view can't take Tailscale's rule (iOS 16, or an old Android web view). Nothing was sent to that server.",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "sso.example.com"
+      }
+    }
+  },
   "webSignInNotFinished": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
   "earlierSignInNotCleared": "Conduit nie mógł usunąć wcześniejszego logowania z tego urządzenia. Spróbuj ponownie lub uruchom Conduit ponownie.",
   "openWebUiPastedTokenRetired": "Ten serwer nie przyjmuje już wklejonych tokenów. Wybierz inną metodę logowania.",
@@ -4876,6 +4886,51 @@
   "@notificationChannelMessagesDescription": {
     "description": "Android notification channel description for messages."
   },
+  "homeWidgetDescription": "Szybki dostęp do czatu Conduit ze skrótami do aparatu, zdjęć i schowka",
+  "homeWidgetClipboard": "Schowek",
+  "voiceShortcut": "Głos",
+  "backgroundServiceActive": "Usługa w tle jest aktywna",
+  "backgroundServiceChannelName": "Usługa w tle",
+  "backgroundServiceChannelDescription": "Usługa Conduit działająca w tle",
+  "assistantSummarizePage": "Podsumuj stronę",
+  "assistantAskAboutPage": "Zapytaj o stronę",
+  "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Nie udało się sprawdzić miejsca na udostępnioną zawartość. Spróbuj ponownie.",
+  "shareImportFailed": "Nie udało się zaimportować: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obraz przekracza limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Plik przekracza limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Zbyt wiele udostępnionej zawartości już czeka. Dokończ importowanie starszej i spróbuj ponownie.",
+  "shareImportNotFinished": "Nie udało się dokończyć i zapisać importu udostępnionej zawartości.",
+  "shareImportUnnamedFile": "udostępniony plik",
   "notificationDefaultTitle": "Nowa wiadomość",
   "@notificationDefaultTitle": {
     "description": "Fallback notification title when the source provides none."
@@ -7655,6 +7710,13 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Strony",
   "notePagesDescription": "Wybierz stronę do czytania lub edycji. Strony dodasz, zmienisz ich nazwę lub przeniesiesz w Open WebUI w przeglądarce.",
   "notePageChipLabel": "Strona {page}. Pokazuje strony notatki.",
@@ -9861,8 +9923,6 @@
   "iosProfileUpload": "Prześlij",
   "iosPushFallbackBody": "Nowe powiadomienie",
   "iosWidgetDescription": "Szybki dostęp do czatu, aparatu, zdjęć i głosu.",
-  "voiceShortcut": "Głos",
-  "homeWidgetClipboard": "Schowek",
   "iosRecordingAudio": "Nagrywanie dźwięku",
   "iosRecordingInterrupted": "Nagrywanie przerwane",
   "iosRecordingSecondsSaved": "Zapisano: {seconds} s",
@@ -9887,14 +9947,6 @@
   "carPlayStart": "Start",
   "carPlayEnd": "Zakończ",
   "shareExtensionTimedOut": "Przekroczono czas importu, zanim wczytano wszystkie załączniki.",
-  "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Przetworzono tylko pierwsze udostępnione elementy (limit: {count}).",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -9921,14 +9973,6 @@
   "shareExtensionTotalOverLimit": "Udostępnione załączniki przekraczają łączny limit rozmiaru.",
   "shareExtensionFileOverLimit": "Plik przekracza limit rozmiaru: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Nie udało się zaimportować: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

@@ -1230,7 +1230,8 @@ class PullSync {
     bool? hasPendingCreateHashes,
   }) async {
     final remapper = _remapper;
-    if (remapper == null) return false;
+    // Every empty chat reads the same: it names no create.
+    if (remapper == null || rows.messages.isEmpty) return false;
 
     final hasPendingCreate =
         hasPendingCreateHashes ??
@@ -1273,6 +1274,17 @@ class PullSync {
       // concurrently claim it and enter pushCreateChat with the opposite lock
       // order.
       await _locks.runExclusive(localId, () async {
+        // A delete that held the lock made the create another one: this copy
+        // still has what was deleted.
+        final claimed = await _db.outboxDao.opBySeq(op.seq);
+        if (claimed != null && claimed.contentHash != hash) {
+          await _db.outboxDao.markDeferred(
+            op.seq,
+            error: 'create changed before its heal',
+            nextAttemptAt: 0,
+          );
+          return;
+        }
         final result = await remapper.remapChat(
           localId: localId,
           serverId: serverId,

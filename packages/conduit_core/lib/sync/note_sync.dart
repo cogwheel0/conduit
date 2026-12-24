@@ -236,12 +236,14 @@ class NotePushSync {
     required IdRemapper remapper,
     String? Function()? currentAccountId,
     bool? Function()? notePagesServer,
+    void Function(String? title)? onDeleteRefused,
   }) : _client = client,
        _db = db,
        _noteLocks = noteLocks,
        _remapper = remapper,
        _currentAccountId = currentAccountId,
-       _notePagesServer = notePagesServer;
+       _notePagesServer = notePagesServer,
+       _onDeleteRefused = onDeleteRefused;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -255,6 +257,10 @@ class NotePushSync {
   /// Whether the server stores notes as pages (Open WebUI 0.12.5+), null when
   /// unknown; read when an op replays, as the server can change meanwhile.
   final bool? Function()? _notePagesServer;
+
+  /// Told that the server refused to delete a note, which a pull now brings
+  /// back, with its title when the account that asked is still signed in.
+  final void Function(String? title)? _onDeleteRefused;
 
   SyncApiClient _ownedClient() =>
       _client.ownedBy(_db) ?? (throw const _NoteSessionUnavailable());
@@ -560,14 +566,46 @@ class NotePushSync {
   // ---- noteDelete (§7.5 analog) ----
 
   /// Confirms the server delete (404 already-gone is success), then purges the
-  /// local rows. 401/403 propagates so the drainer parks the op (rows stay
-  /// tombstoned).
-  Future<void> pushNoteDelete(String noteId) async {
+  /// local rows. So it does when the server refuses (403), and the next pull
+  /// brings the note as the server has it. A 401 propagates so the drainer
+  /// holds the op (rows stay tombstoned).
+  Future<void> pushNoteDelete(String noteId, {String? askedBy}) async {
     final client = _ownedClient();
     await _noteLocks.runExclusive(noteId, () async {
-      await client.deleteNote(noteId);
+      try {
+        await client.deleteNote(noteId);
+      } on SyncTerminalException catch (error) {
+        if (error.statusCode != 403) rethrow;
+        final note = await _db.notesDao.dropRefusedDelete(noteId);
+        final here =
+            askedBy != null &&
+            _currentAccountId?.call() == askedBy &&
+            _client.ownedBy(_db) != null;
+        _onDeleteRefused?.call(here ? note?.title.trim() : null);
+        return;
+      }
       await _db.notesDao.purgeReconciledNote(noteId);
     });
+  }
+
+  /// Lets go of the notes whose delete a version before this one parked on a
+  /// refusal, unless a newer delete is on its way: they come back as above.
+  Future<void> dropRefusedDeletes() async {
+    var dropped = false;
+    for (final op in await _db.outboxDao.parkedOfKind(OutboxKind.noteDelete)) {
+      final noteId = op.chatId;
+      if (noteId == null || !(op.lastError ?? '').contains('(403)')) continue;
+      await _noteLocks.runExclusive(noteId, () async {
+        final newer = await _db.outboxDao.activeForChat(
+          noteId,
+          domainKind: OutboxKind.noteDelete,
+        );
+        if (newer.isNotEmpty) return;
+        await _db.notesDao.dropRefusedDelete(noteId);
+        dropped = true;
+      });
+    }
+    if (dropped) _onDeleteRefused?.call(null);
   }
 
   // ---- notePin (dedicated axis) ----

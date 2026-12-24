@@ -46,6 +46,13 @@ const Set<String> _typedNoteKeys = <String>{
 /// refuses it with a 403. The key is Conduit's own: the server never sends it.
 const String kNoteReadAccountsKey = 'conduit_read_accounts';
 
+/// The payload key of a `noteDelete` op naming the account that asked for it.
+const String kNoteDeleteAskedByKey = 'asked_by';
+
+/// Whether [payload] is a `noteDelete` op's: at most who asked.
+bool isNoteDeletePayload(Map<String, dynamic> payload) =>
+    payload.keys.every((key) => key == kNoteDeleteAskedByKey);
+
 /// The account ids recorded under [kNoteReadAccountsKey] in [raw] (a decoded
 /// `rawExtra`, or a server-shaped map built from one).
 List<String> noteReadAccounts(Map<String, dynamic> raw) {
