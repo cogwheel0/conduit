@@ -295,14 +295,15 @@ fn kept(outcome: &WebSignInOutcome) -> bool {
         if answer.as_ref().as_ref().is_ok_and(|s| s.is_authenticated))
 }
 
-/// An open window's task: waits for the page's `callbacks`, the window
+/// An open window's task: waits for the page's `callbacks` (or why one could
+/// not be taken, which ends the sign-in before the daemon is asked), the window
 /// `closed`, or it is `cut_short` (out of time, or refused), then hands the
 /// callback to `complete`. A window closed or cut short while the code is
 /// being exchanged ends the request before the late answer is awaited, so it
 /// signs in only what the daemon kept already; one cut short closes first.
 /// Every exit closes it.
 pub async fn follow<C, F>(
-    mut callbacks: impl FusedStream<Item = C> + Unpin,
+    mut callbacks: impl FusedStream<Item = Result<C, WebSignInOutcome>> + Unpin,
     closed: impl Future<Output = ()>,
     cut_short: impl Future<Output = WebSignInOutcome>,
     complete: impl FnOnce(C) -> F,
@@ -321,8 +322,8 @@ where
             close_window();
             return outcome;
         }
-        url = callbacks.next() => match url {
-            Some(url) => url,
+        callback = callbacks.next() => match callback {
+            Some(callback) => callback,
             None => return WebSignInOutcome::Cancelled,
         },
     };
@@ -335,6 +336,13 @@ where
         }
         default => {}
     }
+    let callback = match callback {
+        Ok(callback) => callback,
+        Err(outcome) => {
+            close_window();
+            return outcome;
+        }
+    };
     log::info!("web sign-in: the server's page answered; asking the daemon");
     end.asking();
     let call = complete(callback).fuse();
@@ -576,7 +584,7 @@ mod tests {
             pool.spawner()
                 .spawn_local(async move {
                     let window = follow(
-                        callbacks,
+                        callbacks.map(Ok),
                         closed.map(|_| ()),
                         timed_out.map(|_| WebSignInOutcome::TimedOut),
                         |_| answered.map(|a| a.unwrap_or_else(|_| Err(RpcError::internal("gone")))),

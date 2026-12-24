@@ -15,6 +15,8 @@ const SERVER: &str = "https://chat.example/base";
 #[derive(Default)]
 struct Window {
     cookies: RefCell<Cookies>,
+    /// Whether reading them fails.
+    unreadable: Cell<bool>,
     loaded: RefCell<Vec<(String, String)>>,
     closes: Cell<usize>,
     /// What happens to it while its cookies are read, once.
@@ -25,6 +27,9 @@ impl ProxyWindow for Rc<Window> {
     fn cookies(&self) -> Result<Cookies, String> {
         if let Some(meanwhile) = self.meanwhile.take() {
             meanwhile();
+        }
+        if self.unreadable.get() {
+            return Err("no cookies".into());
         }
         Ok(self.cookies.borrow().clone())
     }
@@ -379,6 +384,26 @@ fn a_window_gone_while_its_cookies_are_read_exchanges_nothing() {
         assert!(run.completed().is_empty(), "{said}: the code went out");
         assert_eq!(run.cancels(), 1);
     }
+}
+
+/// The proxy may have renewed its cookie: without reading it, the code would go
+/// out with the one from the begin.
+#[test]
+fn a_callback_whose_cookies_cannot_be_read_fails_without_an_exchange() {
+    let mut run = Run::start();
+    run.daemon
+        .once::<methods::AuthBeginWebSignIn>(Ok(started()))
+        .returns::<methods::AuthCompleteWebSignIn>(snapshot(true));
+    run.page(GATE);
+    run.page(GATE);
+    run.window.unreadable.set(true);
+    run.callbacks
+        .unbounded_send("http://127.0.0.1:50123/?code=c&state=s".into())
+        .unwrap();
+    run.settle();
+    assert_eq!(run.ended(), "failed");
+    assert!(run.completed().is_empty(), "the code went out");
+    assert_eq!((run.window.closes.get(), run.cancels()), (1, 1));
 }
 
 /// The account is reached at another address by now: this window's proxy, and

@@ -205,9 +205,12 @@ pub async fn sign_in<T: Future<Output = WebSignInOutcome>>(
             return outcome;
         }
         // The proxy may have renewed its cookie since the begin.
-        let callbacks = callbacks.map(|callback_url| WebSignInCallback {
-            callback_url,
-            proxy_cookies: window.cookies().ok(),
+        let callbacks = callbacks.map(|callback_url| match window.cookies() {
+            Ok(cookies) => Ok(WebSignInCallback {
+                callback_url,
+                proxy_cookies: Some(cookies),
+            }),
+            Err(e) => Err(WebSignInOutcome::Failed(e)),
         });
         let complete = |callback| rpc.call::<methods::AuthCompleteWebSignIn>(&callback);
         follow(
