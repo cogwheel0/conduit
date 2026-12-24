@@ -2147,9 +2147,9 @@ abstract class NativeSheetFlutterApi {
   void onModelControlChanged(PlatformNativeSheetModelControlChangedEvent event);
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
   @async
-  bool webSignInAllowsNavigation(String sessionId, String url);
+  bool? webSignInAllowsNavigation(String sessionId, String url);
 
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should
   /// run its check.
