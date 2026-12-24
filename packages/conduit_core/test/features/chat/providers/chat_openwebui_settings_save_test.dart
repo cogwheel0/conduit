@@ -115,6 +115,17 @@ Future<void> _seed(AppDatabase db, String id, {Map<String, dynamic>? params}) =>
           ),
         );
 
+/// Locks that run [_then] as each action ends.
+final class _LocksThen extends ChatLocks {
+  _LocksThen(this._then);
+
+  final void Function() _then;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) =>
+      super.runExclusive(chatId, action).whenComplete(_then);
+}
+
 void main() {
   late AppDatabase db;
   late _CountingSyncEngine engine;
@@ -430,6 +441,30 @@ void main() {
 
       check(saved).deepEquals({'seed': 7, 'system': 'temp prompt'});
       check(c.read(activeConversationProvider)!.chatParams).deepEquals(saved);
+    });
+
+    test('a temporary chat\'s edit is refused when the server\'s client '
+        'changes during the write', () async {
+      final asked = _conversation('local:temp');
+      late final ProviderContainer c;
+      c = container(
+        active: asked,
+        rotatingEpoch: true,
+        extraOverrides: [
+          chatLocksProvider.overrideWithValue(
+            _LocksThen(() => c.read(_epochProvider.notifier).rotate()),
+          ),
+        ],
+      );
+
+      await check(
+        saveOpenWebUiChatSettings(c, conversation: asked, set: {'seed': 7}),
+      ).throws<OpenWebUiChatSettingsException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(OpenWebUiChatSettingsFailure.ownerChanged),
+      );
+      check(c.read(activeConversationProvider)!.chatParams).isEmpty();
     });
 
     test('a temporary chat no longer open there is refused, not answered as '

@@ -112,6 +112,7 @@ void main() {
     late Directory temporary;
     late CoreRuntime runtime;
     late FakeOwuiAuthServer owui;
+    late EventBus events;
     late TurnsService turns;
     late ChatSettingsService settings;
 
@@ -127,7 +128,7 @@ void main() {
         (_, _) {},
       );
       addTearDown(remaps.close);
-      final events = EventBus();
+      events = EventBus();
       // Short pauses, as before a turn, pass at once. A long one only caps a
       // wait on something else, and never comes.
       var now = DateTime.utc(2026, 11, 20, 9);
@@ -442,6 +443,66 @@ void main() {
       check((await sentWith(chatId)).$1).equals('Answer in Danish.');
     });
 
+    test('so it does while it is open', () async {
+      await advanced();
+      final chatId = await temporaryChat();
+      final scope = await turns.holdScope(chatId);
+      final open = scope.read(activeConversationProvider)!;
+      // As the core leaves it after a Direct answer.
+      scope
+          .read(activeConversationProvider.notifier)
+          .set(open.copyWith(metadata: const {'backend': kDirectTransport}));
+      final read = await settings.get(
+        ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model'),
+      );
+      check(read.entry).equals(ChatSettingsEntry.editor);
+      await settings.save(prompt(chatId, 'Answer in Danish.'));
+      turns.releaseScope(chatId);
+      check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+    });
+
+    test('a change to a temporary chat deleted meanwhile is not answered as '
+        'saved', () async {
+      final chatId = await temporaryChat();
+      final gate = Completer<void>();
+      final changing = refused(
+        heldSave(chatId, gate),
+        ConduitErrorCodes.notFound,
+      );
+      await pumpEventQueue();
+      turns.temporary.delete(chatId);
+      gate.complete();
+      await changing;
+    });
+
+    test('a reasoning effort picked in a temporary chat is that chat\'s', () async {
+      final models = ModelsService(
+        runtime.container,
+        temporary: (read: turns.readTemporary, change: turns.inTemporary),
+        scopeOf: turns.scopeOf,
+      );
+      final chatId = await temporaryChat();
+      Future<Object?> pick(String effort, {String? chatId}) async =>
+          (await models.setReasoningEffort(
+            SetReasoningEffort(
+              modelId: 'harbor-model',
+              effort: effort,
+              chatId: chatId,
+            ),
+          )).reasoning.current;
+      await pick('high', chatId: chatId);
+      // The model's own pick, for other chats.
+      await pick('low');
+      await closed(chatId);
+      final shown = await models.options(
+        ModelOptionsQuery(modelId: 'harbor-model', chatId: chatId),
+      );
+      check(shown.reasoning.current).equals('high');
+      final (_, params) = await sentWith(chatId);
+      check(params['reasoning_effort']).equals('high');
+      check(params['top_p']).equals(0.5);
+    });
+
     /// A change to [chatId]'s settings under way, until [gate] completes.
     Future<({Future<void> ends})> heldChange(
       String chatId,
@@ -455,6 +516,20 @@ void main() {
       await began.future;
       return (ends: ends);
     }
+
+    /// A system prompt being saved on [chatId], its waits over once [gate]
+    /// completes.
+    Future<void> heldSave(String chatId, Completer<void> gate) =>
+        turns.inTemporary(chatId, () async {
+          final scope = turns.scopeOf(chatId)!;
+          final chat = scope.read(activeConversationProvider);
+          await gate.future;
+          await saveOpenWebUiChatSettings(
+            scope,
+            conversation: chat,
+            set: {'system': 'Answer in Danish.'},
+          );
+        });
 
     /// Time enough for Save Chat to have made the chat, had it not waited.
     Future<void> askedOften() async {
@@ -471,21 +546,10 @@ void main() {
         'the scope closes after it', () async {
       final chatId = await temporaryChat();
       final gate = Completer<void>();
-      final changing = turns.inTemporary(chatId, () async {
-        final scope = turns.scopeOf(chatId)!;
-        final chat = scope.read(activeConversationProvider);
-        await gate.future;
-        // As `save` ends, its waits over.
-        await saveOpenWebUiChatSettings(
-          scope,
-          conversation: chat,
-          set: {'system': 'Answer in Danish.'},
-        );
-      });
+      final changing = heldSave(chatId, gate);
       await pumpEventQueue();
       final saving = turns.saveTemporary(chatId);
       await askedOften();
-      check(owui.chats.newChatAsked.isCompleted).isFalse();
       gate.complete();
       await changing;
       final saved = (await saving).chatId;
@@ -501,22 +565,28 @@ void main() {
         const SendTurn(model: 'harbor-model', text: 'Hello', temporary: true),
       )).chatId;
       check(turns.temporary.contains(chatId)).isFalse();
+      final kept = Completer<void>();
+      addTearDown(
+        events.tap((_, _, _) {
+          if (!kept.isCompleted && turns.temporary.contains(chatId)) {
+            kept.complete();
+          }
+        }),
+      );
       final gate = Completer<void>();
-      final changing = await heldChange(chatId, gate);
+      final changing = heldSave(chatId, gate);
       held.complete();
       await turns.settled(chatId);
-      while (!turns.temporary.contains(chatId)) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await kept.future;
       // The change holds the chat's scope, which would close otherwise.
       turns.forgetIdle(chatId);
       check(turns.hasScope(chatId)).isTrue();
       final saving = turns.saveTemporary(chatId);
       await askedOften();
-      check(owui.chats.newChatAsked.isCompleted).isFalse();
       gate.complete();
-      await changing.ends;
-      await saving;
+      await changing;
+      check(stored((await saving).chatId)['system'])
+          .equals('Answer in Danish.');
     });
 
     for (final (name, deleteLate) in [

@@ -8,6 +8,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -478,9 +479,22 @@ void main() {
         ),
       ],
     );
-    turns.temporary
-      ..replace('local:device', [answer(kDirectTransport)], chat: null)
-      ..replace('local:account', [answer('taskSocket')], chat: null);
+    Conversation chat(String id) => Conversation(
+      id: id,
+      title: '',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    void keep(String id, String transport) => turns.temporary.replace(
+      id,
+      [answer(transport)],
+      chat: turns.temporary.conversation(id) ?? chat(id),
+    );
+    keep('local:device', kDirectTransport);
+    keep('local:account', 'taskSocket');
+    keep('local:deleted', 'taskSocket');
+    // The account's answer deleted.
+    keep('local:deleted', kDirectTransport);
 
     await signInAgain('ada@example.com', 'pw-ada');
     await pumpEventQueue();
@@ -573,6 +587,31 @@ void main() {
       expect(app.read(activeConversationProvider), isNull);
       expect(app.read(chatMessagesProvider), isEmpty);
     });
+
+    for (final (what, asked, deleted) in [
+      ('before a Direct one', ['harbor-model', directModel], 1),
+      ('after a Direct one', [directModel, 'harbor-model'], 3),
+      ('and nothing else', ['harbor-model'], 1),
+    ]) {
+      test('closes at an account change though the answer of its server, '
+          '$what, was deleted', () async {
+        for (final model in asked) {
+          await ask(model, 'Herons?');
+          await answered();
+        }
+        final answer = app.read(chatMessagesProvider)[deleted].id;
+        expect(
+          await deleteChatMessageGroup(app, [answer]),
+          ChatMessageDeleteOutcome.deleted,
+        );
+        expect(app.read(chatMessagesProvider), isNotEmpty);
+
+        resetOpenWebUiAccountState(app);
+
+        expect(app.read(activeConversationProvider), isNull);
+        expect(app.read(chatMessagesProvider), isEmpty);
+      });
+    }
 
     test('of a Direct model alone stays open at an account change', () async {
       await ask(directModel, 'Herons?');
