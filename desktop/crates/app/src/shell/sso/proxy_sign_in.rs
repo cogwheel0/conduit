@@ -112,7 +112,7 @@ enum Passed {
     Session(Cookies, String),
     /// Closed once the proxy was passed, before any sign-in.
     Left(Cookies),
-    /// Closed, or out of time, with nothing to keep.
+    /// Closed, out of time or refused its rule, with nothing to keep.
     Ended(WebSignInOutcome),
     Refused(RpcError),
 }
@@ -133,14 +133,15 @@ pub fn run(account: Account, title: String, rpc: Rpc, cx: &mut App) -> Task<WebS
 
 /// Runs the whole sign-in in `window`: `pages` says that a page finished
 /// loading at the server's address, `callbacks` brings the approval page's
-/// callback, `closed` that the window went, and `timer` waits.
-pub async fn sign_in<T: Future<Output = ()>>(
+/// callback, `closed` that the window went, and `cut_short` what ends a part
+/// that takes longer than its time, or whose window is refused its rule.
+pub async fn sign_in<T: Future<Output = WebSignInOutcome>>(
     window: &impl ProxyWindow,
     account: Account,
     pages: impl FusedStream<Item = ()> + Unpin,
     callbacks: impl FusedStream<Item = String> + Unpin,
     closed: impl Future<Output = ()>,
-    timer: impl Fn(Duration) -> T,
+    cut_short: impl Fn(Duration) -> T,
     rpc: Rpc,
 ) -> WebSignInOutcome {
     let closed = closed.shared();
@@ -154,7 +155,7 @@ pub async fn sign_in<T: Future<Output = ()>>(
         &account,
         pages,
         closed.clone(),
-        timer(SSO_TIMEOUT),
+        cut_short(SSO_TIMEOUT),
         &rpc,
     )
     .await
@@ -175,7 +176,7 @@ pub async fn sign_in<T: Future<Output = ()>>(
                 follow(
                     callbacks,
                     closed.clone(),
-                    timer(WEB_SIGN_IN_TIMEOUT),
+                    cut_short(WEB_SIGN_IN_TIMEOUT),
                     complete,
                     &end,
                     || window.close(),
@@ -227,11 +228,11 @@ async fn pass_proxy(
     account: &Account,
     mut pages: impl FusedStream<Item = ()> + Unpin,
     closed: impl Future<Output = ()>,
-    timeout: impl Future<Output = ()>,
+    cut_short: impl Future<Output = WebSignInOutcome>,
     rpc: &Rpc,
 ) -> Passed {
-    let (closed, timeout) = (closed.fuse(), timeout.fuse());
-    futures::pin_mut!(closed, timeout);
+    let (closed, cut_short) = (closed.fuse(), cut_short.fuse());
+    futures::pin_mut!(closed, cut_short);
     // The request under way, and the cookies it went with; those the proxy
     // last turned away; and whether a page finished since they were read.
     let mut asking: Fuse<LocalBoxFuture<'_, Result<WebSignInStarted, RpcError>>> =
@@ -271,7 +272,7 @@ async fn pass_proxy(
         }
         let ended = futures::select_biased! {
             _ = closed => WebSignInOutcome::Cancelled,
-            _ = timeout => WebSignInOutcome::TimedOut,
+            outcome = cut_short => outcome,
             answer = asking => {
                 match step(answer, &refusal.address) {
                     Step::Stay(next) => {

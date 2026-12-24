@@ -42,8 +42,8 @@ struct Run {
     pages: mpsc::UnboundedSender<()>,
     callbacks: mpsc::UnboundedSender<String>,
     close: Option<oneshot::Sender<()>>,
-    /// Runs out the wait the sign-in is in.
-    timer: Rc<RefCell<Option<oneshot::Sender<()>>>>,
+    /// Cuts short the part the sign-in is in.
+    timer: Rc<RefCell<Option<oneshot::Sender<WebSignInOutcome>>>>,
     outcome: Rc<RefCell<Option<WebSignInOutcome>>>,
 }
 
@@ -94,7 +94,7 @@ impl Run {
         let (pages, page) = mpsc::unbounded();
         let (callbacks, callback) = mpsc::unbounded();
         let (close, closed) = oneshot::channel::<()>();
-        let timer: Rc<RefCell<Option<oneshot::Sender<()>>>> = Rc::default();
+        let timer: Rc<RefCell<Option<oneshot::Sender<WebSignInOutcome>>>> = Rc::default();
         let outcome: Rc<RefCell<Option<WebSignInOutcome>>> = Rc::default();
         let (shown, waits, written) = (window.clone(), timer.clone(), outcome.clone());
         let rpc = daemon.rpc();
@@ -117,8 +117,9 @@ impl Run {
                         *waits.borrow_mut() = Some(ring);
                         // One replaced by the next wait never rings.
                         async move {
-                            if rung.await.is_err() {
-                                futures::future::pending::<()>().await;
+                            match rung.await {
+                                Ok(outcome) => outcome,
+                                Err(_) => futures::future::pending().await,
                             }
                         }
                     },
@@ -163,9 +164,18 @@ impl Run {
         self.settle();
     }
 
-    fn times_out(&mut self) {
-        let _ = self.timer.borrow_mut().take().unwrap().send(());
+    fn cut_short(&mut self, outcome: WebSignInOutcome) {
+        let _ = self.timer.borrow_mut().take().unwrap().send(outcome);
         self.settle();
+    }
+
+    fn times_out(&mut self) {
+        self.cut_short(WebSignInOutcome::TimedOut);
+    }
+
+    /// Its Tailscale rule could not be read again.
+    fn refused_its_rule(&mut self) {
+        self.cut_short(WebSignInOutcome::Failed("no rule".into()));
     }
 
     fn begins(&self) -> Vec<Value> {
@@ -272,6 +282,7 @@ fn a_window_gone_during_a_begin_ends_what_it_brings() {
     for (gone, said) in [
         (Run::closed as fn(&mut Run), "cancelled"),
         (Run::times_out, "timed out"),
+        (Run::refused_its_rule, "failed"),
     ] {
         for taken in [true, false] {
             let mut run = Run::start();
@@ -322,6 +333,31 @@ fn closed_past_the_proxy_the_cookie_is_kept_for_the_password_form() {
     run.closed();
     assert_eq!(run.ended(), "cancelled");
     assert!(run.kept().is_empty());
+}
+
+/// Refused its Tailscale rule, or out of time, past the proxy: the window
+/// closes in either part, the request is ended, and nothing is kept.
+#[test]
+fn cut_short_past_the_proxy_the_window_closes_and_nothing_is_kept() {
+    for (cut_short, said) in [
+        (Run::times_out as fn(&mut Run), "timed out"),
+        (Run::refused_its_rule, "failed"),
+    ] {
+        for page in [true, false] {
+            let mut run = Run::start();
+            run.daemon.once::<methods::AuthBeginWebSignIn>(match page {
+                true => Ok(started()),
+                false => Err(refused(ErrorCode::SignInFailed, "unsupported")),
+            });
+            run.page(GATE);
+            assert_eq!(run.ended(), "open");
+            cut_short(&mut run);
+            assert_eq!(run.ended(), said);
+            assert!(run.window.closes.get() > 0);
+            assert_eq!(run.cancels(), usize::from(page));
+            assert!(run.kept().is_empty());
+        }
+    }
 }
 
 /// A server without the page signs in in the window, and its token is kept

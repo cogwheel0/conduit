@@ -92,6 +92,7 @@ fn run_with_rule(
     let (pages_tx, pages) = mpsc::unbounded::<()>();
     let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
+    let (refuse, refused) = oneshot::channel::<String>();
     let prefix = Prefix::default();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
@@ -146,7 +147,7 @@ fn run_with_rule(
                 WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
             crate::shell::web_media::guard(webview.raw());
             let shown = tailscale_proxy::open_first_page(webview.raw(), rule.as_ref(), &start);
-            tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
+            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
             webview
         });
         cx.new(|_| SsoWindow {
@@ -169,13 +170,22 @@ fn run_with_rule(
             cx: cx.clone(),
         };
         let clock = cx.background_executor().clone();
+        // Refused its Tailscale rule, it ends in either part.
+        let refused = refused.shared();
         sign_in(
             &window,
             account,
             pages,
             callbacks,
             closed.map(|_| ()),
-            |wait| clock.timer(wait),
+            |wait| {
+                tailscale_proxy::cut_short(
+                    clock.timer(wait),
+                    refused.clone(),
+                    WebSignInOutcome::TimedOut,
+                    WebSignInOutcome::Failed,
+                )
+            },
             rpc,
         )
         .await
