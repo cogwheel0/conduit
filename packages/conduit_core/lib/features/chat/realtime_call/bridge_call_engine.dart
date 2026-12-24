@@ -364,12 +364,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           _send(BridgeCommands.cancelResponse(id));
         }
         final metadata = response['metadata'];
-        final reply = _responses[id] = _Response(
+        _responses[id] = _Response(
           id,
           metadata is Map ? Map<String, Object?>.from(metadata) : const {},
           statusCallId: _pending?.callId,
         );
-        if (reply.status == null) _calls[reply.callId]?.told = true;
         _update(_state.copyWith(ownReply: false));
       case 'response.output_audio.delta':
         final responseId = _string(event['response_id']);
@@ -381,6 +380,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         final itemId = _string(event['item_id']);
         final contentIndex = _int(event['content_index']);
         _responses[responseId]?.audio.add((itemId, contentIndex));
+        _resultTold(responseId);
         _sentSamples += pcm.length ~/ 2;
         _speakingResponses.add(responseId);
         _speaking = true;
@@ -641,6 +641,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _mergeTurnSpeech(turn);
   }
 
+  /// The voice says a turn's result in this reply.
+  void _resultTold(String responseId) {
+    final response = _responses[responseId];
+    if (response?.status == null) _calls[response?.callId]?.told = true;
+  }
+
   void _onResponseDone(String id, Object? status) {
     if (_activeResponse == id) _activeResponse = '';
     _responseRequested = false;
@@ -655,13 +661,15 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final response = _responses[id];
     if (response != null) {
       response.done = true;
+      // Cut off before it was heard, it is not said again.
+      _resultTold(id);
       _saveSpeech(response);
       final input = _inputs[response.inputId];
       if (status == 'completed' &&
           input != null &&
           !input.whileChatOwes &&
           !response.delegated &&
-          response.speech.isNotEmpty &&
+          response.speech.values.any((words) => words.trim().isNotEmpty) &&
           !_interrupted.contains(id)) {
         _update(_state.copyWith(ownReply: true));
       }
@@ -1024,7 +1032,7 @@ final class _Turn {
   var finished = false;
   var approval = false;
 
-  /// Whether the voice has begun to say its result, or never will.
+  /// Whether some of its result was heard, or none ever will be.
   var told = false;
 
   /// What the voice said about this turn, by item.

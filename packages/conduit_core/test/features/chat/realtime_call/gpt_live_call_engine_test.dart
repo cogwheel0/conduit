@@ -598,6 +598,12 @@ void main() {
             switch (step) {
               case CallStep.asks || CallStep.beginsAsking:
                 says('Create note $i');
+              case CallStep.answersNothing:
+                voiceSays(' ');
+                async.elapse(quiet);
+              case CallStep.isAboutToTell:
+                // GPT-Live says nothing of it.
+                break;
               case CallStep.endsAsking:
                 // GPT-Live transcribes as the user speaks.
                 break;

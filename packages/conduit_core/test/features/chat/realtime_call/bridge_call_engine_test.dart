@@ -582,6 +582,12 @@ void main() {
         switch (step) {
           case CallStep.asks:
             say('item-$i', 'Create note $i');
+            if (i > 0 && steps[i - 1] == CallStep.isAboutToTell) {
+              transport.receive({
+                'type': 'response.done',
+                'response': {'id': 'tells-${i - 1}', 'status': 'cancelled'},
+              });
+            }
             // The voice was already asked for a reply to the words before.
             if (i > 0 && steps[i - 1] == CallStep.asks) {
               replyStarts('resp-$item', {'input_item_id': 'item-$item'});
@@ -604,6 +610,10 @@ void main() {
               step == CallStep.answers ? 'Done.' : 'Still on it.',
             );
             if (step == CallStep.answers) await replyEnds('resp-$item');
+          case CallStep.answersNothing:
+            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+            speaks('resp-$item', 'speech-$item', ' ');
+            await replyEnds('resp-$item');
           case CallStep.endsAnswer:
             await replyEnds('resp-$item');
           case CallStep.passesOn:
@@ -615,13 +625,15 @@ void main() {
             engine.setPaused(true);
           case CallStep.finishes:
             host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
-          case CallStep.tells:
+          case CallStep.tells || CallStep.isAboutToTell:
             final result = transport.sent.lastWhere(
               (command) => command['type'] == 'bridge.result',
             );
             replyStarts('tells-$i', {'call_id': result['call_id']});
-            speaks('tells-$i', 'speech-$i', 'Done.');
-            await replyEnds('tells-$i');
+            if (step == CallStep.tells) {
+              speaks('tells-$i', 'speech-$i', 'Done.');
+              await replyEnds('tells-$i');
+            }
         }
         await _settle();
       }

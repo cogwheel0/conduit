@@ -15,12 +15,18 @@ enum CallStep {
   beginsAnswer,
   endsAnswer,
 
+  /// The voice's reply has no words.
+  answersNothing,
+
   /// The voice passes the latest words on.
   passesOn,
 
   /// The chat's model is done, with "Done.", and the voice says so.
   finishes,
   tells,
+
+  /// The voice is about to say so, and nothing of it is heard yet.
+  isAboutToTell,
 
   /// The user pauses the call.
   pauses,
@@ -30,6 +36,7 @@ enum CallStep {
 /// itself. The same for every kind of realtime call.
 const ownAnswerCases = <(List<CallStep>, bool)>[
   ([.asks], false),
+  ([.asks, .answersNothing], false),
   ([.asks, .answers], true),
   ([.asks, .answers, .asks], false),
   ([.asks, .answers, .asks, .beginsAnswer], false),
@@ -79,6 +86,21 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
     false,
   ),
   ([.asks, .passesOn, .finishes, .asks, .answers, .tells], false),
+  // Asked just before the result is heard, which then never is.
+  ([.asks, .passesOn, .finishes, .isAboutToTell, .asks, .answers], false),
+  (
+    [
+      .asks,
+      .passesOn,
+      .finishes,
+      .isAboutToTell,
+      .asks,
+      .answers,
+      .asks,
+      .answers,
+    ],
+    true,
+  ),
   // A new task, answered in the words of the last result.
   ([.asks, .passesOn, .finishes, .tells, .asks, .answers], true),
   ([.asks, .passesOn, .finishes, .tells, .asks, .answers, .asks], false),

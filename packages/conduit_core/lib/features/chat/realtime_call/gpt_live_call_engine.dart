@@ -296,7 +296,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     }
     _quietTimer?.cancel();
     _quietTimer = Timer(_delegationWait, () {
-      if (_wentToNobody && !_fragments.last.user) {
+      final last = _fragments.last;
+      if (_wentToNobody && !last.user && last.text.trim().isNotEmpty) {
         _update(_state.copyWith(ownReply: true));
       }
     });
