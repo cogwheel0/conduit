@@ -357,6 +357,19 @@ void main() {
             bodySynced: const Value(true),
           ),
         );
+    await db
+        .into(db.messages)
+        .insert(
+          MessagesCompanion.insert(
+            id: _answerId,
+            chatId: _chatId,
+            role: 'assistant',
+            content: '',
+            createdAt: 1,
+            orderIndex: 1,
+            payload: '{}',
+          ),
+        );
   });
 
   tearDown(() => db.close());
