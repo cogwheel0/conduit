@@ -7987,8 +7987,9 @@ void main() {
       check(messages.last.id).equals('assistant-1');
       check(messages.last.isStreaming).isFalse();
       check(messages.last.error).isNotNull();
-      check(messages.last.error!.content ?? '')
-          .contains('server returned an error');
+      // The number in its text says nothing about why it failed.
+      check(messages.last.error!.failure?.known)
+          .equals(AnswerErrorCode.unknown);
     });
 
     test(

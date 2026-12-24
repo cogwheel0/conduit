@@ -13,6 +13,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/services/chat_backup.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/chat/services/message_batch_service.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -148,7 +149,11 @@ final class ChatExport {
   }
 
   /// The file's text: a one-element array, as Open WebUI's own export writes.
-  String toJson() => encodeChatBackupJson(<Map<String, dynamic>>[envelope]);
+  /// It may be handed on, so it leaves out what an answer's error keeps for
+  /// this device alone.
+  String toJson() => encodeChatBackupJson([
+    withoutAnswerFailures(envelope)! as Map<String, dynamic>,
+  ]);
 }
 
 /// What an archive, unarchive, unshare or delete-all changed on this device.
