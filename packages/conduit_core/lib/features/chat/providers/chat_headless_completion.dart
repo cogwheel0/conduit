@@ -971,12 +971,6 @@ Future<void> settleStoppedOpenWebUiCompletion(
   }
 }
 
-/// A sign-in proxy refused a completion in the server's place: nothing
-/// reached a model, and the outbox sends it once the proxy lets the app through.
-final class _RefusedByProxy implements OfflineOutboxDeferral {
-  const _RefusedByProxy();
-}
-
 Future<void> _deferIfProxyRefused(
   dynamic ref,
   ChatCompletionHttpException refusal,
@@ -984,7 +978,7 @@ Future<void> _deferIfProxyRefused(
   if (!refusal.mayRejectSession || refusal.relay != null) return;
   final proxy =
       ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
-  if (await proxy.asksNow()) throw const _RefusedByProxy();
+  if (await proxy.asksNow()) throw const RefusedByProxy();
 }
 
 /// Without this a refusal went back to the outbox as a transient failure:

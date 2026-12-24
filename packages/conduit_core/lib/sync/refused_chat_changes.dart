@@ -2,6 +2,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:dio/dio.dart' show DioException;
@@ -31,11 +32,13 @@ class RefusedChatChanges {
     required ConversationLocks locks,
     required PullSync pull,
     required Object? Function() session,
+    Future<bool> Function()? proxyAsks,
     void Function(ChatRefusal refusal, String title)? tell,
   }) : _db = db,
        _locks = locks,
        _pull = pull,
        _session = session,
+       _proxyAsks = proxyAsks,
        _tell = tell;
 
   final AppDatabase _db;
@@ -47,11 +50,19 @@ class RefusedChatChanges {
   final Object? Function() _session;
   final void Function(ChatRefusal refusal, String title)? _tell;
 
+  /// As the drainer's ([OutboxDrainer]): what a sign-in proxy refused is none
+  /// of the server's refusals.
+  final Future<bool> Function()? _proxyAsks;
+
   /// Returns once the refused update [op] is done with. Rethrows [refused] for
   /// one to be set aside until the chat is changed again, and throws what the
   /// drainer tries again when nothing can be told yet.
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     final chatId = op.chatId!;
+    if ((refused.statusCode == 401 || refused.statusCode == 403) &&
+        await (_proxyAsks?.call() ?? Future.value(false))) {
+      throw const RefusedByProxy();
+    }
     final session = _session();
     final server = await _serverCopy(chatId, refused);
     await _locks.runExclusive(chatId, () async {

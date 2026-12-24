@@ -131,7 +131,11 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OfflineOutboxDeferral, OutboxDeferralException, TimedOutboxDeferral;
+    show
+        OfflineOutboxDeferral,
+        OutboxDeferralException,
+        RefusedByProxy,
+        TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';

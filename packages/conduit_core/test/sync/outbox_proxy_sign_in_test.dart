@@ -22,6 +22,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -90,6 +91,14 @@ final class _Server implements HttpClientAdapter {
   String? refused;
   String refusal = '{}';
 
+  bool pinned = false;
+
+  /// What the proxy lets through while it asks.
+  String? letThrough;
+
+  /// What the app says the server refused.
+  final told = <String>[];
+
   /// Every request, and those Open WebUI answered itself.
   final requests = <String>[];
   final arrived = <String>[];
@@ -103,12 +112,13 @@ final class _Server implements HttpClientAdapter {
     final path = options.uri.path;
     requests.add(path);
     if (path == asksFrom && before-- == 0) proxyAsks = true;
-    if (proxyAsks) {
+    if (proxyAsks && '${options.method} $path' != letThrough) {
       return asksWith == 200
           ? _answer('<html>Sign in</html>', 200, 'text/html')
           : _answer('{}', asksWith);
     }
     if (path == refused) return _answer(refusal, 403);
+    if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
     arrived.add('${options.method} $path');
     return switch (path) {
       _whoIsSignedIn => _answer(
@@ -120,10 +130,13 @@ final class _Server implements HttpClientAdapter {
         }),
       ),
       '/api/v1/users/user/settings' => _answer('{"ui":{}}'),
-      '/api/v1/chats/$_chatId' => _answer(
-        options.method == 'DELETE' ? 'true' : jsonEncode(_chat),
+      '/api/v1/chats/$_chatId' || '/api/v1/chats/$_chatId/pin' => _answer(
+        options.method == 'DELETE'
+            ? 'true'
+            : jsonEncode({..._chat, 'pinned': pinned}),
       ),
       _completions => _answer('{"choices":[{"message":{"content":"Yes"}}]}'),
+      '/api/v1/chats/$_chatId/pinned' => _answer('$pinned'),
       '/api/tasks/chat/$_chatId' => _answer('{"task_ids":[]}'),
       _ => _answer('[]'),
     };
@@ -290,6 +303,7 @@ void main() {
     bool proxyCookie = true,
     bool libreChat = false,
     bool open = false,
+    bool pin = false,
   }) {
     test(what, () {
       onFakeTime(() async {
@@ -366,6 +380,9 @@ void main() {
               activeConversationProvider.overrideWith(_Open.new),
               chatMessagesProvider.overrideWith(_Transcript.new),
             ],
+            hostChatChangeRefusedProvider.overrideWithValue(
+              (refusal, title) => server.told.add('$refusal $title'),
+            ),
             if (libreChat) primarySyncProvider.overrideWithValue(_LibreChat()),
             legacyConversationCachePurgerProvider.overrideWith(
               (ref) => () async {},
@@ -381,11 +398,17 @@ void main() {
           container.listen(syncEngineProvider, (_, _) {});
           await Future<void>.delayed(const Duration(minutes: 1));
           given(server);
-          await db.outboxDao.enqueue(
-            kind: kind,
-            chatId: _chatId,
-            payload: payload ?? const {},
-          );
+          pin
+              ? await db.chatsDao.updateEnvelopeWithOutbox(
+                  _chatId,
+                  pinned: const Value(true),
+                  enqueue: true,
+                )
+              : await db.outboxDao.enqueue(
+                  kind: kind,
+                  chatId: _chatId,
+                  payload: payload ?? const {},
+                );
           final engine = container.read(syncEngineProvider.notifier);
           Future<void> drain() async {
             await engine.drainNow();
@@ -510,6 +533,33 @@ void main() {
       check((await op())!.status).equals('failed');
     },
   );
+
+  for (final (what, letThrough) in [
+    ('', null),
+    (', also when it lets the chat be read', 'GET /api/v1/chats/$_chatId'),
+  ]) {
+    queued(
+      'a pin the proxy refuses is not told as refused by the server, and goes '
+      'once let through$what',
+      kind: OutboxKind.updateChat,
+      pin: true,
+      given: (server) => server
+        ..asksFrom = '/api/v1/chats/$_chatId/pin'
+        ..letThrough = letThrough,
+      (server, op, drain, signInAtProxy) async {
+        final waiting = (await op())!;
+        check(waiting.lastError).equals('offline');
+        check(waiting.attempts).equals(0);
+        check(server.told).isEmpty();
+
+        await signInAtProxy();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.pinned).isTrue();
+        check(server.told).isEmpty();
+      },
+    );
+  }
 
   test('changes set aside are looked at again only once something can go', () {
     onFakeTime(() async {

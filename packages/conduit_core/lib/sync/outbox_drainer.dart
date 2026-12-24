@@ -39,6 +39,12 @@ abstract interface class OutboxDeferralException implements Exception {}
 abstract interface class OfflineOutboxDeferral
     implements OutboxDeferralException {}
 
+/// A sign-in proxy refused the op in the server's place: nothing got there, and
+/// it is sent once the proxy lets the app through.
+final class RefusedByProxy implements OfflineOutboxDeferral {
+  const RefusedByProxy();
+}
+
 /// A deferral that says how long to leave the op, rather than a second, and
 /// has the outbox drained again as it comes due.
 abstract interface class TimedOutboxDeferral
