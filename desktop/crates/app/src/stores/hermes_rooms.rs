@@ -686,14 +686,13 @@ impl HermesRoomsStore {
         }
     }
 
-    /// Whether the bots could not be read, on a gateway not known to have
-    /// none.
+    /// Whether the bots could not be read. Having listed none before is no
+    /// answer to that.
     pub fn bots_missing(&self) -> bool {
-        self.bots_failed && self.bots.as_ref().is_none_or(|b| b.available)
+        self.bots_failed
     }
 
-    /// Whether the rooms could not be read. The daemon marks no gateway
-    /// known to have none.
+    /// Whether the rooms could not be read.
     pub fn rooms_missing(&self) -> bool {
         self.rooms.as_ref().map_or(self.rooms_failed, |r| r.failed)
     }

@@ -132,4 +132,14 @@ fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
     held.release();
     vcx.run_until_parked();
     assert!(!failed(vcx));
+
+    // Having listed none before is no answer to a read that fails.
+    daemon.returns::<methods::HermesBotsList>(
+        serde_json::from_value(json!({"available": false, "bots": []})).unwrap(),
+    );
+    stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+    vcx.run_until_parked();
+    assert!(!failed(vcx));
+    fail(vcx);
+    assert!(failed(vcx));
 }
