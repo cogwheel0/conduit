@@ -2,19 +2,27 @@
 //! changed elsewhere, it says so and keeps what was typed.
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{DirectConnectionSummary, ErrorCode, HermesConnections, methods};
-use gpui_kit::{Context, Entity, TestAppContext, VisualTestContext, Window};
+use conduit_protocol::{
+    DirectConnectionList, DirectConnectionSummary, ErrorCode, HermesConnections, McpServerList,
+    methods,
+};
+use gpui_kit::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
 use serde_json::{Value, json};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::rpc::fake::FakeDaemon;
+use crate::views::direct::editor::DirectEditorSheet;
 use crate::views::direct::form::DirectView;
+use crate::views::direct::mcp::McpServerSheet;
+use crate::views::direct::pane::DirectPane;
 use crate::views::hermes_connection::{self, HermesConnectionSheet};
 use crate::views::sheet::{self, SheetBody as _};
 
 fn conflict<T>() -> Result<T, RpcError> {
-    Err(RpcError::new(ErrorCode::Conflict))
+    let mut e = RpcError::new(ErrorCode::Conflict);
+    e.args.insert("reason".into(), "changedElsewhere".into());
+    Err(e)
 }
 
 fn gateway(headers: Value, token: bool) -> HermesConnections {
@@ -70,6 +78,7 @@ fn a_hermes_form_says_the_connection_changed_and_keeps_what_was_typed(cx: &mut T
         s.token
             .update(cx, |i, cx| i.set_value("typed-token", window, cx));
     });
+    let listed = daemon.calls::<methods::HermesConnectionsList>().len();
     daemon.once::<methods::HermesConnectionsTest>(conflict());
     daemon.once::<methods::HermesConnectionsProfiles>(conflict());
     daemon.once::<methods::HermesConnectionsSave>(conflict());
@@ -88,9 +97,26 @@ fn a_hermes_form_says_the_connection_changed_and_keeps_what_was_typed(cx: &mut T
             assert!(s.can_save(cx));
         });
     }
+    assert_eq!(
+        daemon.calls::<methods::HermesConnectionsList>().len(),
+        listed + 3,
+        "reopened, the editor would be filled with the old connection"
+    );
     let sent = &daemon.calls::<methods::HermesConnectionsSave>()[0];
     assert_eq!(sent["filledWith"]["name"], "Lab agent");
     assert_eq!(sent["filledWith"]["accessHeaderNames"], json!(["X-Team"]));
+}
+
+/// Refused for something else, reopening would not help.
+#[gpui_kit::test]
+fn a_hermes_form_does_not_blame_every_conflict_on_a_change(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx);
+    let other = vcx.update(|_, cx| cx.l10n().could_not_connect_generic());
+    daemon.once::<methods::HermesConnectionsSave>(Err(RpcError::new(ErrorCode::Conflict)));
+    on_sheet(&editor, vcx, |s, window, cx| s.save(window, cx));
+    editor.read_with(vcx, |s, _| {
+        assert_eq!(s.error.as_deref(), Some(other.as_str()))
+    });
 }
 
 /// Signing out takes the saved token and headers along: the form shows it,
@@ -100,7 +126,21 @@ fn a_hermes_form_follows_its_own_sign_out(cx: &mut TestAppContext) {
     let (daemon, editor, vcx) = opened(cx);
     daemon.on::<methods::HermesSignOut>(|_| Ok(json!({})));
     daemon.returns::<methods::HermesConnectionsList>(gateway(json!([]), false));
-    on_sheet(&editor, vcx, |s, window, cx| s.sign_out(window, cx));
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.headers[0]
+            .name
+            .update(cx, |i, cx| i.set_value("X-Renamed", window, cx));
+        s.add_header(window, cx);
+        s.headers[1]
+            .name
+            .update(cx, |i, cx| i.set_value("X-Added", window, cx));
+        s.sign_out(window, cx);
+    });
+    on_sheet(&editor, vcx, |s, window, cx| {
+        assert_eq!(s.headers.len(), 1, "only the row added here stays");
+        assert_eq!(s.headers[0].name.read(cx).value(), "X-Added");
+        s.remove_header(0, window, cx);
+    });
     editor.read_with(vcx, |s, cx| {
         assert!(s.headers.is_empty());
         assert!(!s.unsaved(cx), "nothing was edited");
@@ -150,4 +190,78 @@ fn a_direct_form_says_the_connection_changed(cx: &mut TestAppContext) {
     assert_eq!(tested["filledWith"], sent["filledWith"]);
     assert_eq!(sent["filledWith"]["tailscaleRouting"], "auto");
     assert_eq!(sent["filledWith"]["customHeaderNames"], json!(["X-Team"]));
+}
+
+/// Settings opens the two editors from its own list: after a refusal it reads
+/// the list again, or reopening would be refused for the same reason.
+#[gpui_kit::test]
+fn settings_reads_its_list_again_after_a_refusal(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = sheet::bench::bench(cx);
+    let connections = |name: &str| -> DirectConnectionList {
+        serde_json::from_value(json!({"connections": [{
+            "id": "c1", "name": name, "kind": "openai",
+            "baseUrl": "https://models.example.com/v1", "hasApiKey": true,
+        }]}))
+        .unwrap()
+    };
+    let servers = |name: &str| -> McpServerList {
+        serde_json::from_value(json!({"servers": [{
+            "id": "m1", "name": name, "endpoint": "https://tools.example.com/mcp",
+        }]}))
+        .unwrap()
+    };
+    daemon.returns::<methods::DirectReload>(connections("0"));
+    daemon.returns::<methods::McpList>(servers("0"));
+    let pane = vcx.update(|window, cx| cx.new(|cx| DirectPane::new(stores, window, cx)));
+    vcx.run_until_parked();
+    for (i, which) in ["test", "save", "tool server"].into_iter().enumerate() {
+        let theirs = (i + 1).to_string();
+        daemon.returns::<methods::DirectList>(connections(&theirs));
+        daemon.returns::<methods::McpList>(servers(&theirs));
+        daemon.once::<methods::DirectTest>(conflict());
+        daemon.once::<methods::DirectSave>(conflict());
+        daemon.once::<methods::McpSave>(Err(RpcError::new(ErrorCode::Conflict)));
+        vcx.update(|window, cx| {
+            pane.update(cx, |p, cx| {
+                if which == "tool server" {
+                    let shown = p.mcp.as_ref().unwrap().servers[0].clone();
+                    p.open_mcp(Some(shown), window, cx);
+                } else {
+                    let shown = p.list.as_ref().unwrap().connections[0].clone();
+                    p.open_editor(Some(shown), false, window, cx);
+                }
+            })
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            let window = sheet::current_window(cx).expect("the sheet's window");
+            let direct = sheet::current::<DirectEditorSheet>(cx);
+            let mcp = sheet::current::<McpServerSheet>(cx);
+            let _ = window.update(cx, |_, window, cx| match (direct, mcp) {
+                (Some(d), _) => {
+                    let form = d.read(cx).form.clone();
+                    form.update(cx, |f, cx| {
+                        if which == "test" {
+                            f.test(window, cx)
+                        } else {
+                            f.save(window, cx)
+                        }
+                    });
+                }
+                (_, Some(m)) => m.update(cx, |m, cx| m.save(window, cx)),
+                _ => panic!("no editor for {which}"),
+            });
+        });
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, _| {
+            assert_eq!(
+                p.list.as_ref().unwrap().connections[0].name,
+                theirs,
+                "{which}"
+            );
+            assert_eq!(p.mcp.as_ref().unwrap().servers[0].name, theirs, "{which}");
+        });
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+    }
 }

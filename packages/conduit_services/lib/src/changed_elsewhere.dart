@@ -4,5 +4,6 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 /// is for the connection as it was: nothing of the two is merged.
 const RpcError connectionChangedElsewhere = RpcError(
   code: ConduitErrorCodes.conflict,
+  args: <String, String>{'reason': 'changedElsewhere'},
   debugMessage: 'the connection changed elsewhere; reopen it',
 );

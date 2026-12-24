@@ -30,7 +30,15 @@ void main() {
 
   Matcher refusedWith(String code) =>
       throwsA(isA<RpcError>().having((e) => e.code, 'code', code));
-  final changedElsewhere = refusedWith(ConduitErrorCodes.conflict);
+  final conflict = isA<RpcError>().having(
+    (e) => e.code,
+    'code',
+    ConduitErrorCodes.conflict,
+  );
+  // What the Mac asks for before it says to reopen the connection.
+  final changedElsewhere = throwsA(
+    conflict.having((e) => e.args['reason'], 'reason', 'changedElsewhere'),
+  );
 
   group('Direct', () {
     late DirectService direct;
@@ -230,6 +238,16 @@ void main() {
       expect(now.name, 'Mine');
       expect(now.apiKey, 'their-key');
       expect(now.sessionKey, isNotNull);
+    });
+
+    test('a save that fails for another reason does not blame a change '
+        'elsewhere', () async {
+      await connect(inUse: false);
+      await controller().blockMutationsForAppDataClear();
+      await expectLater(
+        admin.saveConnection(untouched(filled)),
+        throwsA(conflict.having((e) => e.args, 'args', isEmpty)),
+      );
     });
 
     test('of two saves at once the second is refused', () async {

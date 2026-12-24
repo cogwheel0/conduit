@@ -27,7 +27,7 @@ use conduit_components::views::kit::{Button, ClickHandler, Switch, grouped, sett
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     DirectApiMode, DirectConnectionEdit, DirectConnectionList, DirectConnectionSummary, DirectKind,
-    DirectPreferred, DirectTestResult, ErrorCode, NoParams, methods,
+    DirectPreferred, DirectTestResult, NoParams, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -47,6 +47,8 @@ use crate::views::forms::{
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
 
+mod refused;
+
 /// OpenRouter's API root, which its connections must use.
 pub const OPEN_ROUTER_URL: &str = "https://openrouter.ai/api/v1";
 /// Where Ollama listens on this Mac.
@@ -55,6 +57,8 @@ pub const LOCAL_OLLAMA_URL: &str = "http://localhost:11434";
 #[derive(Clone, Debug, PartialEq)]
 pub enum DirectEvent {
     Saved,
+    /// Refused: the connection is saved otherwise than the form shows.
+    Conflict,
 }
 
 /// What the last Test or Save said.
@@ -752,10 +756,7 @@ impl DirectView {
                     s.testing = false;
                     match result {
                         Ok(r) => s.note = Some(DirectNote::Tested(r)),
-                        Err(e) => {
-                            s.error = Some(words::connection_error(&e, &l10n));
-                            s.focus_invalid(Some(&e), window, cx);
-                        }
+                        Err(e) => s.refused(words::connection_error(&e, &l10n), &e, window, cx),
                     }
                     cx.notify();
                 });
@@ -830,10 +831,7 @@ impl DirectView {
                             s.note = Some(DirectNote::Saved);
                             cx.emit(DirectEvent::Saved);
                         }
-                        Err(e) => {
-                            s.error = Some(save_error(&e, &l10n));
-                            s.focus_invalid(Some(&e), window, cx);
-                        }
+                        Err(e) => s.refused(refused::save_error(&e, &l10n), &e, window, cx),
                     }
                     cx.notify();
                 });
@@ -1536,14 +1534,6 @@ pub fn is_openai_platform_url(value: &str) -> bool {
     }
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     host == "api.openai.com" || host.ends_with(".api.openai.com")
-}
-
-/// What a refused save says.
-fn save_error(e: &RpcError, l10n: &L10n) -> String {
-    match e.code {
-        ErrorCode::Unsupported => l10n.open_web_ui_direct_connection_unsupported_auth(),
-        _ => words::connection_error(e, l10n),
-    }
 }
 
 impl Render for DirectView {

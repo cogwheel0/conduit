@@ -534,7 +534,7 @@ final class HermesAdminService {
       final reason = error.args['reason'];
       if (reason == 'plainHttpConsent' ||
           reason == 'accessHeader' ||
-          error.code == ConduitErrorCodes.conflict) {
+          reason == 'changedElsewhere') {
         rethrow;
       }
       return HermesConnectionTestResult(

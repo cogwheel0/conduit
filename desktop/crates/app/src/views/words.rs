@@ -177,12 +177,21 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     }
 }
 
-/// Why a saved connection's Test or Save failed: another window may have
-/// changed the connection meanwhile.
+/// Whether the daemon refused a connection's form because the connection is
+/// not saved any more as the form was filled.
+pub fn changed_elsewhere(error: &RpcError) -> bool {
+    error
+        .args
+        .get("reason")
+        .is_some_and(|r| r == "changedElsewhere")
+}
+
+/// Why a saved connection's Test or Save failed.
 pub fn connection_error(error: &RpcError, l10n: &L10n) -> String {
-    match error.code {
-        ErrorCode::Conflict => l10n.direct_connection_save_conflict(),
-        _ => connect_error(error, l10n),
+    if changed_elsewhere(error) {
+        l10n.direct_connection_save_conflict()
+    } else {
+        connect_error(error, l10n)
     }
 }
 

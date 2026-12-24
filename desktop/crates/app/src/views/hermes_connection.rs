@@ -50,7 +50,7 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
 
-mod signed_out;
+mod saved_state;
 
 /// The sheet's width: room for the three ways a Desktop Gateway signs in.
 pub const WIDTH: f32 = 580.;
@@ -647,9 +647,9 @@ impl HermesConnectionSheet {
                         }
                         Err(e) => {
                             log::info!("hermes profiles: {e}");
-                            let changed = e.code == ErrorCode::Conflict;
+                            let changed = words::changed_elsewhere(&e);
                             if changed {
-                                s.error = Some(words::connection_error(&e, cx.l10n()));
+                                s.refused(&e, cx);
                             }
                             Profiles {
                                 names: vec![],
@@ -886,7 +886,7 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) => s.error = Some(words::connection_error(&e, &l)),
+                        Err(e) => s.refused(&e, cx),
                     }
                     cx.notify();
                 });
@@ -971,13 +971,15 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) => {
-                            s.error = Some(match e.args.get("reason").map(String::as_str) {
-                                Some("invalidUrl") => l.desktop_invalid_server_address(),
-                                Some("keyRequired") => l.desktop_hermes_test_key_required(),
-                                _ => words::connection_error(&e, &l),
-                            });
-                        }
+                        Err(e) => match e.args.get("reason").map(String::as_str) {
+                            Some("invalidUrl") => {
+                                s.error = Some(l.desktop_invalid_server_address())
+                            }
+                            Some("keyRequired") => {
+                                s.error = Some(l.desktop_hermes_test_key_required())
+                            }
+                            _ => s.refused(&e, cx),
+                        },
                     }
                     cx.notify();
                 });
