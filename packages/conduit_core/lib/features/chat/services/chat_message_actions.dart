@@ -36,6 +36,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
@@ -447,10 +448,11 @@ Future<bool> resendEditedUserMessage(
     // the send itself would refuse it only after the cut.
     if (takesContext) {
       refuseOtherModelFiles(
-        resent,
+        messageFileIds(original),
         taken: (id) => !isDeviceDocumentId(id),
         states: states,
         files: original.files ?? const [],
+        reason: FileRefusalReason.notSentWithEdit,
       );
     }
     final keep = truncateMessagesAfterId(

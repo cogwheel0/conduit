@@ -625,6 +625,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalAttachedForAnotherModel": .format("Soubor %1$@ byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu."),
+        "fileRefusalNotSentWithEdit": .format("Soubor %1$@ nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
         "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
         "chatStatusSearching": .text("Vyhledávání"),
@@ -1246,6 +1247,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
         "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
         "chatStatusSearching": .text("Suche läuft"),
@@ -1867,6 +1869,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
         "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
         "chatStatusSearching": .text("Buscando"),
@@ -2488,6 +2491,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
         "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
         "chatStatusSearching": .text("Recherche en cours"),
@@ -3109,6 +3113,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
         "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
         "chatStatusSearching": .text("Ricerca in corso"),
@@ -3730,6 +3735,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。"),
+        "fileRefusalNotSentWithEdit": .format("編集したメッセージでは %1$@ をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
         "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
         "chatStatusSearching": .text("検索中"),
@@ -4351,6 +4357,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요."),
+        "fileRefusalNotSentWithEdit": .format("수정한 메시지로는 %1$@ 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
         "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
         "chatStatusSearching": .text("검색 중"),
@@ -4972,6 +4979,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
         "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
         "chatStatusSearching": .text("Zoeken"),
@@ -5593,6 +5601,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalAttachedForAnotherModel": .format("Plik %1$@ załączono dla innego modelu. Usuń go, a następnie załącz ponownie."),
+        "fileRefusalNotSentWithEdit": .format("Pliku %1$@ nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
         "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
         "chatStatusSearching": .text("Wyszukiwanie"),
@@ -6214,6 +6223,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalAttachedForAnotherModel": .format("Файл %1$@ был приложен для другой модели. Удалите его и приложите ещё раз."),
+        "fileRefusalNotSentWithEdit": .format("Файл %1$@ нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
         "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
         "chatStatusSearching": .text("Поиск"),
@@ -6835,6 +6845,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalAttachedForAnotherModel": .format("Súbor %1$@ bol priložený pre iný model. Odstráňte ho a priložte ho znova."),
+        "fileRefusalNotSentWithEdit": .format("Súbor %1$@ nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
         "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
         "chatStatusSearching": .text("Vyhľadávanie"),
@@ -7456,6 +7467,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是为其他模型附加的。请将其移除，然后重新附加。"),
+        "fileRefusalNotSentWithEdit": .format("编辑消息时无法将 %1$@ 发送给此模型。请附加该文件并发送新消息。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
         "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
         "chatStatusSearching": .text("正在搜索"),
@@ -8077,6 +8089,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是為其他模型附加的。請將其移除，然後重新附加。"),
+        "fileRefusalNotSentWithEdit": .format("編輯訊息時無法將 %1$@ 傳送給此模型。請附加該檔案並傳送新訊息。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
         "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
         "chatStatusSearching": .text("正在搜尋"),
@@ -8698,6 +8711,7 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ was attached for another model. Remove it, then attach it again."),
+        "fileRefusalNotSentWithEdit": .format("%1$@ can't go with an edit to this model. Send a new message with the file attached."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
         "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
         "chatStatusSearching": .text("Searching"),
@@ -12454,6 +12468,13 @@ extension ConduitStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.
   public func fileRefusalAttachedForAnotherModel(name a1: String) -> String {
     self.table.format("fileRefusalAttachedForAnotherModel", [a1 as NSString])
+  }
+
+  /// {name} can't go with an edit to this model. Send a new message with the file attached.
+  ///
+  /// Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.
+  public func fileRefusalNotSentWithEdit(name a1: String) -> String {
+    self.table.format("fileRefusalNotSentWithEdit", [a1 as NSString])
   }
 
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.

@@ -230,6 +230,11 @@ extension _UploadExecution on MediaUploadCoordinator {
               kDirectModelUnavailableMessage,
             );
           }
+          // Sent through the Open WebUI server, which reads the document
+          // itself. A picture goes inline either way.
+          if (!isImage && directBinding.source == DirectModelSource.openWebUi) {
+            return false;
+          }
           onLocalOwnershipAcquired?.call(inflight);
           _captureCurrentAttachment(filePath, inflight);
           _throwIfOperationNotActive(filePath, inflight);

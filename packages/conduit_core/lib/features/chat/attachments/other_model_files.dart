@@ -3,16 +3,16 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_in
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
     show kHermesLocalDocumentIdPrefix;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 
 /// A file whose id means nothing where its message goes, because it was
 /// attached for another model. Thrown before anything is stored or sent.
 final class OtherModelFileException implements FileRefusalException {
-  OtherModelFileException(String? name)
-    : refusal = FileRefusal(
-        FileRefusalReason.attachedForAnotherModel,
-        name: directShownFileName(name),
-      );
+  OtherModelFileException(
+    String? name, {
+    FileRefusalReason reason = FileRefusalReason.attachedForAnotherModel,
+  }) : refusal = FileRefusal(reason, name: directShownFileName(name));
 
   @override
   final FileRefusal refusal;
@@ -30,6 +30,14 @@ bool isDeviceDocumentId(String id) =>
     id.startsWith(kDirectOpenRouterPdfAttachmentPrefix) ||
     id.startsWith(kHermesLocalDocumentIdPrefix);
 
+/// Every id [message]'s files go by: its attachments, and the address in
+/// each file it shows (a device document's own `id` is another).
+Iterable<String> messageFileIds(ChatMessage message) => [
+  ...?message.attachmentIds,
+  for (final file in message.files ?? const <Map<String, dynamic>>[])
+    if (file['url'] case final String url) url,
+];
+
 /// Refuses the first of [ids] that is not [taken] where the message goes. It
 /// is named from [states], the files the send takes, or from [files], those
 /// a message sent again shows. Never uploaded instead: the user attached it
@@ -39,11 +47,15 @@ void refuseOtherModelFiles(
   required bool Function(String id) taken,
   Iterable<FileUploadState> states = const [],
   Iterable<Map<String, dynamic>> files = const [],
+  FileRefusalReason reason = FileRefusalReason.attachedForAnotherModel,
 }) {
   for (final id in ids ?? const <String>[]) {
     if (taken(id)) continue;
     final state = states.where((state) => state.fileId == id).firstOrNull;
     final file = files.where((file) => file['url'] == id).firstOrNull;
-    throw OtherModelFileException(state?.fileName ?? file?['name']?.toString());
+    throw OtherModelFileException(
+      state?.fileName ?? file?['name']?.toString(),
+      reason: reason,
+    );
   }
 }

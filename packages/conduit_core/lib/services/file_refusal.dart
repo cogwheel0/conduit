@@ -61,6 +61,10 @@ enum FileRefusalReason {
   /// The named file was attached for a model of another backend.
   attachedForAnotherModel,
 
+  /// As [attachedForAnotherModel], in an edited message, whose files the
+  /// editor cannot change.
+  notSentWithEdit,
+
   /// An answer to a message with files, asked for again.
   notRegenerated,
 }
@@ -148,6 +152,7 @@ String fileRefusalStoredText(FileRefusal refusal) {
     FileRefusalReason.attachedElsewhere => words.fileRefusalAttachedElsewhere,
     FileRefusalReason.attachedForAnotherModel =>
       words.fileRefusalAttachedForAnotherModel(name),
+    FileRefusalReason.notSentWithEdit => words.fileRefusalNotSentWithEdit(name),
     FileRefusalReason.notRegenerated => words.fileRefusalNotRegenerated,
   };
 }

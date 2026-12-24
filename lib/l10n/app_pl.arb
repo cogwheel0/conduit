@@ -10611,6 +10611,14 @@
       }
     }
   },
+  "fileRefusalNotSentWithEdit": "Pliku {name} nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.",
+  "@fileRefusalNotSentWithEdit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {

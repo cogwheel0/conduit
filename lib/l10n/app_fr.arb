@@ -5758,6 +5758,7 @@
   "fileRefusalTooMuchChatPdfText": "Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin.",
   "fileRefusalAttachedElsewhere": "Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.",
   "fileRefusalAttachedForAnotherModel": "{name} a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.",
+  "fileRefusalNotSentWithEdit": "{name} ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.",
   "fileRefusalNotRegenerated": "Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.",
   "answerErrorUnreachable": "Impossible de joindre {name}. Vérifiez votre connexion, puis réessayez.",
   "answerErrorTimedOut": "{name} a mis trop de temps à répondre. Réessayez.",

@@ -1074,11 +1074,8 @@ void _refuseRegeneratingDeviceDocuments(dynamic ref) {
   final question = (ref.read(chatMessagesProvider) as List<ChatMessage>)
       .where((message) => message.role == 'user')
       .lastOrNull;
-  final ids = <Object?>[
-    ...?question?.attachmentIds,
-    for (final file in question?.files ?? const []) file['url'],
-  ];
-  if (!ids.whereType<String>().any(isDeviceDocumentId)) return;
+  if (question == null) return;
+  if (!messageFileIds(question).any(isDeviceDocumentId)) return;
   throw const DirectFileRefusedException(
     FileRefusal(FileRefusalReason.notRegenerated),
   );

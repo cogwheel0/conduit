@@ -3853,6 +3853,45 @@ void main() {
     expect(byPath[second.path]?.base64DataUrl, isNull);
   });
 
+  // Sent through the server, which could not read a document kept here.
+  test('a document for a Direct model of the server is uploaded', () async {
+    final directory = await Directory.systemTemp.createTemp('conduit_served_');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/tides.txt');
+    await file.writeAsString('High tide at six.');
+    final registry = DirectModelRegistry();
+    final profile = DirectConnectionProfile(
+      id: 'served-profile',
+      name: 'Served provider',
+      adapterKey: kOpenAiCompatibleAdapterKey,
+      baseUrl: 'https://provider.example/v1',
+    );
+    final model = registry.replaceProfileModels(profile, [
+      DirectRemoteModel(id: 'served'),
+    ], source: DirectModelSource.openWebUi, openWebUiUrlIndex: 0).single;
+    final queue = AttachmentUploadQueue();
+    await queue.initialize(
+      onUpload: (_, _, {cancelToken}) async => 'server-file',
+      database: _resolveTestUploadDatabase,
+    );
+    addTearDown(queue.dispose);
+    final tray = [_pendingDocument(file, reportedBytes: 17)];
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        directModelRegistryProvider.overrideWithValue(registry),
+        attachmentUploadQueueProvider.overrideWithValue(queue),
+        attachedFilesProvider.overrideWith(() => _SeededAttachedFilesNotifier(tray)),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(selectedModelProvider.notifier).set(model);
+    await container
+        .read(mediaUploadControllerProvider)
+        .upload(filePath: file.path, fileName: 'tides.txt', fileSize: 17);
+    expect(container.read(attachedFilesProvider).single.fileId, 'server-file');
+  });
+
   group('Hermes attachment preparation', () {
     test('file service remains available without an OpenWebUI API', () {
       final container = ProviderContainer(

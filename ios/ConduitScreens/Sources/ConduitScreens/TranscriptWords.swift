@@ -170,6 +170,7 @@ public struct TranscriptWords {
     case "tooMuchChatPdfText": return strings.fileRefusalTooMuchChatPdfText
     case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
     case "attachedForAnotherModel": return strings.fileRefusalAttachedForAnotherModel(name: name)
+    case "notSentWithEdit": return strings.fileRefusalNotSentWithEdit(name: name)
     case "notRegenerated": return strings.fileRefusalNotRegenerated
     default: return nil
     }

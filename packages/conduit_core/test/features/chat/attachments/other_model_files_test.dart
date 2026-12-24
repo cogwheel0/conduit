@@ -62,9 +62,10 @@ final class _IdleSyncEngine extends SyncEngine {
       Future<PullResult?>.value(null);
 }
 
-/// Answers no request: nothing here reaches a server.
+/// Answers the account's settings alone: nothing here reaches a server.
 final class _NoNetwork implements HttpClientAdapter {
   final asked = <String>[];
+  final bodies = <Object?>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -73,6 +74,17 @@ final class _NoNetwork implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options.path);
+    bodies.add(options.data);
+    // Without the account's settings no answer is asked for.
+    if (options.path.endsWith('/user/settings')) {
+      return ResponseBody.fromString(
+        '{}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
     throw DioException.connectionError(
       requestOptions: options,
       reason: 'no network in this test',
@@ -112,6 +124,7 @@ final _answered = [
         'id': 'ddoc_1',
         'url': 'direct-local:abc',
         'name': 'notes.txt',
+        'direct_extracted_text': 'High tide at six.',
       },
     ],
     metadata: const {
@@ -129,7 +142,14 @@ final _answered = [
 ];
 
 /// An Open WebUI chat with [messages], and what is stored for it.
-Future<({ProviderContainer container, AppDatabase db, List<String> requests})>
+Future<
+  ({
+    ProviderContainer container,
+    AppDatabase db,
+    List<String> requests,
+    List<Object?> bodies,
+  })
+>
 _openWebUi(
   String chatId, {
   List<ChatMessage> messages = const [],
@@ -186,15 +206,24 @@ _openWebUi(
   if (messages.isNotEmpty) {
     container.read(chatMessagesProvider.notifier).setMessages(messages);
   }
-  return (container: container, db: db, requests: network.asked);
+  return (
+    container: container,
+    db: db,
+    requests: network.asked,
+    bodies: network.bodies,
+  );
 }
 
-Future<void> _refused(Future<Object?> send, String name) =>
+Future<void> _refused(
+  Future<Object?> send,
+  String name, {
+  FileRefusalReason reason = FileRefusalReason.attachedForAnotherModel,
+}) =>
     check(send).throws<FileRefusalException>(
       (it) => it
           .has((e) => e.refusal, 'refusal')
           .equals(
-            FileRefusal(FileRefusalReason.attachedForAnotherModel, name: name),
+            FileRefusal(reason, name: name),
           ),
     );
 
@@ -282,6 +311,7 @@ void main() {
         newText: 'Read this again',
       ),
       'notes.txt',
+      reason: FileRefusalReason.notSentWithEdit,
     );
 
     check(rig.container.read(chatMessagesProvider).map((m) => m.id))
@@ -307,6 +337,21 @@ void main() {
       (it) => it.any((path) => path.contains('completions')),
     );
     check(rig.container.read(chatMessagesProvider)).deepEquals(_answered);
+  });
+
+  // A temporary chat's request names the files of the whole chat.
+  test('a later question to a server\'s model leaves an older document\'s '
+      'text on this device', () async {
+    final rig = await _openWebUi('local:synthetic', messages: _answered);
+
+    await durableSend(rig.container, 'And tomorrow?', null);
+
+    final request = rig.bodies[rig.requests.indexWhere(
+      (path) => path.contains('completions'),
+    )]! as Map;
+    final file = (request['files'] as List).single as Map;
+    check(file['name']).equals('notes.txt');
+    check(file.containsKey('direct_extracted_text')).isFalse();
   });
 
   // LibreChat holds only what was uploaded to it. Its own refusal names no

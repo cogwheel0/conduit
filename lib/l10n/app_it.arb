@@ -5758,6 +5758,7 @@
   "fileRefusalTooMuchChatPdfText": "Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora.",
   "fileRefusalAttachedElsewhere": "Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.",
   "fileRefusalAttachedForAnotherModel": "{name} è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.",
+  "fileRefusalNotSentWithEdit": "{name} non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.",
   "fileRefusalNotRegenerated": "Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",

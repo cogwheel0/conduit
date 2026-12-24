@@ -773,8 +773,8 @@ void main() {
     (
       ', and says why its file is refused',
       const Model(id: 'server-model', name: 'Server model'),
-      'tides.txt was attached for another model. '
-          'Remove it, then attach it again.',
+      "tides.txt can't go with an edit to this model. "
+          'Send a new message with the file attached.',
     ),
   ]) {
     testWidgets('an edit that is not sent keeps its editor open with its words'

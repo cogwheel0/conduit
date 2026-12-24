@@ -13456,6 +13456,15 @@
       }
     }
   },
+  "fileRefusalNotSentWithEdit": "{name} can't go with an edit to this model. Send a new message with the file attached.",
+  "@fileRefusalNotSentWithEdit": {
+    "description": "Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Files can't be sent again with Regenerate. Send your message again with the files attached.",
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
