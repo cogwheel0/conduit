@@ -568,6 +568,7 @@ void main() {
       check(box.returnKey).equals(
         direct ? ComposerBusyReturn.queue : ComposerBusyReturn.send,
       );
+      check(box.queue).equals(direct);
       // A queued message goes once this ends, and there is nothing to stop.
       check(page.read(chatMainAnswerActiveProvider)).equals(direct);
       check(box.stop).isFalse();
