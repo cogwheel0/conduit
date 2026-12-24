@@ -19,15 +19,13 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 /// difference never reaches the interface. Carries the NANOSECOND clock unit
 /// implicitly via [pullOverlap] + each list item's `updatedAt` and the
 /// dedicated [watermarkKey]; those NEVER meet the chat (seconds) domain (R-09).
-class NoteAdapter
-    implements SyncEntityAdapter, SyncEntityPullPrepare, ParkedOpRecovery {
+class NoteAdapter implements SyncEntityAdapter, ParkedOpRecovery {
   NoteAdapter({required NotePullSync pull, required NotePushSync push})
     : _pull = pull,
       _push = push;
 
   final NotePullSync _pull;
   final NotePushSync _push;
-  bool? _hasPendingCreateHashes;
 
   @override
   String get watermarkKey => SyncMetaDao.kNotesPullWatermarkKey;
@@ -80,15 +78,8 @@ class NoteAdapter
   Future<Map<String, dynamic>?> fetchRaw(String id) => _pull.fetchRaw(id);
 
   @override
-  Future<void> preparePull() async {
-    _hasPendingCreateHashes = await _pull.hasPendingCreateContentHashes();
-  }
-
-  @override
-  Future<bool> mergeServer(Map<String, dynamic> raw) => _pull.mergeNoteResponse(
-    raw,
-    hasPendingCreateHashes: _hasPendingCreateHashes,
-  );
+  Future<bool> mergeServer(Map<String, dynamic> raw) =>
+      _pull.mergeNoteResponse(raw);
 
   @override
   Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {

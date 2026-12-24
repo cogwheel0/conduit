@@ -18,11 +18,38 @@ const _hour = 3600 * 1000 * 1000 * 1000;
 /// When the note is sent again.
 const _retryAt = 60;
 
+class _Client extends FakeSyncApiClient {
+  _Client(super.server);
+
+  /// Whether the answer to a new note is lost, once the server has it.
+  bool losesAnswer = false;
+
+  /// Runs while a note is read.
+  Future<void> Function()? whileRead;
+
+  @override
+  Future<Map<String, dynamic>> createNote({
+    required String title,
+    required Map<String, dynamic> data,
+    Map<String, dynamic>? meta,
+  }) async {
+    final answer = await super.createNote(title: title, data: data, meta: meta);
+    if (losesAnswer) throw TimeoutException('the answer');
+    return answer;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    await whileRead?.call();
+    return super.getNoteRaw(id);
+  }
+}
+
 /// A new note reached the server, whose answer was lost, and the user wrote
 /// on before it was sent again.
 void main() {
   late FakeOpenWebUiServer server;
-  late FakeSyncApiClient client;
+  late _Client client;
   late AppDatabase db;
   late IdRemapper remapper;
   late NoteAdapter adapter;
@@ -30,7 +57,7 @@ void main() {
 
   setUp(() {
     server = FakeOpenWebUiServer();
-    client = FakeSyncApiClient(server);
+    client = _Client(server);
     db = AppDatabase(NativeDatabase.memory());
     remapper = IdRemapper(db);
     locks = NoteLocks();
@@ -72,7 +99,11 @@ void main() {
       );
 
   /// The first send, whose answer is lost once [meanwhile] is over.
-  Future<void> send({Future<void> Function()? meanwhile}) async {
+  Future<void> send({
+    Future<void> Function()? meanwhile,
+    bool arrives = true,
+    bool fails = true,
+  }) async {
     await db.notesDao.insertLocalNoteWithCreateOp(
       note: NotesCompanion.insert(
         id: 'local:buoys',
@@ -86,8 +117,9 @@ void main() {
       nowEpochSeconds: _retryAt,
       busyChatIds: {},
     );
-    onServer('Three');
+    if (arrives) onServer('Three');
     await meanwhile?.call();
+    if (!fails) return;
     await db.outboxDao.markFailedRetryable(
       op!.seq,
       error: 'timeout',
@@ -155,11 +187,11 @@ void main() {
     await pull();
     await sendAll();
 
-    expect(await texts(), contains('Three, one adrift'));
+    expect(await texts(), ['Three, one adrift']);
   });
 
-  test('an edit being saved while a pull finds the note here is not lost, and '
-      'the note waits for its time to be sent again', () async {
+  test('an edit being saved while a pull finds the note here is not '
+      'lost', () async {
     await send(meanwhile: pull);
     final saving = Completer<void>();
     final edit = locks.runExclusive('local:buoys', () async {
@@ -170,11 +202,102 @@ void main() {
     await pumpEventQueue();
     saving.complete();
     await Future.wait([edit, pulling]);
-
-    final create = (await db.outboxDao.pendingForChat('local:buoys')).first;
-    expect(create.nextAttemptAt, _retryAt);
     await sendAll();
-    expect(await texts(), contains('Three, one adrift'));
+    expect(await texts(), ['Three, one adrift']);
+  });
+
+  test('with both copies edited here, neither loses its words', () async {
+    await send(meanwhile: pull);
+    await writeOn(md: 'Three, one adrift');
+    await db.notesDao.updateNoteWithOutbox(
+      'buoys',
+      data: Value(jsonEncode(words('Three, repainted'))),
+      localUpdatedAtNs: _t + 1,
+      enqueue: true,
+    );
+    await pull();
+    await sendAll();
+    expect(
+      await texts(),
+      unorderedEquals(['Three, one adrift', 'Three, repainted']),
+    );
+  });
+
+  test('a picture added since is sent to the same note', () async {
+    await send();
+    await db.notesDao.updateNoteWithOutbox(
+      'local:buoys',
+      data: Value(
+        jsonEncode({
+          ...words('Three'),
+          'files': [
+            {'type': 'image', 'id': 'pier'},
+          ],
+        }),
+      ),
+      localUpdatedAtNs: _t + 1,
+      enqueue: true,
+    );
+    await pull();
+    await sendAll();
+    expect(await texts(), ['Three']);
+    expect(jsonEncode(server.getNoteById('buoys')), contains('pier'));
+  });
+
+  /// The note is sent again with the edit, as the first time never arrived.
+  Future<void> sendAgain({required bool answerLost}) async {
+    await send(arrives: false);
+    await writeOn(md: 'Three, one adrift');
+    final op = await db.outboxDao.claimNextRunnable(
+      nowEpochSeconds: _retryAt,
+      busyChatIds: {},
+    );
+    client.losesAnswer = answerLost;
+    try {
+      await adapter.pushOp(op!);
+      await db.outboxDao.markDone(op.seq);
+    } on TimeoutException {
+      await db.outboxDao.markFailedRetryable(
+        op!.seq,
+        error: 'timeout',
+        nextAttemptAt: _retryAt,
+      );
+    }
+  }
+
+  test('sent again with the edit, it is found by what was sent then', () async {
+    await sendAgain(answerLost: true);
+    await pull();
+    await sendAll();
+    expect(await texts(), ['Three, one adrift']);
+    expect(client.createNoteCalls, 1);
+  });
+
+  test('sent again with the edit, nothing waits: what another device writes '
+      'makes no copy', () async {
+    await sendAgain(answerLost: false);
+    final id = (await db.select(db.notes).get()).single.id;
+    server.seedNote(
+      id: id,
+      title: 'Buoys',
+      data: words('Three, seen from the pier'),
+      createdAt: _t,
+      updatedAt: 4 * _t,
+    );
+    await pull();
+    await sendAll();
+    expect(await texts(), ['Three, seen from the pier']);
+  });
+
+  test('a send that is given up while the note is read is found too', () async {
+    client.whileRead = () => db.outboxDao.markFailedRetryable(
+      1,
+      error: 'timeout',
+      nextAttemptAt: _retryAt,
+    );
+    await send(fails: false);
+    await pull();
+    expect(await texts(), ['Three']);
   });
 
   for (final (what, title, md, elsewhereTitle, elsewhereMd) in [

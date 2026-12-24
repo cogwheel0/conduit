@@ -551,6 +551,40 @@ LIMIT 1
     });
   }
 
+  /// Notes on the create of [note] what it is about to send: a server's note
+  /// is matched to it by that.
+  Future<void> stampNoteCreate(NoteRow note) {
+    final ops = attachedDatabase.outboxOps;
+    return (update(ops)..where(
+          (t) =>
+              t.chatId.equals(note.id) &
+              t.kind.equals(OutboxKind.noteCreate.name),
+        ))
+        .write(
+          OutboxOpsCompanion(
+            contentHash: Value(noteCreateContentHashFromRow(note)),
+          ),
+        );
+  }
+
+  /// Keeps what [local] has over [serverRaw], the same note as it was sent
+  /// before, as an edit of that. Caller holds the note lock.
+  Future<void> keepWrittenSince(
+    NoteRow local, {
+    required Map<String, dynamic> serverRaw,
+  }) async {
+    final title = local.title != serverRaw['title'];
+    final data = noteBodyDiffers(decodeNoteData(local.data), serverRaw['data']);
+    if (!title && !data) return;
+    await updateNoteWithOutbox(
+      serverRaw['id'] as String,
+      title: title ? Value(local.title) : const Value.absent(),
+      data: data ? Value(local.data) : const Value.absent(),
+      localUpdatedAtNs: local.updatedAt,
+      enqueue: true,
+    );
+  }
+
   /// Local pin toggle: sets `isPinned`, `dirtyPinned=true`, enqueues a
   /// `notePin` op `{desired: bool}`. Does NOT bump `updatedAt` (the server pin
   /// does not bump it, WARNING A). Caller holds the note lock.

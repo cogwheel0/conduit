@@ -195,6 +195,13 @@ String noteCreateContentHash({
   return sha256.convert(utf8.encode(_canonicalJson(stable))).toString();
 }
 
+/// Whether the text or the files of a note's [data] differ from [other].
+bool noteBodyDiffers(Map<String, dynamic> data, Object? other) {
+  String body(Map<String, dynamic> of) =>
+      _canonicalJson([of['content'], of['files'] ?? const <Object>[]]);
+  return body(data) != body(_asMap(other));
+}
+
 /// The fingerprint earlier builds stored: the title and the whole `data`.
 String legacyNoteCreateContentHash({
   required String title,

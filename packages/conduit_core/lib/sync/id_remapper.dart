@@ -13,8 +13,6 @@ import '../database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import 'sync_entity_adapter.dart' show decodeOutboxPayload;
-
 const _outboxStatusesRewrittenOnChatRemap = <String>[
   'pending',
   'inFlight',
@@ -466,12 +464,9 @@ class IdRemapper {
   ///
   /// R-09: [serverCreatedAt]/[serverUpdatedAt] are raw NANOSECONDS and are
   /// copied verbatim — no unit conversion anywhere on the note path.
-  /// [serverTitle] is the server's title of the note: a waiting edit always
-  /// carries one, changed or not.
   Future<void> remapNote({
     required String localId,
     required String serverId,
-    Object? serverTitle,
     required int serverCreatedAt,
     required int serverUpdatedAt,
   }) async {
@@ -505,8 +500,6 @@ class IdRemapper {
       // serverId FTS rows on insert.
       await _insertNoteCopy(
         from: local,
-        edit: await waitingNoteEdit(localId),
-        serverTitle: serverTitle,
         newId: serverId,
         serverCreatedAt: serverCreatedAt,
         serverUpdatedAt: serverUpdatedAt,
@@ -534,18 +527,6 @@ class IdRemapper {
 
   // ---- note helpers ----
 
-  /// The patch of an edit of note [id] that waits to be sent after its create.
-  Future<Map<String, dynamic>?> waitingNoteEdit(String id) async {
-    final ops = await _db.outboxDao.pendingForChat(
-      id,
-      domainKind: OutboxKind.noteUpdate,
-    );
-    final edit = ops
-        .where((op) => op.kind == OutboxKind.noteUpdate.name)
-        .lastOrNull;
-    return edit == null ? null : decodeOutboxPayload(edit.payload);
-  }
-
   Future<NoteRow?> _getNote(String id) {
     return (_db.select(
       _db.notes,
@@ -554,8 +535,6 @@ class IdRemapper {
 
   Future<void> _insertNoteCopy({
     required NoteRow from,
-    required Map<String, dynamic>? edit,
-    required Object? serverTitle,
     required String newId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
@@ -572,11 +551,10 @@ class IdRemapper {
             createdAt: serverCreatedAt,
             updatedAt: serverUpdatedAt,
             serverUpdatedAt: Value(serverUpdatedAt),
-            // Create acknowledged: clear the title/data dirty axes, unless an
-            // edit made since waits behind it. Keep the pin axis dirty if it
-            // was — a pending pin still owes its /pin push.
-            dirtyTitle: Value(edit != null && from.title != serverTitle),
-            dirtyData: Value(edit?.containsKey('data') ?? false),
+            // Create acknowledged: clear the title/data dirty axes. Keep the
+            // pin axis dirty if it was — a pending pin still owes its /pin push.
+            dirtyTitle: const Value(false),
+            dirtyData: const Value(false),
             dirtyPinned: Value(from.dirtyPinned),
             deleted: Value(from.deleted),
             rawExtra: Value(from.rawExtra),

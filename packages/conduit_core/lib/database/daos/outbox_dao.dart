@@ -1249,19 +1249,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         if (pendingKinds.contains(OutboxKind.noteDelete)) {
           return const _CoalesceDecision(insert: false);
         }
-        // createChat-analog: a pending noteCreate reconstructs the live row at
-        // push (note_mapper builds title+data from the row), so it already
-        // carries the latest title/data. Refresh the surviving create's
-        // contentHash too; crash-heal matches the server-created note against
-        // the CURRENT row content that pushNoteCreate will POST.
+        // createChat-analog: a pending noteCreate sends the live row, so it
+        // already carries the latest title/data. Its contentHash follows, until
+        // it is tried: crash-heal then goes by what it sent.
         //
-        // As for chats: not a create that was tried, or whose note has its
-        // server id. It may have reached the server, so its fingerprint stays
-        // what it sent, and the edit needs its own update.
+        // As for chats: not a create whose note already has its server id.
+        // It reached the server, and run again it sends nothing
+        // (`NotePushSync.pushNoteCreate`), so the edit needs its own update.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.noteCreate)
             : null;
-        if (create != null && create.attempts == 0) {
+        if (create != null) {
           final note = await attachedDatabase.notesDao.getNote(chatId);
           if (note == null) {
             throw StateError('pending noteCreate without note row: $chatId');
@@ -1269,7 +1267,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           return _CoalesceDecision(
             insert: false,
             survivorSeq: create.seq,
-            mergedContentHash: noteCreateContentHashFromRow(note),
+            mergedContentHash: create.attempts == 0
+                ? noteCreateContentHashFromRow(note)
+                : null,
           );
         }
         // Consecutive noteUpdate collapse to the newest, MERGING patch maps.
