@@ -98,6 +98,14 @@ Future<void> showChatShareSheet({
   required BuildContext context,
   required Conversation conversation,
 }) async {
+  if (isUnsentChat(conversation)) {
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.chatShareUnavailableUnsent,
+      type: AdaptiveSnackBarType.info,
+    );
+    return;
+  }
   if (PlatformUiCapabilities.isIOS) {
     try {
       return await _showNativeChatShareSheet(

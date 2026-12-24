@@ -196,6 +196,46 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a chat its server does not have yet says so on '
+        '${platform.name}, with no sheet and nothing asked', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final api = _RecordingShareApiService();
+      final chat = withChatStorageProvenance(
+        _chat().copyWith(id: 'local:tides'),
+        ChatStorageKind.openWebUi,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _signedInOverrides(api),
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      showChatShareSheet(context: context, conversation: chat),
+                  child: const Text('Share'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Share'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text(l10n.chatShareUnavailableUnsent), findsOneWidget);
+      expect(find.byType(ChatShareSheet), findsNothing);
+      check(api.shareCalls).equals(0);
+      await _settleToasts(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
   group('a LibreChat chat', () {
     final conversation = withChatStorageProvenance(
       stampLibreChatProvenance(_chat()),
