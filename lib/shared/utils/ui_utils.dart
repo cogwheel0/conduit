@@ -10,6 +10,11 @@ import 'package:conduit/l10n/app_localizations.dart';
 /// Following Conduit design principles
 
 class UiUtils {
+  /// The Temporary Chat switch, named for a screen reader: its icon alone says
+  /// whether it is on.
+  static String temporaryChatLabel(AppLocalizations l10n, {required bool on}) =>
+      on ? '${l10n.temporaryChat}, ${l10n.enabled}' : l10n.temporaryChat;
+
   static bool get isIOS => Platform.isIOS;
 
   /// Returns platform-appropriate icon

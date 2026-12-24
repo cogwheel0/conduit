@@ -115,13 +115,15 @@ final _conversation = Conversation(
 Future<ProviderContainer> _pumpChatPage(
   WidgetTester tester, {
   EdgeInsets? safePadding,
+  bool android = false,
 }) async {
   tester.view.physicalSize = const Size(402, 874);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-  PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
-  PlatformUiCapabilities.debugNativeIOS26Override = true;
+  final platform = android ? TargetPlatform.android : TargetPlatform.iOS;
+  PlatformUiCapabilities.debugPlatformOverride = platform;
+  PlatformUiCapabilities.debugIOSMajorVersionOverride = android ? null : 26;
+  PlatformUiCapabilities.debugNativeIOS26Override = !android;
   addTearDown(PlatformUiCapabilities.resetDebugOverrides);
 
   final container = ProviderContainer(
@@ -165,15 +167,14 @@ Future<ProviderContainer> _pumpChatPage(
       container: container,
       child: MaterialApp(
         theme: AppTheme.light(TweakcnThemes.t3Chat)
-            .copyWith(platform: TargetPlatform.iOS),
+            .copyWith(platform: platform),
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: safePadding == null
             ? null
             : (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(padding: safePadding, viewPadding: safePadding),
+                data: MediaQuery.of(context)
+                    .copyWith(padding: safePadding, viewPadding: safePadding),
                 child: child!,
               ),
         home: const ChatPage(),
@@ -301,6 +302,29 @@ void main() {
 
     expect(container.read(temporaryChatEnabledProvider), isFalse);
     expect(_barActions(tester), contains('save-chat'));
+    await _tearDown(tester);
+  });
+
+  testWidgets("on Android the bar's icon buttons are named", (tester) async {
+    final semantics = tester.ensureSemantics();
+    final container = await _pumpChatPage(tester, android: true);
+    void named(String label) => expect(
+      tester.getSemantics(find.bySemanticsLabel(label)),
+      isSemantics(label: label, isButton: true, hasTapAction: true),
+    );
+    named('Temporary Chat');
+
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_conversation.copyWith(id: 'local:herb-chat'));
+    (container.read(chatMessagesProvider.notifier) as _Messages).show(
+      _firstTurn,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    named('Save Chat');
+    named('New Chat');
+    semantics.dispose();
     await _tearDown(tester);
   });
 

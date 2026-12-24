@@ -241,7 +241,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (showTemporaryToggle)
         ConduitNativeToolbarAction(
           iosSymbol: isTemporary ? 'eye.slash' : 'eye',
-          accessibilityLabel: l10n.temporaryChat,
+          accessibilityLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
           tintColor: isTemporary ? context.conduitTheme.info : tintColor,
           onPressed: _toggleTemporaryChat,
         ),
@@ -308,6 +308,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     required List<AdaptivePopupMenuEntry> menuItems,
     required ValueChanged<String> onMenuSelected,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     final actions = buildConduitAdaptiveToolbarActionWidgets([
       if (showTemporaryToggle)
         ConduitAdaptiveAppBarIconButton(
@@ -322,6 +323,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           iconColor: isTemporary
               ? context.conduitTheme.info
               : context.conduitTheme.textPrimary,
+          semanticLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
           onPressed: _toggleTemporaryChat,
         ),
       // A read-grant shared folder cannot receive new chats.
@@ -330,6 +332,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           key: const ValueKey<String>('folder-page-new-chat-button'),
           icon: Platform.isIOS ? CupertinoIcons.create : Icons.add_comment,
           iconColor: context.conduitTheme.textPrimary,
+          semanticLabel: l10n.newChat,
           onPressed: _handleNewChat,
         ),
       if (folder != null && menuItems.isNotEmpty)
