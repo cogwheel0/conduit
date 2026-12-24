@@ -9,7 +9,6 @@ import 'bridge_call_host.dart';
 import 'realtime_bridge_transport.dart' show RealtimeBridgeException;
 import 'realtime_call_ports.dart';
 import 'realtime_call_state.dart';
-import 'voice_own_answer.dart';
 
 /// Opens a GPT-Live session for a WebRTC offer, seeded with [history], and
 /// returns the answer SDP.
@@ -99,10 +98,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   static const _contextFragments = 80;
   static const _speechSettle = Duration(milliseconds: 1200);
 
-  // Hermes's own times (`voice-live-utterance-hold.ts`): words this close
-  // together are one request, and GPT-Live opens a delegation within a few
-  // seconds of its reply, if at all.
-  static const _wordsSettle = Duration(milliseconds: 1500);
+  /// GPT-Live opens a delegation within a few seconds of its reply, if at all
+  /// (Hermes's own time, `voice-live-utterance-hold.ts`).
   static const _delegationWait = Duration(seconds: 3);
 
   final _states = StreamController<RealtimeCallState>.broadcast();
@@ -118,18 +115,11 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   var _paused = false;
   final _held = <(String, Map<String, Object?>)>[];
 
-  /// The user's latest words, when the last of them were heard, and what the
-  /// voice said since.
-  var _asked = '';
-  DateTime? _askedAt;
-  var _reply = '';
+  /// Whether the user's latest words went to nobody, so far.
+  var _wentToNobody = false;
 
-  /// Whether those words went to the chat, or were about a request already
-  /// there.
-  var _passedOn = false;
-
-  /// What the voice was last given to say.
-  var _lastAnswer = '';
+  /// Whether the voice was given a result and has said nothing since.
+  var _resultWaits = false;
   Timer? _quietTimer;
 
   /// Replaced requests stopping, in order: the chat takes a new request only
@@ -262,7 +252,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (delta is! String || delta.isEmpty) return;
     final last = _fragments.isEmpty ? null : _fragments.last;
     final goesOn = last != null && last.user == user && !last.ended;
-    _follow(goesOn ? delta : ' $delta', user: user);
+    _follow(user: user, begins: !goesOn);
     if (goesOn) {
       last
         ..text += delta
@@ -294,31 +284,18 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     });
   }
 
-  void _follow(String delta, {required bool user}) {
-    if (user) {
-      final now = _clock();
-      final at = _askedAt;
-      if (at != null &&
-          now.difference(at) >= _wordsSettle &&
-          (_passedOn || _reply.isNotEmpty)) {
-        _asked = '';
-        _passedOn = false;
-      }
-      _asked += delta;
-      _askedAt = now;
-      _reply = '';
-      _passedOn |= _state.working;
-    } else {
-      _reply += delta;
+  /// Follows whether the voice answers by itself, which it says in no event.
+  void _follow({required bool user, required bool begins}) {
+    if (!user) {
+      _resultWaits = false;
+    } else if (begins) {
+      final running = _running;
+      _wentToNobody =
+          !_resultWaits && (running == null || running.settled);
     }
     _quietTimer?.cancel();
     _quietTimer = Timer(_delegationWait, () {
-      if (_ended || _passedOn || _state.working) return;
-      if (voiceAnsweredAlone(
-        asked: _asked,
-        reply: _reply,
-        lastAnswer: _lastAnswer,
-      )) {
+      if (_wentToNobody && !_fragments.last.user) {
         _update(_state.copyWith(ownReply: true));
       }
     });
@@ -371,7 +348,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // A request that arrives while the call closes replaces nothing: the
     // answer still running goes on in the chat.
     if (_ended) return;
-    _passedOn = true;
+    _wentToNobody = false;
     _update(_state.copyWith(ownReply: false));
     final request = _latestRequest();
     final previous = _running;
@@ -488,7 +465,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     delegation.settled = true;
     unawaited(delegation.subscription?.cancel());
     _dropHeldNotices(delegation);
-    _lastAnswer = result;
+    _resultWaits = true;
     for (final chunk in chunkForCommentary(result)) {
       _send('session.commentary.append', {
         'delegation_id': delegation.id,
@@ -520,6 +497,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
 
   @override
   void interrupt() {
+    // A reply cut off is no answer.
+    _quietTimer?.cancel();
+    _wentToNobody = false;
     _send('session.instructions.append', {
       'delegation_id': null,
       'content': 'Stop speaking now and listen to the user.',
@@ -578,7 +558,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _update(
       _state.copyWith(
         phase: RealtimeCallPhase.ended,
-        ownReply: false,
         userSpeaking: false,
         assistantSpeaking: false,
         working: false,

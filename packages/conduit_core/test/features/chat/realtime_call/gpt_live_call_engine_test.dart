@@ -12,6 +12,8 @@ import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import 'own_answer_cases.dart';
+
 final class _Media implements RealtimeWebRtcMediaPort {
   final _messages = StreamController<String>.broadcast();
   final _states = StreamController<RealtimeMediaState>.broadcast();
@@ -78,7 +80,11 @@ final class _Turn implements DelegatedTurn {
   }
 
   @override
-  Stream<DelegatedTurnState> get changes => _changes.stream;
+  Stream<DelegatedTurnState> get changes => Stream.multi((listener) {
+    final subscription = _changes.stream.listen(listener.addSync);
+    // A broadcast stream's own cancel finishes outside fake time.
+    listener.onCancel = () async => unawaited(subscription.cancel());
+  });
 
   var closed = false;
 
@@ -571,81 +577,53 @@ void main() {
       });
     });
 
-    test('is none when the voice passes the words on, however late', () {
-      for (final after in [const Duration(seconds: 1), quiet * 2]) {
+    test('is taken back when the voice passes the words on after all', () {
+      live((async) {
+        exchange(async, note, 'On it.');
+        check(engine.state.answeredByVoice).isTrue();
+        delegates('del-1');
+        async.flushMicrotasks();
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    for (final (steps, own) in ownAnswerCases) {
+      test('is ${own ? 'told' : 'not told'} after '
+          '${steps.map((step) => step.name).join(', ')}', () {
         live((async) {
-          says(note);
-          async.elapse(const Duration(seconds: 2));
-          voiceSays('On it.');
-          async.elapse(after);
-          check(engine.state.answeredByVoice).equals(after > quiet);
-          delegates('del-1');
-          async.flushMicrotasks();
-          check(engine.state.answeredByVoice).isFalse();
-          async.elapse(quiet);
-          host.turns.single.move(
-            DelegatedTurnState.completed,
-            answer: 'The note is ready.',
-          );
-          async.flushMicrotasks();
-          voiceSays('Your note is done.');
-          async.elapse(quiet);
-          check(engine.state.answeredByVoice).isFalse();
+          for (final (i, step) in steps.indexed) {
+            if (step == CallStep.asks) async.elapse(const Duration(seconds: 2));
+            switch (step) {
+              case CallStep.asks:
+                says('Create note $i');
+              case CallStep.answers || CallStep.tells:
+                voiceSays('Done.');
+              case CallStep.beginsAnswer:
+                voiceSays('Still ');
+              case CallStep.endsAnswer:
+                voiceSays('on it.');
+              case CallStep.passesOn:
+                delegates('del-$i');
+              case CallStep.pauses:
+                engine.setPaused(true);
+                async.elapse(quiet);
+              case CallStep.finishes:
+                host.turns.last.move(
+                  DelegatedTurnState.completed,
+                  answer: 'Done.',
+                );
+            }
+            async.flushMicrotasks();
+            // What the voice has finished is told once both are quiet.
+            if (const {CallStep.answers, CallStep.tells}.contains(step)) {
+              async.elapse(quiet);
+            }
+          }
+          if (steps.last == CallStep.asks) async.elapse(quiet);
+          check(engine.state.answeredByVoice).equals(own);
         });
-      }
-    });
-
-    test('is none for what is said while a request runs, also once it is over',
-        () {
-      live((async) {
-        says(note);
-        delegates('del-1');
-        async.elapse(const Duration(seconds: 2));
-        exchange(async, 'How is it going?', 'Still on it.');
-        check(engine.state.answeredByVoice).isFalse();
-        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
-        async.flushMicrotasks();
-        voiceSays('Done.');
-        async.elapse(quiet);
-        check(engine.state.answeredByVoice).isFalse();
-
-        // What comes after it is asked anew.
-        exchange(async, 'Now one about the table', 'All set.');
-        check(engine.state.answeredByVoice).isTrue();
       });
-    });
-
-    test('is none when it repeats the answer it was given, or is small talk',
-        () {
-      live((async) {
-        says('Plan my day');
-        delegates('del-1');
-        async.flushMicrotasks();
-        host.turns.single.move(
-          DelegatedTurnState.completed,
-          answer: '**Gym** at seven. Lunch at noon.',
-        );
-        async.elapse(const Duration(seconds: 2));
-        exchange(async, 'Say that again', 'Gym at seven.');
-        check(engine.state.answeredByVoice).isFalse();
-        exchange(async, 'Thanks', "You're welcome.");
-        check(engine.state.answeredByVoice).isFalse();
-      });
-    });
-
-    test('counts words close together as one request', () {
-      live((async) {
-        says(note);
-        async.elapse(const Duration(milliseconds: 500));
-        voiceSays("I've");
-        async.elapse(const Duration(milliseconds: 500));
-        says(' Thanks');
-        async.elapse(const Duration(milliseconds: 500));
-        voiceSays(' created it.');
-        async.elapse(quiet);
-        check(engine.state.answeredByVoice).isTrue();
-      });
-    });
+    }
   });
 
   group('chunkForCommentary', () {

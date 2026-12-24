@@ -614,7 +614,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             isCollapsed: false,
             isMuted: false,
             isSpeaking: false,
-            answeredByVoice: false,
             isSpeakerphoneEnabled: false,
           );
 
@@ -2110,7 +2109,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       phase: ChatVoiceModePhase.ended,
       transcript: '',
       assistantPreview: '',
-      answeredByVoice: false,
       clearSpokenResponse: true,
       intensity: 0,
       elapsed: Duration.zero,
