@@ -119,13 +119,13 @@ impl ComposerStore {
                     PageEnd::Caught(callback_url) => {
                         let callback = WebSignInCallback { callback_url };
                         let done = rpc.call::<methods::ComposerCompleteToolSignIn>(&callback);
-                        break 'ended match done.await {
-                            Ok(tool) => Outcome::SignedIn(tool),
+                        match done.await {
+                            Ok(tool) => break 'ended Outcome::SignedIn(tool),
                             Err(e) if e.code == ErrorCode::SignInFailed || replaced(&e) => {
                                 Outcome::Failed(Some(e))
                             }
-                            Err(e) => Outcome::Unknown(e),
-                        };
+                            Err(e) => break 'ended Outcome::Unknown(e),
+                        }
                     }
                     PageEnd::Closed | PageEnd::Replaced => Outcome::Closed,
                     PageEnd::TimedOut => Outcome::Failed(None),
@@ -484,17 +484,21 @@ mod tests {
         }
     }
 
-    /// The server may have taken it: the tools' next list says.
+    /// Lost, the server may have taken it: the tools' next list says.
     #[gpui_kit::test]
-    fn an_answer_lost_after_the_callback_leaves_the_tool_picked(cx: &mut TestAppContext) {
+    fn a_refused_completion_is_cancelled_and_a_lost_one_stays_picked(cx: &mut TestAppContext) {
         let (daemon, store) = setup(cx);
         let said = said(&store, cx);
-        choose(&store, cx);
-        let lost = RpcError::new(ErrorCode::ConnectionFailed);
-        daemon.once::<methods::ComposerCompleteToolSignIn>(Err(lost));
-        end_page(caught(), cx);
-        assert_eq!(*said.borrow(), [Some(ErrorCode::ConnectionFailed)]);
-        assert!(picked(&store, cx) && !is_on(&store, cx));
+        for code in [ErrorCode::SignInFailed, ErrorCode::ConnectionFailed] {
+            choose(&store, cx);
+            let error = RpcError::new(code.clone());
+            daemon.once::<methods::ComposerCompleteToolSignIn>(Err(error));
+            end_page(caught(), cx);
+            assert_eq!(said.borrow_mut().pop(), Some(Some(code.clone())));
+            assert_eq!(picked(&store, cx), code == ErrorCode::ConnectionFailed);
+            assert!(!is_on(&store, cx));
+            assert_eq!(cancelled(&daemon), ["attempt-1"]);
+        }
         store.update(cx, |s, cx| {
             let tools = vec![ferry(false)];
             s.set_options(
