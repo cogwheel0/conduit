@@ -131,14 +131,14 @@ void main() {
           ),
         );
         // Left alone, it goes on to be refused for what it is: a chat kept on
-        // this device takes no Hermes answer.
+        // this device takes no Hermes answer. That is before it changes.
         final refused = expectLater(
           edit,
           throwsA(
             isA<RpcError>().having(
               (e) => e.args['reason'],
               'reason',
-              stops ? 'stopped' : isNull,
+              stops ? 'stopped' : 'directChatOtherModel',
             ),
           ),
         );
@@ -150,7 +150,7 @@ void main() {
         _Hermes.ready.complete();
         await stopping;
         await refused;
-        expect(changed, !stops);
+        expect(changed, isFalse);
       },
     );
   }

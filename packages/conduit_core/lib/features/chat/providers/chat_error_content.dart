@@ -70,6 +70,10 @@ String chatErrorContentForException(Object e) =>
 String? _ownErrorText(Object e) {
   if (e is ChatSendNotSent) return kMessageNotSentMessage;
   if (e is ChatSettingsUnread) return kSettingsUnreadMessage;
+  if (e is ChatBackendNotReadyException &&
+      e.reason == ChatBackendNotReady.directChatOtherModel) {
+    return kDirectChatOtherModelMessage;
+  }
   if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
   if (e is _DirectConversationOwnerUnavailable) {
     return 'This conversation is no longer available.';

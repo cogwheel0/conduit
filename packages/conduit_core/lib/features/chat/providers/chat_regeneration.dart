@@ -1195,8 +1195,8 @@ Future<void> regenerateMessage(
     conversation: activeConversation,
     hasTrustedDirectBinding: directRoute != null,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
   // A LibreChat model answers only in a LibreChat chat (or starts one), as

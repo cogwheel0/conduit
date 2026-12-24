@@ -6806,7 +6806,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   RpcError _rpcErrorFor(Object error) {
-    if (error is RpcError) return error;
+    if (_toldRefusal(error) case final told?) return told;
     if (fileRefusalOf(error) case final refusal?) {
       return OpenChatSend.fileRefused(refusal);
     }
