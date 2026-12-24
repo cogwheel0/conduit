@@ -532,7 +532,6 @@ void main() {
     );
     api.channel = Completer<Map<String, dynamic>>();
     final following = clicked('/channels/c9');
-    await Future<void>.delayed(Duration.zero);
     anotherAccount();
     api.channel.complete(seedSwap);
     await expectLater(following, expired);

@@ -447,6 +447,7 @@ mod tests {
                 server_id: "box".into(),
                 path: "/srv/tides.html".into(),
                 page: None,
+                model_id: None,
             }),
         };
         let report = conduit_protocol::ChatFileDto {

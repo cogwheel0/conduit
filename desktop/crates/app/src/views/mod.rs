@@ -12,6 +12,8 @@ pub mod channels;
 pub mod chat;
 pub mod chat_pane;
 pub mod chat_settings;
+#[cfg(test)]
+mod connection_filled_with_tests;
 pub mod connection_issue;
 #[cfg(test)]
 mod controls_tests;

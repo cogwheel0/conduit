@@ -50,6 +50,8 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
 
+mod saved_state;
+
 /// The sheet's width: room for the three ways a Desktop Gateway signs in.
 pub const WIDTH: f32 = 580.;
 /// The `SettingsChoice` menu the profile pop-up sends.
@@ -511,6 +513,7 @@ impl HermesConnectionSheet {
             allow_self_signed_certificates: self.self_signed,
             tailscale_routing: self.tailscale_routing.clone(),
             access_headers,
+            filled_with: self.existing.clone(),
         })
     }
 
@@ -644,10 +647,14 @@ impl HermesConnectionSheet {
                         }
                         Err(e) => {
                             log::info!("hermes profiles: {e}");
+                            let changed = words::changed_elsewhere(&e);
+                            if changed {
+                                s.refused(&e, cx);
+                            }
                             Profiles {
                                 names: vec![],
                                 loading: false,
-                                issue: Some("signInFirst".into()),
+                                issue: (!changed).then(|| "signInFirst".into()),
                             }
                         }
                     };
@@ -879,7 +886,7 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) => s.error = Some(words::connect_error(&e, &l)),
+                        Err(e) => s.refused(&e, cx),
                     }
                     cx.notify();
                 });
@@ -964,13 +971,15 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) => {
-                            s.error = Some(match e.args.get("reason").map(String::as_str) {
-                                Some("invalidUrl") => l.desktop_invalid_server_address(),
-                                Some("keyRequired") => l.desktop_hermes_test_key_required(),
-                                _ => words::connect_error(&e, &l),
-                            });
-                        }
+                        Err(e) => match e.args.get("reason").map(String::as_str) {
+                            Some("invalidUrl") => {
+                                s.error = Some(l.desktop_invalid_server_address())
+                            }
+                            Some("keyRequired") => {
+                                s.error = Some(l.desktop_hermes_test_key_required())
+                            }
+                            _ => s.refused(&e, cx),
+                        },
                     }
                     cx.notify();
                 });
@@ -1223,9 +1232,12 @@ impl HermesConnectionSheet {
         let admin = self.stores.hermes_admin.downgrade();
         let failure = cx.l10n().hermes_sign_out_failed();
         let toasts = self.stores.toasts.downgrade();
-        cx.spawn(async move |_, cx: &mut AsyncApp| {
+        let hint = cx.l10n().hermes_legacy_session_token_hint();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if call.await.is_err() {
                 let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+            } else {
+                let _ = this.update(cx, |s, cx| s.signed_out(hint, cx));
             }
             let _ = admin.update(cx, |a, cx| a.refresh_connections(cx));
         })

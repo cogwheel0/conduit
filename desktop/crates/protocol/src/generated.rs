@@ -8844,6 +8844,11 @@ pub struct DirectConnectionEdit {
     pub private_key_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
+    /// The connection as the window was given it when its form was filled.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<DirectConnectionSummary>,
 }
 
 fn default_direct_connection_edit_api_mode() -> DirectApiMode {
@@ -10391,6 +10396,9 @@ pub struct HermesConnectionEdit {
     /// saved one, empty clears it (the daemon makes one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_key: Option<String>,
+    /// As `DirectConnectionEdit.filledWith`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<HermesConnectionDto>,
 }
 
 fn default_hermes_connection_edit_mode() -> String {
@@ -18808,8 +18816,8 @@ pub struct TerminalChanged {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with `serverId`, the open chat's id and the answer's
-/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `terminal.attach` with `serverId`, the open chat's id and `modelId`,
+/// then `terminal.read` with `path`. The first and last are a tool's word: a
 /// `serverId` the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18820,6 +18828,10 @@ pub struct ChatFileTerminalDto {
     /// For a document, the 1-based page to open at; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
+    /// The model of the answer that shows it, for a terminal made per model:
+    /// a window needs to look for none, also while the answer is made again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Params for `turns.send`.
@@ -33183,7 +33195,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
     0x57c733a6d73b, // dto ChatFileDto
-    0x865b85f29ce2, // dto ChatFileTerminalDto
+    0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
@@ -33261,7 +33273,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x94c74b64d5e5, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
-    0x728888795415, // dto DirectConnectionEdit
+    0xe0e259967dce, // dto DirectConnectionEdit
     0xa376b6dcb3ba, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
@@ -33339,7 +33351,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x004dceb26e22, // dto HermesCompletionDto
     0x5bf5a5ea5f63, // dto HermesCompletions
     0x3ea234366203, // dto HermesConnectionDto
-    0x8e46b4e9b728, // dto HermesConnectionEdit
+    0x616d1120dbe6, // dto HermesConnectionEdit
     0x10ac77edcd7d, // dto HermesConnectionRef
     0x9a850cb0a605, // dto HermesConnectionTestResult
     0x19c6a4528f38, // dto HermesConnections

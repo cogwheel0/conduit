@@ -52,6 +52,9 @@ class ChatWeb implements HttpClientAdapter {
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
+  /// What each answer asked the server to do beside it.
+  final tasksAsked = <Object?>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -83,6 +86,7 @@ class ChatWeb implements HttpClientAdapter {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;
       answersAskedIn.add(chatId);
+      tasksAsked.add((options.data as Map)['background_tasks']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
       final messages = Map<String, dynamic>.from(history['messages'] as Map);
@@ -108,7 +112,12 @@ class ChatWeb implements HttpClientAdapter {
     } else if (options.method == 'DELETE') {
       body = server.deleteChat(options.path.split('/').last);
     } else if (options.path.startsWith('/api/v1/chats/')) {
-      body = server.getChatById(options.path.split('/').last) ?? body;
+      final [id, ...change] = options.path.split('/').sublist(4);
+      body = switch (change) {
+        ['pin'] => server.togglePin(id),
+        ['archive'] => server.toggleArchive(id),
+        _ => server.getChatById(id),
+      } ?? body;
     }
     return _json(body);
   }
@@ -158,11 +167,15 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Completer<void>? holdReply;
   final made = Completer<void>();
 
+  /// What each creation sent.
+  final sent = <String>[];
+
   @override
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,
   }) async {
+    sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
     final chat = await super.createChat(chatBlob, folderId: folderId);

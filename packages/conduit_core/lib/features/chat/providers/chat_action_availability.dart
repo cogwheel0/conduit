@@ -196,7 +196,10 @@ ChatMenuAvailability _chatMenuRule(
         !isNativeHermesConversation(conversation) &&
         chatMutationOwnerScopeForConversation(conversation) ==
             openWebUiChatMutationOwnerScope(conversation.id),
-    move: menu && foldersAvailable,
+    // The folder of a chat the server does not have yet goes there with it.
+    move:
+        foldersAvailable &&
+        (menu || !readOnly && isUnsentChat(conversation)),
     markUnread: menu && markUnreadSupported,
     generateTitle: serverChat,
     tags: serverChat,
