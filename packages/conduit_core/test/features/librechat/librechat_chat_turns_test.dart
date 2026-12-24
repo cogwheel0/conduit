@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -180,6 +181,8 @@ Map<String, dynamic> _message(
   'createdAt': user ? '2026-10-18T10:00:00.000Z' : '2026-10-18T10:00:05.000Z',
 };
 
+const _harbour = {'appTitle': 'Harbour home', 'emailLoginEnabled': true, 'serverDomain': ''};
+
 void main() {
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   late FakeLibreChatServer fake;
@@ -268,7 +271,11 @@ void main() {
     auth.close();
     await container
         .read(libreChatAccountsProvider)
-        .saveSignedIn(server: server, session: signedIn.session);
+        .saveSignedIn(
+          server: server,
+          session: signedIn.session,
+          info: LibreChatServerInfo.fromJson(_harbour),
+        );
     await container.read(libreChatSessionProvider.future);
     final catalog = await container.read(libreChatModelCatalogProvider.future);
     container.read(selectedModelProvider.notifier).set(catalog.single);
@@ -1505,7 +1512,7 @@ void main() {
     await _until(() => !visible().last.isStreaming);
     check(chat.starts).length.equals(1);
     check(sleeps).isEmpty();
-    check(visible().last.error?.content)
+    check(visible().last.error?.failure?.words)
         .equals('You have hit your message limit.');
   });
 
@@ -1768,20 +1775,33 @@ void main() {
     check(chat.starts).isEmpty();
   });
 
-  test('a reply that fails shows the server\'s words', () async {
+  test('a reply its provider refused says why at once', () async {
     final send = sendMessageWithContainer(container, 'Hi there', null);
     await _until(() => chat.streams.isNotEmpty);
-    chat.streams.last.add(
-      Uint8List.fromList(
-        utf8.encode(
-          'event: error\ndata: ${jsonEncode({'error': 'Model unavailable'})}\n\n',
-        ),
-      ),
-    );
+    // A real server ends such a reply with an ordinary final frame.
+    final refusal = {'type': 'error', 'error': '{"type":"model_rate_limit"}'};
+    final reply = {'messageId': 'a1', 'content': [refusal]};
+    chat.emit({'final': true, 'responseMessage': reply});
     chat.end();
     await send;
     await _until(() => !visible().last.isStreaming);
-    check(visible().last.error?.content).equals('Model unavailable');
+    check(visible().last.error?.failure?.known)
+        .equals(AnswerErrorCode.tooManyRequests);
+    check(visible().last.error!.content!).not((it) => it.contains('{'));
+  });
+
+  test('a synced reply that failed names the server as the app does', () async {
+    const failed = {
+      'messageId': 'a1',
+      'conversationId': 'c1',
+      'isCreatedByUser': false,
+      'error': true,
+      'text': 'The tide is out.',
+    };
+    fake.addConversation('c1', messageList: [failed]);
+    await container.read(libreChatSyncEngineProvider)!.pull();
+    final stored = await libreChatDb.messagesDao.getForChat('c1');
+    check(stored.single.payload).contains('"name":"Harbour home"');
   });
 
   test('a LibreChat chat branches on its own server, not Open WebUI', () async {
