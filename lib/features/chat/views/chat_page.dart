@@ -4362,6 +4362,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
         answerModel: latestMessage.model,
+        error: latestMessage.error,
       ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(

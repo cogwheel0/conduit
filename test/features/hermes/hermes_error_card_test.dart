@@ -598,7 +598,7 @@ void main() {
         tester,
         hermesFailedMessage(
           reply,
-          'Synthetic overflow.',
+          const ChatMessageError(content: 'Synthetic overflow.'),
           surface: const HermesErrorSurface(
             layer: HermesErrorLayer.provider,
             code: 'context_overflow',
@@ -646,7 +646,10 @@ void main() {
     testWidgets('any other failure keeps the plain banner', (tester) async {
       await pumpReply(
         tester,
-        hermesFailedMessage(reply, 'Synthetic plain failure.'),
+        hermesFailedMessage(
+          reply,
+          const ChatMessageError(content: 'Synthetic plain failure.'),
+        ),
       );
 
       expect(find.byType(HermesErrorCard), findsNothing);

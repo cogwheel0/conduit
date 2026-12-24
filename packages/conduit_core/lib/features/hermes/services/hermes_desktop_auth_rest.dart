@@ -1,5 +1,25 @@
 part of 'hermes_desktop_api_service.dart';
 
+/// Whether a request refused with [previous] may go again with [refreshed]:
+/// other tokens, not expired. A renewal Hermes could not answer leaves the
+/// held ones, or expired ones taken up from another client.
+@visibleForTesting
+bool hermesNativeRefreshAllowsRetry(
+  HermesDesktopTokenSet? previous,
+  HermesDesktopTokenSet? refreshed,
+) =>
+    refreshed != null &&
+    !identical(previous, refreshed) &&
+    !refreshed.expiresWithin(Duration.zero);
+
+/// What [service] sends that an error must not be shown or stored with, the
+/// tokens it renewed meanwhile included. Read anew each time it is gone
+/// through.
+Iterable<String> hermesSentSecrets(HermesBackendService service) sync* {
+  yield* service.config.sensitiveValues;
+  if (service is HermesDesktopApiService) yield* service._sentTokens.values;
+}
+
 /// A dashboard REST request Hermes answered with a non-2xx [status]: always
 /// from the signed-in web view, and from direct requests that asked for the
 /// error's [detail].
@@ -362,8 +382,12 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
     }
   }
 
+  void _noteTokens(HermesDesktopTokenSet? tokens) =>
+      _sentTokens.use([tokens?.accessToken, tokens?.refreshToken]);
+
   Future<void> _saveTokens(HermesDesktopTokenSet? tokens) async {
     _nativeTokens = tokens;
+    _noteTokens(tokens);
     final credentials = HermesDesktopCredentials(
       legacyToken: config.desktopCredentials?.legacyToken,
       nativeTokens: tokens,
@@ -409,6 +433,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       // Another client rotated the tokens, or signed out: the held refresh
       // token is spent, and sending it back would end the session.
       _nativeTokens = stored;
+      _noteTokens(stored);
       if (stored == null || !stale(stored)) return stored;
       return _refreshNative(stored);
     });

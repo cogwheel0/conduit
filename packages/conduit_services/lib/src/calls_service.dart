@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
     show RealtimeCallBlock;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -105,6 +106,7 @@ final class CallsService {
       );
     }
     // Whose call it is, and in which chat, before the first wait.
+    final accounts = chatAccountsNow(_container.read);
     late final int call;
     bool wanted() => _call == call && _state.phase == CallPhase.starting;
     final asked = _turns.ask(request.chatId, wanted: wanted);
@@ -154,6 +156,14 @@ final class CallsService {
     final scope = hold.scope.container;
     final controller = scope.read(chatVoiceModeControllerProvider.notifier);
     _controller = controller;
+    hold.onClosed = () {
+      // Its scope can stay a while, for an answer to stop: the call itself is
+      // over at once. Its microphone closes before the call lets go of it, or
+      // nothing tells the window to.
+      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(_ports.input.stopListening());
+      _ended(call);
+    };
     _watches
       ..add(
         scope.listen<ChatVoiceModeSnapshot>(
@@ -169,7 +179,10 @@ final class CallsService {
       );
     unawaited(
       controller
-          .start(startNewConversation: request.chatId == null)
+          .start(
+            startNewConversation: request.chatId == null,
+            accounts: accounts,
+          )
           .then(
             (result) => _started(call, result),
             onError: (Object error, StackTrace stackTrace) {

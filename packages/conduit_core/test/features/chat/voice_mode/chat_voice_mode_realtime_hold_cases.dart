@@ -471,6 +471,7 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   final inbox = StreamController<String>.broadcast();
   final sent = <String>[];
   var open = false;
+  var released = false;
   var closed = false;
 
   @override
@@ -500,7 +501,10 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   Future<void> openMicrophone() async => open = true;
 
   @override
-  Future<void> releaseMicrophone() async => open = false;
+  Future<void> releaseMicrophone() async {
+    open = false;
+    released = true;
+  }
 
   @override
   Future<void> close() async => closed = true;

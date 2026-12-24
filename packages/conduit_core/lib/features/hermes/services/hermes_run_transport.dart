@@ -7,6 +7,13 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/features/chat/views/chat_status_display.dart'
+    show ChatStatusPhrase, kHermesRunQueuedAction;
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSentSecrets;
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -24,9 +31,6 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
-import 'package:conduit_core/services/file_refusal.dart';
-import 'package:conduit_core/services/chat_completion_transport.dart'
-    show tailscaleAlwaysRefusalMessage;
 
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters;
@@ -49,12 +53,12 @@ const int kMaxHermesToolNameCharacters = 80;
 const int kMaxHermesStatusDetailCharacters = 120;
 const int kMaxHermesApprovalSummaryCharacters = 512;
 const int _maxHermesRecoveryStatusCharacters = 64;
-const String _hermesRunQueuedAction = 'hermes_run_queued';
 
-/// Shown while a run Hermes saved during a restart waits for it to return.
-const String kHermesRunQueuedMessage =
-    'Hermes is restarting. Your message is saved and will run once Hermes '
-    'is back, so there is no need to send it again.';
+/// Shown while a run Hermes saved during a restart waits for it to return: a
+/// sentence every app has in its language ([ChatStatusPhrase.hermesSavedMessage]).
+final String kHermesRunQueuedMessage = CoreStrings.of(
+  'en',
+).answerErrorHermesSavedMessage;
 
 /// Maximum number of status-history rows one Hermes turn may introduce.
 ///
@@ -122,15 +126,10 @@ String? hermesRecoveredRunNotice(String status) => switch (status) {
 
 /// The error a recovered run with [status] ended with; null for an answer,
 /// including one shown with a note ([hermesRecoveredRunNotice]).
-String? hermesRecoveredRunError(String status) =>
+ChatMessageError? hermesRecoveredRunError(String status, AnswerSource source) =>
     status == 'completed' || hermesRecoveredRunNotice(status) != null
     ? null
-    : switch (status) {
-        'cancelled' || 'canceled' => 'Hermes run was cancelled.',
-        'stopped' => 'Hermes run was stopped.',
-        'interrupted' => kHermesRunInterruptedMessage,
-        _ => 'Hermes run failed.',
-      };
+    : answerErrorFor(hermesEndedRunCode(status), source);
 
 /// How much streamed reasoning a turn keeps to compare with the terminal
 /// copy; past it, the terminal copy is not shown.
@@ -174,7 +173,12 @@ HermesResponseRecoverer hermesResponseRecoverer(HermesApiService service) =>
 
 Future<bool> dispatchHermesTurn({
   required HermesTurnStarter startTurn,
+
+  /// How far the turn had come when [startTurn] throws: one that sends the
+  /// prompt itself, unless it says what became of that on its stream.
+  HermesTurnStart startThrows = HermesTurnStart.sent,
   required Iterable<String> sensitiveValues,
+  AnswerSource source = const AnswerSource('Hermes'),
   HermesResponseRecoverer? recoverResponse,
   required HermesRunRegistry registry,
   required String assistantMessageId,
@@ -253,6 +257,9 @@ Future<bool> dispatchHermesTurn({
       );
       _reportHermesStartFailure(
         error,
+        start: startThrows,
+        source: source,
+        sensitiveValues: sensitiveProviderValues,
         appendStatus: appendStatus,
         updateMessage: updateMessage,
         onSessionRefused: onSessionRefused,
@@ -265,7 +272,8 @@ Future<bool> dispatchHermesTurn({
     return false;
   }
   // A turn that ends before its prompt reaches Hermes leaves it unsent.
-  if (responseStream.promptAccepted?.call() ?? true) {
+  final taken = responseStream.promptAccepted?.call() ?? true;
+  if (taken) {
     try {
       onTurnAccepted?.call();
     } catch (_) {
@@ -303,8 +311,9 @@ Future<bool> dispatchHermesTurn({
     if (owned) {
       updateMessage(
         (message) => message.copyWith(
-          error: const ChatMessageError(
-            content: 'Hermes could not safely initialize this session.',
+          error: answerErrorFor(
+            taken ? AnswerErrorCode.hermesUnsure : AnswerErrorCode.unknown,
+            source,
           ),
         ),
       );
@@ -436,6 +445,7 @@ Future<bool> dispatchHermesTurn({
       }
       _handleEvent(
         event,
+        source: source,
         runId: eventRunId,
         storedSessionId: responseStream.sessionId,
         sensitiveValues: sensitiveProviderValues,
@@ -527,7 +537,10 @@ Future<bool> dispatchHermesTurn({
         } else if (!completedSuccessfully) {
           updateMessage(
             (message) => message.copyWith(
-              error: const ChatMessageError(content: 'Hermes response failed.'),
+              error: answerErrorFor(
+                hermesEndedRunCode(recovered.status),
+                source,
+              ),
             ),
           );
         }
@@ -540,7 +553,15 @@ Future<bool> dispatchHermesTurn({
           return false;
         }
         DebugLogger.error('response-stream-error', scope: 'hermes/transport');
-        updateMessage((message) => _hermesFailure(message, failure));
+        updateMessage(
+          (message) => _hermesFailure(
+            message,
+            failure,
+            source,
+            sensitiveProviderValues,
+            start: HermesTurnStart.accepted,
+          ),
+        );
       }
     }
     if (completedSuccessfully && !responseCancelToken.isCancelled) {
@@ -612,10 +633,9 @@ Future<void> dispatchHermesRun({
   final runCancelToken = cancelToken ?? CancelToken();
   final completer = Completer<void>();
   void reportStopFailure() {
-    const error = ChatMessageError(
-      content:
-          'Could not confirm that Hermes stopped this run. It may still '
-          'be running on the server.',
+    final error = answerErrorFor(
+      AnswerErrorCode.hermesUnsure,
+      _hermesSource(service),
     );
     final report = reportStopError;
     if (report != null) {
@@ -673,6 +693,9 @@ Future<void> dispatchHermesRun({
     DebugLogger.error('create-run-failed', scope: 'hermes/transport');
     _reportHermesStartFailure(
       e,
+      start: HermesTurnStart.sent,
+      source: _hermesSource(service),
+      sensitiveValues: sensitiveProviderValues,
       appendStatus: appendStatus,
       updateMessage: updateMessage,
       onSessionRefused: onSessionRefused,
@@ -758,6 +781,7 @@ Future<void> dispatchHermesRun({
           }
           _handleEvent(
             event,
+            source: _hermesSource(service),
             runId: runId,
             storedSessionId: null,
             sensitiveValues: sensitiveProviderValues,
@@ -837,7 +861,7 @@ Future<void> dispatchHermesRun({
         void showQueued({required bool done}) {
           statusAccumulator.appendStatus(
             ChatStatusUpdate(
-              action: _hermesRunQueuedAction,
+              action: kHermesRunQueuedAction,
               description: kHermesRunQueuedMessage,
               done: done,
             ),
@@ -855,6 +879,7 @@ Future<void> dispatchHermesRun({
         final closedControls = <String>{};
         void handle(HermesRunEvent event) => _handleEvent(
           event,
+          source: _hermesSource(service),
           runId: runId,
           storedSessionId: null,
           sensitiveValues: sensitiveProviderValues,
@@ -970,7 +995,10 @@ Future<void> dispatchHermesRun({
         // A wrap-up or a stopped-short answer is still the answer: shown with
         // a note, as its stream would have.
         final notice = hermesRecoveredRunNotice(recovered.status);
-        final errorMessage = hermesRecoveredRunError(recovered.status);
+        final runError = hermesRecoveredRunError(
+          recovered.status,
+          _hermesSource(service),
+        );
         if (notice != null) {
           statusAccumulator.appendStatus(
             ChatStatusUpdate(
@@ -979,10 +1007,8 @@ Future<void> dispatchHermesRun({
               done: true,
             ),
           );
-        } else if (errorMessage != null) {
-          updateMessage(
-            (m) => m.copyWith(error: ChatMessageError(content: errorMessage)),
-          );
+        } else if (runError != null) {
+          updateMessage((m) => m.copyWith(error: runError));
         }
       } catch (recoveryError) {
         final error = _isHermesProtocolFailure(recoveryError)
@@ -993,7 +1019,15 @@ Future<void> dispatchHermesRun({
           return;
         }
         DebugLogger.error('run-stream-error', scope: 'hermes/transport');
-        updateMessage((m) => _hermesFailure(m, error));
+        updateMessage(
+          (m) => _hermesFailure(
+            m,
+            error,
+            _hermesSource(service),
+            sensitiveProviderValues,
+            start: HermesTurnStart.accepted,
+          ),
+        );
       }
     }
   } finally {
@@ -1015,6 +1049,9 @@ Future<void> dispatchHermesRun({
 /// an error: it runs once Hermes is back and must not be resent.
 void _reportHermesStartFailure(
   Object error, {
+  required HermesTurnStart start,
+  required AnswerSource source,
+  required Iterable<String> sensitiveValues,
   required void Function(ChatStatusUpdate update) appendStatus,
   required void Function(ChatMessage Function(ChatMessage) updater)
   updateMessage,
@@ -1046,8 +1083,8 @@ void _reportHermesStartFailure(
       error.code == HermesApiErrorCode.admissionQueued) {
     appendStatus(
       ChatStatusUpdate(
-        action: _hermesRunQueuedAction,
-        description: hermesApiRefusalMessage(error),
+        action: kHermesRunQueuedAction,
+        description: kHermesRunQueuedMessage,
         done: true,
       ),
     );
@@ -1060,7 +1097,9 @@ void _reportHermesStartFailure(
     }
     return;
   }
-  updateMessage((m) => _hermesFailure(m, error));
+  updateMessage(
+    (m) => _hermesFailure(m, error, source, sensitiveValues, start: start),
+  );
   final code = error is HermesApiException ? error.code : null;
   if (code == HermesApiErrorCode.permissionDenied ||
       code == HermesApiErrorCode.notFound) {
@@ -1692,6 +1731,7 @@ ChatMessage applyHermesRunEventForTest(
   var current = message;
   _handleEvent(
     event,
+    source: const AnswerSource('Hermes'),
     runId: runId,
     storedSessionId: null,
     sensitiveValues: sensitiveValues,
@@ -1915,6 +1955,7 @@ final class _HermesReasoningStatusAccumulator {
 
 void _handleEvent(
   HermesRunEvent event, {
+  required AnswerSource source,
   required String? runId,
   required String? storedSessionId,
   required Iterable<String> sensitiveValues,
@@ -2030,9 +2071,7 @@ void _handleEvent(
       if (safeApprovalId == null || safeRunId == null) {
         updateMessage(
           (m) => m.copyWith(
-            error: const ChatMessageError(
-              content: 'Hermes returned an invalid approval request.',
-            ),
+            error: answerErrorFor(AnswerErrorCode.hermesUnsure, source),
           ),
         );
         break;
@@ -2139,9 +2178,7 @@ void _handleEvent(
       if (safeRequestId == null || safeRuntimeId == null) {
         updateMessage(
           (message) => message.copyWith(
-            error: const ChatMessageError(
-              content: 'Hermes sent an invalid decision request.',
-            ),
+            error: answerErrorFor(AnswerErrorCode.hermesUnsure, source),
           ),
         );
         break;
@@ -2205,14 +2242,11 @@ void _handleEvent(
       // Lifecycle transitions are advisory; terminal ones also emit RunDone.
       break;
 
-    case HermesRunError(:final message, :final surface):
+    case HermesRunError(:final surface):
       updateMessage(
         (m) => hermesFailedMessage(
           m,
-          sanitizeHermesProviderErrorMessage(
-            message,
-            sensitiveValues: sensitiveValues,
-          ),
+          hermesRunErrorFor(event, source, sensitiveValues: sensitiveValues),
           surface: surface,
         ),
       );
@@ -2234,22 +2268,20 @@ void _handleEvent(
   }
 }
 
-List<String> _hermesSensitiveValues(HermesBackendService service) {
-  return _boundedHermesSensitiveValues(service.config.sensitiveValues);
-}
+Iterable<String> _hermesSensitiveValues(HermesBackendService service) =>
+    _boundedHermesSensitiveValues(hermesSentSecrets(service));
 
-List<String> _boundedHermesSensitiveValues(Iterable<String> source) {
-  final values = <String>[];
+/// Gone through anew each time, as [source] is. An oversized value is passed
+/// on untrimmed: the sanitizer sees its length and fails closed before
+/// hashing or copying it.
+Iterable<String> _boundedHermesSensitiveValues(Iterable<String> source) sync* {
   for (final raw in source) {
     if (raw.isEmpty) continue;
-    // Return the original reference without trimming when it is oversized.
-    // The sanitizer sees the length and fails closed before hashing/copying it.
-    if (raw.length > kMaxProviderErrorSecretCharacters) return [raw];
-    values.add(raw);
+    yield raw;
+    if (raw.length > kMaxProviderErrorSecretCharacters) continue;
     final trimmed = raw.trim();
-    if (trimmed.isNotEmpty && trimmed != raw) values.add(trimmed);
+    if (trimmed.isNotEmpty && trimmed != raw) yield trimmed;
   }
-  return values;
 }
 
 String? _validatedHermesOpaqueIdentifier(
@@ -2388,32 +2420,46 @@ String sanitizeHermesProviderErrorMessage(
 
 /// [message] failed with [error], shown as a card when Conduit can
 /// classify the refusal.
-ChatMessage _hermesFailure(ChatMessage message, Object error) =>
-    hermesFailedMessage(
-      message,
-      _friendlyError(error),
-      surface: hermesApiErrorSurface(error),
-    );
+ChatMessage _hermesFailure(
+  ChatMessage message,
+  Object error,
+  AnswerSource source,
+  Iterable<String> sensitiveValues, {
+  required HermesTurnStart start,
+}) => hermesMayHaveRun(error, start)
+    ? hermesFailedMessage(
+        message,
+        answerErrorFor(AnswerErrorCode.hermesUnsure, source),
+      )
+    : hermesFailedMessage(
+        message,
+        hermesTurnError(error, source, sensitiveValues: sensitiveValues),
+        surface: hermesApiErrorSurface(error),
+      );
 
-/// [message] with its error set to [text], and [surface] kept as the card
-/// for that error. A failure without one drops any earlier card.
+AnswerSource _hermesSource(HermesBackendService service) =>
+    AnswerSource('Hermes', name: service.config.name);
+
+/// [message] with [error], and [surface] kept as the card for it. A failure
+/// without one drops any earlier card, and so does one of a turn that may have
+/// run: a card can offer to send it again.
 ChatMessage hermesFailedMessage(
   ChatMessage message,
-  String text, {
+  ChatMessageError error, {
   HermesErrorSurface? surface,
 }) {
   final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
-  if (surface == null) {
+  if (surface == null || error.turnMayHaveRun) {
     metadata.remove(kHermesErrorSurfaceMeta);
   } else {
     // Bound to the error it explains: a later error without a card on the
     // same message must not show this one.
-    metadata[kHermesErrorSurfaceMeta] = {...surface.toJson(), 'error': text};
+    metadata[kHermesErrorSurfaceMeta] = {
+      ...surface.toJson(),
+      'error': error.content,
+    };
   }
-  return message.copyWith(
-    error: ChatMessageError(content: text),
-    metadata: metadata,
-  );
+  return message.copyWith(error: error, metadata: metadata);
 }
 
 /// The card for [message]'s current error, or null when it has none.
@@ -2468,60 +2514,6 @@ HermesErrorSurface? hermesApiErrorSurface(Object error) {
         ? null
         : clock.now().toUtc().add(retryAfter),
   );
-}
-
-String _friendlyError(Object e) {
-  if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
-  if (fileRefusalOf(e) case final refusal?) return fileRefusalStoredText(refusal);
-  if (e is HermesStreamGuardException) return e.message;
-  if (e is HermesModelSwitchHeld) return e.message;
-  if (e is HermesModelSwitchDeclined) return e.message;
-  if (e is HermesDesktopGatewayStartingException) return e.message;
-  if (e is HermesGatewaySignInRequired) return e.message;
-  if (e is FormatException) return 'Hermes returned an invalid response.';
-  if (e is HermesApiException) {
-    final refusal = hermesApiRefusalMessage(e);
-    if (refusal != null) return refusal;
-  }
-  if (e is DioException) {
-    final code = e.response?.statusCode;
-    if (code != null) return 'Hermes request failed (HTTP $code).';
-    return 'Could not reach the Hermes agent. Check the server URL and that it is reachable.';
-  }
-  return 'Hermes run failed.';
-}
-
-/// The chat-facing explanation for a coded Hermes refusal, or null when the
-/// code is not one Conduit can explain better than the HTTP status.
-String? hermesApiRefusalMessage(HermesApiException error) {
-  switch (error.code) {
-    case HermesApiErrorCode.permissionDenied:
-      return 'This chat belongs to another Hermes app, so Conduit can only '
-          'read it. Choose Continue in a Copy to keep chatting.';
-    case HermesApiErrorCode.notFound:
-      return 'This Hermes session was deleted. Start a new chat to continue.';
-    case HermesApiErrorCode.admissionConflict:
-    case HermesApiErrorCode.idempotencyKeyConflict:
-      return 'Hermes refused this message because it conflicts with another '
-          'request for this chat.';
-    case HermesApiErrorCode.staleGeneration:
-    case HermesApiErrorCode.approvalNotPending:
-      return 'This Hermes request was already answered or has expired.';
-    case HermesApiErrorCode.unknownExecution:
-      return 'Hermes cannot tell whether its last run finished.';
-    case HermesApiErrorCode.admissionQueued:
-      return 'Hermes saved your message and will run it when it is back. '
-          'Don\'t send it again.';
-    case HermesApiErrorCode.runtimeDraining:
-    case HermesApiErrorCode.gatewayDraining:
-    case HermesApiErrorCode.storageUnavailable:
-    case HermesApiErrorCode.chainMoved:
-      return 'Hermes is restarting or busy. Try again in a moment.';
-  }
-  if (error.statusCode == 429) {
-    return 'Hermes is handling too many requests. Try again in a moment.';
-  }
-  return null;
 }
 
 bool _isHermesProtocolFailure(Object? error) =>
