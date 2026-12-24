@@ -39,7 +39,7 @@ import 'package:conduit_core/models/folder_overview.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 import 'package:conduit_core/models/knowledge_base_file.dart';
-import 'package:conduit_core/models/model_list_unreadable.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
