@@ -1,4 +1,5 @@
-import 'package:clock/clock.dart';
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -27,27 +28,32 @@ final proxySignInNeededProvider = NotifierProvider<ProxySignInNeeded, String?>(
 /// (an account, an address, a sign-in or cookies of its own) starts anew.
 final class ProxySignInNeeded extends Notifier<String?> {
   /// Some proxies guard a few addresses only, or let a few through.
-  static const _askInterval = Duration(seconds: 30);
+  static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  DateTime? _asked;
-  int _question = 0;
+  Object? _question;
+  Timer? _pause;
+
+  /// What another answer said since the last question: that a proxy gave it.
+  bool? _seen;
 
   @override
   String? build() {
     final api = ref.watch(apiServiceProvider);
-    _asked = null;
-    _question++;
-    api?.onAnswered = ({required byProxy}) {
-      if (ref.mounted && byProxy != (state != null)) ask();
-    };
+    api?.onAnswered = ({required byProxy}) => ask(byProxy: byProxy);
+    ref.onDispose(() {
+      api?.onAnswered = null;
+      _pause?.cancel();
+      _question = _pause = _seen = null;
+    });
     return null;
   }
 
-  /// Asks who is signed in, at most every [_askInterval]. Returns whether the
-  /// answer shows here: not on a host without a place for it, nor for an
-  /// account signed out, or without a proxy's cookie to renew, where the page
-  /// can be anybody's, a hotel's say.
-  bool ask() {
+  /// Asks who is signed in where that can change what is known: one question
+  /// at a time, and a pause after each. Returns whether the answer shows here:
+  /// not on a host without a place for it, nor for an account signed out, or
+  /// without a proxy's cookie to renew, where the page can be anybody's, a
+  /// hotel's say.
+  bool ask({bool byProxy = true}) {
     final api = ref.read(apiServiceProvider);
     if (!ref.read(proxySignInShownInPlaceProvider) ||
         api == null ||
@@ -55,28 +61,42 @@ final class ProxySignInNeeded extends Notifier<String?> {
         !serverConfigHasProxyCookie(api.serverConfig)) {
       return false;
     }
-    final now = clock.now();
-    final asked = _asked;
-    if (asked == null || now.difference(asked) >= _askInterval) {
-      _asked = now;
-      _putQuestion(api, ++_question).ignore();
-    }
+    _seen = byProxy;
+    _putQuestion(api).ignore();
     return true;
   }
 
-  /// Open WebUI's own refusal is reported as any request's is, and ends the
+  Future<void> _putQuestion(ApiService api) async {
+    if (_question != null || _pause != null) return;
+    if (_seen == null || _seen == (state != null)) return;
+    final question = _question = Object();
+    _pause = Timer(_pauseAfterQuestion, () {
+      _pause = null;
+      _putQuestion(api).ignore();
+    });
+    final needed = await _isAskedFor(api);
+    if (!identical(question, _question)) return;
+    _question = null;
+    if (needed == null) {
+      _seen = null;
+    } else {
+      state = needed ? api.serverConfig.id : null;
+    }
+    await _putQuestion(api);
+  }
+
+  /// Null without an answer that tells: none, or a server in trouble. Open
+  /// WebUI's own refusal is reported as any request's is, and ends the
   /// session there.
-  Future<void> _putQuestion(ApiService api, int question) async {
-    bool needed;
+  static Future<bool?> _isAskedFor(ApiService api) async {
     try {
       await api.getCurrentUser();
-      needed = false;
-    } on DioException catch (error) {
-      needed = turnedAwayByProxy(error);
-      // No answer, or a server in trouble: as it was.
-      if (!needed && !isConfirmedAuthFailure(error)) return;
+      return false;
+    } catch (error) {
+      if (turnedAwayByProxy(error)) return true;
+      return error is DioException && isConfirmedAuthFailure(error)
+          ? false
+          : null;
     }
-    if (!ref.mounted || question != _question) return;
-    state = needed ? api.serverConfig.id : null;
   }
 }

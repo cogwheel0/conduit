@@ -274,20 +274,75 @@ void main() {
     });
   });
 
-  test('of two questions the later one decides', () {
+  test('one question at a time, however slow its answer', () {
     onFakeTime(() async {
       final process = await signedIn();
       server
         ..proxy = proxyAnswers['a 401 with an empty object']
-        ..held = Completer<void>();
-      process.auth.onAuthIssue(AuthFailureKind.proxyPage);
-      await later();
-      server.proxy = null;
-      process.auth.onAuthIssue(AuthFailureKind.proxyPage);
-      await Future<void>.delayed(const Duration(seconds: 1));
+        ..held = Completer<void>()
+        ..openWebUiAndProxyRequests.clear();
+      for (var i = 0; i < 3; i++) {
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await later();
+      }
+      check(sessionChecks()).equals(1);
       server.held!.complete();
-      await later();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(needed(process)).equals('a');
+    });
+  });
+
+  test('what is seen within the pause is asked about as it ends, once', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path == '/api/models');
+      await ask(process);
       check(needed(process)).isNull();
+      // The proxy guards every address now.
+      server
+        ..proxied = null
+        ..openWebUiAndProxyRequests.clear();
+      await ask(process);
+      await ask(process);
+      check(sessionChecks()).equals(0);
+      await later();
+      check(needed(process)).equals('a');
+      check(sessionChecks()).equals(1);
+      await later();
+      check(sessionChecks()).equals(1);
+
+      // Let through just after a question: said within the pause too.
+      server.proxy = null;
+      await ask(process);
+      check(needed(process)).isNull();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      check(needed(process)).isNull();
+      await later();
+      check(needed(process)).equals('a');
+    });
+  });
+
+  test('a server in trouble is not asked over and over', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      await later();
+      server
+        ..proxy = (
+          status: 502,
+          type: 'text/plain',
+          location: null,
+          body: 'Bad Gateway',
+        )
+        ..openWebUiAndProxyRequests.clear();
+      await ask(process);
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(sessionChecks()).isLessOrEqual(1);
+      check(needed(process)).equals('a');
     });
   });
 
