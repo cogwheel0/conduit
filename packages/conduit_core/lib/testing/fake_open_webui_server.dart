@@ -486,7 +486,10 @@ class FakeOpenWebUiServer {
         final unfinished =
             value['role'] == 'assistant' &&
             (value['done'] == false || messages[key]!['done'] == false);
-        if (unfinished || (value['user_id'] ?? owner) != owner) {
+        // Unlike [authorOf], the save asks for no author but `user_id`.
+        final author = value['user_id'];
+        final others = author is String && author.isNotEmpty && author != owner;
+        if (unfinished || others) {
           messages[key] = value;
         }
       }
@@ -594,6 +597,7 @@ class FakeOpenWebUiServer {
     final record = _chats[chatId];
     if (record == null) return false;
     final history = record.chat['history'];
+    // A chat with only a list keeps the message, and the server says it is gone.
     if (history is! Map<String, dynamic>) return true;
     final messages = readRows(sentMessages({'history': history}));
     if (!messages.containsKey(messageId)) return true;
