@@ -1741,6 +1741,9 @@ Future<void> _sendMessageInternal(
     // A 401 or 403 here may be a model provider rejecting its API key, which
     // Open WebUI passes through, or the session ending.
     _checkSessionAfterRefusedCompletion(ref, e);
+    // Nothing went out, and its chat is not on show: the words are still the
+    // caller's to keep. In the open chat they stand with the error.
+    if (e is ChatSendNotSent && !sendHandle.ownsActiveChat(ref)) rethrow;
   }
 }
 

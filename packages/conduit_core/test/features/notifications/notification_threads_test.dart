@@ -34,6 +34,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -362,8 +363,8 @@ void main() {
       ]);
     });
 
-    test('Open WebUI Mark All as Read clears only the chats it read, in the '
-        'account it was asked for', () async {
+    test('Open WebUI Mark All as Read clears only the chats it read, of what '
+        'was there when asked, in the account it was asked for', () async {
       final serverDb = AppDatabase(NativeDatabase.memory());
       addTearDown(serverDb.close);
       final api = _Api();
@@ -396,11 +397,26 @@ void main() {
           lastReadAt: 100,
         );
       }
+      port.shown.addAll({
+        'c1-seen': 'owui:acct-a|chat:c1',
+        'c2-seen': 'owui:acct-a|chat:c2',
+        'other-account': 'owui:acct-b|chat:c1',
+      });
 
+      final listing = port.listing = Completer<void>();
       final all = markAllConversationsRead(owui);
+      // The server is asked though the system has not listed anything yet.
       await api.markAllArrived.future;
-      // While the server is asked: c2 is marked unread here, and another
-      // account settles.
+      // While the server is asked: a reply arrives in c1 and is stored, c2 is
+      // marked unread here, and another account settles.
+      port.shown['c1-late'] = 'owui:acct-a|chat:c1';
+      await serverDb.chatsDao.upsertEnvelopeStub(
+        id: 'c1',
+        title: 'Garden plans',
+        createdAt: 1,
+        updatedAt: 600,
+        lastReadAt: 100,
+      );
       await serverDb.chatsDao.markUnread('c2');
       await serverDb.chatsDao.finishUnread('c2', refused: false, previous: 100);
       (owui.read(settledActiveAccountIdProvider.notifier) as _Account).settle(
@@ -408,13 +424,21 @@ void main() {
       );
       api.markAllGate.complete();
       await all;
+      // Stored without the list, and through what was there when asked.
+      check((await serverDb.chatsDao.getChat('c1'))!.lastReadAt).equals(500);
+      check(port.shown).length.equals(4);
+      listing.complete();
+      await pumpEventQueue();
 
-      check(port.cleared).deepEquals([
-        {'owui:acct-a|chat:c1'},
+      check(port.shown.keys).unorderedEquals([
+        'c1-late',
+        'c2-seen',
+        'other-account',
       ]);
     });
 
-    test('Mark All as Read clears every chat it read, once stored', () async {
+    test('Mark All as Read clears what every chat it read had when asked, once '
+        'stored', () async {
       for (final id in ['direct-local:1', 'direct-local:2']) {
         await directDb.chatsDao.upsertLocalOnlyChat(
           rows: ChatBlobMapper.blobToRows(
@@ -430,10 +454,36 @@ void main() {
         );
       }
       await container.read(activeServerProvider.future);
-      await markAllConversationsRead(container);
-      check(port.cleared.single).deepEquals({
-        'direct|chat:direct-local:1',
-        'direct|chat:direct-local:2',
+      port.shown.addAll({
+        'one': 'direct|chat:direct-local:1',
+        'two': 'direct|chat:direct-local:2',
+        'elsewhere': 'owui:acct-a|chat:c1',
+      });
+      final listing = port.listing = Completer<void>();
+      final marking = markAllConversationsRead(container);
+      port.shown['late'] = 'direct|chat:direct-local:1';
+      await marking;
+      for (final id in ['direct-local:1', 'direct-local:2']) {
+        check((await directDb.chatsDao.getChat(id))!.lastReadAt).equals(200);
+      }
+      listing.complete();
+      await pumpEventQueue();
+      check(port.shown.keys).unorderedEquals(['elsewhere', 'late']);
+    });
+
+    test('a system that never lists its notifications is given up on', () {
+      fakeAsync((async) {
+        port
+          ..shown['seen'] = 'direct|chat:direct-local:1'
+          ..listing = Completer<void>();
+        List<DeliveredNotification>? among;
+        unawaited(
+          notificationsDeliveredNow(container).then((listed) => among = listed),
+        );
+        async.elapse(const Duration(seconds: 4));
+        check(among).isNull();
+        async.elapse(const Duration(seconds: 1));
+        check(among).isNotNull().isEmpty();
       });
     });
   });
@@ -442,9 +492,31 @@ void main() {
 final class _Port implements DeliveredNotificationsPort {
   final cleared = <Set<String>>[];
 
+  /// What the system shows: each notification's thread, by its id.
+  final shown = <String, String>{};
+
   @override
-  Future<void> cancelThreads(List<String> threads) async =>
-      cleared.add(threads.toSet());
+  Future<void> cancelThreads(List<String> threads) async {
+    cleared.add(threads.toSet());
+    shown.removeWhere((_, thread) => threads.contains(thread));
+  }
+
+  /// While set, what was listed is answered only once this completes.
+  Completer<void>? listing;
+
+  @override
+  Future<List<({String id, String thread})>> delivered() async {
+    final listed = [
+      for (final MapEntry(key: id, value: thread) in shown.entries)
+        (id: id, thread: thread),
+    ];
+    await listing?.future;
+    return listed;
+  }
+
+  @override
+  Future<void> cancel(List<String> ids) async =>
+      shown.removeWhere((id, _) => ids.contains(id));
 }
 
 /// The real [ShownChats], with nothing shown yet and no database to read

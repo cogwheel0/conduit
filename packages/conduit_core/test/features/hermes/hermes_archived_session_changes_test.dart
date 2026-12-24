@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -27,6 +29,9 @@ final class _Server extends HermesApiService {
       );
 
   final Map<String, Map<String, dynamic>> rows;
+
+  /// Called as a change is asked for, before it is answered.
+  void Function()? onFlags;
 
   /// While set, no list can be read, or not this one.
   bool gone = false;
@@ -65,6 +70,7 @@ final class _Server extends HermesApiService {
     bool? hidden,
     bool? unread,
   }) async {
+    onFlags?.call();
     rows[id] = {
       ...?rows[id],
       'pinned': ?pinned,
@@ -327,23 +333,39 @@ void main() {
   });
 
   test('an archived session marked read reads as read in Archived, and '
-      'takes its notifications with it', () async {
-    final delivered = _Delivered();
-    final c = container(archivedUnread(), delivered: delivered);
+      'takes with it the notifications there when it was asked', () async {
+    final delivered = _Delivered()
+      ..shown.addAll({
+        'seen': 'hermes:conn-1|hermes:arch-1',
+        'other-session': 'hermes:conn-1|hermes:s2',
+      });
+    final server = archivedUnread();
+    // A reply arrives while the gateway is asked.
+    server.onFlags = () =>
+        delivered.shown['late'] = 'hermes:conn-1|hermes:arch-1';
+    final c = container(server, delivered: delivered);
     final session = (await c.read(hermesArchivedSessionsProvider.future))
         .single;
 
-    await c.read(hermesSessionsProvider.notifier).setUnread(session, false);
+    final listing = delivered.listing = Completer<void>();
+    final marking = c
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(session, false);
+    // Asked in the turn of the press: a switch right after it finds the
+    // request made, not one to be made on the connection left behind.
+    check(delivered.shown).containsKey('late');
+    await marking;
+    listing.complete();
 
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.unread).equals(false);
-    check(delivered.cleared).deepEquals([
-      ['hermes:conn-1|hermes:arch-1'],
-    ]);
+    await pumpEventQueue();
+    check(delivered.shown.keys).unorderedEquals(['other-session', 'late']);
 
     // Marked unread again, it keeps whatever comes next.
     await c.read(hermesSessionsProvider.notifier).setUnread(session, true);
-    check(delivered.cleared).length.equals(1);
+    await pumpEventQueue();
+    check(delivered.shown.keys).unorderedEquals(['other-session', 'late']);
   });
 
   test('an archived session renamed has its new title in Archived', () async {
@@ -361,9 +383,27 @@ void main() {
 }
 
 final class _Delivered implements DeliveredNotificationsPort {
-  final cleared = <List<String>>[];
+  /// What the system shows: each notification's thread, by its id.
+  final shown = <String, String>{};
 
   @override
   Future<void> cancelThreads(List<String> threads) async =>
-      cleared.add(threads);
+      shown.removeWhere((_, thread) => threads.contains(thread));
+
+  /// While set, what was listed is answered only once this completes.
+  Completer<void>? listing;
+
+  @override
+  Future<List<({String id, String thread})>> delivered() async {
+    final listed = [
+      for (final MapEntry(key: id, value: thread) in shown.entries)
+        (id: id, thread: thread),
+    ];
+    await listing?.future;
+    return listed;
+  }
+
+  @override
+  Future<void> cancel(List<String> ids) async =>
+      shown.removeWhere((id, _) => ids.contains(id));
 }

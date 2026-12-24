@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -11,7 +12,10 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -30,6 +34,39 @@ final class _Folders extends Folders {
   void delete() => state = const AsyncData([]);
 }
 
+/// The server, where a test has one.
+_FileInfo? _api;
+
+/// Says a file is a picture, once [answer] completes.
+final class _FileInfo extends ApiService {
+  _FileInfo()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'kiln',
+          name: 'Kiln',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final asked = Completer<void>();
+  final answer = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>> getFileInfo(
+    String fileId, {
+    Object? authSnapshot,
+    Object? cancelToken,
+  }) async {
+    asked.complete();
+    await answer.future;
+    return const {
+      'id': 'glaze-chart',
+      'meta': {'content_type': 'image/png'},
+    };
+  }
+}
+
 void main() {
   late CoreRuntime runtime;
   late TurnsService turns;
@@ -41,6 +78,7 @@ void main() {
       home,
       overrides: [
         foldersProvider.overrideWith(_Folders.new),
+        apiServiceProvider.overrideWith((ref) => _api),
         // An account whose folders can be read.
         ...openWebUiStorageOpenOverrides(),
       ],
@@ -51,41 +89,60 @@ void main() {
   });
 
   // Two blank drafts have no chat id to tell them apart.
-  test('a message sent in a blank draft is not sent from the next one',
+  for (final reads in [false, true]) {
+    test(
+      'a message sent in a blank draft is not sent from the next one, nor '
+      'leaves it its folder${reads ? ', begun while its file is read' : ''}',
       () async {
-    final app = runtime.container;
-    final provider = await ScriptedOpenAi.start();
-    addTearDown(provider.close);
-    final direct = DirectService(app);
-    await direct.setPreferred(preferred: true);
-    await direct.setHistory(localOnly: true);
-    final saved = await direct.save(
-      DirectConnectionEdit(
-        name: 'Scripted',
-        kind: DirectKind.openai,
-        baseUrl: provider.baseUrl,
-        manualModelIds: const <String>['scripted-model'],
-      ),
-    );
-    final model = DirectModelId.encode(
-      saved.connections.single.id,
-      'scripted-model',
-    );
+        final file = _api = reads ? _FileInfo() : null;
+        runtime.container.invalidate(apiServiceProvider);
+        addTearDown(() => _api = null);
+        final app = runtime.container;
+        final provider = await ScriptedOpenAi.start();
+        addTearDown(provider.close);
+        final direct = DirectService(app);
+        await direct.setPreferred(preferred: true);
+        await direct.setHistory(localOnly: true);
+        final saved = await direct.save(
+          DirectConnectionEdit(
+            name: 'Scripted',
+            kind: DirectKind.openai,
+            baseUrl: provider.baseUrl,
+            manualModelIds: const <String>['scripted-model'],
+          ),
+        );
+        final model = DirectModelId.encode(
+          saved.connections.single.id,
+          'scripted-model',
+        );
 
-    final refused = check(
-      turns.send(
-        SendTurn(text: 'Which clay is safest?', openChat: true, model: model),
-      ),
-    ).throws<RpcError>(
-      (it) => it.has((e) => e.args['reason'], 'reason').equals('closed'),
+        final refused =
+            check(
+              turns.send(
+                SendTurn(
+                  text: 'Which clay is safest?',
+                  openChat: true,
+                  model: model,
+                  folderId: 'folder-kiln',
+                  fileIds: [if (reads) 'glaze-chart'],
+                ),
+              ),
+            ).throws<RpcError>(
+              (it) =>
+                  it.has((e) => e.args['reason'], 'reason').equals('closed'),
+            );
+        await file?.asked.future;
+        startNewChat(
+          app,
+          modelForNewConversation: Model(id: model, name: 'Scripted'),
+        );
+        file?.answer.complete();
+        await refused;
+        check(app.read(activeConversationProvider)).isNull();
+        check(app.read(pendingFolderIdProvider)).isNull();
+      },
     );
-    startNewChat(
-      app,
-      modelForNewConversation: Model(id: model, name: 'Scripted'),
-    );
-    await refused;
-    check(app.read(activeConversationProvider)).isNull();
-  });
+  }
 
   test('a temporary chat opened again is in its folder until that is deleted',
       () async {
