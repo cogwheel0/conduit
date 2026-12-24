@@ -26,8 +26,7 @@ abstract final class ConduitEvents {
 
   static const String chatsChanged = 'chats.changed';
 
-  /// The server refused a change of a chat, which is settled. Payload
-  /// [ChatChangeRefused].
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
   static const String chatsChangeRefused = 'chats.changeRefused';
 
   /// The app's own interface opened another chat, or a new one ([OpenChat]);

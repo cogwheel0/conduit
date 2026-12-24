@@ -5540,24 +5540,22 @@ pub struct ChatPromptElicitResult {
     pub invalid_field: Option<String>,
 }
 
-/// What became of a chat whose change its server refused.
+/// What a server refused of a chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChatRefusalKind {
-    /// Its title, pin, archive or settings are the server's again.
+    /// A change of it, which stays on this device alone until the chat is
+    /// changed again.
     #[serde(rename = "changed")]
     Changed,
-    /// It is in the folder it was in.
+    /// Its move: it is in the folder it was in.
     #[serde(rename = "moved")]
     Moved,
-    /// It was not deleted, and is back.
+    /// Its delete: it is back.
     #[serde(rename = "deleted")]
     Deleted,
-    /// The server no longer has it, and it is gone here too.
+    /// Any change: the server no longer has it.
     #[serde(rename = "gone")]
     Gone,
-    /// The server no longer has it. It stays here for a message never sent.
-    #[serde(rename = "goneKept")]
-    GoneKept,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -5565,13 +5563,12 @@ pub enum ChatRefusalKind {
 }
 
 /// Payload of `chats.changeRefused`: sent once for each refusal, and a window
-/// says so. The lists show the chat as it is now by themselves
-/// (`chats.changed`).
+/// says so. It changes no list: `chats.changed` does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
-    /// The chat's title as it is now, or was last. Empty when it has none.
+    /// The chat's title. Empty when it has none.
     pub title: String,
 }
 
@@ -30312,8 +30309,7 @@ pub mod events {
     /// notifications about chats no window shows.
     pub const TURN_FINISHED: &str = "turn.finished";
     pub const CHATS_CHANGED: &str = "chats.changed";
-    /// The server refused a change of a chat, which is settled. Payload
-    /// `ChatChangeRefused`.
+    /// The server refused a change of a chat. Payload `ChatChangeRefused`.
     pub const CHATS_CHANGE_REFUSED: &str = "chats.changeRefused";
     /// The app's own interface opened another chat, or a new one (`OpenChat`);
     /// unscoped. Only a host inside the phone's app sends it. It ends the
@@ -30800,8 +30796,7 @@ pub enum Event {
     TurnFinished(TurnFinished),
     /// `chats.changed`.
     ChatsChanged(ChatsChanged),
-    /// The server refused a change of a chat, which is settled. Payload
-    /// `ChatChangeRefused`.
+    /// The server refused a change of a chat. Payload `ChatChangeRefused`.
     ///
     /// `chats.changeRefused`.
     ChatsChangeRefused(ChatChangeRefused),
@@ -33952,7 +33947,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e46906c0e97, // enum ChatElicitationFormat
     0xe3f26cfcf37c, // enum ChatExportFormat
     0x09dc6a41be91, // enum ChatPromptKind
-    0xc2ea8cd4413c, // enum ChatRefusalKind
+    0x5352c41e535c, // enum ChatRefusalKind
     0x8141bb0fc8d0, // enum ChatSettingError
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode

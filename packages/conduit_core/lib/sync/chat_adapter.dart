@@ -77,10 +77,8 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
       _pull.mergeChatResponseForAdapter(raw);
 
   @override
-  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
-    await _refused?.requeueParked(nowEpochSeconds: nowEpochSeconds);
-    return _push.retryOwnedMessageDeletes();
-  }
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
+      _push.retryOwnedMessageDeletes();
 
   @override
   Future<void> pushOp(OutboxOp op) async {

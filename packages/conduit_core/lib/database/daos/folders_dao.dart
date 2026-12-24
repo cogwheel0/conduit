@@ -10,6 +10,7 @@ import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/folders.dart';
 import 'outbox_dao.dart';
+import 'outbox_update_edits.dart';
 
 part 'folders_dao.g.dart';
 

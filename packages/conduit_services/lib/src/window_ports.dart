@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hostHermesDashboardSignOutProvider;
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:riverpod/misc.dart' show Override;
 
 import 'apple_models_service.dart' show AppleModelsBridge, appleModelsOverrides;
@@ -113,7 +115,14 @@ final class WindowPorts {
       // new chat themselves; a phone's coordinator asks its screen.
       chatHandoffCoordinatorProvider.overrideWith(handoff.coordinator),
       hostNoteDeleteRefusedProvider.overrideWithValue(noteRefusals.refused),
-      hostChatChangeRefusedProvider.overrideWithValue(chatRefusals.refused),
+      hostChatChangeRefusedProvider.overrideWith(
+        (ref) =>
+            (refusal, title) => chatRefusals.refused(
+              refusal,
+              title,
+              account: ref.read(primaryAccountProvider),
+            ),
+      ),
       // A voice call listens through the window (dictation's engines), and
       // for a realtime voice runs the window's echo-cancelled audio, or its
       // WebRTC peer for Hermes GPT-Live.

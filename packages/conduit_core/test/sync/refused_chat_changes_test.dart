@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -64,11 +66,18 @@ class _Clock implements SyncClock {
 class _Answers implements RequestCompletionRunner {
   final asked = <String>[];
 
+  /// Looks at the server as an answer is asked for.
+  List<Object?> Function()? before;
+  List<Object?>? found;
+
   @override
   Future<void> run({
     required String chatId,
     required Map<String, dynamic> payload,
-  }) async => asked.add(chatId);
+  }) async {
+    found = before?.call();
+    asked.add(chatId);
+  }
 }
 
 void main() {
@@ -79,7 +88,7 @@ void main() {
   late _Clock clock;
   late _Answers answers;
   late List<(ChatRefusal, String)> told;
-  late List<String> purged;
+  late PullSync pull;
   late OutboxDrainer drainer;
 
   setUp(() async {
@@ -91,14 +100,8 @@ void main() {
     clock = _Clock();
     answers = _Answers();
     told = [];
-    purged = [];
     final locks = ConversationLocks();
-    final pull = PullSync(
-      client: client,
-      db: db,
-      locks: locks,
-      remapper: remapper,
-    );
+    pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
     drainer = OutboxDrainer(
       db: db,
       clock: clock,
@@ -120,7 +123,6 @@ void main() {
             db: db,
             locks: locks,
             pull: pull,
-            onPurged: purged.add,
             tell: (refusal, title) => told.add((refusal, title)),
           ),
         ),
@@ -190,112 +192,112 @@ void main() {
         ),
       );
 
+  Future<void> ask() => db.outboxDao.enqueue(
+    kind: OutboxKind.requestCompletion,
+    chatId: 'heron',
+    payload: {'assistantMessageId': 'heron-a', 'model': 'm', 'toolIds': []},
+  );
+  Future<void> pulls() => pull.run().then((_) {});
+
   group('the server still shows the chat', () {
-    test('what was changed goes back, and is told once', () async {
-      client.terminalWriteIds.add('heron');
-      await change(title: const Value('Nests'), pinned: const Value(true));
+    setUp(() => client.terminalWriteIds.add('heron'));
+
+    // The whole row: its models, settings and branch too.
+    test('a refused change stays here as it is and is told once', () async {
+      await change(title: const Value('Nests'));
+      await db.chatsDao.patchChatParamsWithOutbox(
+        'heron',
+        set: const {'seed': 3},
+        updatedAt: 2,
+      );
+      final before = await chat();
 
       await drainer.drain();
+      for (var i = 0; i < 3; i++) {
+        clock.now += 3600;
+        await pulls();
+        await drainer.drain();
+      }
 
-      check(await chat()).isNotNull()
-        ..has((c) => c.title, 'title').equals('About the heron')
-        ..has((c) => c.pinned, 'pinned').isFalse()
-        ..has((c) => c.dirty, 'dirty').isFalse();
-      check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+      check(await chat()).equals(before);
+      check(told).deepEquals([(ChatRefusal.changed, 'Nests')]);
+      check(await queued()).deepEquals(['updateChat failed']);
+    });
+
+    test('the next change takes it along, before what waits behind '
+        'it', () async {
+      await change(title: const Value('Nests'));
+      await drainer.drain();
+      await writes('And in spring?');
+      await ask();
+      await drainer.drain();
+      check(answers.asked).isEmpty();
+      client.terminalWriteIds.clear();
+
+      await change(archived: const Value(true));
+      answers.before = () =>
+          (((server.getChatById('heron')!['chat'] as Map)['history']
+                      as Map)['messages']
+                  as Map)
+              .keys
+              .toList();
+      await drainer.drain();
+
+      final sent = server.getChatById('heron')!;
+      check(sent['title']).equals('Nests');
+      check(sent['archived']).equals(true);
+      check(answers.asked).deepEquals(['heron']);
+      check(answers.found!).contains('heron-new');
       check(await queued()).isEmpty();
-      clock.now += 3600;
-      await drainer.drain();
       check(told).length.equals(1);
     });
 
-    test('a refused move is told as one', () async {
-      client.terminalWriteIds.add('heron');
-      await change(folderId: const Value('marsh'));
-
-      await drainer.drain();
-
-      check((await chat())!.folderId).isNull();
-      check(told.single.$1).equals(ChatRefusal.moved);
-    });
-
-    test('a move into a folder that takes none is told too', () async {
-      await change(folderId: const Value('drained'));
-
-      await drainer.drain();
-
-      check((await chat())!.folderId).isNull();
-      check(told).deepEquals([(ChatRefusal.moved, 'About the heron')]);
-      check(await queued()).isEmpty();
-    });
-
-    test('a deleted chat comes back with its messages', () async {
-      client.terminalWriteIds.add('heron');
+    test('a deleted chat comes back with its messages, the unsent ones '
+        'queued', () async {
+      await writes('And in spring?');
       await db.chatsDao.tombstoneWithOutbox('heron');
 
       await drainer.drain();
 
       check((await chat())!.deleted).isFalse();
-      check(await db.messagesDao.getForChat('heron')).length.equals(1);
-      check(told).deepEquals([(ChatRefusal.deleted, 'About the heron')]);
-      check(await queued()).isEmpty();
-    });
-
-    test('a message written here stays, and goes once the server takes '
-        'it', () async {
-      client.terminalWriteIds.add('heron');
-      await writes('And in spring?');
-      await change(title: const Value('Nests'));
-
-      await drainer.drain();
-
-      check((await chat())!.title).equals('About the heron');
-      check((await db.messagesDao.getForChat('heron')).map((m) => m.content))
-          .contains('And in spring?');
-      check(await queued()).deepEquals(['updateChat pending']);
-
-      // Refused again it says nothing new.
-      for (var i = 0; i < 3; i++) {
-        clock.now += 3600;
-        await drainer.drain();
-      }
-      check(told).length.equals(1);
-
+      check(await db.messagesDao.getForChat('heron')).length.equals(2);
+      check(told.first).equals((ChatRefusal.deleted, 'About the heron'));
       client.terminalWriteIds.clear();
-      clock.now += 3600;
+      await change(pinned: const Value(true));
       await drainer.drain();
-      check(await queued()).isEmpty();
       final sent = server.getChatById('heron')!['chat'] as Map;
       check(((sent['history'] as Map)['messages'] as Map).keys)
           .contains('heron-new');
     });
 
-    test('changes that waited behind a refused one ask no second time, and '
-        'what follows goes', () async {
-      client.terminalWriteIds.add('heron');
-      await change(archived: const Value(true));
-      final [parked] = await db.select(db.outboxOps).get();
-      await db.outboxDao.markParked(
-        parked.seq,
-        error: 'SyncTerminalException(401): updateChat heron forbidden',
-      );
-      await change(title: const Value('Nests'));
-      await db.outboxDao.enqueue(
-        kind: OutboxKind.requestCompletion,
-        chatId: 'heron',
-        payload: {'assistantMessageId': 'heron-a', 'model': 'm', 'toolIds': []},
-      );
+    test('a chat deleted while the server is asked stays deleted', () async {
+      final asked = Completer<void>();
+      client.chatFetchGate = asked.future;
       client.chatFetchStarts.clear();
+      await change(title: const Value('Nests'));
+      final drained = drainer.drain();
+      while (client.chatFetchStarts.isEmpty) {
+        await pumpEventQueue();
+      }
+      await db.chatsDao.tombstoneWithOutbox('heron');
+      client.terminalWriteIds.clear();
+      asked.complete();
+      await drained;
 
-      await drainer.drain();
-
-      check(client.chatFetchStarts).deepEquals(['heron']);
-      check(await chat()).isNotNull()
-        ..has((c) => c.title, 'title').equals('About the heron')
-        ..has((c) => c.archived, 'archived').isFalse();
-      check(told).length.equals(1);
-      check(answers.asked).deepEquals(['heron']);
-      check(await queued()).isEmpty();
+      check(await chat()).isNull();
+      check(server.getChatById('heron')).isNull();
+      check(told).isEmpty();
     });
+  });
+
+  test('a move into a folder that takes none is put back and told', () async {
+    await change(folderId: const Value('drained'));
+
+    await drainer.drain();
+
+    check((await chat())!.folderId).isNull();
+    check(told).deepEquals([(ChatRefusal.moved, 'About the heron')]);
+    check(await queued()).isEmpty();
   });
 
   group('the server says the chat is gone', () {
@@ -304,27 +306,14 @@ void main() {
       client.readRefusals['heron'] = _gone;
     });
 
-    test('it goes here too, and is told once', () async {
-      await change(title: const Value('Nests'));
-
-      await drainer.drain();
-
-      check(await chat()).isNull();
-      check(purged).deepEquals(['heron']);
-      check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
-      check(await queued()).isEmpty();
-    });
-
-    test('it stays while it holds a message never sent', () async {
+    test('a refused change says so and removes nothing', () async {
       await writes('And in spring?');
       await change(title: const Value('Nests'));
 
       await drainer.drain();
-      await drainer.onConnectivityRegained();
 
-      check(await chat()).isNotNull();
-      check(purged).isEmpty();
-      check(told).deepEquals([(ChatRefusal.goneKept, 'Nests')]);
+      check(await db.messagesDao.getForChat('heron')).length.equals(2);
+      check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
       check(await queued()).deepEquals(['updateChat failed']);
     });
 
@@ -338,16 +327,17 @@ void main() {
     });
   });
 
-  test('in the app the refusal is said', () {
+  test('in the app a refused move is said, and an open folder shows '
+      'it', () {
     onFakeTime(() async {
-      client.terminalWriteIds.add('heron');
-      await change(folderId: const Value('marsh'));
+      await change(folderId: const Value('drained'));
       final said = <(ChatRefusal, String)>[];
       final container = ProviderContainer(
         overrides: [
           ...openWebUiStorageOpenOverrides(database: db),
           isAuthenticatedProvider2.overrideWithValue(true),
           reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
           socketServiceProvider.overrideWithValue(null),
           syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
@@ -357,12 +347,17 @@ void main() {
         ],
       );
       try {
-        container.listen(syncEngineProvider, (_, _) {});
+        final folder = folderConversationSummariesProvider('drained');
+        container
+          ..listen(syncEngineProvider, (_, _) {})
+          ..listen(folder, (_, _) {});
+        check(await container.read(folder.future)).length.equals(1);
         await container.read(syncEngineProvider.notifier).drainNow();
         await Future<void>.delayed(const Duration(seconds: 5));
 
         check(said).deepEquals([(ChatRefusal.moved, 'About the heron')]);
         check((await chat())!.folderId).isNull();
+        check(await container.read(folder.future)).isEmpty();
       } finally {
         container.dispose();
         await Future<void>.delayed(Duration.zero);

@@ -13,6 +13,7 @@ import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
 import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
+import 'outbox_update_edits.dart';
 
 export '../../sync/chat_update_edits.dart';
 
@@ -243,7 +244,7 @@ List<String> deletedMessageIds(OutboxOp op) => [
 ];
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the
-/// sidebar (see [OutboxDao.folderIdsWithUnsentExpandedEdit]).
+/// sidebar (see [OutboxUpdateEdits.folderIdsWithUnsentExpandedEdit]).
 const String kFolderExpandedKey = 'isExpanded';
 
 class OutboxStatus {
@@ -286,7 +287,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     String? contentHash,
   }) async {
     _validatePayload(kind, payload, contentHash);
-    if (kind == OutboxKind.updateChat) payload = {'v': 2, ...payload};
+    if (kind == OutboxKind.updateChat) {
+      payload = {'v': 2, ...payload};
+      if (chatId != null) await reviveParkedUpdates(chatId);
+    }
 
     final decision = await _coalesce(
       kind: kind,
@@ -1024,21 +1028,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 t.kind.equals(OutboxKind.updateChat.name),
           ))
           .get();
-
-  /// The folders whose opening or closing in the sidebar the server has not
-  /// confirmed yet: a `folderUpsert` carrying `isExpanded` that is pending, in
-  /// flight or parked. A pull keeps such a folder's local `is_expanded`.
-  Future<Set<String>> folderIdsWithUnsentExpandedEdit() async {
-    final ops = await (select(
-      outboxOps,
-    )..where((t) => t.kind.equals(OutboxKind.folderUpsert.name))).get();
-    return {
-      for (final op in ops)
-        if (op.chatId != null &&
-            _decodePayload(op.payload).containsKey(kFolderExpandedKey))
-          op.chatId!,
-    };
-  }
 
   /// All still-owned ops for [chatId] (pending|inFlight, seq ASC).
   /// Used by merge paths that must not enqueue a duplicate while a drain

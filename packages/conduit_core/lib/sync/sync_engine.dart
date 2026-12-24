@@ -809,8 +809,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// routes each op to its owning adapter's `pushOp`. Returns null when any
   /// dependency is missing.
   List<SyncEntityAdapter>? _buildAdapters() {
-    final db = _boundDb;
-    final locks = _boundChatLocks;
+    final (db, locks) = (_boundDb, _boundChatLocks);
     if (db == null || locks == null) return null;
     final pull = _buildPullSync();
     final push = _buildPushSync();
@@ -827,9 +826,11 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db,
           locks: locks,
           pull: pull,
-          onPurged: ref.read(chatPurgesProvider).report,
           tell: (refusal, title) {
             if (!ref.mounted || !identical(_boundDb, db)) return;
+            // An open folder's page reads no change of the database.
+            final chats = conversationsProvider.notifier;
+            ref.read(chats).refreshFolderConversations();
             ref.read(hostChatChangeRefusedProvider)(refusal, title);
           },
         ),

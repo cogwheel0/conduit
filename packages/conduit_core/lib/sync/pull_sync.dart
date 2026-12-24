@@ -879,23 +879,6 @@ class PullSync {
   Future<bool> mergeChatResponseForAdapter(Map<String, dynamic> resp) async =>
       (await _mergeChatResponse(resp, listLastReadAt: null)).mustPush;
 
-  /// Stores the copy [resp] in place of what [prepare] lets go, both or
-  /// neither. Nothing when [prepare] says so.
-  Future<void> putBack(
-    Map<String, dynamic> resp,
-    Future<bool> Function() prepare,
-  ) => _locks.runExclusive(
-    resp['id'] as String,
-    () => _db.transaction(() async {
-      if (!await prepare()) return;
-      final merged = await _upsertServerChatUnlocked(
-        resp,
-        listLastReadAt: null,
-      );
-      if (merged.staleRead) throw const StaleServerReadException();
-    }),
-  );
-
   /// Single-chat pull. `getChatRaw` null (404) -> returns null, no local
   /// change (deletion reconcile is Phase 3). Otherwise lock + upsert
   /// (`listLastReadAt: null` — the max() rule preserves the local value) and

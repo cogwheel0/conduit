@@ -12858,18 +12858,17 @@ public struct ChatPromptElicitResult: Codable, Equatable, Sendable {
   }
 }
 
-/// What became of a chat whose change its server refused.
+/// What a server refused of a chat.
 public enum ChatRefusalKind: Codable, Hashable, Sendable {
-  /// Its title, pin, archive or settings are the server's again.
+  /// A change of it, which stays on this device alone until the chat is
+  /// changed again.
   case changed
-  /// It is in the folder it was in.
+  /// Its move: it is in the folder it was in.
   case moved
-  /// It was not deleted, and is back.
+  /// Its delete: it is back.
   case deleted
-  /// The server no longer has it, and it is gone here too.
+  /// Any change: the server no longer has it.
   case gone
-  /// The server no longer has it. It stays here for a message never sent.
-  case goneKept
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -12879,7 +12878,6 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     case "moved": self = .moved
     case "deleted": self = .deleted
     case "gone": self = .gone
-    case "goneKept": self = .goneKept
     default: self = .unknown(rawValue)
     }
   }
@@ -12891,7 +12889,6 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     case .moved: return "moved"
     case .deleted: return "deleted"
     case .gone: return "gone"
-    case .goneKept: return "goneKept"
     case .unknown(let raw): return raw
     }
   }
@@ -12907,11 +12904,10 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
 }
 
 /// Payload of `chats.changeRefused`: sent once for each refusal, and a window
-/// says so. The lists show the chat as it is now by themselves
-/// (`chats.changed`).
+/// says so. It changes no list: `chats.changed` does.
 public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
-  /// The chat's title as it is now, or was last. Empty when it has none.
+  /// The chat's title. Empty when it has none.
   public var title: String
 
   public init(
@@ -55560,8 +55556,7 @@ public enum EventNames {
   /// notifications about chats no window shows.
   public static let turnFinished = "turn.finished"
   public static let chatsChanged = "chats.changed"
-  /// The server refused a change of a chat, which is settled. Payload
-  /// [ChatChangeRefused].
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
   public static let chatsChangeRefused = "chats.changeRefused"
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
@@ -55815,8 +55810,7 @@ public enum ConduitEvent: Equatable, Sendable {
   case turnFinished(TurnFinished)
   /// `chats.changed`.
   case chatsChanged(ChatsChanged)
-  /// The server refused a change of a chat, which is settled. Payload
-  /// [ChatChangeRefused].
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
   ///
   /// `chats.changeRefused`.
   case chatsChangeRefused(ChatChangeRefused)
@@ -58918,7 +58912,7 @@ let wireEntries: [UInt64] = [
   0x9e46906c0e97, // enum ChatElicitationFormat
   0xe3f26cfcf37c, // enum ChatExportFormat
   0x09dc6a41be91, // enum ChatPromptKind
-  0xc2ea8cd4413c, // enum ChatRefusalKind
+  0x5352c41e535c, // enum ChatRefusalKind
   0x8141bb0fc8d0, // enum ChatSettingError
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode

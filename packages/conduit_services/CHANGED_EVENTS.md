@@ -7,7 +7,9 @@ A new subscriber gets no replay, except what is still open: on each
 `handoff.requested` still waiting and every `notifications.waiting` opening
 not yet closed. A `notes.changed` that says a note could not be deleted, and
 that no window heard, goes to the first session that subscribes to it, once,
-if the note's account is still in charge; otherwise nothing is said.
+if the note's account is still in charge; otherwise nothing is said. The same
+goes for a `chats.changeRefused`, which is published once for each change of a
+chat the server refused.
 Read other initial state explicitly. A scoped event uses the named scope, all
 others are unscoped unless directed to one session.
 
@@ -105,6 +107,7 @@ can omit events. A dependency does not require both events to be delivered.
 | `queue.changed` | Scoped | Queue snapshots for the same chat |
 | `chatPrompts.changed` | Scoped | Prompt additions and removals for the same chat |
 | `chats.openChanged` | Scoped | Open-chat transitions on the same host and matching `route.remap` |
+| `chats.changeRefused` | Scoped | Refusals for the same account |
 | `channels.message` | Scoped | Message updates in the same channel |
 | `channels.typing` | Scoped | Typing snapshots in the same channel |
 | `channels.appReply` | Scoped | App replies under the same channel message |

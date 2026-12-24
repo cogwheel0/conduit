@@ -52,6 +52,11 @@ void main() {
   void refuse(ChatRefusal refusal, String title) =>
       container.read(hostChatChangeRefusedProvider)(refusal, title);
 
+  void attach() => window.chatRefusals.attach(
+    events,
+    inCharge: () => container.read(primaryAccountProvider),
+  );
+
   void open(String id, {List<String> wanted = const <String>[]}) {
     events.attach(id, (envelope) {
       if (envelope.event != ConduitEvents.chatsChangeRefused) return;
@@ -65,7 +70,7 @@ void main() {
   test('a refusal waits for the first window that listens to it, and is '
       'said once', () {
     refuse(ChatRefusal.moved, 'Tide tables');
-    window.chatRefusals.attach(events, container);
+    attach();
     refuse(ChatRefusal.gone, 'Bread starter');
     open('other', wanted: [ConduitEvents.syncStatus]);
     check(said).isEmpty();
@@ -79,11 +84,15 @@ void main() {
     check(said).deepEquals(both);
   });
 
-  test('one that waited is not said to the next account', () {
-    window.chatRefusals.attach(events, container);
-    refuse(ChatRefusal.deleted, 'Tide tables');
-    container.read(_account.notifier).use('server-b');
-    open('one');
-    check(said).isEmpty();
-  });
+  for (final early in [false, true]) {
+    test('one that waited is not said to the next account'
+        '${early ? ', nor one from before the services were there' : ''}', () {
+      if (!early) attach();
+      refuse(ChatRefusal.deleted, 'Tide tables');
+      container.read(_account.notifier).use('server-b');
+      if (early) attach();
+      open('one');
+      check(said).isEmpty();
+    });
+  }
 }

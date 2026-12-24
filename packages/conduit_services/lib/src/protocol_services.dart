@@ -4,6 +4,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show WebEmbedNetwork;
 import 'package:conduit_core/ports/paths_port.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_protocol/conduit_protocol.dart' show HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -306,7 +308,10 @@ final class ProtocolServices {
       paths: ports.paths,
     );
     ports.window.noteRefusals.attach(notes.deleteRefused);
-    ports.window.chatRefusals.attach(events, container);
+    ports.window.chatRefusals.attach(
+      events,
+      inCharge: () => container.read(primaryAccountProvider),
+    );
     _channels = ChannelsService(
       container,
       events: events,

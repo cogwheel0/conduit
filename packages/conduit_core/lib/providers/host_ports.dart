@@ -187,8 +187,7 @@ final hostNoteDeleteRefusedProvider = Provider<void Function(String title)>(
   (ref) => (_) {},
 );
 
-/// Called with what became of a chat whose change its server refused, and
-/// the chat's title. The host says so in its own words; the default says
+/// Called with what a server refused of a chat, and the chat's title. The host says so in its own words; the default says
 /// nothing.
 final hostChatChangeRefusedProvider =
     Provider<void Function(ChatRefusal refusal, String title)>(
