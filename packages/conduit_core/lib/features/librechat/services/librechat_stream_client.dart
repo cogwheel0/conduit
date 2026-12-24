@@ -344,11 +344,12 @@ final class LibreChatStreamClient {
 
   /// Whether [conversationId] has a generation running, with the snapshot
   /// a resume would start from: `{active, streamId, createdAt, status,
-  /// resumeState, pendingAction}`, or `{active: false}`. Asked of a server
-  /// that may be gone, so it waits less long than other requests.
+  /// resumeState, pendingAction}`, or `{active: false}`. [receiveTimeout] is
+  /// for one who asks whether the server is still there at all.
   Future<Map<String, dynamic>> status(
     String conversationId, {
     CancelToken? cancelToken,
+    Duration? receiveTimeout,
   }) async {
     try {
       final response = await _dio.get<dynamic>(
@@ -359,7 +360,7 @@ final class LibreChatStreamClient {
         cancelToken: cancelToken,
         options: Options(
           headers: _protocolHeader,
-          receiveTimeout: const Duration(seconds: 20),
+          receiveTimeout: receiveTimeout,
         ),
       );
       final data = response.data;

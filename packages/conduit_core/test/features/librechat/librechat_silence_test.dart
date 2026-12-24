@@ -96,13 +96,17 @@ void main() {
       streams.last.add(utf8.encode('data: ${jsonEncode(frame)}\n\n'));
 
   /// Follows a reply on fake time, with 'So far' written, and then [body].
-  void following(void Function(FakeAsync async) body) => fakeAsync((async) {
+  void following(
+    void Function(FakeAsync async) body, {
+    Future<void> Function(Duration)? sleep,
+  }) => fakeAsync((async) {
     status = writing('So far');
     final cancel = CancelToken();
     LibreChatTurnRunner(
       LibreChatStreamClient(client),
       cancelToken: cancel,
       lifecycle: lifecycle,
+      sleep: sleep,
     ).follow('c1', generationCreatedAt: 7).listen(updates.add);
     async.elapse(Duration.zero);
     send({
@@ -157,20 +161,26 @@ void main() {
     });
   });
 
-  test('a reply that ended behind a dead connection is over', () {
-    following((async) {
-      status = {'active': false};
-      async.elapse(minute);
-      check(asked).equals(1);
-      check(updates.last).isA<LibreChatTurnFinished>()
-        ..has((it) => it.frame, 'frame').isNull()
-        ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+  for (final (name, answer) in [
+    ('ended', {'active': false}),
+    ('made way for a newer one', writing('So far', createdAt: 8)),
+  ]) {
+    test('a reply that $name behind a dead connection is over, with no other '
+        'stream', () {
+      following((async) {
+        status = answer;
+        async.elapse(minute);
+        check(asked).equals(1);
+        check(streams).length.equals(1);
+        check(updates.last).isA<LibreChatTurnFinished>()
+          ..has((it) => it.frame, 'frame').isNull()
+          ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+      });
     });
-  });
+  }
 
   for (final (name, answer) in [
     ('the server has written more', writing('So far, so good')),
-    ('a newer reply runs', writing('So far', createdAt: 8)),
     (
       'a question waits',
       {...writing('So far'), 'pendingAction': {'actionId': 'a1'}},
@@ -190,6 +200,75 @@ void main() {
       });
     });
   }
+
+  test('what only the status tells is shown, though no stream speaks', () {
+    following((async) {
+      status = writing('So far, so good');
+      async.elapse(minute);
+      check(
+        updates.whereType<LibreChatTurnProgress>().last.parts.single['text'],
+      ).equals('So far, so good');
+
+      status = {...status!, 'pendingAction': {'actionId': 'a1'}};
+      async.elapse(minute);
+      check(updates.whereType<LibreChatTurnPaused>()).length.equals(1);
+      check(streams).length.equals(3);
+
+      // Shown now, so it is no news: the stream may stay.
+      async.elapse(minute * 5);
+      check(updates.whereType<LibreChatTurnPaused>()).length.equals(1);
+      check(streams).length.equals(3);
+    });
+  });
+
+  test('a turn stopped before its stream opens opens none', () {
+    fakeAsync((async) {
+      status = writing('So far');
+      final cancel = CancelToken();
+      LibreChatTurnRunner(
+        LibreChatStreamClient(client),
+        cancelToken: cancel,
+        lifecycle: lifecycle,
+      ).follow('c1', generationCreatedAt: 7, status: status).listen((update) {
+        updates.add(update);
+        cancel.cancel();
+      });
+      async.elapse(minute);
+      check(updates).isNotEmpty();
+      check(streams).isEmpty();
+      check(async.pendingTimers).isEmpty();
+    });
+  });
+
+  test('an answer about a stream that ended is not taken for the next, and '
+      'no second question waits beside it', () {
+    // Made in the fake time it is waited for in.
+    late Completer<void> next;
+    following(sleep: (_) => (next = Completer<void>()).future, (async) {
+      final answer = Completer<void>();
+      fake.on('GET', '/api/agents/chat/status/c1', (request, match) async {
+        asked++;
+        await answer.future;
+        return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
+      });
+      async.elapse(minute * 3);
+      check(asked).equals(1);
+      // It drops, and the answer comes before it is opened again.
+      unawaited(streams.last.close());
+      async.elapse(Duration.zero);
+      answer.complete();
+      async.elapse(Duration.zero);
+      next.complete();
+      async.elapse(Duration.zero);
+      check(streams).length.equals(2);
+      unawaited(streams.last.close());
+      async.elapse(Duration.zero);
+      next.complete();
+      async.elapse(Duration.zero);
+      check(streams).length.equals(3);
+      check(updates.whereType<LibreChatTurnFailed>()).isEmpty();
+    });
+  });
 
   test('a silent server is told once, and the reply picked up when it is '
       'back', () {

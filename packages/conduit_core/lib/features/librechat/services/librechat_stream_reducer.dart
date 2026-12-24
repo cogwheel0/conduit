@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:collection/collection.dart';
+
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
 
 /// Builds a LibreChat reply's parts from its stream, for display while it
@@ -82,33 +86,48 @@ final class LibreChatStreamReducer {
     }
   }
 
-  /// Whether [state], a snapshot of the reply, holds something this does not:
-  /// more text, another tool or its result, or another pause. The parts are
-  /// not compared as they are: the server words the same one differently.
-  bool lacks(Map<String, dynamic> state) {
+  /// Whether [state], a snapshot of the reply, says something else than what
+  /// is shown here, or than the pause here. Taking it whole makes the two
+  /// alike, so a part the server only words differently is told once at most.
+  bool differs(Map<String, dynamic> state) {
     final content = state['aggregatedContent'];
-    final theirs = _sizeOf(content is List ? content : const []);
-    final ours = _sizeOf(_parts);
     final action = state['pendingAction'];
-    return theirs.text > ours.text ||
-        theirs.tools > ours.tools ||
-        theirs.results > ours.results ||
-        (action is Map ? action['actionId'] : null) !=
-            pendingAction?['actionId'];
+    return (action is Map ? action['actionId'] : null) !=
+            pendingAction?['actionId'] ||
+        // An empty snapshot never replaces what is shown ([_applySync]).
+        content is List &&
+            content.isNotEmpty &&
+            !const DeepCollectionEquality().equals(
+              _shown(content),
+              _shown(_parts),
+            );
   }
 
-  static ({int text, int tools, int results}) _sizeOf(List<Object?> parts) {
-    var text = 0, tools = 0, results = 0;
-    for (final part in parts) {
-      if (part is! Map) continue;
-      text += _textOf(part['text']).length + _textOf(part['think']).length;
-      final call = part['tool_call'];
-      if (call is! Map) continue;
-      tools++;
-      if (call['output'] != null) results++;
-    }
-    return (text: text, tools: tools, results: results);
-  }
+  /// What [parts] show, without what the server and the stream word their own
+  /// way: the ids of steps, say, or a tool call's arguments as text or as a
+  /// map.
+  static List<Object> _shown(List<Object?> parts) => [
+    for (final part in parts)
+      if (part is Map)
+        if (part['tool_call'] case final Map call)
+          [
+            call['name'],
+            switch (call['args']) {
+              null => '',
+              final String args => args,
+              final args => jsonEncode(args),
+            },
+            call['output'],
+            call['output'] != null || call['progress'] == 1,
+          ]
+        else if (part.containsKey('text') || part.containsKey('think')) ...[
+          if (_textOf(part['text']) case final text when text.isNotEmpty)
+            ['text', text],
+          if (_textOf(part['think']) case final think when think.isNotEmpty)
+            ['think', think],
+        ] else
+          part,
+  ];
 
   /// Forgets the pause once the user answered it.
   void clearPendingAction() => pendingAction = null;

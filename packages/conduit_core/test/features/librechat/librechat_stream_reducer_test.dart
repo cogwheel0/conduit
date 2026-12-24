@@ -46,6 +46,8 @@ void main() {
         Map<String, dynamic>.from(part as Map),
     ];
     check(rendered(reducer.parts)).deepEquals(rendered(saved));
+    // The server's own words for the same reply are no news.
+    check(reducer.differs({'aggregatedContent': saved})).isFalse();
     check(reducer.responseMessageId).equals('r1');
     check(reducer.userMessage!['messageId']).equals('u1');
     check(reducer.title).equals('Paris weather');
@@ -54,6 +56,87 @@ void main() {
     reducer.apply(last);
     check(reducer.isDone).isTrue();
     check(rendered(reducer.parts)).deepEquals(rendered(saved));
+  });
+
+  test('a snapshot differs by what it shows, and no more once it is taken', () {
+    Map<String, dynamic> tool(Map<String, Object?> call) => {
+      'type': 'tool_call',
+      'tool_call': {'id': 't1', 'name': 'tides', 'args': '{"at":', ...call},
+    };
+    final shown = [
+      {'type': 'text', 'text': 'So far'},
+      tool({}),
+    ];
+    Map<String, dynamic> snapshot(List<Object?> content, [String? pause]) => {
+      'aggregatedContent': content,
+      if (pause != null) 'pendingAction': {'actionId': pause},
+    };
+    for (final (name, state, differs) in [
+      ('the same', snapshot(shown), false),
+      (
+        'the same, worded by the server',
+        snapshot([
+          null,
+          {
+            'type': 'text',
+            'text': {'value': 'So far'},
+          },
+          tool({'stepId': 's2', 'type': 'tool_call', 'output': null}),
+          {'type': 'text', 'text': ''},
+        ]),
+        false,
+      ),
+      ('nothing', snapshot([]), false),
+      (
+        'more text',
+        snapshot([
+          {'type': 'text', 'text': 'So far, so'},
+          tool({}),
+        ]),
+        true,
+      ),
+      (
+        'more arguments',
+        snapshot([
+          shown.first,
+          tool({'args': '{"at":"Brest"}'}),
+        ]),
+        true,
+      ),
+      (
+        'a tool done with no output',
+        snapshot([
+          shown.first,
+          tool({'progress': 1}),
+        ]),
+        true,
+      ),
+      (
+        'an image',
+        snapshot([
+          ...shown,
+          {
+            'type': 'image_file',
+            'image_file': {'file_id': 'f1'},
+          },
+        ]),
+        true,
+      ),
+      ('a pause', snapshot(shown, 'a1'), true),
+    ]) {
+      final reducer = LibreChatStreamReducer()
+        ..apply(
+          LibreChatStreamSync(
+            resumeState: snapshot(shown),
+            pendingEvents: const [],
+          ),
+        );
+      check(because: name, reducer.differs(state)).equals(differs);
+      reducer.apply(
+        LibreChatStreamSync(resumeState: state, pendingEvents: const []),
+      );
+      check(because: '$name, taken', reducer.differs(state)).isFalse();
+    }
   });
 
   test('tool arguments stream into the call, then its output', () {

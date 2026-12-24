@@ -122,7 +122,9 @@ typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
 /// and following goes on until it can, or the turn is cancelled.
 ///
 /// A stream that says nothing for a minute is asked about the same way while
-/// it stays open ([LibreChatSilenceWatch]): its connection may be dead.
+/// it stays open ([LibreChatSilenceWatch]): its connection may be dead. What
+/// the server then says counts at once: that the reply is over, or how far
+/// it is.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -222,32 +224,39 @@ final class LibreChatTurnRunner {
     Future<_Asked>? silent;
     var heard = 0;
 
-    // Never ends the reply itself: a stream opened again names its
-    // generation, and the server tells how that one went on.
+    var asking = false;
+
+    // Whether the server still writes this reply. Active proves nothing
+    // unless both sides name the generation: it may be a newer turn's.
+    bool writes(Map<String, dynamic> status) =>
+        status['active'] == true &&
+        generationCreatedAt != null &&
+        status['createdAt'] == generationCreatedAt;
+
+    // Closes the stream when the server says something else than it does. The
+    // answer is that stream's alone: one that ended, or spoke, meanwhile needs
+    // none.
     Future<void> askAboutSilence() async {
       final stream = _stream;
+      if (asking || stream == null) return;
+      asking = true;
       final before = heard;
-      final asking = _ask(conversationId);
-      Map<String, dynamic>? status;
+      final answer = _ask(conversationId);
       try {
-        status = (await asking).status;
+        final status = (await answer).status;
+        if (status != null &&
+            writes(status) &&
+            !reducer.differs(_syncOf(status).resumeState!)) {
+          return;
+        }
       } on LibreChatSessionExpiredException {
         // Thrown again where the answer is read.
+      } finally {
+        asking = false;
       }
       if (_cancelled || heard != before || !identical(stream, _stream)) return;
-      final snapshot = status?['resumeState'];
-      final createdAt = status?['createdAt'];
-      if (status != null &&
-          status['active'] == true &&
-          (generationCreatedAt == null || createdAt == generationCreatedAt) &&
-          !reducer.lacks({
-            if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
-            'pendingAction': status['pendingAction'],
-          })) {
-        return;
-      }
-      silent = asking;
-      stream?.cancel();
+      silent = answer;
+      stream.cancel();
     }
 
     final watch = LibreChatSilenceWatch(
@@ -256,6 +265,8 @@ final class LibreChatTurnRunner {
     );
     try {
       while (true) {
+        // The token's listener ran before there was this stream to close.
+        if (_cancelled) return;
         try {
           final stream = _stream = CancelToken();
           watch.start();
@@ -335,6 +346,7 @@ final class LibreChatTurnRunner {
           );
         }
         watch.stop();
+        _stream = null;
         if (_cancelled) return;
         final asked = silent;
         silent = null;
@@ -355,23 +367,11 @@ final class LibreChatTurnRunner {
             reached = !reached;
             yield LibreChatTurnReach(reached: reached);
           }
-          if (asked != null) {
-            if (status != null) {
-              resumeNext = true;
-              continue;
-            }
-            // Each further try could be as silent.
-            failures = maxReconnects;
-          }
-          // Active proves nothing unless both sides name the generation: it
-          // may be a newer turn's.
-          if (status != null &&
-              (status['active'] != true ||
-                  generationCreatedAt == null ||
-                  status['createdAt'] != generationCreatedAt)) {
+          if (status != null && !writes(status)) {
             yield LibreChatTurnFinished(
               conversationId: conversationId,
-              lostTrack: true,
+              // Asked at once, it is over as a stream that is gone says it.
+              lostTrack: asked == null,
             );
             return;
           }
@@ -379,6 +379,14 @@ final class LibreChatTurnRunner {
           // wait for the user: the status carries the same one.
           if (status != null) {
             yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
+          }
+          if (asked != null) {
+            if (status != null) {
+              resumeNext = true;
+              continue;
+            }
+            // Each further try could be as silent.
+            failures = maxReconnects;
           }
         }
         await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
@@ -398,6 +406,7 @@ final class LibreChatTurnRunner {
       final status = await _streams.status(
         conversationId,
         cancelToken: _cancelToken,
+        receiveTimeout: const Duration(seconds: 20),
       );
       return (status: status, refused: null);
     } on LibreChatApiException catch (error) {
