@@ -840,9 +840,14 @@ class TerminalService {
     String path, {
     required String sessionScopeId,
   }) async {
-    final filePath = await _absolutePathOf(server, path, sessionScopeId);
+    final (path: filePath, :full) = await _absolutePathOf(
+      server,
+      path,
+      sessionScopeId,
+    );
+    final known = full ? filePath : null;
     Future<TerminalFileReadResult> preview(String route) =>
-        _previewFile(server, route, filePath, sessionScopeId);
+        _previewFile(server, route, filePath, known, sessionScopeId);
 
     final named = filePath.toLowerCase().endsWith('.pdf');
     if (named) {
@@ -861,7 +866,7 @@ class TerminalService {
       return TerminalFileReadResult(
         fileName: file.fileName,
         contentType: 'text/plain',
-        path: filePath,
+        path: known ?? _fullPath(decoded['path']),
         text: decoded['content']?.toString() ?? '',
       );
     } on DioException catch (error) {
@@ -870,7 +875,7 @@ class TerminalService {
         return TerminalFileReadResult(
           fileName: p.basename(filePath),
           contentType: 'application/octet-stream',
-          path: filePath,
+          path: known,
         );
       }
       if (status != 415) rethrow;
@@ -878,13 +883,20 @@ class TerminalService {
     return preview('view');
   }
 
+  /// The file a terminal says it read, by its full path.
+  static String? _fullPath(Object? path) =>
+      path is String && path.startsWith(RegExp(r'/|[A-Za-z]:[/\\]'))
+      ? _terminalPathOf(path)
+      : null;
+
   /// A PDF names itself near its start.
   static bool _isPdf(Uint8List bytes) =>
       latin1.decode(bytes.sublist(0, min(bytes.length, 1024))).contains('%PDF-');
 
   /// [path] in the session's folder unless it is absolute. `/files/read` takes
-  /// a relative one from there, `/files/view` from the home folder.
-  Future<String> _absolutePathOf(
+  /// a relative one from there, `/files/view` from the home folder. `full`
+  /// says whether it names the same file wherever the session goes.
+  Future<({String path, bool full})> _absolutePathOf(
     TerminalServerInfo server,
     String path,
     String sessionScopeId,
@@ -892,15 +904,20 @@ class TerminalService {
     // As a listing or a tool names it, not as typed: a space at either end
     // is part of the name.
     if (path.startsWith(RegExp(r'/|[A-Za-z]:[/\\]'))) {
-      return _terminalPathOf(path);
+      return (path: _terminalPathOf(path), full: true);
     }
     final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
-    // A leading `\` is the drive's root on Windows, and else a part of the
-    // name: only the session's folder tells which.
-    if (cwd == null || path.startsWith('\\') && !cwd.startsWith('/')) {
-      return _terminalPathOf(path);
+    if (cwd == null) return (path: _terminalPathOf(path), full: false);
+    // A leading `\` is the root of the folder's drive on Windows, and else a
+    // part of the name.
+    if (path.startsWith('\\') && !cwd.startsWith('/')) {
+      final onDrive =
+          !path.startsWith(r'\\') && cwd.startsWith(RegExp('[A-Za-z]:'));
+      return onDrive
+          ? (path: _terminalPathOf('${cwd.substring(0, 2)}$path'), full: true)
+          : (path: _terminalPathOf(path), full: false);
     }
-    return _terminalPathOf('$cwd/$path');
+    return (path: _terminalPathOf('$cwd/$path'), full: true);
   }
 
   /// What `/files/[route]` has at [filePath], without its bytes when no viewer
@@ -910,6 +927,7 @@ class TerminalService {
     TerminalServerInfo server,
     String route,
     String filePath,
+    String? known,
     String sessionScopeId,
   ) async {
     final cancel = CancelToken();
@@ -950,7 +968,7 @@ class TerminalService {
     return TerminalFileReadResult(
       fileName: p.basename(filePath),
       contentType: contentType,
-      path: filePath,
+      path: known,
       bytes: bytes?.takeBytes(),
     );
   }
@@ -966,7 +984,7 @@ class TerminalService {
     String path, {
     required String sessionScopeId,
   }) async {
-    final filePath = await _absolutePathOf(server, path, sessionScopeId);
+    final filePath = (await _absolutePathOf(server, path, sessionScopeId)).path;
     final response = await _fileRequest(
       server,
       'view',

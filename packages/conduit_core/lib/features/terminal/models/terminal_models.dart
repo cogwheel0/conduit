@@ -310,8 +310,9 @@ class TerminalFileReadResult {
 
   final String fileName;
 
-  /// The file that was read, also where a relative path was asked for: what
-  /// that names changes with the session's folder.
+  /// The file that was read, by its full path, also where a relative one was
+  /// asked for: what that names changes with the session's folder. Null when
+  /// the folder wasn't known.
   final String? path;
   final String contentType;
   final String? text;
