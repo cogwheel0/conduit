@@ -39,6 +39,13 @@ Future<List<String>> savedOpenWebUiAddresses(
   }
 }
 
+/// The server of the client in use, or the last one known while there is none.
+ServerConfig? _serverInCharge(dynamic ref) {
+  final api = ref.read(apiServiceProvider) as ApiService?;
+  final AsyncValue<ServerConfig?> active = ref.read(activeServerProvider);
+  return api?.serverConfig ?? active.value;
+}
+
 /// The channel, and the thread in it, that a tapped link opens; null for a
 /// link that opens as any other ([openWebUiChannelLink]).
 ///
@@ -55,13 +62,14 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   }
   // While the account's client is made again its server is still known, so
   // only a link to that server waits for the next one ([sendInOpenWebUiSession]).
-  final api = ref.read(apiServiceProvider) as ApiService?;
-  final AsyncValue<ServerConfig?> active = ref.read(activeServerProvider);
-  final server = api?.serverConfig ?? active.value;
+  final server = _serverInCharge(ref);
   if (server == null) return null;
   final Object session = ref.read(openWebUiAuthSessionEpochProvider);
+  // In a switch the session can be the next account's while the server is
+  // still the one before: the link was compared with that one.
   void requireAccount() {
-    if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
+    if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider)) ||
+        _serverInCharge(ref)?.id != server.id) {
       throw const OpenWebUiAccountChangedException();
     }
   }
@@ -86,6 +94,7 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   var there = true;
   try {
     there = await sendInOpenWebUiSession(ref, session, (api) async {
+      requireAccount();
       // The read of a message checks its channel too.
       if (link.threadId case final thread?) {
         return await api.getChannelMessage(link.channelId, thread) != null;

@@ -23,6 +23,11 @@ const _inUse = ServerConfig(
   name: 'Garden',
   url: 'http://192.0.2.10:3000',
 );
+const _another = ServerConfig(
+  id: 'juniper',
+  name: 'Library',
+  url: 'https://other.example.test',
+);
 
 void main() {
   late _Server server;
@@ -35,16 +40,20 @@ void main() {
   late bool signedIn;
   late bool signingOut;
 
-  ProviderContainer open({
-    PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
-  }) {
+  ApiService clientFor(ServerConfig config) {
     final api = ApiService(
-      serverConfig: _inUse,
+      serverConfig: config,
       workerManager: WorkerManager(),
       authToken: 'token-a',
     )..dio.httpClientAdapter = server;
     addTearDown(api.dispose);
-    client = api;
+    return api;
+  }
+
+  ProviderContainer open({
+    PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
+  }) {
+    client = clientFor(_inUse);
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWith((ref) => client),
@@ -75,18 +84,18 @@ void main() {
     await container.read(activeServerProvider.future);
   });
 
-  /// As a new route or new proxy cookies do; gives what brings the next one.
-  void Function() loseClient() {
-    final next = client;
+  /// As a new route, new proxy cookies or [next], another account's server, do;
+  /// gives what brings the next one.
+  void Function() loseClient({ServerConfig next = _inUse}) {
     client = null;
     serverRead = Completer();
     container
       ..invalidate(apiServiceProvider)
       ..invalidate(activeServerProvider);
     return () {
-      client = next;
+      client = clientFor(next);
       container.invalidate(apiServiceProvider);
-      serverRead.complete(_inUse);
+      serverRead.complete(next);
     };
   }
 
@@ -121,27 +130,53 @@ void main() {
   });
 
   for (final link in [_thread, 'https://garden.example.test$_thread']) {
-    test('$link, clicked while the connection is made again, waits for it',
-        () async {
-      final bringBack = loseClient();
-      final reading = readChannelLink(container, link);
-      await pumpEventQueue();
-      expect(server.asked, isEmpty);
-      bringBack();
+    test(
+      '$link, clicked while the connection is made again, waits for it',
+      () async {
+        final bringBack = loseClient();
+        final reading = readChannelLink(container, link);
+        await pumpEventQueue();
+        expect(server.asked, isEmpty);
+        bringBack();
 
-      expect(await reading, (channelId: 'c-42', threadId: 'm-7'));
-      expect(server.asked, ['GET /api/v1/channels/c-42/messages/m-7']);
+        expect(await reading, (channelId: 'c-42', threadId: 'm-7'));
+        expect(server.asked, ['GET /api/v1/channels/c-42/messages/m-7']);
+      },
+    );
+  }
+
+  for (final link in [_thread, 'https://garden.example.test$_thread']) {
+    test('$link, clicked while another account takes charge, is not asked of '
+        "that account's server", () async {
+      // The session is the next account's before its server has been read.
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      final bringNext = loseClient(next: _another);
+      final reading = expectLater(
+        readChannelLink(container, link),
+        throwsA(isA<OpenWebUiAccountChangedException>()),
+      );
+      await pumpEventQueue();
+      bringNext();
+
+      await reading;
+      expect(server.asked, isEmpty);
     });
   }
 
-  test("a link to no server of the account's does not wait for the connection",
-      () async {
-    loseClient();
-    expect(
-      await readChannelLink(container, 'https://chat.example.test/channels/1/2'),
-      isNull,
-    );
-  });
+  test(
+    "a link to no server of the account's does not wait for the connection",
+    () async {
+      loseClient();
+      expect(
+        await readChannelLink(
+          container,
+          'https://chat.example.test/channels/1/2',
+        ),
+        isNull,
+      );
+    },
+  );
 
   test('no account asks nothing: its links open as any other', () async {
     signedIn = false;
@@ -162,23 +197,28 @@ void main() {
       throwsA(isA<OpenWebUiAccountChangedException>()),
     );
     expect(
-      await readChannelLink(container, 'https://chat.example.test/channels/1/2'),
+      await readChannelLink(
+        container,
+        'https://chat.example.test/channels/1/2',
+      ),
       isNull,
     );
     expect(server.asked, isEmpty);
   });
 
   for (final status in [401, 403, 404]) {
-    test("a sign-in proxy's page with a $status is not the server's answer",
-        () async {
-      server
-        ..status = status
-        ..page = true;
-      expect(
-        await readChannelLink(container, _thread),
-        (channelId: 'c-42', threadId: 'm-7'),
-      );
-    });
+    test(
+      "a sign-in proxy's page with a $status is not the server's answer",
+      () async {
+        server
+          ..status = status
+          ..page = true;
+        expect(await readChannelLink(container, _thread), (
+          channelId: 'c-42',
+          threadId: 'm-7',
+        ));
+      },
+    );
   }
 
   for (final status in [400, 401, 403, 404]) {
