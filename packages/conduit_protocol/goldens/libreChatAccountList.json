@@ -12,7 +12,8 @@
       },
       "isActive": true,
       "hasSession": true,
-      "lastUsedMs": 1767225600000
+      "lastUsedMs": 1767225600000,
+      "tailscaleRouting": "auto"
     }
   ],
   "primary": "libreChat",

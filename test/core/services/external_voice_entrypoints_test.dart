@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:conduit/l10n/app_localizations_de.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/home_widget_service.dart';
@@ -58,6 +61,34 @@ void main() {
     expect(response.success, isTrue);
     expect(launcher.startNewConversationCalls, [isTrue]);
   });
+
+  test(
+    'Siri says why a call did not start in the language of the app',
+    () async {
+      await PreferencesStore.put(PreferenceKeys.localeCode, 'de');
+      final de = AppLocalizationsDe();
+      final cases = <(Object, String)>[
+        (
+          VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
+          de.voiceCallSignInRequired,
+        ),
+        (StateError('App not ready'), de.errorMessage),
+      ];
+      for (final (index, (error, text)) in cases.indexed) {
+        final container = _buildContainer(
+          (ref) => _RecordingVoiceCallLauncher(ref, error: error),
+        );
+        addTearDown(container.dispose);
+
+        final response = await container
+            .read(appIntentCoordinatorProvider.notifier)
+            .startVoiceCall('refused-voice-$index');
+
+        expect(response.success, isFalse);
+        expect(response.error, text);
+      }
+    },
+  );
 
   test('voice quick action bypasses a queue head that is not chat-ready', () {
     expect(
@@ -158,12 +189,15 @@ Future<void> _invokeAndroidAssistant(String method) async {
 }
 
 final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
-  _RecordingVoiceCallLauncher(super.ref);
+  _RecordingVoiceCallLauncher(super.ref, {this.error});
+
+  final Object? error;
 
   final startNewConversationCalls = <bool>[];
 
   @override
   Future<void> launch({required bool startNewConversation}) async {
     startNewConversationCalls.add(startNewConversation);
+    if (error case final error?) throw error;
   }
 }

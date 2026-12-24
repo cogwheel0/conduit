@@ -495,7 +495,7 @@ fn status_section(
     match status {
         None | Some(Loaded::Loading) => rows.push(note_row(l.loading_short(), cx)),
         Some(Loaded::Failed(_)) => rows.push(
-            settings_row(None, l.desktop_hermes_status_failed(), None, refresh, cx)
+            settings_row(None, l.desktop_server_status_failed(), None, refresh, cx)
                 .into_any_element(),
         ),
         Some(Loaded::Ready(status)) => {

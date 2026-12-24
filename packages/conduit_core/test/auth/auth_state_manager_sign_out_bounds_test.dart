@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -61,6 +63,59 @@ void main() {
     if (error != null) Error.throwWithStackTrace(error!, stackTrace!);
     check(because: 'still waiting after $bound', done).isTrue();
   }
+
+  test('a sign-in says within 15 seconds that an earlier sign-out is '
+      'unfinished while a delete of it holds storage, and so does the next', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions();
+    final took = <Duration>[];
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start(openWebUi: server);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      device.secure.stalledDeleteKey = 'auth_token_v2';
+      for (var i = 0; i < 2; i++) {
+        final began = clock.now();
+        await check(process.auth.beginOpenWebUiWebSignIn())
+            .throws<OpenWebUiWebSignInException>(
+              (e) => e
+                  .has((e) => e.failure, 'failure')
+                  .equals(OpenWebUiWebSignInFailure.signOutUnfinished),
+            );
+        took.add(clock.now().difference(began));
+      }
+    });
+    check(took).every(
+      (it) => it.isLessOrEqual(const Duration(seconds: 15)),
+    );
+    check(server.webSignIns).isEmpty();
+  });
+
+  test('a sign-in goes on in bounded time while the web view\'s clean-up for '
+      'an earlier sign-out never answers, and nothing that comes of it later '
+      'counts', () async {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions()
+      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+    late SignOutProcess process;
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      process = await device.start(openWebUi: server);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      final held = device.webView.holdPending = Completer<void>();
+      await process.auth.beginOpenWebUiWebSignIn();
+      held.complete();
+      await pumpEventQueue();
+    });
+    check(server.webSignIns).length.equals(1);
+    check(device.markerSet).isTrue();
+  });
 
   final ways =
       <String, Future<void> Function(SignOutProcess process)>{
@@ -193,9 +248,11 @@ void main() {
 
   for (final (way, twice) in [
     ('a sign-out', false),
+    ('the account\'s removal', false),
     ('the wipe of the app\'s data', false),
     // The account signs in again and out again before that renewal answers.
     ('a sign-out', true),
+    ('the account\'s removal', true),
     ('the wipe of the app\'s data', true),
   ]) {
     final signOut = ways[way]!;
@@ -262,6 +319,7 @@ void main() {
       });
 
       check(server.sessionLive(session)).isFalse();
+      check(server.signOuts.last.host).equals('a.example');
     });
   }
 

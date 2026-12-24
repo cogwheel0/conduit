@@ -89,6 +89,9 @@ class _DetailApi extends ApiService {
   Completer<void>? deleteGate;
   final deletedFolders = <String>[];
 
+  /// Completes when a folder's deletion has been sent.
+  final deleteSent = Completer<void>();
+
   @override
   Future<bool> deleteFolderRaw(
     String id, {
@@ -96,6 +99,7 @@ class _DetailApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     deletedFolders.add('$id, contents $deleteContents');
+    if (!deleteSent.isCompleted) deleteSent.complete();
     await deleteGate?.future;
     return true;
   }
@@ -121,25 +125,6 @@ class _DetailApi extends ApiService {
       requestOptions: request,
       response: Response<Object?>(requestOptions: request, statusCode: status),
     );
-  }
-}
-
-/// Chat locks that say when a chat's lock has been asked for.
-final class _ObservedLocks extends ConversationLocks {
-  final _asks = <String, int>{};
-  final _waiters = <(String, int), Completer<void>>{};
-
-  /// Completes once [chatId]'s lock has been asked for [times] times.
-  Future<void> askedFor(String chatId, int times) {
-    if ((_asks[chatId] ?? 0) >= times) return Future<void>.value();
-    return (_waiters[(chatId, times)] ??= Completer<void>()).future;
-  }
-
-  @override
-  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
-    final times = _asks[chatId] = (_asks[chatId] ?? 0) + 1;
-    _waiters.remove((chatId, times))?.complete();
-    return super.runExclusive(chatId, action);
   }
 }
 
@@ -714,7 +699,7 @@ void main() {
     final folders = container.read(foldersProvider.notifier);
     await container.read(foldersProvider.future);
 
-    await folders.deleteFolderKeepingContents('p');
+    await folders.deleteFolder('p');
 
     check((await container.read(foldersProvider.future)).map((f) => f.id))
         .deepEquals(['shared']);
@@ -742,7 +727,7 @@ void main() {
     final folders = container.read(foldersProvider.notifier);
     await container.read(foldersProvider.future);
 
-    await folders.deleteFolderKeepingContents('p');
+    await folders.deleteFolder('p');
     await db.chatsDao.mergeServerChat(
       server: const ChatRows(
         chat: ChatRowData(
@@ -759,6 +744,140 @@ void main() {
     );
 
     check((await db.chatsDao.getChat('kite'))!.folderId).isNull();
+  });
+
+  group('a server copy read before folder p was deleted here', () {
+    ChatRows copyIn(String folderId) => ChatRows(
+      chat: ChatRowData(
+        id: 'kite',
+        title: 'Kite',
+        folderId: folderId,
+        createdAt: 1,
+        updatedAt: 2,
+      ),
+      blobHadTitle: true,
+      blobHadHistory: false,
+    );
+    Future<void> hold(String? folderId) => db.chatsDao.upsertEnvelopeStub(
+      id: 'kite',
+      title: 'Kite',
+      createdAt: 1,
+      updatedAt: 1,
+      folderId: Value(folderId),
+    );
+
+    for (final (name, before, land) in [
+      (
+        'of a chat not held here',
+        () async {},
+        (int readAt) =>
+            db.chatsDao.mergeServerChat(server: copyIn('p'), readAt: readAt),
+      ),
+      (
+        'of a chat not held here, moved into the folder here',
+        () async => db.chatsDao.noteFolderSetHere('kite', 'p'),
+        (int readAt) =>
+            db.chatsDao.mergeServerChat(server: copyIn('other'), readAt: 0),
+      ),
+      (
+        'of a chat held here outside it',
+        () => hold(null),
+        (int readAt) =>
+            db.chatsDao.mergeServerChat(server: copyIn('p'), readAt: readAt),
+      ),
+      (
+        'for its pin',
+        () => hold(null),
+        (int readAt) => db.chatsDao.applyServerPinAndArchive(
+          'kite',
+          pinned: true,
+          folderId: const Value('p'),
+        ),
+      ),
+      ('for the list', () async {}, (int readAt) => hold('p')),
+    ]) {
+      test('$name does not bring the folder back', () async {
+        await before();
+        final readAt = db.chatsDao.beginServerRead();
+        final folders = container.read(foldersProvider.notifier);
+        await container.read(foldersProvider.future);
+        await folders.deleteFolder('p');
+
+        await land(readAt);
+
+        check(await db.chatsDao.getChat('kite'))
+            .isNotNull()
+            .has((chat) => chat.folderId, 'folderId')
+            .isNull();
+      });
+    }
+
+    const listed = [
+      {'id': 'p', 'name': 'Project', 'created_at': 1, 'updated_at': 2},
+      {'id': 'shared', 'name': 'Shared', 'created_at': 1, 'updated_at': 2},
+    ];
+
+    test('with the folders does not bring it back, and one read after it does: '
+        'the server still has it', () async {
+      final before = await db.foldersDao.beforePull();
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      await folders.deleteFolder('p');
+
+      await db.foldersDao.replaceServerFolders(listed, before: before);
+      check(await db.foldersDao.getFolder('p')).isNull();
+      check(await db.foldersDao.getFolder('shared')).isNotNull();
+
+      final after = await db.foldersDao.beforePull();
+      await db.foldersDao.replaceServerFolders(listed, before: after);
+      check(await db.foldersDao.getFolder('p')).isNotNull();
+      // Its chats show in it again too.
+      await db.chatsDao.mergeServerChat(server: copyIn('p'));
+      check((await db.chatsDao.getChat('kite'))!.folderId).equals('p');
+    });
+
+    test('with a folder made and deleted here since does not bring it back',
+        () async {
+      await db.foldersDao.hardDelete('p');
+      final before = await db.foldersDao.beforePull();
+      await db.foldersDao.upsertServerFolder(listed.first);
+      container.invalidate(foldersProvider);
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      await folders.deleteFolder('p');
+
+      await db.foldersDao.replaceServerFolders(listed, before: before);
+      check(await db.foldersDao.getFolder('p')).isNull();
+      await db.chatsDao.mergeServerChat(server: copyIn('p'));
+      check((await db.chatsDao.getChat('kite'))!.folderId).isNull();
+    });
+
+    test('is taken as it is when the server refused to delete the folder',
+        () async {
+      final before = await db.foldersDao.beforePull();
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      api.deleteGate = Completer<void>()
+        ..completeError(StateError('refused'))
+        ..future.ignore();
+      await check(folders.deleteFolder('p')).throws<StateError>();
+
+      await db.foldersDao.replaceServerFolders(listed, before: before);
+      await db.chatsDao.mergeServerChat(server: copyIn('p'));
+
+      check(await db.foldersDao.getFolder('p')).isNotNull();
+      check((await db.chatsDao.getChat('kite'))!.folderId).equals('p');
+    });
+
+    test('leaves a chat in another folder there', () async {
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      await folders.deleteFolder('p');
+
+      await db.chatsDao.mergeServerChat(server: copyIn('shared'));
+
+      check((await db.chatsDao.getChat('kite'))!.folderId).equals('shared');
+    });
   });
 
   // A message action in the chat on screen writes its copy of the chat back
@@ -818,7 +937,7 @@ void main() {
     chat.read(activeConversationProvider.notifier).set(open);
     chat.read(chatMessagesProvider.notifier).setMessages(messages);
 
-    await chat.read(foldersProvider.notifier).deleteFolderKeepingContents('p');
+    await chat.read(foldersProvider.notifier).deleteFolder('p');
     await deleteChatMessageGroup(chat, ['a1']);
     // The list writes its envelope under the chat's lock; once the lock is
     // free again, that write has landed.
@@ -854,7 +973,7 @@ void main() {
     }
 
     Future<void> deleteP(Folders folders) =>
-        folders.deleteFolderKeepingContents('p');
+        folders.deleteFolder('p');
 
     Future<String?> folderOf(String chatId) async =>
         (await db.chatsDao.getChat(chatId))!.folderId;
@@ -867,6 +986,7 @@ void main() {
       final gate = api.deleteGate = Completer<void>();
 
       final deleting = deleteP(folders);
+      await api.deleteSent.future;
       // A pull lands while the request is out: the server lists neither.
       folders
         ..removeFolderFromRemote('child')
@@ -881,14 +1001,12 @@ void main() {
     test('a chat moved elsewhere while the cleanup waits for it stays where '
         'it was moved', () async {
       await seedTree();
-      final locks = _ObservedLocks();
       final chat = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) => db),
           apiServiceProvider.overrideWithValue(api),
           isAuthenticatedProvider2.overrideWithValue(true),
           syncEngineProvider.overrideWith(() => engine),
-          chatLocksProvider.overrideWithValue(locks),
         ],
       );
       addTearDown(chat.dispose);
@@ -896,13 +1014,16 @@ void main() {
       final moved = Completer<void>();
       // The person moves y into another folder; its write waits for y's
       // lock, which the cleanup asks for meanwhile.
-      final moving = locks.runExclusive('y', () async {
+      final moving = chatLocksOf(db).runExclusive('y', () async {
         await moved.future;
         await db.chatsDao.updateEnvelope('y', folderId: const Value('shared'));
       });
 
       final deleting = deleteP(chat.read(foldersProvider.notifier));
-      await locks.askedFor('y', 2);
+      await db.foldersDao.watchFolders().firstWhere(
+        (folders) => folders.every((folder) => folder.id != 'p'),
+      );
+      await pumpEventQueue();
       moved.complete();
       await moving;
       await deleting;

@@ -1,6 +1,6 @@
 // Enforces the workspace's import rules.
 //
-//   dart run tool/check_package_boundaries.dart
+//   dart tool/check_package_boundaries.dart
 //
 // The first two rules exist to stop the mobile and desktop front-ends from
 // re-implementing the same logic:

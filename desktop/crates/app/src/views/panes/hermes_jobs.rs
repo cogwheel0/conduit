@@ -19,8 +19,8 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, Switch, raised_fill};
 use conduit_protocol::{
-    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobToggle, NoticeLevel,
-    methods,
+    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobStop,
+    HermesJobToggle, NoticeLevel, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -208,7 +208,7 @@ struct CardState<'a> {
 }
 
 /// A job's schedule in this language, from what core read of its cron
-/// (`scheduleText` is the English): the time of day as this Mac writes it.
+/// expression: the time of day as this Mac writes it.
 /// None for a cadence this build doesn't know.
 pub fn cadence_text(c: &HermesCadenceDto, l: &L10n) -> Option<String> {
     let at = || {
@@ -218,25 +218,25 @@ pub fn cadence_text(c: &HermesCadenceDto, l: &L10n) -> Option<String> {
     let past = || format!("{:02}", c.minute.unwrap_or(0));
     let every = c.every.unwrap_or(2);
     Some(match c.kind {
-        HermesCadenceKind::None => l.desktop_hermes_cadence_none(),
-        HermesCadenceKind::EveryMinute => l.desktop_hermes_cadence_every_minute(),
-        HermesCadenceKind::EveryMinutes => l.desktop_hermes_cadence_every_minutes(every),
-        HermesCadenceKind::EveryHour if c.minute.unwrap_or(0) == 0 => {
-            l.desktop_hermes_cadence_every_hour()
-        }
-        HermesCadenceKind::EveryHour => l.desktop_hermes_cadence_every_hour_at(&past()),
+        HermesCadenceKind::None => l.hermes_cadence_none(),
+        HermesCadenceKind::EveryMinute => l.hermes_cadence_every_minute(),
+        HermesCadenceKind::EveryMinutes => l.hermes_cadence_every_minutes(every),
+        HermesCadenceKind::EveryHour if c.minute.unwrap_or(0) == 0 => l.hermes_cadence_every_hour(),
+        HermesCadenceKind::EveryHour => l.hermes_cadence_every_hour_at(&past()),
         HermesCadenceKind::EveryHours if c.minute.unwrap_or(0) == 0 => {
-            l.desktop_hermes_cadence_every_hours(every)
+            l.hermes_cadence_every_hours(every)
         }
-        HermesCadenceKind::EveryHours => l.desktop_hermes_cadence_every_hours_at(every, &past()),
-        HermesCadenceKind::Daily => l.desktop_hermes_cadence_daily(&at()),
-        HermesCadenceKind::Weekdays => l.desktop_hermes_cadence_weekdays(&at()),
-        HermesCadenceKind::Weekends => l.desktop_hermes_cadence_weekends(&at()),
+        HermesCadenceKind::EveryHours => l.hermes_cadence_every_hours_at(every, &past()),
+        HermesCadenceKind::Daily => l.hermes_cadence_daily(&at()),
+        HermesCadenceKind::Weekdays => l.hermes_cadence_weekdays(&at()),
+        HermesCadenceKind::Weekends => l.hermes_cadence_weekends(&at()),
         HermesCadenceKind::Weekly => {
             let day = c.weekday.unwrap_or(0).rem_euclid(7).to_string();
-            l.desktop_hermes_cadence_weekly(&day, &at())
+            l.hermes_cadence_weekly(&day, &at())
         }
-        HermesCadenceKind::Monthly => l.desktop_hermes_cadence_monthly(c.day.unwrap_or(1), &at()),
+        HermesCadenceKind::Monthly => {
+            l.hermes_cadence_monthly(&c.day.unwrap_or(1).to_string(), &at())
+        }
         HermesCadenceKind::Unknown => return None,
     })
 }
@@ -354,7 +354,6 @@ fn card(
         .cadence
         .as_ref()
         .and_then(|c| cadence_text(c, l))
-        .or_else(|| job.schedule_text.clone())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| job.schedule.clone());
     let raw = (schedule != job.schedule).then(|| job.schedule.clone());
@@ -419,6 +418,7 @@ fn card(
         if state.scheduling && (job.running || job.stopping) {
             let stores_stop = stores.clone();
             let stop_id = id.clone();
+            let run = job.run_id.clone();
             actions.push(
                 Button::new(
                     ElementId::Name(format!("hermes-job-stop-{id}").into()),
@@ -430,7 +430,9 @@ fn card(
                 )
                 .danger()
                 .disabled(job.stopping)
-                .on_click(Rc::new(move |_, _, cx| stop(&stores_stop, &stop_id, cx)))
+                .on_click(Rc::new(move |_, _, cx| {
+                    stop(&stores_stop, &stop_id, run.clone(), cx)
+                }))
                 .into_any_element(),
             );
         }
@@ -745,9 +747,14 @@ fn run_now(stores: &Stores, id: &str, cx: &mut App) {
     );
 }
 
-fn stop(stores: &Stores, id: &str, cx: &mut App) {
+/// Stops `run` of job `id`: the one the row pressed showed.
+fn stop(stores: &Stores, id: &str, run: Option<String>, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
-    let call = rpc.call::<methods::HermesJobsStop>(&job_ref(stores, id, cx));
+    let call = rpc.call::<methods::HermesJobsStop>(&HermesJobStop {
+        id: id.to_string(),
+        run,
+        connection: stores.hermes_admin.read(cx).connection(),
+    });
     let l = cx.l10n().clone();
     // Its list is taken in the order it was asked, against the polls.
     let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_jobs());
@@ -909,6 +916,132 @@ mod tests {
                 .and_then(crate::stores::hermes_admin::Loaded::ready)
                 .map(|j| j.jobs[0].running);
             assert_eq!(running, Some(false), "the older answer put the run back");
+        });
+    }
+
+    /// A Run Now whose list could not be read after shows the row it came
+    /// with, the run going, though the list is refused when read again.
+    #[gpui_kit::test]
+    fn a_run_whose_list_was_refused_shows_running(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let job = |running: bool, unread: bool| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json!({"listFailed": unread, "jobs": [{
+                "id": "j1", "name": "Morning watering", "prompt": "Water",
+                "schedule": "0 9 * * *", "running": running,
+            }]}))
+            .unwrap()
+        };
+        daemon.returns::<methods::HermesRunJob>(job(true, true));
+        use_connection(&stores, vcx, "a");
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(job(false, false), cx));
+        let reads = daemon.calls::<methods::HermesJobs>().len();
+        vcx.update(|_, cx| run_now(&stores, "j1", cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), reads + 1);
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            let running = a
+                .jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .map(|j| j.jobs[0].running);
+            assert_eq!(running, Some(true), "the run lost its mark");
+        });
+    }
+
+    /// A Stop names the run its row showed, and what it found is told at
+    /// once, though no list came with it and the next is still out.
+    #[gpui_kit::test]
+    fn a_stop_names_its_rows_run_and_its_notice_is_told(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let answer = |json: serde_json::Value| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json).unwrap()
+        };
+        daemon.returns::<methods::HermesJobsStop>(answer(json!({
+            "listFailed": true, "notices": [{"jobId": "j1", "kind": "stopFailed"}],
+        })));
+        use_connection(&stores, vcx, "a");
+        let listed = answer(json!({"jobs": [{
+            "id": "j1", "name": "Morning watering", "running": true, "runId": "run-1",
+        }]}));
+        let run = listed.jobs[0].run_id.clone();
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(listed, cx));
+        vcx.run_until_parked();
+        let _held = daemon.hold::<methods::HermesJobs>();
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = told.clone();
+        let _watch = vcx.update(|_, cx| {
+            cx.observe(&stores.hermes_admin, move |_, _| count.set(count.get() + 1))
+        });
+        vcx.update(|_, cx| stop(&stores, "j1", run, cx));
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesJobsStop>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["run"], "run-1");
+        assert!(told.get() > 0, "the Stop's notice waited for the next list");
+    }
+
+    /// A poll that fails before an older Stop is answered brought no list, so
+    /// the rows of the Stop's answer are still the newest.
+    #[gpui_kit::test]
+    fn a_failed_poll_leaves_a_stops_rows_to_be_taken(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let rows = |run: &str, unread: bool| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json!({"listFailed": unread, "jobs": [{
+                "id": "j1", "name": "Morning watering", "running": true, "runId": run,
+            }]}))
+            .unwrap()
+        };
+        daemon.returns::<methods::HermesJobsStop>(rows("run-2", true));
+        let held = daemon.hold::<methods::HermesJobsStop>();
+        use_connection(&stores, vcx, "a");
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(rows("run-1", false), cx));
+        vcx.update(|_, cx| stop(&stores, "j1", Some("run-1".into()), cx));
+        // Nothing answers the list here: every read of it fails.
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        let reads = daemon.calls::<methods::HermesJobs>().len();
+        drop(held);
+        vcx.run_until_parked();
+        let run = stores.hermes_admin.read_with(vcx, |a, _| {
+            a.jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .and_then(|j| j.jobs[0].run_id.clone())
+        });
+        assert_eq!(run.as_deref(), Some("run-2"), "the older run stayed");
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), reads + 1);
+    }
+
+    /// While the list cannot be read, whether a stopped run goes on is not
+    /// known: its row offers Stop again.
+    #[gpui_kit::test]
+    fn a_refused_list_offers_stop_again(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        use_connection(&stores, vcx, "a");
+        vcx.run_until_parked();
+        let stopping: conduit_protocol::HermesJobs = serde_json::from_value(json!({"jobs": [{
+            "id": "j1", "name": "Morning watering", "running": true, "stopping": true,
+        }]}))
+        .unwrap();
+        // Nothing answers the list here: every read of it fails.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_jobs(stopping, cx);
+            a.refresh_jobs(cx);
+        });
+        vcx.run_until_parked();
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            let row = a
+                .jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .map(|j| (j.jobs[0].running, j.jobs[0].stopping));
+            assert_eq!(row, Some((true, false)));
         });
     }
 

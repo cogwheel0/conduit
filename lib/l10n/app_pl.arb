@@ -199,10 +199,6 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "Zakończ sesję",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "signOutOptionsDescription": "Wylogowanie czyści preferencje aplikacji oraz połączenia Direct i Hermes z tego urządzenia. Zapisane rozmowy i dane na serwerze pozostają nietknięte.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
@@ -2898,6 +2894,7 @@
   },
   "openWebUiAppSessionsDisabled": "Ten serwer nie pozwala na logowanie z aplikacji. Administrator może to włączyć za pomocą ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
+  "earlierSignInNotCleared": "Conduit nie mógł usunąć wcześniejszego logowania z tego urządzenia. Spróbuj ponownie lub uruchom Conduit ponownie.",
   "openWebUiPastedTokenRetired": "Ten serwer nie przyjmuje już wklejonych tokenów. Wybierz inną metodę logowania.",
   "@openWebUiAppSessionsDisabled": {
     "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
@@ -3551,6 +3548,26 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} pisze…",
+  "@channelTypingOne": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingTwo": "{first} i {second} piszą…",
+  "@channelTypingTwo": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingMany": "Kilka osób pisze…",
   "channelMembers": "{count, plural, one{{count} członek} few{{count} członków} many{{count} członków} other{{count} członka}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -7057,6 +7074,36 @@
       }
     }
   },
+  "hermesCadenceNone": "Brak harmonogramu",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Co minutę",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, one{Co minutę} few{Co {count} minuty} many{Co {count} minut} other{Co {count} minuty}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Co godzinę",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Co godzinę o :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, one{Co godzinę} few{Co {count} godziny} many{Co {count} godzin} other{Co {count} godziny}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, one{Co godzinę o :{minute}} few{Co {count} godziny o :{minute}} many{Co {count} godzin o :{minute}} other{Co {count} godziny o :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Codziennie o {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "W dni robocze o {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "W weekendy o {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{W każdą niedzielę o {time}} 1{W każdy poniedziałek o {time}} 2{W każdy wtorek o {time}} 3{W każdą środę o {time}} 4{W każdy czwartek o {time}} 5{W każdy piątek o {time}} 6{W każdą sobotę o {time}} other{W każdy poniedziałek o {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "Co miesiąc {day}. dnia o {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Następne uruchomienie: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Ostatnie uruchomienie: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Nie podano następnego uruchomienia",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "Rozmowa bez tytułu",
   "hermesSessionFork": "Rozgałęź",
   "hermesSessionRenameTitle": "Zmień nazwę rozmowy",
@@ -7562,6 +7609,7 @@
   "directModelTooManyImages": "Ten model przyjmuje mniej obrazów na żądanie, niż wysłał ten czat. Zmniejsz Obrazy na żądanie w ustawieniach Połączeń bezpośrednich, a następnie spróbuj ponownie. Jeśli już sama ta wiadomość ma więcej obrazów, niż model przyjmuje, wyślij ją ponownie z mniejszą liczbą obrazów.",
   "directToolLoopNoAnswer": "Model wciąż używał narzędzi, nie udzielając odpowiedzi. Spróbuj ponownie lub wyłącz wyszukiwanie w sieci i narzędzia.",
   "heldReplyStillRunning": "Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć.",
+  "settingsUnread": "Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie.",
   "directContextLimitOllamaNote": "W przypadku modeli Ollama na własnym serwerze wybrany tutaj limit jest też rozmiarem okna kontekstu, z jakim Ollama ładuje model. Większe okno zużywa więcej pamięci.",
   "directContextCompactionModelCount": "{count, plural, one{{count} model} few{{count} modele} many{{count} modeli} other{{count} modelu}}",
   "@directContextCompactionModelCount": {"description": "Row value on Direct Connections that opens the list of models needing a context limit.", "placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -8518,6 +8566,7 @@
   "accountsSignOutStopsReply": "Wylogowanie ją zatrzyma.",
   "accountsSwitchAnyway": "Przełącz mimo to",
   "accountsAddressChangeStopsReply": "Zmiana używanego adresu ją zatrzyma.",
+  "libreChatConnectionChangeStopsReply": "Zmiana sposobu, w jaki Conduit łączy się z tym serwerem, ją zatrzyma.",
   "accountsAddressChangeAnyway": "Zmień mimo to",
   "accountsSignOutAnyway": "Wyloguj się mimo to",
   "accountsServerAddresses": "Adresy",
@@ -8769,12 +8818,40 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Nazwa",
   "authFieldRequired": "Wymagane",
+  "formFieldRequired": "To pole jest wymagane",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Nazwa użytkownika musi mieć co najmniej 3 znaki",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Nazwa użytkownika może mieć co najwyżej 20 znaków",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Nazwa użytkownika może zawierać tylko litery, cyfry i podkreślenia",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Opcjonalne",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Token",
   "composerAttachPhotos": "Zdjęcia",
   "modelPickerAppleOnDeviceSubtitle": "Na tym urządzeniu, także offline",
   "modelPickerApplePccSubtitle": "Na prywatnych serwerach Apple",
+  "modelPickerHermesSubtitle": "Twój samodzielnie hostowany agent Hermes",
+  "chatStatusSearchingKnowledge": "Przeszukiwanie wiedzy: „{query}”",
+  "@chatStatusSearchingKnowledge": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStatusSearching": "Wyszukiwanie",
+  "chatStatusQuerying": "Wysyłanie zapytań",
+  "chatStatusSources": "{count, plural, =0{Nie znaleziono źródeł} one{Pobrano {count} źródło} few{Pobrano {count} źródła} many{Pobrano {count} źródeł} other{Pobrano {count} źródła}}",
+  "@chatStatusSources": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusProcessing": "Przetwarzanie",
   "accountsSavedServers": "Zapisane serwery",
   "computerEnabledDescription": "Obserwuj i kontroluj sesje pulpitu i przeglądarki w czatach.",
   "computerTrackpadHint": "Przesuń, aby poruszyć kursorem. Stuknij, aby kliknąć, przytrzymaj, aby przeciągnąć; przewijaj dwoma palcami.",
@@ -10059,6 +10136,16 @@
   },
   "hermesShowScheduledRunsAction": "Pokaż",
   "voiceCallLibreChatUnavailable": "Połączenia głosowe nie są dostępne w czatach LibreChat.",
+  "voiceCallModelRequired": "Przed rozpoczęciem połączenia głosowego wybierz model.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes wciąż się wczytuje. Spróbuj ponownie za chwilę.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes jest niedostępny. Sprawdź adres URL serwera i klucz API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "Wybrane połączenie bezpośrednie jest niedostępne.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Zaloguj się, aby rozpocząć połączenie głosowe.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Zapytaj {modelName}",
   "@messageHintTextForModel": {
     "description": "Placeholder in the chat message input naming the chat's selected model (its display name, cut short with an ellipsis after 24 characters). Falls back to messageHintText when no model is chosen.",
@@ -10486,9 +10573,21 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu. Przełącz opcję Zamiana mowy na tekst na Serwer w Ustawienia → Głos.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii lub przełącz zamianę mowy na tekst na Serwer.",
   "@voiceCallPowerSaveBlocked": {
-    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server could take the speech instead."
   },
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Łącz się z prywatnymi serwerami przez swój tailnet",
@@ -10559,5 +10658,16 @@
   "commandNoOutput": "Brak wyjścia",
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
-  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale."
+  "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
+  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
+  "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
+  "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  }
 }

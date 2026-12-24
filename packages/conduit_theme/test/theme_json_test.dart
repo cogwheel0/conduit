@@ -20,7 +20,7 @@ void main() {
       desktopThemeJson(),
       reason:
           'palettes.json is stale: run '
-          'dart run packages/conduit_theme/bin/export_theme_json.dart',
+          'dart packages/conduit_theme/bin/export_theme_json.dart',
     );
   });
 

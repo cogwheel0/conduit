@@ -141,7 +141,7 @@ Future<void> showHermesRoomCreateSheet(BuildContext context) async {
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
     ),
     padding: EdgeInsets.zero,
-    // The sheet draws its own handle so its list scrolls within its height.
+    // The sheet draws its own handle.
     showHandle: false,
     builder: (_) => const HermesRoomCreateSheet(),
   );

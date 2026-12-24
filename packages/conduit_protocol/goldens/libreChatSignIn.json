@@ -2,5 +2,6 @@
   "url": "https://chat.example.org",
   "email": "rowan@example.test",
   "password": "pw",
+  "tailscaleRouting": "always",
   "force": false
 }

@@ -1,3 +1,4 @@
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:test/test.dart';
 
@@ -7,6 +8,33 @@ import 'package:test/test.dart';
 /// has to make a deliberate choice about each one rather than inheriting
 /// whatever the `_ =>` arm happens to do.
 void main() {
+  test('an input failure is named by what can be done about it', () {
+    for (final (error, kind) in const [
+      (
+        VoiceInputDeviceFailedException('failed'),
+        ChatVoiceModeError.onDeviceSttFailed,
+      ),
+      (
+        VoiceInputDeviceFailedException('failed', serverTakesSpeech: true),
+        ChatVoiceModeError.onDeviceSttFailedUseServer,
+      ),
+      (
+        VoiceInputPowerSaveException('failed'),
+        ChatVoiceModeError.onDeviceSttPowerSave,
+      ),
+      (
+        VoiceInputPowerSaveException('failed', serverTakesSpeech: true),
+        ChatVoiceModeError.onDeviceSttPowerSaveUseServer,
+      ),
+      (
+        VoiceInputMicrophoneRefusedException(),
+        ChatVoiceModeError.microphoneDenied,
+      ),
+    ]) {
+      expect(voiceInputErrorKind(error), kind);
+    }
+  });
+
   group('isActive', () {
     test('every phase is active except idle, ended and error', () {
       const inactive = {

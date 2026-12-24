@@ -82,12 +82,30 @@ FileUploadState _dataImageUpload(String name) {
   );
 }
 
+/// A file gone from the device, which it says once [answer] completes: the
+/// real disk can answer after the test has looked.
+class _GoneFile extends Fake implements File {
+  final answer = Completer<void>();
+  bool asked = false;
+
+  @override
+  String get path => '/sendpath/private/pond.txt';
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) async* {
+    asked = true;
+    await answer.future;
+    throw FileSystemException('Cannot open file', path);
+  }
+}
+
 FileUploadState _upload(
   String name, {
   required FileUploadStatus status,
   String? fileId,
+  File? file,
 }) => FileUploadState(
-  file: File('${Directory.systemTemp.path}/sendpath-$name'),
+  file: file ?? File('${Directory.systemTemp.path}/sendpath-$name'),
   fileName: name,
   fileSize: 1,
   progress: status == FileUploadStatus.completed ? 1 : 0.5,

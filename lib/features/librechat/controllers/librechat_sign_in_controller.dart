@@ -50,6 +50,10 @@ enum LibreChatSignInIssue {
   /// Not sent: the server is set to Always use Tailscale, which this build
   /// lacks.
   tailscaleAlwaysNotInBuild,
+
+  /// Not sent: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  tailscaleAlwaysNoRoute,
 }
 
 /// Saves a signed-in session as an account and returns it.
@@ -73,7 +77,7 @@ class LibreChatSignInController extends ChangeNotifier {
   final LibreChatSaveSignedIn _saveSignedIn;
 
   /// The server at an address with the settings saved accounts reach it by
-  /// ([LibreChatRegistry.serverAt]): the sign-in saves the server it went
+  /// ([LibreChatRegistry.asSaved]): the sign-in saves the server it went
   /// to over the account's.
   final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
   final HttpClientAdapter? _adapter;
@@ -301,6 +305,7 @@ class LibreChatSignInController extends ChangeNotifier {
     error,
     notConnected: LibreChatSignInIssue.tailscaleAlwaysNotConnected,
     notInBuild: LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
+    noRoute: LibreChatSignInIssue.tailscaleAlwaysNoRoute,
   );
 
   void _notify() {

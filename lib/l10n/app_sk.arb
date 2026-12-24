@@ -79,13 +79,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "Ukončiť reláciu",
   "signOutOptionsDescription": "Odhlásením sa z tohto zariadenia odstránia nastavenia aplikácie a pripojenia Direct a Hermes. Uložené konverzácie a údaje na serveri zostanú bez zmeny.",
   "keepServerDetails": "Ponechať údaje servera",
   "keepServerDetailsDescription": "Adresa servera a necitlivé nastavenia pripojenia; tokeny a hlavičky Cookie sa odstránia",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "defaultModel": "Predvolený model",
   "@defaultModel": {
     "description": "Label for choosing a default AI model."
@@ -2595,6 +2591,7 @@
   },
   "openWebUiAppSessionsDisabled": "Tento server nepovoľuje prihlásenie z aplikácií. Správca ho môže zapnúť pomocou ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "Prihlásenie sa nedokončilo. Skúste to znova.",
+  "earlierSignInNotCleared": "Conduit nemohol z tohto zariadenia odstrániť skoršie prihlásenie. Skúste to znova alebo Conduit reštartujte.",
   "openWebUiPastedTokenRetired": "Tento server už neprijíma vložené tokeny. Vyberte iný spôsob prihlásenia.",
   "@openWebUiAppSessionsDisabled": {
     "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
@@ -3169,6 +3166,9 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} píše…",
+  "channelTypingTwo": "{first} a {second} píšu…",
+  "channelTypingMany": "Píše niekoľko ľudí…",
   "channelMembers": "{count} {count, plural, =1{člen} few{členovia} other{členov}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -5785,6 +5785,36 @@
   "hermesJobsManageDescription": "Vytvárajte, upravujte, spúšťajte alebo odstraňujte plány.",
   "hermesJobsEmptyManageHint": "Pomocou možnosti Spravovať vytvorte naplánovaný pokyn.",
   "hermesLastStatus": "Posledný stav: {status}",
+  "hermesCadenceNone": "Bez plánu",
+  "@hermesCadenceNone": {"description": "A Hermes scheduled agent's schedule, read from cron. The job has none."},
+  "hermesCadenceEveryMinute": "Každú minútu",
+  "@hermesCadenceEveryMinute": {"description": "A Hermes scheduled agent's schedule, read from cron."},
+  "hermesCadenceEveryMinutes": "{count, plural, one{Každú minútu} few{Každé {count} minúty} other{Každých {count} minút}}",
+  "@hermesCadenceEveryMinutes": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHour": "Každú hodinu",
+  "@hermesCadenceEveryHour": {"description": "A Hermes scheduled agent's schedule, read from cron. On the hour."},
+  "hermesCadenceEveryHourAt": "Každú hodinu o :{minute}",
+  "@hermesCadenceEveryHourAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').", "placeholders": {"minute": {"type": "String"}}},
+  "hermesCadenceEveryHours": "{count, plural, one{Každú hodinu} few{Každé {count} hodiny} other{Každých {count} hodín}}",
+  "@hermesCadenceEveryHours": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.", "placeholders": {"count": {"type": "int"}}},
+  "hermesCadenceEveryHoursAt": "{count, plural, one{Každú hodinu o :{minute}} few{Každé {count} hodiny o :{minute}} other{Každých {count} hodín o :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {"description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').", "placeholders": {"count": {"type": "int"}, "minute": {"type": "String"}}},
+  "hermesCadenceDaily": "Každý deň o {time}",
+  "@hermesCadenceDaily": {"description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekdays": "V pracovné dni o {time}",
+  "@hermesCadenceWeekdays": {"description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekends": "Cez víkendy o {time}",
+  "@hermesCadenceWeekends": {"description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.", "placeholders": {"time": {"type": "String"}}},
+  "hermesCadenceWeekly": "{weekday, select, 0{Každú nedeľu o {time}} 1{Každý pondelok o {time}} 2{Každý utorok o {time}} 3{Každú stredu o {time}} 4{Každý štvrtok o {time}} 5{Každý piatok o {time}} 6{Každú sobotu o {time}} other{Každý pondelok o {time}}}",
+  "@hermesCadenceWeekly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.", "placeholders": {"weekday": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesCadenceMonthly": "Každý mesiac {day}. dňa o {time}",
+  "@hermesCadenceMonthly": {"description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.", "placeholders": {"day": {"type": "String"}, "time": {"type": "String"}}},
+  "hermesJobNextRun": "Ďalšie spustenie: {time}",
+  "@hermesJobNextRun": {"description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobLastRan": "Posledné spustenie: {time}",
+  "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
+  "hermesJobNextRunUnknown": "Ďalšie spustenie neuvedené",
+  "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
   "hermesSessionUntitled": "Konverzácia bez názvu",
   "hermesSessionFork": "Rozvetviť",
   "hermesSessionRenameTitle": "Premenovať konverzáciu",
@@ -5945,6 +5975,7 @@
   "directModelTooManyImages": "Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.",
   "directToolLoopNoAnswer": "Model stále používal nástroje bez toho, aby odpovedal. Skúste to znova alebo vypnite vyhľadávanie na webe a nástroje.",
   "heldReplyStillRunning": "Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli.",
+  "settingsUnread": "Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova.",
   "directContextLimitOllamaNote": "Pri modeloch Ollama na vašom vlastnom serveri je tu zvolený limit zároveň veľkosťou kontextového okna, s ktorou Ollama model načíta. Väčšie okno spotrebuje viac pamäte.",
   "directContextCompactionModelCount": "{count, plural, one{{count} model} few{{count} modely} many{{count} modelu} other{{count} modelov}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -6662,6 +6693,7 @@
   "accountsSignOutStopsReply": "Odhlásenie ju zastaví.",
   "accountsSwitchAnyway": "Napriek tomu prepnúť",
   "accountsAddressChangeStopsReply": "Zmena používanej adresy ju zastaví.",
+  "libreChatConnectionChangeStopsReply": "Zmena spôsobu, akým sa Conduit pripája k tomuto serveru, ju zastaví.",
   "accountsAddressChangeAnyway": "Napriek tomu zmeniť",
   "accountsSignOutAnyway": "Napriek tomu sa odhlásiť",
   "accountsServerAddresses": "Adresy",
@@ -6753,12 +6785,26 @@
   "authFieldEmail": "E-mail",
   "authFieldName": "Názov",
   "authFieldRequired": "Povinné",
+  "formFieldRequired": "Toto pole je povinné",
+  "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
+  "usernameTooShort": "Používateľské meno musí mať aspoň 3 znaky",
+  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
+  "usernameTooLong": "Používateľské meno môže mať najviac 20 znakov",
+  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
+  "usernameInvalidCharacters": "Používateľské meno môže obsahovať iba písmená, číslice a podčiarkovníky",
+  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Voliteľné",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Token",
   "composerAttachPhotos": "Fotky",
   "modelPickerAppleOnDeviceSubtitle": "Na tomto zariadení, funguje offline",
   "modelPickerApplePccSubtitle": "Na súkromných serveroch Apple",
+  "modelPickerHermesSubtitle": "Váš agent Hermes na vlastnom serveri",
+  "chatStatusSearchingKnowledge": "Vyhľadávanie v znalostiach: „{query}“",
+  "chatStatusSearching": "Vyhľadávanie",
+  "chatStatusQuerying": "Dopytovanie",
+  "chatStatusSources": "{count, plural, =0{Nenašli sa žiadne zdroje} one{Načítaný {count} zdroj} few{Načítané {count} zdroje} other{Načítaných {count} zdrojov}}",
+  "chatStatusProcessing": "Spracúva sa",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládajte plochu a prehliadač v chatoch.",
   "computerTrackpadHint": "Posunutím pohybujte kurzorom. Ťuknutím kliknite, podržaním ťahajte; dvoma prstami posúvajte.",
@@ -7513,6 +7559,16 @@
   },
   "hermesShowScheduledRunsAction": "Zobraziť",
   "voiceCallLibreChatUnavailable": "Hlasové hovory nie sú v chatoch LibreChat k dispozícii.",
+  "voiceCallModelRequired": "Pred začatím hlasového hovoru vyberte model.",
+  "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
+  "voiceCallHermesLoading": "Hermes sa ešte načítava. Skúste to o chvíľu znova.",
+  "@voiceCallHermesLoading": {"description": "Why a voice call can't start: Hermes's settings are still being read."},
+  "voiceCallHermesUnavailable": "Hermes nie je k dispozícii. Skontrolujte URL adresu servera a kľúč API.",
+  "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
+  "voiceCallDirectUnavailable": "Vybrané priame pripojenie nie je k dispozícii.",
+  "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallSignInRequired": "Ak chcete začať hlasový hovor, prihláste sa.",
+  "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Opýtať sa modelu {modelName}",
   "@messageHintTextForModel": {
     "placeholders": {
@@ -7826,6 +7882,18 @@
   },
   "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
   "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
+  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Pripojte sa k súkromným serverom cez svoj tailnet",
@@ -7896,5 +7964,8 @@
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
-  "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec."
+  "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
+  "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec.",
+  "toolSignInNotSetUp": "Prihlásenie k tomuto nástroju nie je na serveri správne nastavené. Obráťte sa na správcu.",
+  "toolSignInMessageSentWithout": "{tool} vyžaduje prihlásenie, preto bola vaša správa odoslaná bez tohto nástroja."
 }
