@@ -5150,8 +5150,7 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
   }
 }
 
-/// A decrypted push, handed to Dart while the app is in the foreground so the
-/// notification router decides between a banner and nothing.
+/// A decrypted push, handed to Dart while the app is in the foreground.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformPushMessage: Hashable, CustomStringConvertible {
@@ -8062,8 +8061,7 @@ class PccFlutterApi: PccFlutterApiProtocol {
 protocol PushHostApi {
   func availableTransports() throws -> [PlatformPushTransport]
   func requestPermission(completion: @escaping (Result<Bool, Error>) -> Void)
-  /// The current device token, registering for remote notifications first if
-  /// needed. Null when the transport is unavailable.
+  /// The device token, registering first if needed; null without the transport.
   func currentToken(transport: PlatformPushTransport, completion: @escaping (Result<PlatformPushToken?, Error>) -> Void)
   /// Generates a fresh key pair, auth secret and sid for [scope].
   func createSubscription(scope: String) throws -> PlatformPushSubscription
@@ -8080,6 +8078,8 @@ protocol PushHostApi {
   func cancelScope(scope: String) throws
   /// The thread (iOS) or group (Android) of each one shown now, by its id.
   func deliveredNotifications(completion: @escaping (Result<[String: String], Error>) -> Void)
+  /// When the server built each reply push among them (Unix seconds), by its id.
+  func deliveredReplyTimes(completion: @escaping (Result<[String: Int64], Error>) -> Void)
   /// Removes those [deliveredNotifications] named [ids], and no other.
   func cancelDelivered(ids: [String]) throws
   /// The push notification that launched the app, once.
@@ -8132,8 +8132,7 @@ class PushHostApiSetup {
     } else {
       requestPermissionChannel.setMessageHandler(nil)
     }
-    /// The current device token, registering for remote notifications first if
-    /// needed. Null when the transport is unavailable.
+    /// The device token, registering first if needed; null without the transport.
     let currentTokenChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.currentToken\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       currentTokenChannel.setMessageHandler { message, reply in
@@ -8294,6 +8293,22 @@ class PushHostApiSetup {
       }
     } else {
       deliveredNotificationsChannel.setMessageHandler(nil)
+    }
+    /// When the server built each reply push among them (Unix seconds), by its id.
+    let deliveredReplyTimesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.deliveredReplyTimes\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deliveredReplyTimesChannel.setMessageHandler { _, reply in
+        api.deliveredReplyTimes { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      deliveredReplyTimesChannel.setMessageHandler(nil)
     }
     /// Removes those [deliveredNotifications] named [ids], and no other.
     let cancelDeliveredChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelDelivered\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

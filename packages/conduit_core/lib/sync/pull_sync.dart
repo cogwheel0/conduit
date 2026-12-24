@@ -417,6 +417,7 @@ class PullSync {
     void Function()? onAnswered,
     PullFetchMemo? fetchMemo,
     String? Function()? readerAccountId,
+    void Function(Map<String, int> lastReadAts)? onListedReads,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -426,7 +427,8 @@ class PullSync {
        _onProgress = onProgress,
        _onAnswered = onAnswered,
        _fetchMemo = fetchMemo,
-       _readerAccountId = readerAccountId;
+       _readerAccountId = readerAccountId,
+       _onListedReads = onListedReads;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -441,6 +443,9 @@ class PullSync {
   final void Function()? _onAnswered;
   final PullFetchMemo? _fetchMemo;
   final String? Function()? _readerAccountId;
+
+  /// Told when the server says each chat it listed was last read, by its id.
+  final void Function(Map<String, int> lastReadAts)? _onListedReads;
   final _taskVersionsAtFetch = Expando<int>();
 
   /// [ChatsDao.modelListVersion] when each raw response was requested.
@@ -793,6 +798,7 @@ class PullSync {
       since: readStateSince,
       scope: 'sync/pull',
     );
+    _onListedReads?.call(listedReadStates);
 
     // 6. Watermark advance rule (REQ 5).
     final success = !archivedListFailed && failedFetches == 0;

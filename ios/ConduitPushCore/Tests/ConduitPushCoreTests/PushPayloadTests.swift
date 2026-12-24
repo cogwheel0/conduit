@@ -47,6 +47,19 @@ final class PushPayloadTests: XCTestCase {
     XCTAssertEqual(payload.ids, [:])
   }
 
+  func testOnlyARepliesPushHasAReplyTime() throws {
+    func replyTime(_ kind: PushPayload.Kind, _ ts: String) throws -> Int? {
+      let json = #"{"v":1,"k":"\#(kind.rawValue)","dk":"x"\#(ts)}"#
+      return try PushPayload.parse(Data(json.utf8)).replyTime
+    }
+    for kind in PushPayload.Kind.allCases {
+      let isReply = kind == .reply || kind == .replyFailed
+      XCTAssertEqual(try replyTime(kind, #","ts":1760000000"#), isReply ? 1_760_000_000 : nil)
+    }
+    XCTAssertNil(try replyTime(.reply, ""))
+    XCTAssertNil(try replyTime(.reply, #","ts":0"#))
+  }
+
   func testParsesEveryKind() throws {
     for kind in PushPayload.Kind.allCases {
       let json = #"{"v":1,"k":"\#(kind.rawValue)","dk":"x"}"#

@@ -302,6 +302,22 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     }
   }
 
+  func deliveredReplyTimes(completion: @escaping (Result<[String: Int64], Error>) -> Void) {
+    UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+      DispatchQueue.main.async {
+        var times: [String: Int64] = [:]
+        for request in notifications.map(\.request) {
+          guard let tap = self.verifiedTap(request.content.userInfo),
+            let payload = try? PushPayload.parse(Data(tap.payloadJSON.utf8)),
+            let time = payload.replyTime
+          else { continue }
+          times[request.identifier] = Int64(time)
+        }
+        completion(.success(times))
+      }
+    }
+  }
+
   func cancelDelivered(ids: [String]) throws {
     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
   }

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -55,6 +56,9 @@ internal class PushNotifier(context: Context) {
         content.subtitle?.let(builder::setSubText)
         content.group?.let(builder::setGroup)
         content.timestampMillis?.let { builder.setWhen(it).setShowWhen(true) }
+        PushPayload.parse(payloadJson.toByteArray())?.replyTime?.let {
+            builder.addExtras(Bundle().apply { putLong(EXTRA_REPLY_TIME, it) })
+        }
 
         return try {
             NotificationManagerCompat.from(context).notify(content.tag, NOTIFICATION_ID, builder.build())
@@ -96,6 +100,11 @@ internal class PushNotifier(context: Context) {
         it.notification.group?.let { group -> it.key to group }
     }.toMap()
 
+    /** [PushPayload.replyTime] of each push shown now that has one, by the system's own key for it. */
+    fun deliveredReplyTimes(): Map<String, Long> = manager().activeNotifications.mapNotNull {
+        it.notification.extras.getLong(EXTRA_REPLY_TIME).takeIf { time -> time > 0 }?.let { time -> it.key to time }
+    }.toMap()
+
     /** Removes those [delivered] named [ids]; one posted since stays. */
     fun cancelDelivered(ids: Collection<String>) {
         val manager = manager()
@@ -117,6 +126,7 @@ internal class PushNotifier(context: Context) {
 
     companion object {
         private const val TAG = "PushNotifier"
+        private const val EXTRA_REPLY_TIME = "app.cogwheel.conduit.REPLY_TIME"
         const val CHANNEL_ID = "conduit_messages"
 
         /** Push notifications differ by tag; the id only has to stay fixed. */

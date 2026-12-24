@@ -471,6 +471,62 @@ void main() {
       check(port.shown.keys).unorderedEquals(['elsewhere', 'late']);
     });
 
+    test('a chat read elsewhere loses the replies it had by then, and keeps '
+        'what may be newer', () async {
+      port
+        ..shown.addAll({
+          for (final id in ['before', 'same-second', 'after', 'no-time'])
+            id: 'owui:acct-a|chat:c1',
+          'other-chat': 'owui:acct-a|chat:c2',
+          'marked-unread': 'owui:acct-a|chat:c3',
+          'other-account': 'owui:acct-b|chat:c1',
+          'on-device': 'direct|chat:c1',
+          'channel': 'owui:acct-a|channel:c1',
+        })
+        ..builtAt.addAll({
+          for (final id in port.shown.keys)
+            if (id != 'no-time') id: 100,
+          'same-second': 200,
+          'after': 300,
+        });
+
+      await clearRepliesReadElsewhere(container, 'acct-a', {
+        'c1': 200,
+        'c3': 0,
+      });
+      check(port.shown.keys).unorderedEquals([
+        'same-second',
+        'after',
+        'no-time',
+        'other-chat',
+        'marked-unread',
+        'other-account',
+        'on-device',
+        'channel',
+      ]);
+    });
+
+    test('a read elsewhere clears only while its account is in use', () async {
+      port
+        ..shown['seen'] = 'owui:acct-a|chat:c1'
+        ..builtAt['seen'] = 100;
+      final clear = container.read(
+        Provider((ref) => repliesReadElsewhereClearer(ref)!),
+      );
+      final account =
+          container.read(settledActiveAccountIdProvider.notifier) as _Account;
+
+      account.settle('acct-b');
+      clear({'c1': 200});
+      await pumpEventQueue();
+      check(port.shown).isNotEmpty();
+
+      account.settle('acct-a');
+      clear({'c1': 200});
+      await pumpEventQueue();
+      check(port.shown).isEmpty();
+    });
+
     test('a system that never lists its notifications is given up on', () {
       fakeAsync((async) {
         port
@@ -513,6 +569,15 @@ final class _Port implements DeliveredNotificationsPort {
     await listing?.future;
     return listed;
   }
+
+  /// When the server built each reply push shown, by its id.
+  final builtAt = <String, int>{};
+
+  @override
+  Future<Map<String, int>> replyTimes() async => {
+    for (final MapEntry(:key, :value) in builtAt.entries)
+      if (shown.containsKey(key)) key: value,
+  };
 
   @override
   Future<void> cancel(List<String> ids) async =>

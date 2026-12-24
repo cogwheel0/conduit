@@ -186,6 +186,10 @@ class MobilePushPlatform
   ];
 
   @override
+  Future<Map<String, int>> replyTimes() =>
+      _call(_host.deliveredReplyTimes);
+
+  @override
   Future<void> cancel(List<String> ids) =>
       _call(() => _host.cancelDelivered(ids));
 
