@@ -3,6 +3,8 @@ export 'package:conduit_core/providers/primary_account_switcher.dart'
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart'
+    show isConfirmedAuthFailure;
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
@@ -196,7 +198,10 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
       );
       return true;
     } on DioException catch (error) {
-      if (error.response?.statusCode != 401) return true;
+      // Nor does a refusal by a proxy in front of the server.
+      if (error.response?.statusCode != 401 || !isConfirmedAuthFailure(error)) {
+        return true;
+      }
       // The expired-session flow clears whatever session is current. A
       // switch or a sign-in while the server answered made another one
       // current, which this refusal says nothing about.

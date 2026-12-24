@@ -333,12 +333,23 @@ JwtTokenProblem? jwtSignInTokenProblem(String? value) {
   return null;
 }
 
+/// Whether [response], an error, is Open WebUI's own: JSON with a `detail`,
+/// which it gives with every one. A sign-in proxy in front of it answers in
+/// its place with a page, plain text or JSON of its own, which says nothing
+/// of the account's session or password: neither is ever ended for it.
+bool isOpenWebUiError(Response<dynamic>? response) {
+  final data = response?.data;
+  return data is Map && data.containsKey('detail');
+}
+
 /// Whether [error] is the server refusing a session or a sign-in (401 or
-/// 403), not a connection that failed.
+/// 403), not a connection that failed, nor a proxy turning the app away
+/// ([isOpenWebUiError]).
 bool isConfirmedAuthFailure(Object error) {
   if (error is DioException) {
     final statusCode = error.response?.statusCode;
-    return statusCode == 401 || statusCode == 403;
+    return (statusCode == 401 || statusCode == 403) &&
+        isOpenWebUiError(error.response);
   }
 
   final text = error.toString();
@@ -351,10 +362,10 @@ bool isConfirmedAuthFailure(Object error) {
 /// What a sign-in whose issued token the server then refused shows.
 String loginValidationMessage(Object error) {
   if (error is DioException) {
-    final statusCode = error.response?.statusCode;
-    if (statusCode == 401 || statusCode == 403) {
-      return '$statusCode Unauthorized: sign-in token rejected by server';
-    }
+    return isConfirmedAuthFailure(error)
+        ? '${error.response?.statusCode} Unauthorized: '
+              'sign-in token rejected by server'
+        : 'Unable to validate sign-in session';
   }
 
   final text = error.toString();

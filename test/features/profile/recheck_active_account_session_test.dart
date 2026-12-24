@@ -30,6 +30,9 @@ final class _RefusingApi extends ApiService {
   final String token;
   final Completer<void> answer = Completer<void>();
 
+  /// Open WebUI's words with the refusal; none is a proxy's in its place.
+  String? detail = '401 Unauthorized';
+
   @override
   String? get authToken => token;
 
@@ -43,7 +46,11 @@ final class _RefusingApi extends ApiService {
     final request = RequestOptions(path: '/api/v1/auths/');
     throw DioException(
       requestOptions: request,
-      response: Response<Object?>(requestOptions: request, statusCode: 401),
+      response: Response<Object?>(
+        requestOptions: request,
+        statusCode: 401,
+        data: detail == null ? null : {'detail': detail},
+      ),
     );
   }
 }
@@ -102,6 +109,16 @@ void main() {
 
     check(await checking).isFalse();
     check(auth.invalidations).equals(1);
+  });
+
+  test('a proxy that turns the app away says nothing of the session', () async {
+    final checking = recheckActiveAccountSession(container);
+    asked
+      ..detail = null
+      ..answer.complete();
+
+    check(await checking).isTrue();
+    check(auth.invalidations).equals(0);
   });
 
   test('a refusal after switching accounts leaves the new one be', () async {
