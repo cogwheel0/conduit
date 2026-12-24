@@ -48,6 +48,26 @@ List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
     ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
 }
 
+/// Archived Hermes sessions, newest first. Hermes lists them on the
+/// dashboard and a gateway's Webapp listener; on the API server, which
+/// cannot, they are the ones archived from this device.
+final hermesArchivedSessionsProvider =
+    FutureProvider<List<HermesSessionSummary>>((ref) async {
+      final service = ref.watch(hermesApiServiceProvider);
+      if (service == null) return const [];
+      return hermesArchivedSessionsListedBy(service);
+    }, retry: doNotRetryHermesListRead);
+
+/// Hermes sessions hidden from this device that are still hidden, newest
+/// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
+/// hidden), so only those hidden here are offered back.
+final hermesHiddenSessionsProvider =
+    FutureProvider.autoDispose<List<HermesSessionSummary>>((ref) async {
+      final service = ref.watch(hermesApiServiceProvider);
+      if (service == null) return const [];
+      return _hermesSetAsideSessions(service, HermesSetAsideKind.hidden);
+    });
+
 /// The changes the gateway confirmed since a list was read, by session: as it
 /// is now, or null once deleted. They go with the list: one read later has
 /// them itself.

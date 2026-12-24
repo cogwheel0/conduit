@@ -4005,26 +4005,6 @@ Future<List<HermesSessionSummary>> _hermesSetAsideSessions(
   return _newestFirst(sessions);
 }
 
-/// Archived Hermes sessions, newest first. Hermes lists them on the
-/// dashboard and a gateway's Webapp listener; on the API server, which
-/// cannot, they are the ones archived from this device.
-final hermesArchivedSessionsProvider =
-    FutureProvider<List<HermesSessionSummary>>((ref) async {
-      final service = ref.watch(hermesApiServiceProvider);
-      if (service == null) return const [];
-      return hermesArchivedSessionsListedBy(service);
-    }, retry: doNotRetryHermesListRead);
-
-/// Hermes sessions hidden from this device that are still hidden, newest
-/// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
-/// hidden), so only those hidden here are offered back.
-final hermesHiddenSessionsProvider =
-    FutureProvider.autoDispose<List<HermesSessionSummary>>((ref) async {
-      final service = ref.watch(hermesApiServiceProvider);
-      if (service == null) return const [];
-      return _hermesSetAsideSessions(service, HermesSetAsideKind.hidden);
-    });
-
 /// Bot Mode roster, newest activity first. Empty on gateways without Bot Mode
 /// and on the API server, which hides the sidebar section entirely.
 final hermesBotsProvider = FutureProvider<List<HermesBot>>((ref) async {
