@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
 /// explicit `null` (which clears a secret).
@@ -215,7 +216,7 @@ class HermesConfig {
       desktopCredentials!.nativeTokens!.accessToken,
     if (desktopCredentials?.nativeTokens?.refreshToken.isNotEmpty == true)
       desktopCredentials!.nativeTokens!.refreshToken,
-    ...accessHeaders.values.where((value) => value.isNotEmpty),
+    ...headerSecrets(accessHeaders.values.where((value) => value.isNotEmpty)),
   ];
 
   /// Canonical origin used to bind secrets to their intended server.

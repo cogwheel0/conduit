@@ -65,9 +65,15 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     }
   }
 
+  /// The account the call is in goes: nothing it still holds is written, or
+  /// a chat not begun yet would begin in the next account.
+  void leaveAccount() => _leftAccount = true;
+  var _leftAccount = false;
+
   /// Whether a send reaches the call's chat: the chat send writes to the
   /// open one.
   bool get _inCallChat =>
+      !_leftAccount &&
       _ref.mounted && _ref.read(activeConversationProvider)?.id == _chat?.id;
 
   /// Waits while the chat is answering, whoever asked: an answer still
