@@ -1178,11 +1178,16 @@ Future<void> _sendMessageInternal(
 
       if (!reviewerMode) {
         // Try to create on server - use lightweight message without large
-        // base64 image data to avoid timeout (images sent in chat request)
+        // base64 image data to avoid timeout (images sent in chat request).
+        // Files it names by id go along: a newer server answers from the
+        // message saved here and ignores the request's own copy of it.
         try {
           final lightweightMessage = userMessage.copyWith(
             attachmentIds: null,
-            files: null,
+            files: [
+              for (final file in userMessage.files ?? const [])
+                if (!'${file['url']}'.startsWith('data:')) file,
+            ],
             model: serverModelId,
             metadata: <String, dynamic>{
               ...?userMessage.metadata,
