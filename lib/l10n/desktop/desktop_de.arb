@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "Interaktiver Inhalt aus dieser Antwort. Öffne ihn, um ihn hier anzuzeigen.",
   "desktopEmbedClose": "Vorschau schließen",
   "desktopEmbedLoadFailed": "Dieser Inhalt konnte nicht angezeigt werden.",
+  "desktopEmbedNeedsTailscale": "Diese Seite braucht Tailscale, und Tailscale ist nicht verbunden.",
   "desktopImageViewerZoomIn": "Vergrößern",
   "desktopImageViewerZoomOut": "Verkleinern",
   "desktopImageViewerActualSize": "Originalgröße",

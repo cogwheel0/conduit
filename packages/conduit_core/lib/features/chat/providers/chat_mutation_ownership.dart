@@ -342,15 +342,7 @@ String? activeOpenWebUiChatIdForMutation(
 ) {
   if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
   final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active == null) return null;
-  // A temporary chat a model of this device answered in last has a scope of
-  // its own. The server's models may be asked in it too, and nothing else has
-  // its id.
-  final temporary =
-      isTemporaryChat(active.id) &&
-      chatStorageKindOf(active) == null &&
-      !isNativeHermesConversation(active);
-  if (!temporary &&
+  if (active == null ||
       chatMutationOwnerScopeForConversation(active) !=
           openWebUiChatMutationOwnerScope(active.id)) {
     return null;

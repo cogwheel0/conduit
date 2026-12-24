@@ -1334,13 +1334,6 @@ Future<void> _sendMessageInternal(
     }
   }
 
-  // Another chat may have been opened while the files above were read.
-  if (!sendHandle.ownsActiveChat(ref)) {
-    throw ChatSendNotSent(
-      'The conversation changed while preparing the message.',
-    );
-  }
-
   final selectedToolIds = toolIds ?? const <String>[];
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedTerminalId = ref.read(selectedTerminalIdProvider);
@@ -1387,9 +1380,6 @@ Future<void> _sendMessageInternal(
         );
       }
     }
-
-    requireOpenWebUiPreflightOwner();
-    _takeTemporaryChatForAccount(ref);
 
     // The chat's own settings, read through the owner captured above (a chat
     // that does not exist yet carries the draft it was created with).

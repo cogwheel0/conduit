@@ -39,8 +39,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'temporary_chat_owner.dart';
-
 typedef _OpenWebUiAccountIdentity = ({String token, String? userId});
 
 /// Whether [conversation] lives in the Open WebUI database.
@@ -57,12 +55,11 @@ bool conversationUsesOpenWebUiStorage(Conversation? conversation) {
       storage == ChatStorageKind.libreChat) {
     return false;
   }
-  if (isNativeHermesConversation(conversation)) return false;
-  if (conversation.metadata['backend'] != kDirectTransport) return true;
-  // Marked as Direct and not answered yet, it holds nothing of the account's.
-  return isTemporaryChat(conversation.id) &&
-      conversation.messages.any((message) => message.role == 'assistant') &&
-      !temporaryChatIsTheDevices(conversation.messages);
+  final backend = conversation.metadata['backend'];
+  if (backend == kDirectTransport || isNativeHermesConversation(conversation)) {
+    return false;
+  }
+  return true;
 }
 
 /// Clean-up a host performs when the signed-in account changes.

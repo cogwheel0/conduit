@@ -102,10 +102,6 @@ final class FakeOwuiAuthServer {
   /// The method and path of every request, in order.
   final List<String> requests = <String>[];
 
-  /// While set, asked before each request is answered, with its path; the
-  /// answer waits for it.
-  Future<void>? Function(String path)? beforeAnswer;
-
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
@@ -258,7 +254,6 @@ final class FakeOwuiAuthServer {
       return;
     }
     requests.add('${request.method} $path');
-    await beforeAnswer?.call(path);
     final seen = <String, String>{};
     request.headers.forEach((name, values) => seen[name] = values.join(','));
     headersSeen.add(seen);

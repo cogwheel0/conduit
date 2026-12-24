@@ -52,10 +52,6 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
             message.metadata![kMessageMergedMetadataKey] as Map,
           )
         : null,
-    transport: switch (message.metadata?['transport']) {
-      final String transport => transport,
-      _ => null,
-    },
   );
 }
 
@@ -85,10 +81,7 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     return message.copyWith(isStreaming: false);
   }
   final completed = message.versions.last;
-  final metadata = <String, dynamic>{...?message.metadata}..remove('transport');
-  if (completed.transport case final transport?) {
-    metadata['transport'] = transport;
-  }
+  final metadata = <String, dynamic>{...?message.metadata};
   final modelName = completed.modelName?.trim();
   if (modelName != null && modelName.isNotEmpty) {
     metadata['modelName'] = modelName;
@@ -149,7 +142,6 @@ Future<String> _preseedAssistantAndPersist(
       metadata: modelNameMetadata,
     );
     ref.read(chatMessagesProvider.notifier).addMessage(placeholder);
-    _takeTemporaryChatForAccount(ref);
   } else {
     // If it exists and is the last assistant, ensure we mark it streaming
     try {
@@ -174,24 +166,6 @@ Future<String> _preseedAssistantAndPersist(
   }
 
   return assistantMessageId;
-}
-
-/// The open temporary chat, this device's until now, is the account's from the
-/// answer just asked of its server on, not only once that has ended: an account
-/// change before then closes it. Call it only while the asked chat is open.
-void _takeTemporaryChatForAccount(dynamic ref) {
-  final chat = ref.read(activeConversationProvider) as Conversation?;
-  if (!isUnstoredChat(chat) ||
-      chat!.metadata['backend'] != kDirectTransport) {
-    return;
-  }
-  ref
-      .read(activeConversationProvider.notifier)
-      .set(
-        chat.copyWith(
-          messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
-        ),
-      );
 }
 
 String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
