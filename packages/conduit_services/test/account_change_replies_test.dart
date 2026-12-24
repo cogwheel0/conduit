@@ -8,7 +8,6 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -481,17 +480,9 @@ void main() {
         ),
       ],
     );
-    Conversation chat(String id) => Conversation(
-      id: id,
-      title: '',
-      createdAt: DateTime.utc(2026),
-      updatedAt: DateTime.utc(2026),
-    );
-    void keep(String id, String transport) => turns.temporary.replace(
-      id,
-      [answer(transport)],
-      chat: turns.temporary.conversation(id) ?? chat(id),
-    );
+    // As a caller with no chat at hand keeps one: what was kept counts.
+    void keep(String id, String transport) =>
+        turns.temporary.replace(id, [answer(transport)], chat: null);
     keep('local:device', kDirectTransport);
     keep('local:account', 'taskSocket');
     keep('local:deleted', 'taskSocket');

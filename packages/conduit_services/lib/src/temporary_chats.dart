@@ -70,6 +70,14 @@ final class TemporaryChats {
         : ChatOwner.openWebUi;
   }
 
+  /// [chatId] as it is kept, whether a scope has held it or not.
+  Conversation _held(String chatId) {
+    final now = DateTime.now();
+    return (_chats[chatId] ??
+            Conversation(id: chatId, title: '', createdAt: now, updatedAt: now))
+        .copyWith(messages: transcript(chatId));
+  }
+
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
 
@@ -101,12 +109,13 @@ final class TemporaryChats {
     required Conversation? chat,
   }) {
     if (isDeleted(chatId)) return;
-    if (chat != null) {
-      _chats[chatId] = keepAccountAnswered(
-        chat.copyWith(messages: messages),
-        chat.copyWith(messages: const []),
-      );
-    }
+    // What takes the chat's place inherits that an account answered in it.
+    final before = _held(chatId);
+    final next = (chat ?? before).copyWith(id: chatId, messages: messages);
+    _chats[chatId] = keepAccountAnswered(
+      keepAccountAnswered(before, next),
+      next,
+    ).copyWith(messages: const []);
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
     ];

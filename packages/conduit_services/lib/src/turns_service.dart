@@ -6194,9 +6194,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// not.
   Future<Conversation?> readTemporary(String chatId) async {
     _refuseDeleted(chatId);
-    return temporary.contains(chatId)
-        ? asItsOwners(await readChat(chatId))
-        : null;
+    if (!_isTemporaryNow(chatId)) return null;
+    return asItsOwners(
+      appChatTemporary(chatId)
+          ? _container.read(activeConversationProvider)!
+          : await readChat(chatId),
+    );
+  }
+
+  /// Whether [chatId] is a temporary chat, kept or open: [temporary] has it
+  /// only once its first turn has ended.
+  bool _isTemporaryNow(String chatId) {
+    final open = _sessionOf(chatId)?.scope;
+    return temporary.contains(chatId) ||
+        appChatTemporary(chatId) ||
+        open != null &&
+            !open.isDisposed &&
+            _isTemporaryConversation(open.conversation);
   }
 
   /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
@@ -6208,15 +6222,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// is refused.
   Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
     _refuseDeleted(chatId);
-    // From its first turn on: [temporary] has it only once that has ended.
-    final open = _sessionOf(chatId)?.scope;
-    if (!temporary.contains(chatId) &&
-        !appChatTemporary(chatId) &&
-        (open == null ||
-            open.isDisposed ||
-            !_isTemporaryConversation(open.conversation))) {
-      return change();
-    }
+    if (!_isTemporaryNow(chatId)) return change();
     final session = await _sessionFor(chatId);
     final done = Completer<void>();
     session.changes.add(done.future);

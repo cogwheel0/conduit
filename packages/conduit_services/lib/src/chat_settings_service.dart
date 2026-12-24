@@ -41,16 +41,6 @@ typedef TemporaryChatAccess = ({
   Future<T> Function<T>(String chatId, Future<T> Function() change) change,
 });
 
-extension TemporaryChatChanges on TemporaryChatAccess? {
-  /// Runs [change] on [chatId]'s settings, in the chat's own scope when it is
-  /// a temporary chat: the only place they are changed.
-  Future<T> changing<T>(String? chatId, Future<T> Function() change) =>
-      switch (this) {
-        final access? when chatId != null => access.change(chatId, change),
-        _ => change(),
-      };
-}
-
 /// Implements `chatSettings.*` and `chats.setSystemPrompt`: a chat's own
 /// system prompt and parameters (Open WebUI's `chat.params`), as mobile's
 /// Chat Settings sheet edits them.
@@ -82,6 +72,13 @@ final class ChatSettingsService {
 
   final TemporaryChatAccess? _temporary;
 
+  /// Runs [change] on [chatId]'s settings, in the chat's own scope when it is
+  /// a temporary chat: the only place they are changed.
+  Future<T> _changing<T>(String? chatId, Future<T> Function() change) =>
+      chatId == null || _temporary == null
+      ? change()
+      : _temporary.change(chatId, change);
+
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
     final open = await _open(
@@ -111,7 +108,7 @@ final class ChatSettingsService {
   /// form with errors writes nothing and answers with them marked.
   Future<ChatSettingsState> save(ChatSettingsEdit edit) => edit.accountDefaults
       ? _defaults(edit.fields, save: true)
-      : _temporary.changing(edit.chatId, () => _save(edit));
+      : _changing(edit.chatId, () => _save(edit));
 
   Future<ChatSettingsState> _save(ChatSettingsEdit edit) async {
     final open = await _open(
@@ -291,7 +288,7 @@ final class ChatSettingsService {
   /// left there, it would be the chat's prompt again once `params.system`
   /// is gone.
   Future<bool> setSystemPrompt(String chatId, String prompt) =>
-      _temporary.changing(chatId, () => _setSystemPrompt(chatId, prompt));
+      _changing(chatId, () => _setSystemPrompt(chatId, prompt));
 
   Future<bool> _setSystemPrompt(String chatId, String prompt) async {
     final session = _container.read(openWebUiAuthSessionEpochProvider);

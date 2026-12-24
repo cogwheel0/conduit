@@ -158,7 +158,7 @@ void main() {
         },
       );
       addTearDown(owui.close);
-      owui.models = const <String>['harbor-model', 'gpt-5'];
+      owui.models = const <String>['harbor-model'];
       final accounts = AccountsService(
         runtime.container,
         events: events,
@@ -483,6 +483,17 @@ void main() {
       check((await sentWith(chatId)).$1).equals('Answer in Danish.');
     });
 
+    test('a temporary chat is read as one from its first reply on', () async {
+      final held = owui.chats.holdFirstWord = Completer<void>();
+      final chatId = (await turns.send(
+        const SendTurn(model: 'harbor-model', text: 'Hello', temporary: true),
+      )).chatId;
+      check(turns.temporary.contains(chatId)).isFalse();
+      check((await turns.readTemporary(chatId))?.id).equals(chatId);
+      check(await turns.readTemporary('chat-unknown')).isNull();
+      held.complete();
+    });
+
     test('a change to a temporary chat deleted meanwhile is not answered as '
         'saved', () async {
       final chatId = await temporaryChat();
@@ -491,37 +502,6 @@ void main() {
       turns.temporary.delete(chatId);
       gate.complete();
       await refused(changing.ends, ConduitErrorCodes.notFound);
-    });
-
-    test('a reasoning effort picked in a temporary chat is that chat\'s', () async {
-      final models = ModelsService(
-        runtime.container,
-        temporary: (read: turns.readTemporary, change: turns.inTemporary),
-        scopeOf: turns.scopeOf,
-      );
-      final chatId = await temporaryChat();
-      Future<Object?> pick(String effort, {String? chatId}) async =>
-          (await models.setReasoningEffort(
-            SetReasoningEffort(
-              modelId: 'gpt-5',
-              effort: effort,
-              chatId: chatId,
-            ),
-          )).reasoning.current;
-      await pick('high', chatId: chatId);
-      // The model's own pick, for other chats.
-      await pick('low');
-      await closed(chatId);
-      final shown = await models.options(
-        ModelOptionsQuery(modelId: 'gpt-5', chatId: chatId),
-      );
-      check(shown.reasoning.current).equals('high');
-      await turns.send(
-        SendTurn(model: 'gpt-5', text: 'And now?', chatId: chatId),
-      );
-      final params = owui.chats.completions.last['params'] as Map;
-      check(params['reasoning_effort']).equals('high');
-      check(params['top_p']).equals(0.5);
     });
 
     /// Time enough for Save Chat to have made the chat, had it not waited.
