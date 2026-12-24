@@ -2973,25 +2973,6 @@ final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
   'hermes-known-session-titles',
 );
 
-/// The connection that listed [sessions], a list the chat or archived list
-/// holds; null for one no connection listed. A list reloading for another
-/// connection, or failing to, still holds the last connection's.
-HermesBackendService? hermesSessionListOwner(
-  List<HermesSessionSummary> sessions,
-) => _hermesSessionListOwners[sessions];
-
-final Expando<HermesBackendService> _hermesSessionListOwners = Expando(
-  'hermes-session-list-owner',
-);
-
-List<HermesSessionSummary> _hermesListedBy(
-  HermesBackendService service,
-  List<HermesSessionSummary> sessions,
-) {
-  _hermesSessionListOwners[sessions] = service;
-  return sessions;
-}
-
 void _noteHermesSessionTitle(
   HermesBackendService service,
   String sessionId,
@@ -3145,6 +3126,9 @@ class HermesSessionsController
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
+    _confirm(session.id, session.copyWith(unread: unread));
+    // A list that failed is still to be read.
+    if (state.hasError) ref.invalidateSelf();
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncData(
@@ -3155,6 +3139,19 @@ class HermesSessionsController
               : candidate,
       ]),
     );
+  }
+
+  /// Notes what the gateway confirmed of session [id] ([now], or null once
+  /// deleted) on both lists held, for as long as no newer read replaces them.
+  void _confirm(String id, HermesSessionSummary? now) {
+    for (final list in [
+      state.value,
+      if (ref.read(hermesArchivedSessionsProvider.exists))
+        ref.read(hermesArchivedSessionsProvider).value,
+    ]) {
+      if (list == null) continue;
+      (_hermesConfirmedChanges[list] ??= {})[id] = now;
+    }
   }
 
   Future<void> _setFlags(
@@ -3248,13 +3245,14 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
+    final updated = session.copyWith(
+      pinned: flags.pinned,
+      archived: flags.archived,
+      hidden: flags.hidden,
+    );
+    _confirm(session.id, updated);
     final current = state.asData?.value;
     if (current != null) {
-      final updated = session.copyWith(
-        pinned: flags.pinned,
-        archived: flags.archived,
-        hidden: flags.hidden,
-      );
       state = AsyncData(
         _hermesListedBy(
           service,
@@ -3876,6 +3874,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       // The chat may have been set aside: neither list may keep it.
+      _confirm(id, null);
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();

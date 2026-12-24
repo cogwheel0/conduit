@@ -2,8 +2,22 @@ import CryptoKit
 import Flutter
 import Foundation
 
+/// A text iOS shows outside the app (Siri, Shortcuts, CarPlay): in the phone's
+/// language.
 func appLocalized(_ key: String, _ fallback: String) -> String {
     NSLocalizedString(key, tableName: nil, bundle: .main, value: fallback, comment: "")
+}
+
+/// A text of a sheet or menu shown inside the app: in the language chosen in
+/// Conduit, else the phone's.
+func nativeLocalized(_ key: String, _ fallback: String) -> String {
+    // Flutter's preferences keep `PreferenceKeys.localeCode` under this name.
+    let chosen = UserDefaults.standard.string(forKey: "flutter.locale_code_v1")
+    let bundle = chosen
+        .flatMap { Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [$0]).first }
+        .flatMap { Bundle.main.path(forResource: $0, ofType: "lproj") }
+        .flatMap(Bundle.init(path:)) ?? .main
+    return bundle.localizedString(forKey: key, value: fallback, table: nil)
 }
 
 /// Manages the method channel for App Intent invocations to Flutter.

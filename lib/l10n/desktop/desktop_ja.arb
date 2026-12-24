@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "この回答のインタラクティブなコンテンツです。開くとここに表示されます。",
   "desktopEmbedClose": "プレビューを閉じる",
   "desktopEmbedLoadFailed": "このコンテンツを表示できませんでした。",
+  "desktopEmbedNeedsTailscale": "このページには Tailscale が必要ですが、Tailscale が接続されていません。",
   "desktopImageViewerZoomIn": "拡大",
   "desktopImageViewerZoomOut": "縮小",
   "desktopImageViewerActualSize": "実際のサイズ",
