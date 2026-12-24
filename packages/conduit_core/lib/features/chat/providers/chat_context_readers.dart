@@ -42,6 +42,14 @@ Object? _readOpenWebUiAuthSessionEpoch(dynamic ref) {
   }
 }
 
+String? _readOpenWebUiUser(dynamic ref) {
+  try {
+    return (ref.read(currentUserProvider2) as User?)?.id;
+  } catch (_) {
+    return null;
+  }
+}
+
 SocketService? _readSocketServiceOrNull(dynamic ref) {
   try {
     return ref.read(socketServiceProvider) as SocketService?;

@@ -11,6 +11,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -84,6 +85,18 @@ final class _CountingSocket extends SocketService {
     handlers++;
     return SocketEventSubscription(() => handlers--);
   }
+}
+
+typedef _ContextValue = ({ApiService? api, User user});
+
+User _user(String id) =>
+    User(id: id, username: id, email: '$id@example.test', role: 'user');
+
+final class _Context extends Notifier<_ContextValue> {
+  @override
+  _ContextValue build() => (api: _CountingApi(), user: _user('user'));
+
+  void use(ApiService? api, User user) => state = (api: api, user: user);
 }
 
 Conversation _conversation(
@@ -413,6 +426,55 @@ void main() {
       expect(row.folderId, 'confirmed');
     },
   );
+
+  // As a sign-in proxy signed in to again brings a new client.
+  for (final (what, id, user, stays) in [
+    ('a chat the server has', 'sky-map', 'user', true),
+    ('a chat not at the server yet', 'local:sky-map', 'user', true),
+    ('a chat of somebody else', 'local:sky-map', 'other', false),
+  ]) {
+    test('$what ${stays ? 'stays on the page' : 'leaves it'} as the client is '
+        'replaced', () async {
+      final active = _conversation(id, ChatStorageKind.openWebUi, 'Stars');
+      if (id == 'sky-map') {
+        await serverDb.chatsDao.upsertServerChat(
+          rows: _rows(id, active.messages.single.id, 'Stars', 1),
+        );
+      }
+      final context = NotifierProvider<_Context, _ContextValue>(_Context.new);
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(_ActiveConversation.new),
+          ...openWebUiStorageOpenOverrides(database: serverDb),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          directLocalDatabaseProvider.overrideWithValue(directDb),
+          apiServiceProvider.overrideWith((ref) => ref.watch(context).api),
+          currentUserProvider2.overrideWith((ref) => ref.watch(context).user),
+          socketServiceProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      // The chat was opened before anything was written in it.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(active.copyWith(messages: const []));
+      container.listen(chatMessagesProvider, (_, _) {});
+      container.read(chatMessagesProvider.notifier).setMessages([
+        active.messages.single.copyWith(isStreaming: id != 'sky-map'),
+      ]);
+
+      // None while the account's server is read again.
+      container.read(context.notifier).use(null, _user('user'));
+      await _settle();
+      container.read(context.notifier).use(_CountingApi(), _user(user));
+      await _settle();
+
+      final shown = container.read(chatMessagesProvider);
+      expect(shown.map((m) => m.content), stays ? ['Stars'] : isEmpty);
+      expect(shown.where((m) => m.isStreaming), isEmpty);
+    });
+  }
 
   test('a queued list stub never undoes committed on-device edits', () async {
     const id = 'globe';

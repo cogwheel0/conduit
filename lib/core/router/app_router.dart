@@ -833,6 +833,7 @@ class NavigationLoggingObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPush(route, previousRoute);
+    NavigationService.rootRoutesChanged();
     final current = route.settings.name ?? route.settings.toString();
     final previous = previousRoute?.settings.name ?? previousRoute?.settings;
     DebugLogger.navigation('Pushed: $current (from ${previous ?? 'root'})');
@@ -846,6 +847,7 @@ class NavigationLoggingObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
+    NavigationService.rootRoutesChanged();
     final current = route.settings.name ?? route.settings.toString();
     final previous = previousRoute?.settings.name ?? previousRoute?.settings;
     DebugLogger.navigation('Popped: $current');
@@ -857,8 +859,15 @@ class NavigationLoggingObserver extends NavigatorObserver {
   }
 
   @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    NavigationService.rootRoutesChanged();
+  }
+
+  @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    NavigationService.rootRoutesChanged();
     final current = newRoute?.settings.name ?? newRoute?.settings.toString();
     final previous = oldRoute?.settings.name ?? oldRoute?.settings.toString();
     PerformanceProfiler.instance.instant(

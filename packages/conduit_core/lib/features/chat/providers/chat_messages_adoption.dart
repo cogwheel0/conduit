@@ -4,6 +4,22 @@ part of 'chat_providers.dart';
 /// does, what of its own unfinished answer it keeps, and when the copy ends
 /// the stream.
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
+  /// What stays of [conversation] as the client, the socket or the session is
+  /// replaced. The store brings back a chat the server has; one without a
+  /// server's id is not followed there, and a temporary one is kept nowhere
+  /// else, so its messages stay for as long as the same user is signed in.
+  /// The replaced client's answers have ended.
+  List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
+    final user = _readOpenWebUiUser(_ref);
+    final same = user != null && user == _activeOpenWebUiUser;
+    _activeOpenWebUiUser = user;
+    if (!same || !isTemporaryChat(conversation?.id)) return const [];
+    return [
+      for (final message in _messages)
+        message.isStreaming ? message.copyWith(isStreaming: false) : message,
+    ];
+  }
+
   /// Database emissions adopt through the exact same protected path as
   /// server snapshots: streaming state is never touched while
   /// [_shouldProtectLocalStreamingState] or [_isResumeStreamingActive] holds,
