@@ -188,6 +188,7 @@ class PushSync {
           serverCreatedAt: pushed.serverCreatedAt,
           serverUpdatedAt: pushed.serverUpdatedAt,
           isReply: found == null,
+          serverTitle: resp['title'] as String?,
         );
         switch (remapResult) {
           case ChatRemapResult.sourceMissing:

@@ -2235,6 +2235,7 @@ void main() {
       await db.outboxDao.noteCreationSent(
         (await db.outboxDao.pendingForChat(localId)).single.seq,
         (
+          title: null,
           messages: {
             for (final message in rows.messages)
               message.id: sentMessageHash(message.payload),

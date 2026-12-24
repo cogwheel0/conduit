@@ -617,11 +617,13 @@ void main() {
 
       check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(copy);
       check(await db.messagesDao.getForChat(copy)).isEmpty();
-      check(await waiting()).deepEquals(['deleteMessages']);
+      // The title was the deleted question's.
+      check(await waiting()).unorderedEquals(['updateChat', 'deleteMessages']);
 
       await app.engine.drainNow();
       check(client.createChatCalls).equals(1);
       check(onServer(copy)).isEmpty();
+      check(server.getChatById(copy)!['title']).equals('New Chat');
       check(await waiting()).isEmpty();
     });
 

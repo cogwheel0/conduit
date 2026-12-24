@@ -126,6 +126,7 @@ void main() {
       if (wasSent) {
         final create = (await db.outboxDao.pendingForChat(localId)).single;
         await db.outboxDao.noteCreationSent(create.seq, (
+          title: null,
           messages: {
             for (final message in rows.messages)
               message.id: sentMessageHash(message.payload),
@@ -193,6 +194,7 @@ void main() {
     );
     final create = (await db.outboxDao.pendingForChat(localId)).single;
     await db.outboxDao.noteCreationSent(create.seq, (
+      title: null,
       messages: {'q1': sentMessageHash(rows.messages.single.payload)},
       after: 0,
     ));

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -340,6 +341,40 @@ void main() {
     },
   );
 
+  for (final (pulls, elsewhere, title) in [
+    (false, null, 'And egrets?'),
+    (true, null, 'And egrets?'),
+    (false, 'Birds', 'Birds'),
+    (true, 'Birds', 'Birds'),
+  ]) {
+    test('a chat found again by ${pulls ? 'a pull' : 'the next try'} is no '
+        'longer named after the question deleted here since, but keeps the '
+        'name ${elsewhere ?? 'the next one gives it'}', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      client.loseReply = true;
+      app.goOnline();
+      await app.engine.drainNow();
+      client.loseReply = false;
+      final id = server.getChatList().single['id'] as String;
+      if (elsewhere != null) server.saveFromTask(id, {'title': elsewhere});
+      await deleteChatMessageGroup(app.container, [
+        app.container.read(chatMessagesProvider).first.id,
+      ]);
+
+      if (pulls) await app.pull();
+      for (var i = 0; i < 3; i++) {
+        await due();
+        await app.engine.drainNow();
+      }
+
+      check(client.createChatCalls).equals(1);
+      await isOne(localId);
+      check(server.getChatById(id)!['title']).equals(title);
+      check((await db.chatsDao.getChat(id))!.title).equals(title);
+    });
+  }
+
   test('a chat found again whose read then fails is read by the next sync, '
       'whatever its date', () async {
     final (app, localId) = await replyLost();
@@ -461,27 +496,37 @@ void main() {
     await isOne(localId);
   });
 
-  for (final (age, createdAt, waits) in [
-    ('made about then', 7000, true),
-    ('from long before', 7000 - 2 * 24 * 60 * 60, false),
+  // In days: the last sync, this chat by the clock here, and the other chat.
+  for (final (what, seen, written, made, waits) in [
+    ('made about then', 10, 10, 10, true),
+    ('from long before', 10, 10, 8, false),
+    ('from long before, no sync having run yet', 0, 10, 2, false),
+    ('from long before, no sync yet and nothing newer', 0, 30, 2, true),
+    ('from days before, no sync yet', 0, 10, 8, true),
+    ('from after the last sync, this clock far ahead', 5, 30, 8, true),
   ]) {
     test('a chat whose creation was tried ${waits ? 'waits' : 'does not wait'} '
-        'for a chat $age that the server cannot give', () async {
-      final (app, _) = await replyLost();
+        'for a chat that the server cannot give, $what', () async {
+      final (app, localId) = await replyLost();
+      const day = 24 * 60 * 60;
       server
         ..deleteChat(server.getChatList().single['id'] as String)
         ..seedChat(
           id: 'broken',
           blob: const {'title': 'Broken'},
-          createdAt: createdAt,
-          updatedAt: 7000,
+          createdAt: made * day,
+          updatedAt: 10 * day,
         );
       client.failChatIds.add('broken');
-      // By the server's clock, which is this test's.
       await db.customStatement(
-        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.after', 7000) "
+        "UPDATE outbox_ops SET payload = json_set(payload, '\$.sent.after', ?) "
         "WHERE kind = 'createChat'",
+        [seen * day],
       );
+      await db.customStatement('UPDATE chats SET created_at = ? WHERE id = ?', [
+        written * day,
+        localId,
+      ]);
 
       await app.engine.drainOutbox();
 
