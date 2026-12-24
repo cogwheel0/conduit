@@ -769,13 +769,17 @@ class OutboxDrainer {
         terminalStatus ??
         (error is DioException ? error.response?.statusCode : null);
     final refused = mayBeProxyAnswer(status);
-    // A completion's terminal error has settled its answer: never sent again.
-    if ((completion ? terminalStatus == null : refused) &&
+    // A terminal error of these was asked about where it was settled.
+    final settled =
+        terminalStatus != null && (completion || kind == OutboxKind.updateChat);
+    if ((completion || refused) &&
+        !settled &&
         !await (_serverAnswers?.call() ?? Future.value(true)) &&
         // What is no refusal waits only for a proxy known to ask.
         (refused || !_isOnline())) {
       return _waitForServer(op);
     }
+    if (completion && await _handledAsStopped(op)) return;
 
     final newAttempts = op.attempts + 1;
 

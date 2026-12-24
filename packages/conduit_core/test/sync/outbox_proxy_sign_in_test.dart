@@ -18,6 +18,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
+import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -98,8 +99,14 @@ final class _Server implements HttpClientAdapter {
   /// Who is signed in gets no answer.
   bool silent = false;
 
+  /// Run as that is asked, before it is answered.
+  Future<void> Function()? onWho;
+
   /// What the proxy lets through while it asks.
   String? letThrough;
+
+  /// The note as stored here, when the queue was last looked at.
+  NoteRow? note;
 
   /// What the app says the server refused.
   final told = <String>[];
@@ -122,6 +129,7 @@ final class _Server implements HttpClientAdapter {
         requestOptions: options,
       );
     }
+    if (path == _whoIsSignedIn) await onWho?.call();
     if (path == asksFrom && before-- == 0) proxyAsks = true;
     if (proxyAsks && '${options.method} $path' != letThrough) {
       return switch (asksWith) {
@@ -134,7 +142,9 @@ final class _Server implements HttpClientAdapter {
         _ => _answer('{}', asksWith),
       };
     }
-    if (path == refused) return _answer(refusal, 403);
+    if (path == refused || '${options.method} $path' == refused) {
+      return _answer(refusal, 403);
+    }
     if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
     arrived.add('${options.method} $path');
     return switch (path) {
@@ -154,6 +164,21 @@ final class _Server implements HttpClientAdapter {
       ),
       _completions => _answer('{"choices":[{"message":{"content":"Yes"}}]}'),
       '/api/v1/chats/$_chatId/pinned' => _answer('$pinned'),
+      '/api/v1/notes/n1' || '/api/v1/notes/n1/update' => _answer(
+        jsonEncode({
+          'id': 'n1',
+          'user_id': 'ben',
+          'title': 'Rushes',
+          'data': {
+            'content': {'md': ''},
+          },
+          'write_access': true,
+          'created_at': 1,
+          'updated_at': 2,
+        }),
+      ),
+      '/api/v1/notes/n1/delete' || '/api/v1/folders/f1' => _answer('true'),
+      '/api/v1/folders/f1/update' => _answer('{"id":"f1","name":"Fen"}'),
       '/api/tasks/chat/$_chatId' => _answer('{"task_ids":[]}'),
       _ => _answer('[]'),
     };
@@ -318,6 +343,42 @@ Map<String, dynamic> _message({bool compared = false}) =>
           : null,
     ).toJson();
 
+Future<void> _pin(AppDatabase db) => db.chatsDao.updateEnvelopeWithOutbox(
+  _chatId,
+  pinned: const Value(true),
+  enqueue: true,
+);
+
+/// A note of the account's own, or shared with it to write in.
+Future<void> _storeNote(AppDatabase db, {bool shared = false}) => db
+    .into(db.notes)
+    .insert(
+      NotesCompanion.insert(
+        id: 'n1',
+        title: 'Reeds',
+        createdAt: 1,
+        updatedAt: 1,
+        serverUpdatedAt: const Value(1),
+        rawExtra: Value(
+          jsonEncode({
+            'user_id': shared ? 'ben' : FakeOpenWebUiServer.userId,
+            'write_access': true,
+          }),
+        ),
+      ),
+    );
+
+Future<void> _storeFolder(AppDatabase db) => db
+    .into(db.folders)
+    .insert(
+      FoldersCompanion.insert(
+        id: 'f1',
+        name: 'Marsh',
+        createdAt: 1,
+        updatedAt: 1,
+      ),
+    );
+
 void main() {
   /// Queues [kind] with a proxy's cookie on [server], and drains once.
   void queued(
@@ -336,7 +397,7 @@ void main() {
     bool proxyCookie = true,
     bool libreChat = false,
     bool open = false,
-    bool pin = false,
+    Future<void> Function(AppDatabase db)? queue,
   }) {
     test(what, () {
       onFakeTime(() async {
@@ -417,6 +478,7 @@ void main() {
               activeConversationProvider.overrideWith(_Open.new),
               chatMessagesProvider.overrideWith(_Transcript.new),
             ],
+            hostNoteDeleteRefusedProvider.overrideWithValue(server.told.add),
             hostChatChangeRefusedProvider.overrideWithValue(
               (refusal, title) => server.told.add('$refusal $title'),
             ),
@@ -435,17 +497,12 @@ void main() {
           container.listen(syncEngineProvider, (_, _) {});
           await Future<void>.delayed(const Duration(minutes: 1));
           given(server);
-          pin
-              ? await db.chatsDao.updateEnvelopeWithOutbox(
-                  _chatId,
-                  pinned: const Value(true),
-                  enqueue: true,
-                )
-              : await db.outboxDao.enqueue(
-                  kind: kind,
-                  chatId: _chatId,
-                  payload: payload ?? const {},
-                );
+          await (queue?.call(db) ??
+              db.outboxDao.enqueue(
+                kind: kind,
+                chatId: _chatId,
+                payload: payload ?? const {},
+              ));
           final engine = container.read(syncEngineProvider.notifier);
           Future<void> drain() async {
             await engine.drainNow();
@@ -455,7 +512,10 @@ void main() {
           await drain();
           await body(
             server,
-            () async => (await db.select(db.outboxOps).get()).singleOrNull,
+            () async {
+              server.note = await db.notesDao.getNote('n1');
+              return (await db.select(db.outboxOps).get()).singleOrNull;
+            },
             drain,
             () async {
               // It brings a new client, a moment later.
@@ -608,7 +668,7 @@ void main() {
       'a pin the proxy refuses is not told as refused by the server, and goes '
       'once let through$what',
       kind: OutboxKind.updateChat,
-      pin: true,
+      queue: _pin,
       given: (server) => server
         ..asksFrom = '/api/v1/chats/$_chatId/pin'
         ..letThrough = letThrough,
@@ -627,12 +687,89 @@ void main() {
     );
   }
 
+  for (final (what, queue, from, sent)
+      in <(String, Future<void> Function(AppDatabase), String, String)>[
+        (
+          'a deleted note',
+          (db) async {
+            await _storeNote(db);
+            await db.notesDao.tombstoneWithOutbox(
+              'n1',
+              askedBy: FakeOpenWebUiServer.userId,
+            );
+          },
+          '/api/v1/notes/n1/delete',
+          'DELETE /api/v1/notes/n1/delete',
+        ),
+        (
+          'a change of a shared note',
+          (db) async {
+            await _storeNote(db, shared: true);
+            await db.notesDao.updateNoteWithOutbox(
+              'n1',
+              title: const Value('Rushes'),
+              localUpdatedAtNs: 2,
+              enqueue: true,
+            );
+          },
+          '/api/v1/notes/n1',
+          'POST /api/v1/notes/n1/update',
+        ),
+        (
+          'a renamed folder',
+          (db) async {
+            await _storeFolder(db);
+            await db.foldersDao.upsertFolderWithOutbox(
+              id: 'f1',
+              name: 'Fen',
+              createIfAbsent: false,
+            );
+          },
+          '/api/v1/folders/f1/update',
+          'POST /api/v1/folders/f1/update',
+        ),
+        (
+          'a deleted folder',
+          (db) async {
+            await _storeFolder(db);
+            await db.foldersDao.tombstoneFolderWithOutbox('f1');
+          },
+          '/api/v1/folders/f1',
+          'DELETE /api/v1/folders/f1',
+        ),
+      ]) {
+    queued(
+      '$what waits as the proxy refuses it, changes nothing here and is told '
+      'to nobody',
+      queue: queue,
+      given: (server) => server
+        ..asksFrom = from
+        ..asksWith = 403,
+      (server, op, drain, signInAtProxy) async {
+        final waiting = (await op())!;
+        check(waiting.lastError).equals('offline');
+        check(waiting.attempts).equals(0);
+        if (server.note case final note?) {
+          check(note.deleted).equals(what == 'a deleted note');
+          check(noteRowWriteAccess(note, accountId: FakeOpenWebUiServer.userId))
+              .equals(NoteWriteAccess.allowed);
+        }
+
+        await signInAtProxy();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.arrived).contains(sent);
+        check(server.told).isEmpty();
+      },
+    );
+  }
+
   queued(
     'a chat that must be read before its change goes waits as the proxy '
     'refuses the read',
     kind: OutboxKind.updateChat,
     libreChat: true,
-    pin: true,
+    queue: _pin,
     given: (server) => server
       ..asksFrom = '/api/v1/chats/$_chatId'
       ..asksWith = 403,
@@ -709,6 +846,43 @@ void main() {
       check(await op()).isNull();
       check(server.arrived.where((it) => it == 'POST $_completions')).length
           .equals(1);
+    },
+  );
+
+  late AppDatabase stored;
+  queued(
+    'a Stop while the last try asks whose refusal it was ends the message, '
+    'and leaves nothing to retry',
+    queue: (db) async {
+      stored = db;
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: _chatId,
+        payload: _message(),
+      );
+      await db
+          .update(db.outboxOps)
+          .write(const OutboxOpsCompanion(attempts: Value(4)));
+    },
+    given: (server) => server
+      ..refused = '/api/v1/users/user/settings'
+      ..onWho = () => stored.chatsDao.cancelPendingCompletion(_chatId),
+    (server, op, drain, _) async {
+      check(await op()).isNull();
+    },
+  );
+
+  queued(
+    'a refusal told as the server\'s is not asked about again, whatever comes '
+    'of that',
+    queue: _pin,
+    given: (server) => server
+      ..refused = 'POST /api/v1/chats/$_chatId'
+      ..refusal = '{"detail":"Not yours"}'
+      ..onWho = () async => server.silent = true,
+    (server, op, drain, _) async {
+      check(server.told).length.equals(1);
+      check((await op())!.status).equals('failed');
     },
   );
 
