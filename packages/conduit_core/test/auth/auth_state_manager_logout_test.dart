@@ -535,6 +535,35 @@ void main() {
     });
   }
 
+  for (final (which, id, leave) in [
+    ('signing out of an account', 'a', false),
+    ('leaving an added account that never signed in', 'c', true),
+  ]) {
+    test('$which while the device cannot keep the mark: the WebViews are '
+        'cleared now, and it goes on whatever comes of that', () async {
+      await device.twoAccounts();
+      if (leave) {
+        await device.storage.switchActiveServer(
+          fromServerId: 'a',
+          toServerId: id,
+        );
+      }
+      device.server.answer.complete();
+      device.webView.purgeSucceeds = false;
+      final process = await device.start();
+
+      if (leave) {
+        await process.auth.abandonPendingAccount(id, thenActivate: 'b');
+      } else {
+        await process.auth.signOutAccount(id, thenActivate: 'b');
+      }
+
+      check(device.webView.purgeAsked.isCompleted).isTrue();
+      check(await device.storage.getActiveServerId()).equals('b');
+      await device.checkKept('b', tokenB);
+    });
+  }
+
   test('leaving an added account that never signed in: the next sign-in page '
       'is to clear the WebViews its own may have used', () async {
     await device.twoAccounts();

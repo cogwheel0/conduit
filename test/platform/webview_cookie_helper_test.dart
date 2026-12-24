@@ -407,6 +407,12 @@ void main() {
           ),
           ('an account signed out of', [_Event.signedOut], 'window', 1),
           (
+            'an account signed out of, then a page that starts with a wipe',
+            [_Event.signedOut, _Event.wiped],
+            null,
+            0,
+          ),
+          (
             'an account signed out of, then a purge',
             [_Event.signedOut, _Event.purged],
             null,
