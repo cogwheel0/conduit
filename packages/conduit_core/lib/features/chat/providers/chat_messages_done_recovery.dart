@@ -566,7 +566,8 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   }
 
   /// Shows answer [id], whose request is done, as the store has it: whole, or
-  /// as far as it got. Alone, as the chat's last answer may be streaming.
+  /// as far as it got, with its versions. The rest of the chat is left, as its
+  /// last answer may be streaming.
   Future<void> _takeEndedAnswer(String id) async {
     final chatId = _ref.read(activeConversationProvider)?.id;
     if (chatId == null) return;
@@ -589,10 +590,18 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (_disposed || activeOpenWebUiChatIdForMutation(_ref, owner) == null) {
       return;
     }
+    // A model's answer that has a message of its own on screen stays there.
+    final shown = {for (final message in _messages) message.id};
+    final ended = stored?.copyWith(
+      versions: [
+        for (final version in stored.versions)
+          if (!shown.contains(version.id)) version,
+      ],
+    );
     _messages = List<ChatMessage>.unmodifiable([
       for (final message in _messages)
         if (message.id == id && message.isStreaming)
-          (stored ?? message).copyWith(isStreaming: false)
+          (ended ?? message).copyWith(isStreaming: false)
         else
           message,
     ]);

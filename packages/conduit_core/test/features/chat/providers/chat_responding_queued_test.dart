@@ -314,11 +314,7 @@ void main() {
       }
       await request('a2');
       open('c1');
-      show([
-        _answer('a1'),
-        _question('q2'),
-        _answer('a2'),
-      ]);
+      show([_answer('a1'), _question('q2'), _answer('a2')]);
       await pumpEventQueue();
       if (!submitted) {
         check(shown()).equals(waiting);
@@ -335,46 +331,74 @@ void main() {
     });
   }
 
-  test('an answer a message follows ends on the page once its request is done',
+  for (final columns in [false, true]) {
+    ChatMessage column(String id, int index) => _answer(id).copyWith(
+      metadata: {
+        kMessageModelIdxMetadataKey: index,
+        'parentId': 'first-question',
+      },
+    );
+    test(
+      'an answer a message follows ends on the page once its request is done, '
+      'beside the other model\'s'
+      '${columns ? ', each in its own column' : ''}',
       () async {
-    await db
-        .into(db.chats)
-        .insert(
-          ChatsCompanion.insert(
-            id: 'c1',
-            title: 'Seeds',
-            createdAt: 1,
-            updatedAt: 1,
-            bodySynced: const Value(true),
-          ),
-        );
-    await seedFollowedAnswer(db, 'c1', 'a1');
-    final seq = await request('a1', submitted: true);
-    // The page, whose message box has the outbox read.
-    final page = app(seeded: false);
-    addTearDown(page.dispose);
-    page.listen(chatMessagesProvider, (_, _) {});
-    page.listen(composerBusyFactsProvider, (_, _) {});
-    page
-        .read(activeConversationProvider.notifier)
-        .set(
-          _chat('c1').copyWith(
-            messages: [_question('q1'), _answer('a1'), _question('q2')],
-          ),
-        );
-    await pumpEventQueue();
-    ChatMessage answer() =>
-        page.read(chatMessagesProvider).singleWhere((m) => m.id == 'a1');
-    check(answer().isStreaming).isTrue();
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'c1',
+                title: 'Seeds',
+                createdAt: 1,
+                updatedAt: 1,
+                currentMessageId: const Value('second-question'),
+                bodySynced: const Value(true),
+              ),
+            );
+        await seedFollowedAnswer(db, 'c1', 'a1', other: 'b1');
+        final seq = await request('a1', submitted: true);
+        // The page, whose message box has the outbox read.
+        final page = app(seeded: false);
+        addTearDown(page.dispose);
+        page.listen(chatMessagesProvider, (_, _) {});
+        page.listen(composerBusyFactsProvider, (_, _) {});
+        page
+            .read(activeConversationProvider.notifier)
+            .set(
+              _chat('c1').copyWith(
+                messages: [
+                  _question('q1'),
+                  if (columns) ...[
+                    column('a1', 0),
+                    column('b1', 1).copyWith(isStreaming: false),
+                  ] else
+                    _answer('a1'),
+                  _question('q2'),
+                ],
+              ),
+            );
+        await pumpEventQueue();
+        check(page.read(chatMessagesProvider).any((m) => m.id == 'b1'))
+            .equals(columns);
+        ChatMessage answer() =>
+            page.read(chatMessagesProvider).singleWhere((m) => m.id == 'a1');
+        check(answer().isStreaming).isTrue();
 
-    // Its row stays as it is, so nothing but the request's end tells of it.
-    final ended = Completer<void>();
-    page.listen(chatMessagesProvider, (_, _) {
-      if (!answer().isStreaming && !ended.isCompleted) ended.complete();
-    });
-    await db.outboxDao.markDone(seq);
-    await ended.future;
-  }, timeout: const Timeout(Duration(seconds: 5)));
+        // Its row stays as it is, so nothing but the request's end tells of it.
+        final ended = Completer<void>();
+        page.listen(chatMessagesProvider, (_, _) {
+          if (!answer().isStreaming && !ended.isCompleted) ended.complete();
+        });
+        await db.outboxDao.markDone(seq);
+        await ended.future;
+        check(answer().versions.map((v) => (v.id, v.content)))
+            .deepEquals([if (!columns) ('b1', 'In April.')]);
+        check(page.read(chatMessagesProvider).any((m) => m.id == 'b1'))
+            .equals(columns);
+      },
+      timeout: const Timeout(Duration(seconds: 5)),
+    );
+  }
 
   test('a refused Stop of an answer a waiting one follows is asked again, and '
       'stops its task', () async {

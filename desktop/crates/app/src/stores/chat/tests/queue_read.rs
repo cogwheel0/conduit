@@ -56,7 +56,7 @@ fn running(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Entity<ChatStore> {
 #[gpui_kit::test]
 fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
     type Row = (&'static str, fn(&FakeDaemon, &mut TestAppContext) -> bool);
-    let rows: [Row; 8] = [
+    let rows: [Row; 9] = [
         ("a continuation that added nothing", |daemon, cx| {
             now(
                 daemon,
@@ -118,6 +118,25 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
                 let (store, _) = open(daemon, "c1", cx);
                 let waited = store.read_with(cx, |s, _| s.answer_waits());
                 now(daemon, answered("", true), facts(true, true));
+                hears(&store, chat_changed(), cx);
+                waited && store.read_with(cx, |s, _| offers_stop(s))
+            },
+        ),
+        (
+            "the first of two waiting answers that goes out",
+            |daemon, cx| {
+                let two = |first_waits: bool| {
+                    let mut messages = answered("", !first_waits);
+                    messages[1].queued = first_waits.then(QueuedCompletionDto::default);
+                    let mut second = message("a2", "assistant", "");
+                    second.queued = Some(QueuedCompletionDto::default());
+                    messages.extend([message("u2", "user", "and?"), second]);
+                    messages
+                };
+                now(daemon, two(true), facts(false, false));
+                let (store, _) = open(daemon, "c1", cx);
+                let waited = store.read_with(cx, |s, _| !s.is_streaming());
+                now(daemon, two(false), facts(true, true));
                 hears(&store, chat_changed(), cx);
                 waited && store.read_with(cx, |s, _| offers_stop(s))
             },
