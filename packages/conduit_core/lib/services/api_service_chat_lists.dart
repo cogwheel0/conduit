@@ -1,18 +1,6 @@
 part of 'api_service.dart';
 
 mixin _ChatListsApi on _ApiServiceBase {
-  // Search conversations
-  Future<List<Conversation>> searchConversations(String query) async {
-    final response = await _dio.get(
-      '/api/v1/chats/search',
-      queryParameters: {'q': query},
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return _parseConversationSummaryPayload(
-      regular: response.data,
-      debugLabel: 'parse_search',
-    );
-  }
   // dispose() removed – no legacy websocket resources to clean up
 
   // Helper method to get current weekday name
@@ -55,7 +43,7 @@ mixin _ChatListsApi on _ApiServiceBase {
     final response = await _dio.get(
       '/api/v1/chats/search',
       queryParameters: queryParams,
-      options: Options(responseType: ResponseType.bytes),
+      options: _jsonInBytesOptions(),
     );
     return _parseConversationSummaryPayload(
       regular: response.data,

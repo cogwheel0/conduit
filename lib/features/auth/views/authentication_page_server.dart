@@ -3,6 +3,18 @@ part of 'authentication_page.dart';
 /// The server the page signs in to: saved and selected before a sign-in
 /// begins, and checked still selected when it does.
 extension _SignInServer on _AuthenticationPageState {
+  /// Whether Accounts has another account to switch to. While one is being
+  /// added, Back leads to where that began.
+  bool _otherAccountsSaved() {
+    if (ref.watch(accountAdditionOriginProvider) != null) return false;
+    final id = _resolvedServerConfig?.id;
+    final accounts = ref.watch(openWebUiAccountsProvider).value ?? const [];
+    return accounts.any((entry) => entry.account.id != id) ||
+        (ref.watch(libreChatBackendEnabledProvider) &&
+            (ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ??
+                false));
+  }
+
   Future<void> _saveServerConfig(ServerConfig config) async {
     // Saved for an added account, the server is that addition's. Left while
     // the save is slow -- Back is then only Back, with the account it was
