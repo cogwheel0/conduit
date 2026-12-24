@@ -219,6 +219,23 @@ void main() {
     check((await cookies())['a']).equals('proxy_session=third');
   });
 
+  test('a proxy that takes the cookie it had lets the account sign in also '
+      'when the device can\'t write its servers: nothing of them changed',
+      () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    proxy.live = 'first';
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'first'}),
+    );
+    device.secure.unwritableKey = 'openwebui_registry_v1';
+    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
+    device.secure.unwritableKey = null;
+    check(process.current.isAuthenticated).isTrue();
+    check(await cookies()).deepEquals(untouched);
+  });
+
   test('a sign-in turned away again keeps nothing of what its window had',
       () async {
     final process = await started();

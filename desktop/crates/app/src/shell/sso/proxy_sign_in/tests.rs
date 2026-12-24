@@ -190,6 +190,21 @@ impl Run {
         self.cut_short(WebSignInOutcome::Failed("no rule".into()));
     }
 
+    /// It is closed (`cancelled`), or refused its Tailscale rule, as its
+    /// cookies are read next.
+    fn goes_while_read(&mut self, said: &'static str) {
+        let (close, timer) = (self.close.take(), self.timer.clone());
+        *self.window.meanwhile.borrow_mut() = Some(Box::new(move || {
+            if said == "cancelled" {
+                return drop(close);
+            }
+            // Kept open: only its rule is refused.
+            std::mem::forget(close);
+            let ring = timer.borrow_mut().take().unwrap();
+            let _ = ring.send(WebSignInOutcome::Failed("no rule".into()));
+        }));
+    }
+
     fn begins(&self) -> Vec<Value> {
         self.daemon.calls::<methods::AuthBeginWebSignIn>()
     }
@@ -322,6 +337,20 @@ fn a_window_gone_during_a_begin_ends_what_it_brings() {
     }
 }
 
+/// Closed or refused its rule while its cookies are read: the server is not
+/// asked for a sign-in nobody will see.
+#[test]
+fn a_window_gone_while_its_cookies_are_read_asks_for_nothing() {
+    for said in ["cancelled", "failed"] {
+        let mut run = Run::start();
+        run.daemon.returns::<methods::AuthBeginWebSignIn>(started());
+        run.goes_while_read(said);
+        run.page(GATE);
+        assert_eq!(run.ended(), said);
+        assert!(run.begins().is_empty(), "{said}: the server was asked");
+    }
+}
+
 /// Past the proxy, before the approval page shows (one that never does ends
 /// so) and after it: the sign-in ends at once, however slow the daemon is to
 /// end the request, and nothing more is sent.
@@ -366,16 +395,7 @@ fn a_window_gone_while_its_cookies_are_read_exchanges_nothing() {
             .returns::<methods::AuthCompleteWebSignIn>(snapshot(true));
         run.page(GATE);
         run.page(GATE);
-        let (close, timer) = (run.close.take(), run.timer.clone());
-        *run.window.meanwhile.borrow_mut() = Some(Box::new(move || {
-            if said == "cancelled" {
-                return drop(close);
-            }
-            // Kept open: only its Tailscale rule is refused.
-            std::mem::forget(close);
-            let ring = timer.borrow_mut().take().unwrap();
-            let _ = ring.send(WebSignInOutcome::Failed("no rule".into()));
-        }));
+        run.goes_while_read(said);
         run.callbacks
             .unbounded_send("http://127.0.0.1:50123/?code=c&state=s".into())
             .unwrap();

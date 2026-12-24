@@ -256,6 +256,12 @@ async fn pass_proxy(
         if read_again && asking.is_terminated() {
             read_again = false;
             let cookies = window.cookies().map_err(WebSignInOutcome::Failed)?;
+            // Reading them runs the window's own events: it may have to end.
+            futures::select_biased! {
+                _ = closed => break WebSignInOutcome::Cancelled,
+                outcome = cut_short => break outcome,
+                default => {}
+            }
             if !cookies.is_empty() && turned_away.as_ref() != Some(&cookies) {
                 sent = cookies.clone();
                 let start = WebSignInStart {
