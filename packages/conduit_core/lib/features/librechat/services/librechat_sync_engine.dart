@@ -924,7 +924,7 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
         conversation,
         messages,
         source: libreChatSource(
-          _engine.api.server,
+          _engine.api,
           name: _engine.serverTitle,
         ),
       );
