@@ -50,6 +50,19 @@ Future<bool> stopRemovedAnswer(
   return taken;
 }
 
+/// Completes once the server has answered each Stop asked of it for the open
+/// chat so far, whatever it said. Asks nothing itself.
+Future<void> openChatStopsAnswered(dynamic ref) async {
+  final chatId = (ref.read(activeConversationProvider) as Conversation?)?.id;
+  final notifier =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  await Future.wait([
+    for (final owed in notifier._owedCancellations)
+      if (owed.chatId == chatId)
+        for (final step in owed.steps) ?step._attempt,
+  ]);
+}
+
 /// A Stop's ask again ([_askStopAgain]) over the tasks of this account's
 /// answers running among [answers], those it ends, as it began; one ask at a
 /// time for every step that shares it. Null for no server.

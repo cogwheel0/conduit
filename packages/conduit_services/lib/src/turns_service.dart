@@ -4872,7 +4872,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         code: failed ? ConduitErrorCodes.serverError : null,
       ),
     );
-    final settling = _settle(session, turn, failed: failed);
+    final settling = _settleTurn(session, turn, answer, failed: failed);
     session.settling = settling;
     unawaited(
       settling.whenComplete(() {
@@ -4881,15 +4881,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
   }
 
-  /// After the turn: makes sure the stored copy has the answer, then tells
-  /// every window, and lets the scope go once nothing needs it.
+  /// After the turn: makes sure the stored copy has its answer, if not
+  /// [failed], tells every window, and lets the scope go once unneeded.
   Future<void> _settle(
     _ChatSession session,
     _Turn turn, {
     required bool failed,
+    int? asOf,
   }) async {
     // The account the turn ran under, before the wait for its send.
-    final switches = _container.read(accountSwitchCountProvider);
+    final switches = asOf ?? _container.read(accountSwitchCountProvider);
     // A direct or Hermes send settles once its answer is stored. This
     // turn's own send: a queued message may already have put its own in
     // [session.pending], and it waits for this settle to start.
@@ -6663,7 +6664,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
       if (over()) return;
-      // A failed turn has no answer to wait for; one pull is all it gets.
+      // No answer to wait for (a failed turn's): one pull is all it gets.
       if (answerId == null || await _hasAnswer(chatId(), answerId)) break;
     }
     if (!over()) _announce(chatId());
@@ -6903,6 +6904,7 @@ final class _ChatSession {
 
   _PendingTurn? pending;
   _Turn? turn;
+  Object? stoppedToSend; // See [_StoppedWordless.noteStopToSend].
   Timer? linger;
 
   /// Since when the transcript has ended with a question the server holds:
