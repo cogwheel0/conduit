@@ -710,35 +710,38 @@ void main() {
     check(engine.state.assistantSpeaking).isFalse();
   });
 
-  test('noise heard over the voice resumes it where it paused', () async {
-    say('item-1', 'Tell me a story');
-    await _settle();
-    replyStarts('resp-1', {'input_item_id': 'item-1'});
-    speaks('resp-1', 'speech-1', 'Once upon a time');
-    await _settle();
-    final clears = List.of(audio.clears);
+  for (final heard in ['  ', 'Um, uh.']) {
+    test('noise heard over the voice as "$heard" resumes it', () async {
+      say('item-1', 'Tell me a story');
+      await _settle();
+      replyStarts('resp-1', {'input_item_id': 'item-1'});
+      speaks('resp-1', 'speech-1', 'Once upon a time');
+      await _settle();
+      final clears = List.of(audio.clears);
 
-    transport.receive({
-      'type': 'input_audio_buffer.speech_started',
-      'item_id': 'noise-1',
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'noise-1',
+      });
+      await _settle();
+      check(audio.pauses.last).isTrue();
+
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'noise-1',
+        'transcript': heard,
+      });
+      await _settle();
+
+      check(audio.pauses.last).isFalse();
+      check(audio.clears).deepEquals(clears);
+      check(transport.types)
+        ..not((it) => it.contains('response.cancel'))
+        ..not((it) => it.contains('conversation.item.truncate'));
+      check(engine.state.assistantSpeaking).isTrue();
+      check(engine.state.userCaption).equals('Tell me a story');
     });
-    await _settle();
-    check(audio.pauses.last).isTrue();
-
-    transport.receive({
-      'type': 'conversation.item.input_audio_transcription.completed',
-      'item_id': 'noise-1',
-      'transcript': '  ',
-    });
-    await _settle();
-
-    check(audio.pauses.last).isFalse();
-    check(audio.clears).deepEquals(clears);
-    check(transport.types)
-      ..not((it) => it.contains('response.cancel'))
-      ..not((it) => it.contains('conversation.item.truncate'));
-    check(engine.state.assistantSpeaking).isTrue();
-  });
+  }
 
   test('a voice that cancels itself when speech starts stays stopped', () async {
     // Open WebUI 0.12.0 has the voice cancel its reply on any speech.

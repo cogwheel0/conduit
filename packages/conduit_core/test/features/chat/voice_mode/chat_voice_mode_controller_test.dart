@@ -41,7 +41,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
+
 part 'chat_voice_mode_echo_cases.dart';
+part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
 
@@ -1951,6 +1954,7 @@ void main() {
   );
 
   _replyEchoTests();
+  _fillerSoundTests();
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
@@ -3828,7 +3832,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
 
   @override
   Stream<Object> get responseCaptureFailures {
-    final stream = _responseCaptureFailures.stream;
+    final stream = _cancelledInZone(_responseCaptureFailures.stream);
     if (!throwOnResponseCaptureFailureCancel) return stream;
     return _FailingCancelStream<Object>(stream, () {
       responseCaptureFailureSubscriptionCancelled = true;
@@ -3875,7 +3879,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
           bufferedFinalWhenIntensityStarts != null,
     );
     _intensityController = StreamController<int>.broadcast();
-    return _transcriptController!.stream;
+    return _cancelledInZone(_transcriptController!.stream);
   }
 
   @override
@@ -3896,7 +3900,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
         completedTranscriptSendable = true;
       }
     }
-    return _intensityController?.stream ?? const Stream<int>.empty();
+    return _cancelledInZone(
+      _intensityController?.stream ?? const Stream<int>.empty(),
+    );
   }
 
   Future<void> completeCurrent(
@@ -3991,7 +3997,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   bool _didStart = false;
 
   @override
-  Stream<TtsEvent> get events => _events.stream;
+  Stream<TtsEvent> get events => _cancelledInZone(_events.stream);
 
   @override
   void setVoiceCallActive(bool active) {
@@ -4114,7 +4120,7 @@ class _AvailableCallKitService implements VoiceCallKitPort {
   bool get isAvailable => true;
 
   @override
-  Stream<VoiceCallKitEvent> get events => _events.stream;
+  Stream<VoiceCallKitEvent> get events => _cancelledInZone(_events.stream);
 
   void emit(VoiceCallKitEvent event) => _events.add(event);
 
@@ -4224,16 +4230,18 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   final responseCaptureFailureEvents = StreamController<Object>.broadcast();
 
   @override
-  Stream<bool> get speakerphoneRouteChanges => routeChanges.stream;
+  Stream<bool> get speakerphoneRouteChanges =>
+      _cancelledInZone(routeChanges.stream);
 
   @override
   Stream<Object> get responseCaptureFailures =>
-      responseCaptureFailureEvents.stream;
+      _cancelledInZone(responseCaptureFailureEvents.stream);
 
   final interruptionEvents = StreamController<bool>.broadcast();
 
   @override
-  Stream<bool> get interruptions => interruptionEvents.stream;
+  Stream<bool> get interruptions =>
+      _cancelledInZone(interruptionEvents.stream);
 
   void emitResponseCaptureFailure(Object error) {
     responseCaptureFailureEvents.add(error);

@@ -46,6 +46,7 @@ import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dar
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
+import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
@@ -282,6 +283,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// its latest result had words.
   String _currentTranscript = '';
   bool _heardWords = false;
+
+  /// Whether it has heard a cough or the like: no words, and no silence.
+  bool _heardFiller = false;
   String? _backgroundLeaseId;
   String? _activeCallId;
   String? _activeAssistantMessageId;
@@ -1579,6 +1583,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _listening() {
     _currentTranscript = '';
     _heardWords = false;
+    // One that goes on has heard what it heard.
+    if (!(_microphone?.isListening ?? false)) _heardFiller = false;
     // Under a reply, that stays shown.
     if (!_replying) {
       _doing = ChatVoiceModePhase.listening;
@@ -1647,9 +1653,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || state.isMuted) return;
 
     _currentTranscript = event.text;
+    final filler = isOnlyFillerSounds(event.text);
+    // A cough is no silence, whether or not the recognizer finishes it.
+    if (filler) _heardFiller = true;
     if (event.isFinal) _heardWords = event.text.trim().isNotEmpty;
+    final ignored = event.isFinal && filler;
     if (state.isActive && !_paused) {
-      state = state.copyWith(transcript: event.text);
+      state = state.copyWith(transcript: ignored ? '' : event.text);
+    }
+    if (ignored) {
+      DebugLogger.info('filler-sounds-ignored', scope: 'chat/voice_mode');
+      return;
     }
 
     if (event.isFinal) {
@@ -1690,7 +1704,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final transcript = _voiceInput!.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty) return _heardWords;
+    if (transcript.isEmpty || isOnlyFillerSounds(transcript)) {
+      return _heardWords || _heardFiller;
+    }
     _inBackground(
       _handleFinalTranscript((text: transcript, stillCaption: false), token),
       'listening-done',
@@ -2374,6 +2390,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _usesOpenWebUiTransport = false;
     _currentTranscript = '';
     _heardWords = false;
+    _heardFiller = false;
     _activeCallId = null;
     _activeAssistantMessageId = null;
     _assistantMessageIdsBeforeTurn = <String>{};
