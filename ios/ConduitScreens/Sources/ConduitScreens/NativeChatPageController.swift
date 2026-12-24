@@ -474,9 +474,7 @@
     /// The question edited in the composer, and its words when the edit
     /// began. The field is the edit's own meanwhile: nothing typed goes to
     /// Flutter's composer, whose draft comes back when the edit ends.
-    var edits = ComposerEditing()
-    /// The conversation an edit opened in last: a kept one opens once in each.
-    var editOpenedIn: Int?
+    private(set) var edits = ComposerEditing()
     var editingQuestion: ComposerEditing.Edit? { edits.current }
     let composer = ChatComposerView()
     let stack = UIStackView()
@@ -565,7 +563,6 @@
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
-        transcript.onRowsShown = { [weak self] in self?.reopenEdit() }
         transcript.onOpenThread = { [weak self] chat, top, open in
           guard let self, let from = self.facts.chatId else { return }
           self.threadTrail.opened(chat, from: from, topRow: top, open: open)
@@ -788,7 +785,6 @@
       showDictation()
       showTray()
       sayNotice()
-      reopenEdit()
     }
 
     // MARK: Attach
@@ -1125,8 +1121,7 @@
 
     /// Edit on the question `messageId`: its words go into the field, under
     /// an "Editing" line with Cancel. Flutter's composer keeps the draft.
-    /// `words` are those of an edit that was not taken.
-    func beginEdit(_ messageId: String, text: String, words: String? = nil) {
+    private func beginEdit(_ messageId: String, text: String) {
       // The field is dictation's until it is done.
       guard let model, !facts.readOnly, facts.dictation == .idle else { return }
       // The services keep a temporary chat's transcript and refuse to cut
@@ -1139,8 +1134,7 @@
         return
       }
       edits.begin(messageId, original: text, conversation: model.conversation)
-      editOpenedIn = model.conversation
-      composer.text = words ?? text
+      composer.text = sentEdits.start(messageId, text: text)
       showTyping()
       editingBar.isHidden = false
       showRecordings()
@@ -1161,7 +1155,7 @@
     }
 
     /// The edit has ended (cancelled, or accepted): the draft comes back.
-    func closeEdit() {
+    private func closeEdit() {
       editingBar.isHidden = true
       showRecordings()
       composer.dictationOffered = offersDictation
@@ -1177,16 +1171,45 @@
     /// Whether the field takes typing (`ComposerRules.takesTyping`): none
     /// while an edit is on its way, so nothing typed then is lost when the
     /// draft comes back.
-    func showTyping() {
+    private func showTyping() {
       composer.takesTyping = ComposerRules.takesTyping(
         editing: edits.state, composerHolds: draft.composerHolds, dictation: facts.dictation)
     }
 
     /// Whether Send sends the edit: words that are not the question's own.
-    var editSendable: Bool {
+    private var editSendable: Bool {
       guard let editingQuestion, !editingQuestion.sending else { return false }
       let words = ComposerRules.trimmed(composer.text)
       return !words.isEmpty && words != ComposerRules.trimmed(editingQuestion.original)
+    }
+
+    /// Sends the edited question again through the app's own edit. Its
+    /// answer acts only on the session that sent it (`ComposerEditing`).
+    /// Refused, the edit stays open with its words, and the refusal says why;
+    /// with the chat left meanwhile, Edit starts with them (`SentEdits`).
+    private func sendEdit() {
+      guard let model, let current = editingQuestion, editSendable, let session = edits.send() else { return }
+      let words = ComposerRules.trimmed(composer.text)
+      let kept = sentEdits
+      kept.sent(current.messageId, original: current.original, words: words)
+      showTyping()
+      showButton()
+      Task { [weak self] in
+        do {
+          try await model.edit(current.messageId, text: words)
+          kept.ended(current.messageId)
+          guard let self, self.edits.answered(session, accepted: true) == .accepted else { return }
+          self.closeEdit()
+          self.transcript?.followEnd()
+        } catch {
+          guard let self else { return }
+          PageLog.refused("edit", error, answering: self.answering)
+          guard self.edits.answered(session, accepted: false) == .refused else { return }
+          self.showTyping()
+          self.showButton()
+          self.editRefused(NotSent(error))
+        }
+      }
     }
 
     /// Puts a refused send's `text` back into the field of the chat

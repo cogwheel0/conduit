@@ -24,8 +24,6 @@
     var onTapList: (() -> Void)?
     /// Edit on a question: its id and words, for the composer.
     var onEdit: ((String, String) -> Void)?
-    /// The rows came, went or changed.
-    var onRowsShown: (() -> Void)?
     /// An opened report's Thread: its sub-agent's chat, the row at the top
     /// of the list now and the rows open, as Back brings them back ([landAt]).
     var onOpenThread: ((String, String?, Set<String>) -> Void)?
@@ -311,7 +309,6 @@
       runFrames()
       applyItems { [weak self] in self?.land() }
       showStatus()
-      onRowsShown?()
     }
 
     /// Whether `id` is a row the list shows.
