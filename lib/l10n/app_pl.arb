@@ -7717,6 +7717,10 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”. Jest tylko na tym urządzeniu.",
+  "chatMoveRefused": "Serwer nie przeniósł czatu „{title}”. Czat jest znów tam, gdzie był.",
+  "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
+  "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",

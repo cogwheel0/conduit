@@ -1,0 +1,105 @@
+import 'dart:async';
+
+import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show uiRequestPortProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
+
+/// Says what became of the chats whose change the server refused.
+///
+/// The first sync after an outage can bring many refusals: those that come
+/// close together are said as one. What nobody would see (the app is in the
+/// background, or has no screen yet) waits, and is dropped once its session
+/// has ended or another account is in charge ([chatRefusalOwnerProvider]).
+class ChatRefusalNotices {
+  ChatRefusalNotices({
+    required UiRequestPort requests,
+    required Object Function() owner,
+    BuildContext? Function()? screen,
+  }) : _requests = requests,
+       _owner = owner,
+       _screen = screen ?? (() => NavigationService.context);
+
+  static const _together = Duration(seconds: 2);
+  static const _titleLength = 40;
+
+  final UiRequestPort _requests;
+  final Object Function() _owner;
+  final BuildContext? Function() _screen;
+  final List<(ChatRefusal, String, Object)> _waiting = [];
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: _say,
+  );
+  Timer? _timer;
+
+  void add(ChatRefusal refusal, String title) {
+    _lifecycle;
+    _waiting.add((refusal, title, _owner()));
+    _wait();
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle.dispose();
+  }
+
+  void _wait() {
+    _timer?.cancel();
+    _timer = Timer(_together, _say);
+  }
+
+  void _say() {
+    if (_waiting.isEmpty) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    final context = _screen();
+    final l10n = context == null ? null : AppLocalizations.of(context);
+    if (l10n == null) return _wait();
+    _timer?.cancel();
+    final owner = _owner();
+    final said = [
+      for (final (refusal, title, of) in _waiting)
+        if (of == owner) (refusal, title),
+    ];
+    _waiting.clear();
+    if (said.isEmpty) return;
+    _requests.notify(
+      UiNoticeLevel.warning,
+      said.length == 1
+          ? _sentence(l10n, said.single.$1, said.single.$2)
+          : l10n.chatChangesRefused,
+    );
+  }
+
+  static String _sentence(
+    AppLocalizations l10n,
+    ChatRefusal refusal,
+    String title,
+  ) {
+    final whole = title.trim().isEmpty ? l10n.untitled : title.trim();
+    final characters = whole.characters;
+    final name = characters.length <= _titleLength
+        ? whole
+        : '${characters.take(_titleLength - 1).toString().trimRight()}…';
+    return switch (refusal) {
+      ChatRefusal.changed => l10n.chatChangeRefused(name),
+      ChatRefusal.moved => l10n.chatMoveRefused(name),
+      ChatRefusal.gone => l10n.chatGoneFromServer(name),
+    };
+  }
+}
+
+final chatRefusalNoticesProvider = Provider<ChatRefusalNotices>((ref) {
+  final notices = ChatRefusalNotices(
+    requests: ref.watch(uiRequestPortProvider),
+    owner: () => ref.read(chatRefusalOwnerProvider),
+  );
+  ref.onDispose(notices.dispose);
+  return notices;
+});

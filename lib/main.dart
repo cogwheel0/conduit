@@ -174,6 +174,7 @@ import 'features/notes/utils/note_delete_refused.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
 import 'features/chat/services/chat_handoff_host.dart';
+import 'features/chat/services/chat_refusal_notices.dart';
 import 'core/services/media_upload_controller.dart'
     show captureComposerTray, captureSentComposerTray;
 
@@ -607,6 +608,11 @@ void main() {
                   ref.read(uiRequestPortProvider),
                   title,
                 ),
+          ),
+          hostChatChangeRefusedProvider.overrideWith(
+            (ref) =>
+                (refusal, title) =>
+                    ref.read(chatRefusalNoticesProvider).add(refusal, title),
           ),
           hermesModelSwitchPromptProvider.overrideWith(
             (ref) =>
