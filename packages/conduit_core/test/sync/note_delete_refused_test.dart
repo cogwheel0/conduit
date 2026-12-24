@@ -22,6 +22,7 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/interrupted_send.dart';
 import '../support/on_fake_time.dart';
 
 const _t1 = 1718000000000000000;
@@ -118,7 +119,7 @@ void main() {
     ),
   );
 
-  Future<void> pull() => runPullFor(adapterFor(client), db: db);
+  Future<AdapterPullResult> pull() => runPullFor(adapterFor(client), db: db);
 
   Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
 
@@ -201,7 +202,7 @@ void main() {
       await pumpEventQueue();
       await adapterFor(client).pushOp(op);
       held.complete();
-      await running;
+      expect((await running).watermarkAdvanced, isFalse);
       expect(await db.notesDao.getNote('n1'), isNull);
 
       client.noteFetchStarts.clear();
@@ -244,7 +245,56 @@ void main() {
     expect(told, isEmpty);
   });
 
+  // A note with the same words, waiting to be created, was taken for it.
+  for (final tried in [false, true]) {
+    test('coming back, it is ${tried ? '' : 'not '}taken for a new note with '
+        'the same words that was ${tried ? '' : 'not '}sent before', () async {
+      final op = await deletedHere();
+      client.terminalNoteWriteIds.add('n1');
+      await adapterFor(client).pushOp(op);
+      await db.notesDao.insertLocalNoteWithCreateOp(
+        note: NotesCompanion.insert(
+          id: 'local:mine',
+          title: 'Buoy list',
+          data: Value(
+            jsonEncode({
+              'content': {'md': 'Three buoys'},
+            }),
+          ),
+          createdAt: _t1,
+          updatedAt: _t1,
+        ),
+      );
+      if (tried) await interruptNextSend(db.outboxDao);
+
+      await pull();
+
+      expect(await db.notesDao.getNote('n1'), isNotNull);
+      final mine = await db.notesDao.getNote('local:mine');
+      expect(mine, tried ? isNull : isNotNull);
+      expect(await ops(), hasLength(tried ? 0 : 1));
+    });
+  }
+
   group('one an earlier version left refused', () {
+    test('is asked for again though letting go of a later one fails', () async {
+      await park(await deletedHere(), 403);
+      await db.notesDao.tombstoneWithOutbox('n2', askedBy: _me);
+      await park((await ops()).last, 403);
+      await db.customStatement(
+        "CREATE TRIGGER stuck BEFORE DELETE ON notes WHEN old.id = 'n2' "
+        "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+      );
+
+      await expectLater(
+        adapterFor(client).rearmRecoverable(nowEpochSeconds: 0),
+        throwsA(anything),
+      );
+
+      expect(await db.notesDao.getNote('n1'), isNull);
+      expect(told, [null]);
+    });
+
     test('is let go and comes with the next pull, not named, and not deleted '
         'though it could be now', () async {
       await park(await deletedHere(), 403);

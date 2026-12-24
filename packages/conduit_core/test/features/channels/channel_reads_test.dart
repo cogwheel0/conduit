@@ -417,6 +417,58 @@ void main() {
     check(badge()).equals(server.unread);
   });
 
+  test('a list the user pulls does not end before the later request that '
+      'replaced its own', () async {
+    container.read(newestShownInChannelsProvider)['c2'] = 1;
+    var ended = false;
+    unawaited(list().refresh().whenComplete(() => ended = true));
+    final held = server.holdsList = Completer<void>();
+    server.post('m3');
+    list().onRoomsJoined();
+    await pumpEventQueue();
+    check(ended).isFalse();
+
+    held.complete();
+    await pumpEventQueue();
+    check(ended).isTrue();
+    check(badge()).equals(3);
+  });
+
+  for (final (name, fails, leaves) in [
+    ('until its data is there', false, false),
+    ('until reading its data has failed', true, false),
+    ('when the channel is left before that', false, true),
+  ]) {
+    test('a message whose data is still being read is not read with the reply '
+        'after it $name', () async {
+      container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      server.socket.inRooms = true;
+      await open();
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+
+      final data = server.messageData = Completer<Map<String, dynamic>>();
+      server.send('m3', hasData: true);
+      server.reply('r1', to: 'm1');
+      await pumpEventQueue();
+      check(shown()).deepEquals(['m2', 'm1']);
+      check(server.unread).equals(2);
+
+      if (leaves) show(null);
+      if (fails) {
+        data.completeError(TimeoutException('the data'));
+      } else {
+        data.complete({'output': <Object>[]});
+      }
+      await pumpEventQueue();
+      check(shown()).deepEquals(['m3', 'm2', 'm1']);
+      // Which would tell the server a read it has not taken.
+      await list().refresh();
+      check(server.unread).equals(leaves ? 2 : 0);
+      check(badge()).equals(leaves ? 2 : 0);
+    });
+  }
+
   for (final (name, opened) in [('an open', true), ('a closed', false)]) {
     test('a reply in $name thread is read as it comes, but not over a message '
         'that was missed', () async {
@@ -548,6 +600,31 @@ class _Server implements ApiService {
     }, null);
   }
 
+  /// Someone else posts in the channel, over the live connection; with
+  /// [hasData], what comes only says that the message has some.
+  void send(String id, {bool hasData = false}) {
+    post(id);
+    socket._handler?.call({
+      'channel_id': 'c1',
+      'data': {
+        'type': 'message',
+        'data': {..._posts.first, if (hasData) 'data': true},
+      },
+    }, null);
+  }
+
+  /// Holds the data of a message until completed.
+  Completer<Map<String, dynamic>>? messageData;
+
+  @override
+  Future<Map<String, dynamic>?> getMessageData(
+    String channelId,
+    String messageId,
+  ) async => messageData?.future;
+
+  /// Holds the channel list until completed.
+  Completer<void>? holdsList;
+
   /// Runs while the list is read.
   void Function()? whileListed;
 
@@ -559,6 +636,7 @@ class _Server implements ApiService {
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
     requests += 1;
+    await holdsList?.future;
     if (failsList case final held?) {
       await held.future;
       if (damagesList) {

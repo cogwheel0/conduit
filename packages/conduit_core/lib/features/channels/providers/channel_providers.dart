@@ -62,6 +62,9 @@ final class _AskedList {
   /// How often it was requested; only the latest request answers.
   int requests = 0;
 
+  /// Ends with the latest request.
+  Future<void>? latest;
+
   /// The list was changed here since the latest request, whose answer may not
   /// have the change.
   bool outdated = false;
@@ -110,15 +113,20 @@ class ChannelsList extends _$ChannelsList {
   }
 
   /// Requests the list for [asked]. The latest request answers, unless the
-  /// list was changed here meanwhile: then it is requested again.
-  Future<void> _request(ApiService api, _AskedList asked) async {
+  /// list was changed here meanwhile: then it is requested again. One that
+  /// another replaced ends with that.
+  Future<void> _request(ApiService api, _AskedList asked) =>
+      asked.latest = _read(api, asked);
+
+  Future<void> _read(ApiService api, _AskedList asked) async {
     final request = ++asked.requests;
     asked.outdated = false;
     final result = await AsyncValue.guard(() async {
       final (rows, enabled) = await api.getChannels();
       return (rows.map(Channel.fromJson).toList(), enabled);
     });
-    if (!identical(asked, _asked) || request != asked.requests) return;
+    if (!identical(asked, _asked)) return;
+    if (request != asked.requests) return asked.latest;
     if (_account() != asked.account) return _dropAsked();
     if (asked.outdated) {
       // Not waited for: a busy channel can outdate each answer in turn.
@@ -168,8 +176,8 @@ class ChannelsList extends _$ChannelsList {
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
   /// list that is there when it fails, unless it joins one that was asked
-  /// for. Ends as its own request is answered, though a change made here
-  /// meanwhile has the list requested once more.
+  /// for. Ends as its own request is answered, or a later one that replaced
+  /// it, though a change made here meanwhile has the list requested once more.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -384,6 +392,9 @@ class ChannelMessages extends _$ChannelMessages {
   /// posted: the page holds none.
   int _replyHeardAt = 0;
 
+  /// How many messages have come that are not in the list yet.
+  int _coming = 0;
+
   /// The server and session [_replyHeardAt] is from.
   (Object?, Object?)? _session;
 
@@ -436,12 +447,23 @@ class ChannelMessages extends _$ChannelMessages {
     _noteArrived(reply);
   }
 
+  /// A message has come, and is shown once its data is read: until the
+  /// answer is called, nothing after it counts as seen.
+  void Function() messageComing() {
+    _coming += 1;
+    return () {
+      _coming -= 1;
+      if (ref.mounted) _noteShown();
+    };
+  }
+
   static int _newestOf(List<ChannelMessage> messages) =>
       messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
 
   /// Whether the channel is on screen and [newest] goes further than what was
-  /// shown.
+  /// shown, with no message still to come.
   bool _raiseShown(int newest) =>
+      _coming == 0 &&
       ref.read(shownChannelsProvider).containsValue(channelId) &&
       raiseNewestShown(
         ref.read(newestShownInChannelsProvider),
