@@ -640,6 +640,37 @@ void main() {
     }
   });
 
+  for (final (what, results, complete) in [
+    ('its last words final', [('two', false), ('two herons', true)], true),
+    ('words never final', [('two', false)], false),
+    (
+      'more words after final ones',
+      [('two herons', true), ('two herons and', false)],
+      false,
+    ),
+  ]) {
+    test('a listen the recognizer ends with $what is ${complete ? '' : 'not '}'
+        'heard to the end', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final ended = Completer<void>();
+      (await capture.beginListeningEvents()).listen(
+        (_) {},
+        onDone: ended.complete,
+      );
+      for (final (text, isFinal) in results) {
+        capture.speech.events.add(
+          NativeSttEvent(type: 'result', text: text, isFinal: isFinal),
+        );
+      }
+      capture.speech.events.add(const NativeSttEvent(type: 'done'));
+      await ended.future;
+      expect(capture.heardToTheEnd, complete);
+    });
+  }
+
   test('a recognizer that heard words works, so its failure is another',
       () async {
     expect(

@@ -356,7 +356,11 @@ final class LibreChatSyncEngine {
       if (_isGenerating(id) || await _hasQueuedWork(id)) continue;
       _deferred.remove(id);
       try {
-        await pullChat(id);
+        // Gone, or a proxy's 404: asked for once more before it is let go.
+        if (!await pullChat(id) && !_deferredIds.missing.remove(id)) {
+          _deferredIds.missing.add(id);
+          _deferred.add(id);
+        }
       } catch (error) {
         // Kept however the fetch failed: the list is saved as the pull ends,
         // and an id left off it would never be fetched.
@@ -411,6 +415,7 @@ final class LibreChatSyncEngine {
     final pushesSeen = _pushesOf(id);
     final conversation = await api.conversation(id);
     if (conversation == null) return false;
+    _deferredIds.missing.remove(id);
     await _adapter.storeConversation(conversation, pushesSeen: pushesSeen);
     return true;
   });
@@ -1113,6 +1118,9 @@ final class _NoCompletionRunner implements RequestCompletionRunner {
 /// list has been read into them.
 final class _DeferredIds {
   final Set<String> ids = <String>{};
+
+  /// Those of [ids] the server did not find when they were last asked for.
+  final Set<String> missing = <String>{};
 
   /// The read of the saved list, shared until it succeeds.
   Future<void>? load;
