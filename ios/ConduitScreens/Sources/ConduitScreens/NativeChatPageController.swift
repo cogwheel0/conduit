@@ -1088,7 +1088,8 @@
       model?.messageFacts = MessageFacts(
         deletes: facts.deletes, inlineActions: facts.inlineActions,
         readAloudMessageId: facts.readAloudMessageId, readAloud: facts.readAloud,
-        readAloudUsable: facts.readAloudUsable, editing: editingQuestion?.messageId)
+        readAloudUsable: facts.readAloudUsable, editing: editingQuestion?.messageId,
+        answering: facts.answering, chatId: facts.chatId)
     }
 
     /// The reading the app says failed, for an answer here: said once.
