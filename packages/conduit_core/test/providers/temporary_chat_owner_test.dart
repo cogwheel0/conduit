@@ -1,7 +1,5 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart'
-    show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/models/chat_message.dart';
@@ -9,22 +7,15 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:test/test.dart';
 
-/// An answer: how it came, if that is known, its model, and the models of the
+/// An answer: the mark of how it came, if it has one, and the marks of the
 /// earlier versions kept of it.
-typedef _Answer = (String?, String?, List<String?>);
+typedef _Answer = (String?, List<String?>);
 
 /// Whose an open temporary chat is, which a model of this device answered in
 /// last: an account change closes the account's, and leaves the device's.
 void main() {
-  // No connection is set up here: an id is judged by its form alone.
-  final direct = DirectModelId.encode('shed', 'finch');
-  final apple = DirectModelId.encode(
-    kAppleOnDeviceProfileId,
-    kAppleOnDeviceRemoteModelId,
-  );
-  // A Direct connection set up in Open WebUI, which its server asks.
-  final serversOwn = DirectModelId.encode('owui_5f1c', 'finch');
-  const server = 'harbor-model';
+  // A server may name its own model in the form of this device's.
+  final model = DirectModelId.encode('shed', 'finch');
 
   Conversation chat(List<_Answer> answers) => Conversation(
     id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
@@ -33,7 +24,7 @@ void main() {
     updatedAt: DateTime.utc(2026),
     metadata: const {'backend': kDirectTransport},
     messages: [
-      for (final (index, (transport, model, versions)) in answers.indexed) ...[
+      for (final (index, (transport, versions)) in answers.indexed) ...[
         ChatMessage(
           id: 'q$index',
           role: 'user',
@@ -48,12 +39,13 @@ void main() {
           model: model,
           metadata: {'transport': ?transport},
           versions: [
-            for (final (kept, model) in versions.indexed)
+            for (final (kept, transport) in versions.indexed)
               ChatMessageVersion(
                 id: 'a$index-$kept',
                 content: 'One.',
                 timestamp: DateTime.utc(2026),
                 model: model,
+                transport: transport,
               ),
           ],
         ),
@@ -61,63 +53,43 @@ void main() {
     ],
   );
 
-  final _Answer fromDirect = (kDirectTransport, direct, const []);
-  final _Answer fromServer = ('taskSocket', server, const []);
+  const _Answer direct = (kDirectTransport, []);
+  const _Answer server = ('taskSocket', []);
+  const _Answer unmarked = (null, []);
   for (final (what, answers, owner) in <(String, List<_Answer>, ChatOwner)>[
     ('nothing yet', [], ChatOwner.device),
-    ('Direct', [fromDirect], ChatOwner.device),
-    ('Apple', [(kDirectTransport, apple, [])], ChatOwner.device),
+    ('Direct', [direct], ChatOwner.device),
     (
       'Direct, then Hermes',
-      [fromDirect, (kHermesTransport, kHermesDefaultModelId, [])],
+      [direct, (kHermesTransport, [])],
       ChatOwner.device,
     ),
-    ('Open WebUI', [fromServer], ChatOwner.openWebUi),
-    ('Open WebUI, then Direct', [fromServer, fromDirect], ChatOwner.openWebUi),
-    ('Direct, then Open WebUI', [fromDirect, fromServer], ChatOwner.openWebUi),
+    ('Open WebUI', [server], ChatOwner.openWebUi),
+    ('Open WebUI, then Direct', [server, direct], ChatOwner.openWebUi),
+    ('Direct, then Open WebUI', [direct, server], ChatOwner.openWebUi),
     (
-      'a Direct connection of the account',
-      [('taskSocket', serversOwn, [])],
-      ChatOwner.openWebUi,
-    ),
-    (
-      'an Open WebUI answer that failed with no mark',
-      [fromDirect, (null, server, [])],
-      ChatOwner.openWebUi,
-    ),
-    (
-      'an answer with neither a mark nor a model',
-      [fromDirect, (null, null, [])],
-      ChatOwner.openWebUi,
-    ),
-    (
-      'an answer of this device with no mark',
-      [(null, direct, [])],
-      ChatOwner.device,
-    ),
-    (
-      'an Open WebUI answer given back when a Direct one failed',
-      [(kDirectTransport, server, [])],
+      'one with no mark, whatever its model is called',
+      [direct, unmarked],
       ChatOwner.openWebUi,
     ),
     (
       'Direct, over a version from Open WebUI',
       [
-        (kDirectTransport, direct, [server]),
+        (kDirectTransport, ['taskSocket']),
       ],
       ChatOwner.openWebUi,
     ),
     (
-      'Direct, over a version from a Direct connection of the account',
+      'Direct, over a version with no mark',
       [
-        (kDirectTransport, direct, [serversOwn]),
+        (kDirectTransport, [null]),
       ],
       ChatOwner.openWebUi,
     ),
     (
       'Direct, over versions from this device',
       [
-        (kDirectTransport, direct, [apple, kHermesDefaultModelId]),
+        (kDirectTransport, [kDirectTransport, kHermesTransport]),
       ],
       ChatOwner.device,
     ),

@@ -176,8 +176,8 @@ Future<void>? requireChatBackendReady(
 
 /// Whether a turn on [model] in [conversation], a new chat when null, belongs
 /// to the Open WebUI account: its chat is kept in the account's store, or is a
-/// [temporary] one of its models. A new Direct chat does when it syncs with
-/// Open WebUI.
+/// [temporary] one that is the account's or asks one of its models now. A new
+/// Direct chat does when it syncs with Open WebUI.
 bool _belongsToAccount(
   dynamic ref,
   Model model, {
@@ -186,7 +186,11 @@ bool _belongsToAccount(
 }) {
   if (ref.read(reviewerModeProvider) == true) return false;
   if (conversation != null) {
-    return conversationUsesOpenWebUiStorage(conversation);
+    if (conversationUsesOpenWebUiStorage(conversation)) return true;
+    if (!isUnstoredChat(conversation) ||
+        isNativeHermesConversation(conversation)) {
+      return false;
+    }
   }
   if (isHermesModel(model) || isLibreChatModel(model)) return false;
   return !_onDevice(ref, model) ||

@@ -16,6 +16,8 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -873,6 +875,7 @@ void main() {
         bool app = false,
         bool? temporary,
         bool certified = false,
+        Conversation? conversation,
       }) async {
         final container = await signingIn(
           model: model,
@@ -889,6 +892,7 @@ void main() {
         final wait = accountStoreForTurn(
           container,
           model,
+          conversation: conversation,
           temporary: temporary,
         );
         opens(container);
@@ -911,6 +915,20 @@ void main() {
       check(await asked(chat, app: true, temporary: false, certified: true))
           .isTrue();
       check(await asked(device, temporary: true)).isFalse();
+      // A temporary chat of this device goes by the model asked now.
+      final ofDevice = Conversation(
+        id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+        title: 'Herons',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        metadata: const {'backend': kDirectTransport},
+      );
+      check(await asked(chat, conversation: ofDevice)).isTrue();
+      check(await asked(chat, conversation: ofDevice, certified: true))
+          .isFalse();
+      check(await asked(device, conversation: ofDevice)).isFalse();
+      check(await asked(hermesSyntheticModel(), conversation: ofDevice))
+          .isFalse();
     });
   });
 

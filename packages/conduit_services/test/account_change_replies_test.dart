@@ -8,10 +8,17 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, durableSend, isChatStreamingProvider;
+    show
+        ChatSendNotSent,
+        chatMessagesProvider,
+        durableSend,
+        isChatStreamingProvider,
+        regenerateLastMessageProvider,
+        regenerateMessage;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -456,7 +463,7 @@ void main() {
       'kept versions too, is this device\'s', () async {
     owui.models = const <String>['harbor-model'];
     await signIn('ada@example.com', 'pw-ada');
-    ChatMessage answer({String? kept}) => ChatMessage(
+    ChatMessage answer(String kept) => ChatMessage(
       id: 'a1',
       role: 'assistant',
       content: 'Two.',
@@ -464,18 +471,17 @@ void main() {
       model: directModel,
       metadata: const {'transport': kDirectTransport},
       versions: [
-        if (kept != null)
-          ChatMessageVersion(
-            id: 'a0',
-            content: 'One.',
-            timestamp: DateTime.utc(2026),
-            model: kept,
-          ),
+        ChatMessageVersion(
+          id: 'a0',
+          content: 'One.',
+          timestamp: DateTime.utc(2026),
+          transport: kept,
+        ),
       ],
     );
     turns.temporary
-      ..replace('local:device', [answer(kept: directModel)])
-      ..replace('local:account', [answer(kept: 'harbor-model')]);
+      ..replace('local:device', [answer(kDirectTransport)], folderId: null)
+      ..replace('local:account', [answer('taskSocket')], folderId: null);
 
     await signInAgain('ada@example.com', 'pw-ada');
     await pumpEventQueue();
@@ -483,53 +489,175 @@ void main() {
     expect(turns.temporary.ids, ['local:device']);
   });
 
-  test('a temporary chat of this device is the account\'s as soon as its server '
-      'is asked, not only once the answer has ended', () async {
-    owui.models = const <String>['harbor-model'];
-    await signIn('ada@example.com', 'pw-ada');
-    // The app's own open chat, as a phone has it.
-    final app = runtime.container;
-    final watches = [
-      app.listen(chatMessagesProvider, (_, _) {}),
-      app.listen(temporaryChatEnabledProvider, (_, _) {}),
-    ];
-    addTearDown(() {
-      for (final watch in watches) {
-        watch.close();
-      }
+  group('the app\'s open temporary chat', () {
+    late ProviderContainer app;
+    late List<Model> models;
+
+    setUp(() async {
+      owui.models = const <String>['harbor-model'];
+      await signIn('ada@example.com', 'pw-ada');
+      app = runtime.container;
+      final watches = [
+        app.listen(chatMessagesProvider, (_, _) {}),
+        app.listen(temporaryChatEnabledProvider, (_, _) {}),
+      ];
+      addTearDown(() {
+        for (final watch in watches) {
+          watch.close();
+        }
+      });
+      models = await app.read(modelsProvider.future);
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
     });
-    final models = await app.read(modelsProvider.future);
-    Future<void> ask(String model, String text) async {
+
+    void pick(String model) {
       app
           .read(selectedModelProvider.notifier)
           .set(models.firstWhere((m) => m.id == model));
       // As the picker does: else the chat's own model is put back.
       app.read(isManualModelSelectionProvider.notifier).set(true);
-      await durableSend(app, text, null);
     }
 
-    app.read(temporaryChatEnabledProvider.notifier).set(true);
-    await ask(directModel, 'Herons?');
-    expect(
-      chatOwnerOf(app.read(activeConversationProvider)),
-      ChatOwner.device,
-    );
+    Future<void> answered() async {
+      while (app.read(isChatStreamingProvider)) {
+        await pumpEventQueue();
+      }
+    }
 
-    final held = owui.chats.holdStream = Completer<void>();
-    addTearDown(() {
-      if (!held.isCompleted) held.complete();
+    Future<void> ask(String model, String text, {List<String>? files}) {
+      pick(model);
+      return durableSend(app, text, files);
+    }
+
+    Future<void> regenerate(String model) {
+      pick(model);
+      return app.read(regenerateLastMessageProvider)();
+    }
+
+    ChatOwner owner() => chatOwnerOf(app.read(activeConversationProvider));
+
+    for (final again in [false, true]) {
+      test('is the account\'s as soon as its server is asked '
+          '${again ? 'for an answer again' : 'something'}, not only once the '
+          'answer has ended', () async {
+        await ask(directModel, 'Herons?');
+        await answered();
+        expect(owner(), ChatOwner.device);
+
+        final held = owui.chats.holdStream = Completer<void>();
+        addTearDown(() {
+          if (!held.isCompleted) held.complete();
+        });
+        final asking = again
+            ? regenerate('harbor-model')
+            : ask('harbor-model', 'Egrets?');
+        await owui.chats.taskStarted.future;
+        expect(app.read(isChatStreamingProvider), isTrue);
+        expect(owner(), ChatOwner.openWebUi);
+        // Still the same chat, on the model it was asked with.
+        expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+        expect(
+          app.read(chatMessagesProvider).where((m) => m.role == 'user'),
+          hasLength(again ? 1 : 2),
+        );
+        held.complete();
+        await asking;
+      });
+    }
+
+    for (final (first, whose) in [
+      ('harbor-model', ChatOwner.openWebUi),
+      (null, ChatOwner.device),
+    ]) {
+      test('answered again by a Direct model is still the '
+          '${whose.name}\'s it was, the second time too', () async {
+        await ask(first ?? directModel, 'Herons?');
+        await answered();
+        for (var time = 0; time < 2; time++) {
+          await regenerate(directModel);
+          await answered();
+          final messages = app.read(chatMessagesProvider);
+          expect(messages.last.model, directModel);
+          expect(messages.last.versions, hasLength(time + 1));
+          expect(owner(), whose);
+        }
+      });
+    }
+
+    test('gives an answer of its server back as that, when a Direct one never '
+        'came', () async {
+      await ask('harbor-model', 'Herons?');
+      await answered();
+      final notifier = app.read(chatMessagesProvider.notifier);
+      final was = app.read(chatMessagesProvider).last;
+      // Asked again of a Direct model, and left before a word of it came.
+      notifier.updateLastMessageWithFunction(
+        (m) => m.copyWith(
+          content: '',
+          output: null,
+          usage: null,
+          statusHistory: const [],
+          followUps: const [],
+          isStreaming: true,
+          metadata: {...?m.metadata, 'transport': kDirectTransport},
+          versions: [
+            ChatMessageVersion(
+              id: was.id,
+              content: was.content,
+              timestamp: was.timestamp,
+              model: was.model,
+              transport: was.metadata?['transport'] as String?,
+            ),
+          ],
+        ),
+      );
+
+      pick(directModel);
+      await regenerateMessage(app, 'Herons?', null);
+      await answered();
+      final versions = app.read(chatMessagesProvider).last.versions;
+      expect(versions.single.content, was.content);
+      expect(versions.single.transport, was.metadata?['transport']);
+      expect(owner(), ChatOwner.openWebUi);
     });
-    final asking = ask('harbor-model', 'Egrets?');
-    await owui.chats.taskStarted.future;
-    expect(app.read(isChatStreamingProvider), isTrue);
-    expect(
-      chatOwnerOf(app.read(activeConversationProvider)),
-      ChatOwner.openWebUi,
-    );
-    // Still the same chat, on the model it was asked with.
-    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
-    expect(app.read(chatMessagesProvider), hasLength(4));
-    held.complete();
-    await asking;
+
+    test('left while a file for its server is read, is not opened again with '
+        'the other chat\'s messages', () async {
+      await ask(directModel, 'Herons?');
+      await answered();
+      final left = app.read(activeConversationProvider)!;
+      final other = Conversation(
+        id: 'other-chat',
+        title: 'Egrets',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        messages: [
+          ChatMessage(
+            id: 'q9',
+            role: 'user',
+            content: 'Egrets?',
+            timestamp: DateTime.utc(2026),
+          ),
+        ],
+      );
+      // Read for the message, then again for the request.
+      var reads = 0;
+      owui.beforeAnswer = (path) {
+        if (path.contains('/files/file-1') && ++reads == 2) {
+          app.read(activeConversationProvider.notifier).set(other);
+        }
+        return null;
+      };
+
+      await expectLater(
+        ask('harbor-model', 'What is this?', files: ['file-1']),
+        throwsA(isA<ChatSendNotSent>()),
+      );
+      expect(reads, 2);
+      final open = app.read(activeConversationProvider)!;
+      expect(open.id, isNot(left.id));
+      expect(open.id, other.id);
+      expect(owui.chats.completions, isEmpty);
+    });
   });
 }

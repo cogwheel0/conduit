@@ -1334,6 +1334,13 @@ Future<void> _sendMessageInternal(
     }
   }
 
+  // Another chat may have been opened while the files above were read.
+  if (!sendHandle.ownsActiveChat(ref)) {
+    throw ChatSendNotSent(
+      'The conversation changed while preparing the message.',
+    );
+  }
+
   final selectedToolIds = toolIds ?? const <String>[];
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedTerminalId = ref.read(selectedTerminalIdProvider);
@@ -1361,19 +1368,6 @@ Future<void> _sendMessageInternal(
       wireModelId: serverModelId,
     );
     final submittedConversation = activeConversation;
-    if (submittedConversation != null &&
-        submittedConversation.metadata['backend'] == kDirectTransport &&
-        chatStorageKindOf(submittedConversation) == null) {
-      // A temporary chat of this device is the account's from this answer on,
-      // not only once it has ended: an account change before then closes it.
-      ref
-          .read(activeConversationProvider.notifier)
-          .set(
-            submittedConversation.copyWith(
-              messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
-            ),
-          );
-    }
     final submittedOwner = submittedConversation == null
         ? null
         : captureOpenWebUiCompletionOwner(
@@ -1393,6 +1387,9 @@ Future<void> _sendMessageInternal(
         );
       }
     }
+
+    requireOpenWebUiPreflightOwner();
+    _takeTemporaryChatForAccount(ref);
 
     // The chat's own settings, read through the owner captured above (a chat
     // that does not exist yet carries the draft it was created with).

@@ -6,9 +6,6 @@ import 'package:crypto/crypto.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 
-/// Begins the profile id of a Direct connection set up in Open WebUI.
-const String kOpenWebUiProfileIdPrefix = 'owui_';
-
 typedef OpenWebUiUserSettingsReader = Future<Map<String, dynamic>> Function();
 
 /// Saves `settings`, made by editing `edited`, the document the reader
@@ -310,7 +307,7 @@ final class OpenWebUiDirectConnectionsCodec {
       'contentFingerprint': contentFingerprint,
       'occurrence': occurrence,
     });
-    return '$kOpenWebUiProfileIdPrefix$ownerRecordDigest';
+    return 'owui_$ownerRecordDigest';
   }
 
   String _recordContentFingerprint({
