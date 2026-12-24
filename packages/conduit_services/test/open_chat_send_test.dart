@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart'
     show ComparisonConflictSource, ComparisonSettingsConflict;
@@ -43,6 +43,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         openWebUiAuthSessionEpochProvider,
         pendingFolderIdProvider,
         selectedModelProvider,
+        isTemporaryChat,
         temporaryChatEnabledProvider,
         temporaryChatEnforcedProvider,
         userPermissionsProvider;
@@ -660,6 +661,30 @@ void main() {
       made.complete();
       await sending;
       await appIdle(await storedId.future);
+    });
+
+    test('switched once a message is sent, is for the next one', () async {
+      final app = runtime.container;
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+
+      final sending = turns.send(
+        const SendTurn(text: 'Which clay is safest?', openChat: true),
+      );
+      app.read(temporaryChatEnabledProvider.notifier).set(false);
+      final accepted = await sending;
+
+      check(isTemporaryChat(accepted.chatId)).isTrue();
+      check(turns.appChatTemporary(accepted.chatId)).isTrue();
+      final stored = await app
+          .read(appDatabaseProvider)!
+          .chatsDao
+          .getChat(accepted.chatId);
+      check(stored).isNull();
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
     });
 
     test('is refused on a host with no chat of its own', () {
