@@ -3,6 +3,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -66,4 +67,40 @@ void main() {
       check(await stored()).deepEquals({'egrets'});
     });
   }
+
+  test('that was read in between holds the date again when it is missing '
+      'anew', () async {
+    await pull.run();
+    client.nullChatIds.clear();
+    await pull.run();
+    check(await date()).equals(200);
+
+    // Something new without a new date, such as a share link, and a newer chat.
+    await db.syncMetaDao.setPullWatermark(50);
+    client.nullChatIds.add('herons');
+    await pull.run();
+    check(await date()).equals(50);
+  });
+
+  test('and that is only asked for because its text is awaited does not hold '
+      'the date', () async {
+    client.nullChatIds.clear();
+    await pull.run();
+    await (db.update(db.chats)..where((c) => c.id.equals('herons'))).write(
+      const ChatsCompanion(heldUnread: Value(true), heldTextAt: Value(1)),
+    );
+    client.nullChatIds.add('herons');
+    server
+      ..deleteChat('herons')
+      ..seedChat(
+        id: 'storks',
+        blob: {'title': 'storks'},
+        createdAt: 100,
+        updatedAt: 300,
+      );
+
+    await pull.run();
+    check(client.chatFetchStarts.last).isNotNull();
+    check(await date()).equals(300);
+  });
 }
