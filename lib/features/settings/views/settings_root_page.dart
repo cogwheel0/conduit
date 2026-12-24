@@ -39,6 +39,9 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
   /// registered again when another one takes over.
   Object? _registeredFor;
 
+  /// The language they were registered in.
+  Locale? _registeredIn;
+
   final _columns = GlobalKey<SettingsColumnsState>();
 
   /// Whether the last frame showed two columns.
@@ -195,21 +198,37 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
     final user = ref.read(currentUserProvider2);
     final api = ref.read(apiServiceProvider);
     final account = (user?.id, identityHashCode(api));
-    if (account == _registeredFor) return;
+    final language = Localizations.localeOf(context);
+    final sameAccount = account == _registeredFor;
+    if (sameAccount && language == _registeredIn) return;
     _registeredFor = account;
+    _registeredIn = language;
+    final details = buildSettingsRootDetails(
+      l10n,
+      ref.read,
+      hasOpenWebUiUser: user != null,
+      displayName: _displayName(l10n, user),
+      accountProfile: null,
+      profilePending: true,
+    );
     ref
         .read(settingsPagesProvider.notifier)
         .register(
-          buildSettingsRootDetails(
-            l10n,
-            ref.read,
-            hasOpenWebUiUser: user != null,
-            displayName: _displayName(l10n, user),
-            accountProfile: null,
-            profilePending: true,
-          ),
+          // For another language, a page open now describes itself again,
+          // and Change Password, which keeps what the server said of it, as
+          // it is opened.
+          sameAccount
+              ? details.where(
+                  (page) => page.id != 'password' && !_isOpen(page.id),
+                )
+              : details,
         );
   }
+
+  bool _isOpen(String pageId) =>
+      ref.read(settingsColumnMoveProvider).routeOf(pageId) != null ||
+      ref.read(settingsColumnMoveProvider).isArriving(pageId) ||
+      (_columns.currentState?.openPageIds.contains(pageId) ?? false);
 
   String _displayName(AppLocalizations l10n, Object? user) =>
       deriveUserDisplayName(user, fallback: l10n.userFallbackName);
