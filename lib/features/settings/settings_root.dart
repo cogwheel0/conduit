@@ -64,11 +64,7 @@ List<NativeSheetDetailConfig> buildSettingsRootDetails(
         ),
       ),
     if (hasOpenWebUiUser)
-      buildNativePasswordDetail(
-        l10n,
-        passwordChangeEnabled: true,
-        subtitle: l10n.passwordFieldsRequired,
-      ),
+      buildNativePasswordForm(l10n),
     buildNativeLoadingDetail(
       l10n: l10n,
       id: NativeSheetRoutes.appearance,
