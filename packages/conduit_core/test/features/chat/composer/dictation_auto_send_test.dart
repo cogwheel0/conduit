@@ -7,6 +7,12 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -69,19 +75,35 @@ void main() {
 
     test('is sent, and not once it broke off', () async {
       final run = await dictated();
-      check(run.sends(spokenFor, text: said, autoSend: true)).isTrue();
-      check(run.sends(spokenFor, text: said, autoSend: false)).isFalse();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isTrue();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: false))
+          .isFalse();
       run.noteFailure();
-      check(run.sends(spokenFor, text: said, autoSend: true)).isFalse();
+      check(run.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isFalse();
+    });
+
+    test('is not sent while words were still being recognized', () async {
+      final run = await dictated();
+      check(run.sends(spokenFor, text: said, complete: false, autoSend: true))
+          .isFalse();
     });
 
     test('is not sent when the box holds something else by now', () async {
       final run = await dictated();
-      check(run.sends(spokenFor, text: '$said Or egrets?', autoSend: true))
-          .isFalse();
+      check(
+        run.sends(
+          spokenFor,
+          text: '$said Or egrets?',
+          complete: true,
+          autoSend: true,
+        ),
+      ).isFalse();
       // Its words were not taken, as the box had been edited.
       final late = await dictated(taken: false);
-      check(late.sends(spokenFor, text: said, autoSend: true)).isFalse();
+      check(late.sends(spokenFor, text: said, complete: true, autoSend: true))
+          .isFalse();
     });
 
     for (final (what, now) in [
@@ -112,7 +134,8 @@ void main() {
     ]) {
       test('is not sent to another $what', () async {
         final run = await dictated();
-        check(run.sends(now, text: said, autoSend: true)).isFalse();
+        check(run.sends(now, text: said, complete: true, autoSend: true))
+            .isFalse();
       });
     }
   });
@@ -120,33 +143,62 @@ void main() {
   group('the setting', () {
     late FakeUserSettingsServer server;
     var kind = PrimaryAccountKind.openWebUi;
+    var signedIn = true;
 
     setUp(() {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
       kind = PrimaryAccountKind.openWebUi;
+      signedIn = true;
       server = FakeUserSettingsServer({
         'ui': {'speechAutoSend': true, 'theme': 'dark'},
       });
     });
 
-    ProviderContainer open({bool account = true, HttpClientAdapter? adapter}) {
+    const account = Model(id: 'heron', name: 'Heron');
+    final registry = DirectModelRegistry();
+    Model direct(DirectModelSource source) => registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: source.name,
+            name: 'Rig',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://models.example.test/v1',
+          ),
+          [DirectRemoteModel(id: 'reef', name: 'Reef')],
+          source: source,
+          openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
+        )
+        .single;
+
+    // An Open WebUI account is there, unless [configured] is false.
+    ProviderContainer open({
+      Model? model = account,
+      bool configured = true,
+      HttpClientAdapter? adapter,
+    }) {
       final workers = WorkerManager();
       addTearDown(workers.dispose);
+      const config = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://chat.example',
+      );
       final api = ApiService(
-        serverConfig: const ServerConfig(
-          id: 'a',
-          name: 'A',
-          url: 'https://chat.example',
-        ),
+        serverConfig: config,
         workerManager: workers,
         authToken: 'token',
       )..dio.httpClientAdapter = adapter ?? server;
       final container = ProviderContainer(
         retry: (_, _) => null,
         overrides: [
-          apiServiceProvider.overrideWithValue(account ? api : null),
-          isAuthenticatedProvider2.overrideWithValue(account),
+          selectedModelProvider.overrideWithValue(model),
+          directModelRegistryProvider.overrideWithValue(registry),
+          activeServerProvider.overrideWith(
+            (ref) async => configured ? config : null,
+          ),
+          apiServiceProvider.overrideWithValue(configured ? api : null),
+          isAuthenticatedProvider2.overrideWith((ref) => signedIn),
           primaryAccountKindProvider.overrideWith((ref) => kind),
         ],
       );
@@ -200,13 +252,52 @@ void main() {
       check(on(container)).isFalse();
     });
 
-    for (final (what, account) in [
-      ('no account', false),
-      ('LibreChat', true),
+    test(
+      'is not taken from this device while the account is not signed in yet',
+      () async {
+        signedIn = false;
+        for (final model in [account, null]) {
+          final container = open(model: model);
+          await container
+              .read(appSettingsProvider.notifier)
+              .setVoiceAutoSendFinal(true);
+          check(on(container)).isFalse();
+          await pumpEventQueue();
+          check(on(container)).isFalse();
+          await check(
+            container.read(dictationAutoSendProvider.notifier).set(false),
+          ).throws<StateError>();
+          check(here(container)).isTrue();
+        }
+      },
+    );
+
+    test("is the account's in a chat with a connection of its server, and "
+        'with no model chosen', () async {
+      for (final model in [direct(DirectModelSource.openWebUi), null]) {
+        await turnedOn(open(model: model));
+      }
+    });
+
+    for (final (what, model, configured, primary) in [
+      (
+        'its own connection in the chat, beside an account',
+        direct(DirectModelSource.device),
+        true,
+        PrimaryAccountKind.openWebUi,
+      ),
+      (
+        'a Hermes chat beside an account',
+        hermesSyntheticModel(),
+        true,
+        PrimaryAccountKind.openWebUi,
+      ),
+      ('no account', null, false, PrimaryAccountKind.openWebUi),
+      ('LibreChat', null, true, PrimaryAccountKind.libreChat),
     ]) {
-      test("is this device's with $what in charge", () async {
-        if (account) kind = PrimaryAccountKind.libreChat;
-        final container = open(account: account);
+      test("is this device's with $what", () async {
+        kind = primary;
+        final container = open(model: model, configured: configured);
         await pumpEventQueue();
         check(on(container)).isFalse();
         await container.read(dictationAutoSendProvider.notifier).set(true);

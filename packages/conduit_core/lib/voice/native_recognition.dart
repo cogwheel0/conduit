@@ -10,9 +10,7 @@ extension _NativeRecognition on VoiceCapture {
     // iOS has a recognizer for the language and cannot offer it now.
     NativeSttException(code: 'IOS_SPEECH_UNAVAILABLE') =>
       VoiceInputUnavailableException(error.toString()),
-    NativeSttException(
-      code: 'ANDROID_SPEECH_POWER_SAVE' || 'MLKIT_ERROR_34',
-    ) =>
+    NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE' || 'MLKIT_ERROR_34') =>
       VoiceInputPowerSaveException(
         error.toString(),
         serverTakesSpeech: _canSwitchToServer,
@@ -220,6 +218,7 @@ extension _NativeRecognition on VoiceCapture {
   void _handleNativeSttResult(String text, bool isFinal, bool stillCaption) {
     final prevLen = _currentText.length;
     _currentText = text;
+    _endsFinal = isFinal;
     if (_currentText.isNotEmpty) {
       _heardWords = true;
       _textStreamController?.add(_currentText);

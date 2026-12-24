@@ -236,12 +236,15 @@ final class ComposerDictation {
 
   /// Whether the message goes out by itself now that this has ended
   /// ([sendsDictation]). Never to another chat, account or model than it was
-  /// spoken for ([now]), nor once the box holds anything but its words.
+  /// spoken for ([now]), nor once the box holds anything but its words, nor
+  /// unless they are [complete] ([VoiceCapture.heardToTheEnd]).
   bool sends(
     DictationTarget now, {
     required String text,
+    required bool complete,
     required bool autoSend,
   }) =>
+      complete &&
       !_failed &&
       target == now &&
       text == _written &&

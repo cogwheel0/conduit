@@ -131,6 +131,9 @@ abstract class VoiceCapture implements VoiceModeInput {
   bool _heardWords = false;
   bool _receivedFinalResult = false;
   bool _completedTranscriptIsSendable = false;
+
+  /// Whether the last words of this listen came as final ones.
+  bool _endsFinal = false;
   StreamController<int>? _intensityController;
   final StreamController<Object> _responseCaptureFailureController =
       StreamController<Object>.broadcast();
@@ -306,6 +309,10 @@ abstract class VoiceCapture implements VoiceModeInput {
       _serverVadRecorderSession?.isHoldingForResponse == true;
   @override
   bool get lastCompletedTranscriptSendable => _completedTranscriptIsSendable;
+
+  /// Whether the last listen ended with all of its words: none of them was
+  /// still being recognized, as when the recognizer stops by itself.
+  bool get heardToTheEnd => _completedTranscriptIsSendable && _endsFinal;
   bool get localeMetadataIncomplete => _usingFallbackLocales;
 
   /// Checks if on-device STT is properly supported.
@@ -656,6 +663,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     _isListening = true;
     _receivedFinalResult = false;
     _completedTranscriptIsSendable = false;
+    _endsFinal = false;
     _cancelNativeDictationSettle();
     _intensityController = StreamController<int>.broadcast();
     _lastIntensity = 0;
@@ -1323,7 +1331,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       if (_discardOnStop) return;
       if (transcript.trim().isNotEmpty) {
         _currentText = transcript.trim();
-        _completedTranscriptIsSendable = true;
+        _completedTranscriptIsSendable = _endsFinal = true;
         _textStreamController?.add(_currentText);
         _transcriptEventController?.add(
           VoiceTranscriptEvent(text: _currentText, isFinal: true),

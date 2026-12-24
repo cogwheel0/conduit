@@ -40,17 +40,12 @@ DictationTarget dictationTarget(ComposerDraftRead read) => (
   modelId: read(selectedModelProvider)?.id,
 );
 
-/// The Interface settings of the Open WebUI account in charge, null when
-/// there is none.
+/// The Open WebUI account's Interface settings, null while it is not signed in.
 final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   ref,
 ) async {
   final api = ref.watch(apiServiceProvider);
-  if (api == null ||
-      !ref.watch(isAuthenticatedProvider2) ||
-      ref.watch(primaryAccountKindProvider) != PrimaryAccountKind.openWebUi) {
-    return null;
-  }
+  if (api == null || !ref.watch(isAuthenticatedProvider2)) return null;
   final settings = await ref.watch(rawUserSettingsProvider.future);
   final server = await api.getServerInterfaceDefaults();
   return InterfaceSettings.fromUserSettings(
@@ -59,9 +54,24 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   );
 });
 
-/// Auto-Send for dictation: the account's own setting, which the web client
-/// and the Mac use too, or this device's where no Open WebUI account is in
-/// charge. Off while the account's isn't known: nothing goes out unasked.
+/// Whether the open chat, or a new one with the model chosen for it, is an
+/// Open WebUI account's, signed in yet or not. With no model chosen it is the
+/// Chats tab's account that counts, if there is one or may be.
+bool _isAccountChat(FeatureAvailabilityReader read) {
+  if (read(selectedModelProvider) case final model?) {
+    return answeredByOpenWebUi(read, model);
+  }
+  if (read(primaryAccountKindProvider) != PrimaryAccountKind.openWebUi) {
+    return false;
+  }
+  final server = read(activeServerProvider);
+  return server.isLoading || server.hasError || server.value != null;
+}
+
+/// Auto-Send for dictation in the open chat. An Open WebUI account's chats go
+/// by its own setting, which the web client and the Mac use too, and every
+/// other chat by this device's. Off while the account's isn't known: nothing
+/// goes out unasked.
 final dictationAutoSendProvider = NotifierProvider<DictationAutoSend, bool>(
   DictationAutoSend.new,
 );
@@ -69,24 +79,25 @@ final dictationAutoSendProvider = NotifierProvider<DictationAutoSend, bool>(
 class DictationAutoSend extends Notifier<bool> {
   @override
   bool build() {
-    final here = ref.watch(
-      appSettingsProvider.select((settings) => settings.voiceAutoSendFinal),
-    );
-    final account = ref.watch(_accountInterfaceSettingsProvider);
-    if (!account.hasValue || account.isReloading || account.hasError) {
-      return false;
+    if (!_isAccountChat(ref.watch)) {
+      return ref.watch(
+        appSettingsProvider.select((settings) => settings.voiceAutoSendFinal),
+      );
     }
-    return account.value?[InterfaceSwitch.speechAutoSend] ?? here;
+    final account = ref.watch(_accountInterfaceSettingsProvider);
+    return currentServerAnswer(account)?[InterfaceSwitch.speechAutoSend] ??
+        false;
   }
 
   /// Switches it where it is read from, and completes once it is read back.
   Future<void> set(bool on) async {
-    final account = await ref.read(_accountInterfaceSettingsProvider.future);
-    if (account == null) {
+    if (!_isAccountChat(ref.read)) {
       return ref.read(appSettingsProvider.notifier).setVoiceAutoSendFinal(on);
     }
     final api = ref.read(apiServiceProvider);
-    if (api == null) throw StateError('No API service available');
+    if (api == null || !ref.read(isAuthenticatedProvider2)) {
+      throw StateError('No account is signed in');
+    }
     await api.updateUserInterfaceSettings(
       InterfaceSettingsChange(switches: {InterfaceSwitch.speechAutoSend: on}),
     );

@@ -349,16 +349,18 @@ bool _openWebUiChatAllows(
   Model? model,
   String permission,
 ) {
-  if (model == null || isHermesModel(model) || isLibreChatModel(model)) {
-    return true;
-  }
-  if (hasReservedDirectIdentity(model) &&
-      read(directModelRegistryProvider).resolve(model)?.source !=
-          DirectModelSource.openWebUi) {
-    return true;
-  }
+  if (model == null || !answeredByOpenWebUi(read, model)) return true;
   return _accountMay(read, permission);
 }
+
+/// Whether [model]'s chats are the Open WebUI account's, and not Hermes's,
+/// LibreChat's, a connection's of this device or an Apple model's.
+bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
+    !isHermesModel(model) &&
+    !isLibreChatModel(model) &&
+    (!hasReservedDirectIdentity(model) ||
+        read(directModelRegistryProvider).resolve(model)?.source ==
+            DirectModelSource.openWebUi);
 
 bool _accountMay(FeatureAvailabilityReader read, String permission) {
   if (read(currentUserProvider2)?.role == 'admin') return true;
