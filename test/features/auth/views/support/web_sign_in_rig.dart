@@ -6,6 +6,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -51,6 +52,16 @@ final class WebSignInRig {
     });
     when(storage.getEffectiveActiveServerId).thenAnswer((_) async => server.id);
     when(storage.getServerConfigsStrict).thenAnswer((_) async => [server]);
+    when(storage.getOpenWebUiRegistryStrict).thenAnswer((_) async {
+      final saved = savedAccounts;
+      if (saved == null) throw StateError('locked');
+      return OpenWebUiRegistry(
+        accounts: [
+          for (var i = 0; i < saved; i++)
+            OpenWebUiAccount(id: 'account-$i', serverId: server.id),
+        ],
+      );
+    });
     when(storage.getActiveServerId).thenAnswer((_) async => server.id);
     when(storage.getReviewerMode).thenAnswer((_) async => false);
     registerFallbackValue(server);
@@ -80,6 +91,9 @@ final class WebSignInRig {
   }
 
   final ServerConfig server;
+
+  /// How many Open WebUI accounts are saved; null while that can't be read.
+  int? savedAccounts = 1;
 
   /// What the server answers the next request with: a request, a status, or
   /// the error it fails with.
