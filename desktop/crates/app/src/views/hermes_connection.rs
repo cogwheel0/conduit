@@ -31,7 +31,7 @@ use conduit_protocol::{
     HermesConnections, HermesDashboardStart, HermesRef, HermesSignInRequest, NoParams, NoticeLevel,
     methods,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, Entity, EntityId, FontWeight, Role, SharedString,
@@ -50,6 +50,7 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
 
+mod rows;
 mod saved_state;
 
 /// The sheet's width: room for the three ways a Desktop Gateway signs in.
@@ -291,7 +292,8 @@ impl HermesConnectionSheet {
             this.memory_key.clone(),
             this.token.clone(),
         ] {
-            this.watch(&input, window, cx);
+            let watched = this.watch(&input, window, cx);
+            this._subscriptions.push(watched);
         }
         if let Some(c) = existing {
             this.desktop = c.mode == "desktop";
@@ -340,37 +342,6 @@ impl HermesConnectionSheet {
             this.load_profiles(window, cx);
         }
         this
-    }
-
-    /// Follows `input`: Return saves, an edit clears what was said about the
-    /// form and, when it changes who asks, reads the profiles again.
-    fn watch(&mut self, input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
-        self._subscriptions.push(cx.subscribe_in(
-            input,
-            window,
-            |this: &mut Self, _, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { .. } if this.can_save(cx) => this.save(window, cx),
-                InputEvent::Change => {
-                    this.note = None;
-                    this.error = None;
-                    this.header_error = None;
-                    this.header_error_row = None;
-                    this.profiles_changed(window, cx);
-                    cx.notify();
-                }
-                _ => {}
-            },
-        ));
-    }
-
-    /// A new header row (name, then its value, masked as on a phone).
-    fn header_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> HeaderRow {
-        // The fields are labelled; no placeholders restating the labels.
-        let name = forms::input("", false, window, cx);
-        let value = forms::input("", true, window, cx);
-        self.watch(&name, window, cx);
-        self.watch(&value, window, cx);
-        HeaderRow { name, value }
     }
 
     fn form(&self, cx: &App) -> Form {
@@ -481,9 +452,7 @@ impl HermesConnectionSheet {
             }
         };
         let name = forms::text(&self.name, cx);
-        let key = forms::raw(&self.api_key, cx);
         let memory = forms::raw(&self.memory_key, cx);
-        let token = forms::raw(&self.token, cx);
         let renamed = self.existing.as_ref().is_none_or(|c| c.name != name);
         Some(HermesConnectionEdit {
             id: self.existing.as_ref().map(|c| c.id.clone()),
@@ -499,7 +468,7 @@ impl HermesConnectionSheet {
                 self.profile.clone()
             },
             // A blank secret field keeps the saved secret.
-            api_key: (!self.desktop && !key.trim().is_empty()).then_some(key),
+            api_key: self.key_edit(cx),
             // A key typed replaces it; cleared, the daemon makes one.
             memory_key: if self.desktop {
                 None
@@ -508,8 +477,7 @@ impl HermesConnectionSheet {
             } else {
                 self.memory_cleared.then(String::new)
             },
-            legacy_token: (self.desktop && self.auth == Auth::Token && !token.trim().is_empty())
-                .then_some(token),
+            legacy_token: self.token_edit(cx),
             allow_self_signed_certificates: self.self_signed,
             tailscale_routing: self.tailscale_routing.clone(),
             access_headers,
@@ -700,6 +668,7 @@ impl HermesConnectionSheet {
         self.desktop = desktop;
         self.note = None;
         if self.desktop
+            && !self.moved(cx)
             && (self.profiles_stale(cx) || self.profiles_asked.is_none() && self.existing.is_some())
         {
             self.load_profiles(window, cx);

@@ -356,7 +356,8 @@ fn a_direct_form_keeps_no_secret_it_saved(cx: &mut TestAppContext) {
         let left = [
             l.desktop_api_key(),
             "X-Team".to_string(),
-            l.mutual_tls_select_certificate(),
+            l.mutual_tls_certificate_ready(),
+            l.desktop_private_key(),
         ];
         assert_eq!(v.not_sent(cx), left, "the form says so");
         v.save(window, cx);
@@ -501,6 +502,29 @@ fn a_hermes_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
             .update(cx, |i, cx| i.set_value("typed", window, cx));
     });
     assert!(address("https://new.example.com", vcx).is_empty());
+    // Typed again in another row, under the name the first one had.
+    on_sheet(&editor, vcx, |s, window, cx| {
+        let first = &s.headers[0];
+        first
+            .name
+            .update(cx, |i, cx| i.set_value("X-Crew", window, cx));
+        first.value.update(cx, |i, cx| i.set_value("", window, cx));
+        s.add_header(window, cx);
+        let again = &s.headers[1];
+        again
+            .name
+            .update(cx, |i, cx| i.set_value("X-Team", window, cx));
+        again
+            .value
+            .update(cx, |i, cx| i.set_value("typed", window, cx));
+    });
+    assert!(address("https://new.example.com", vcx).is_empty());
+    // A saved API key is removed too, also while a Gateway does not use it.
+    let key = vcx.update(|_, cx| cx.l10n().hermes_api_key_title());
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.existing.as_mut().unwrap().has_api_key = true
+    });
+    assert_eq!(address("https://new.example.com", vcx), [key]);
     on_sheet(&editor, vcx, |s, window, cx| {
         s.token.update(cx, |i, cx| i.set_value("", window, cx));
     });
@@ -535,6 +559,13 @@ fn a_hermes_form_reads_no_profiles_of_another_server_unasked(cx: &mut TestAppCon
     on_sheet(&editor, vcx, |s, window, cx| {
         type_over(&s.url, "https://new.example.com", window, cx)
     });
+    // Nor does a change of mode ask there.
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.choose_mode(false, window, cx);
+        s.choose_mode(true, window, cx);
+    });
+    let unasked = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    assert_eq!(unasked, opening + 1);
     on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
     let asked = daemon.calls::<methods::HermesConnectionsProfiles>();
     assert_eq!(asked.len(), opening + 2);
@@ -553,13 +584,15 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
         "id": "c1", "name": "Lab models", "kind": "openai",
         "baseUrl": "https://models.example.com/v1", "hasApiKey": true,
         "customHeaderNames": ["X-Team", "X-Gate"], "certificateLabel": "lab.pem",
+        "privateKeyLabel": "lab.key",
     }))
     .unwrap();
     let (view, vcx) =
         cx.add_window_view(move |window, cx| DirectView::editing(stores, summary, window, cx));
     let key = vcx.update(|_, cx| cx.l10n().desktop_api_key());
-    let certificate = vcx.update(|_, cx| cx.l10n().mutual_tls_select_certificate());
-    let certificate = certificate.as_str();
+    let certificate = vcx.update(|_, cx| cx.l10n().mutual_tls_certificate_ready());
+    let private_key = vcx.update(|_, cx| cx.l10n().desktop_private_key());
+    let (certificate, private_key) = (certificate.as_str(), private_key.as_str());
     view.update_in(vcx, |v, window, cx| {
         fn go(v: &DirectView, url: &'static str, window: &mut Window, cx: &mut App) {
             v.base_url.update(cx, |i, cx| i.set_value(url, window, cx));
@@ -569,7 +602,7 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
         go(v, "https://new.example.com/v1", window, cx);
         assert_eq!(
             v.not_sent(cx),
-            [key.as_str(), "X-Team", "X-Gate", certificate]
+            [key.as_str(), "X-Team", "X-Gate", certificate, private_key]
         );
         // A new key takes no saved header along: they are still named.
         v.api_key
@@ -580,9 +613,19 @@ fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
             .update(cx, |i, cx| i.set_value("x-team", window, cx));
         row.value
             .update(cx, |i, cx| i.set_value("typed", window, cx));
-        assert_eq!(v.not_sent(cx), ["X-Gate", certificate]);
+        assert_eq!(v.not_sent(cx), ["X-Gate", certificate, private_key]);
         v.clear_headers = true;
-        assert_eq!(v.not_sent(cx), [certificate]);
+        assert_eq!(v.not_sent(cx), [certificate, private_key]);
+        // A file picked for the new server goes there; one cleared is meant
+        // to go.
+        v.certificate = Some(PemFile {
+            label: "new.pem".into(),
+            pem: "synthetic".into(),
+        });
+        assert_eq!(v.not_sent(cx), [private_key]);
+        assert_eq!(v.edit(cx).unwrap().certificate_label.unwrap(), "new.pem");
+        v.clear_private_key = true;
+        assert!(v.not_sent(cx).is_empty());
         v.clear_headers = false;
         go(v, "https://models.example.com/v1", window, cx);
         assert!(v.not_sent(cx).is_empty());

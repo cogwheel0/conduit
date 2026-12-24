@@ -15,7 +15,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, Div, ElementId, Entity, Hsla, PathPromptOptions, Role,
-    SharedString, Window, div, px, relative,
+    SharedString, Subscription, Window, div, px, relative,
 };
 
 use crate::l10n::L10n;
@@ -576,17 +576,56 @@ fn origin(address: &str) -> Option<(String, String, u16)> {
 }
 
 /// An international `host` in the form lookups need, as the core's
-/// `networkHost` writes it. One with letters a browser would fold or compose
-/// (full-width ones, an accent typed on its own) stays: it is another server.
+/// `networkHost` writes it, whether typed or percent-escaped.
 fn lookup_name(host: &str) -> String {
-    use url::quirks::{domain_to_ascii, domain_to_unicode};
-    if !host.is_ascii() {
-        let name = domain_to_ascii(host);
-        if !name.is_empty() && domain_to_unicode(&name) == host.to_lowercase() {
-            return name;
+    let name = crate::stores::media::percent_decode(host);
+    if !name.is_ascii() && name.chars().all(read_alike) {
+        let ascii = url::quirks::domain_to_ascii(&name);
+        if !ascii.is_empty() {
+            return ascii;
         }
     }
-    host.to_ascii_lowercase()
+    name.to_ascii_lowercase()
+}
+
+/// The core's `_readAlike`: ASCII and the letters of common scripts no
+/// browser folds or composes. A name with any other stays as written, so its
+/// lookup form counts as another server.
+fn read_alike(letter: char) -> bool {
+    matches!(letter,
+        '-' | '.' | '_' | '0'..='9' | 'A'..='Z' | 'a'..='z'
+        // Latin
+        | '\u{c0}'..='\u{d6}' | '\u{d8}'..='\u{f6}' | '\u{f8}'..='\u{12f}' | '\u{131}'
+        | '\u{134}'..='\u{13e}' | '\u{141}'..='\u{148}' | '\u{14a}'..='\u{17e}'
+        | '\u{218}'..='\u{21b}' | '\u{1e00}'..='\u{1e99}' | '\u{1e9e}'..='\u{1eff}'
+        // Greek, Cyrillic, Hebrew, Arabic
+        | '\u{386}' | '\u{388}'..='\u{3a1}' | '\u{3a3}'..='\u{3ce}' | '\u{400}'..='\u{481}'
+        | '\u{483}'..='\u{52f}' | '\u{5d0}'..='\u{5ea}' | '\u{620}'..='\u{652}'
+        | '\u{656}'..='\u{669}' | '\u{66e}'..='\u{674}' | '\u{679}'..='\u{6d3}'
+        // Devanagari, Thai
+        | '\u{900}'..='\u{93b}' | '\u{93d}'..='\u{957}' | '\u{960}'..='\u{963}'
+        | '\u{966}'..='\u{96f}' | '\u{971}'..='\u{97f}' | '\u{e01}'..='\u{e32}'
+        | '\u{e34}'..='\u{e3a}' | '\u{e40}'..='\u{e4e}'
+        // Japanese, Chinese, Korean
+        | '\u{3041}'..='\u{3096}' | '\u{309d}' | '\u{309e}' | '\u{30a1}'..='\u{30fa}'
+        | '\u{30fc}'..='\u{30fe}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9ffc}'
+        | '\u{ac00}'..='\u{d7a3}')
+}
+
+/// The saved headers `names` another server does not get: those no row gives
+/// a value again, whichever row that is.
+pub fn headers_left_behind<'a>(
+    names: impl IntoIterator<Item = &'a String>,
+    rows: &[HeaderRow],
+    cx: &App,
+) -> Vec<String> {
+    let typed = |name: &str| {
+        rows.iter().any(|row| {
+            text(&row.name, cx).eq_ignore_ascii_case(name) && !text(&row.value, cx).is_empty()
+        })
+    };
+    let left = names.into_iter().filter(|name| !typed(name));
+    left.cloned().collect()
 }
 
 /// What a form says of the saved secrets `names` another server does not get.
@@ -663,6 +702,19 @@ pub type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub struct HeaderRow {
     pub name: Entity<InputState>,
     pub value: Entity<InputState>,
+    /// What the form follows of the two: it ends with the row.
+    pub watched: Vec<Subscription>,
+}
+
+impl HeaderRow {
+    pub fn new(name: Entity<InputState>, value: Entity<InputState>) -> Self {
+        let watched = vec![];
+        Self {
+            name,
+            value,
+            watched,
+        }
+    }
 }
 
 /// Renders header rows with a remove button each.
