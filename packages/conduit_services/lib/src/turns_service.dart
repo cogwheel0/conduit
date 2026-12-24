@@ -3124,8 +3124,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // reads the chat's own transcript: called on the scope, not through a
     // provider the root container would build.
     final ComparisonAnswerStop outcome;
+    final turn = session.turn;
     try {
-      outcome = await stopComparisonAnswer(session.scope.container, messageId);
+      outcome = await stopComparisonAnswer(
+        session.scope.container,
+        messageId,
+        onStopped: (task) {
+          if (turn?.messageId == messageId) turn!.stoppedTask = task;
+        },
+      );
     } on Object {
       // Another account took over and closed the chat's scope while the
       // server answered: nothing of the asker's was stopped.
@@ -3461,6 +3468,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // with what the window chose ([_voiceSend]).
       if (chatId == null) {
         session.callNewChat = (
+          owner: newChatOwner(scope, scope.read(selectedModelProvider)),
           temporary: temporary,
           folderId: (folderId?.isNotEmpty ?? false) ? folderId : null,
         );
@@ -3471,16 +3479,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     session.linger?.cancel();
     var released = false;
-    return CallScopeHold._(
+    final hold = CallScopeHold._(
       session.scope,
       chatId: () => session.chatId,
       release: () {
         if (released) return;
         released = true;
+        session.callClosed = null;
         session.callNewChat = null;
         _release(session);
       },
     );
+    session.callClosed = () => hold.onClosed?.call();
+    return hold;
   }
 
   /// One turn of a voice call ([chatVoiceSendProvider]): the user's words,
@@ -5918,10 +5929,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _drop(session);
   }
 
-  void _drop(_ChatSession session) => _sessions = <_ChatSession>[
-    for (final open in _sessions)
-      if (!identical(open, session)) open,
-  ];
+  void _drop(_ChatSession session) {
+    _sessions = <_ChatSession>[
+      for (final open in _sessions)
+        if (!identical(open, session)) open,
+    ];
+    // A call in the app's own open chat runs in the root, which goes on.
+    if (!session.root) session.callClosed?.call();
+  }
 
   /// Who owns [session]'s chat ([chatOwnerOf]).
   ChatOwner _ownerOf(_ChatSession session) {
@@ -5930,6 +5945,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         : session.scope.conversation;
     if (_isTemporaryConversation(conversation)) {
       return temporary.ownerOf(conversation!.id, session.scope.messages);
+    }
+    if (session.callNewChat case final call?
+        when conversation == null && session.chatId == null) {
+      return call.owner;
     }
     return chatOwnerOf(conversation, chatId: session.chatId);
   }
@@ -6964,7 +6983,10 @@ final class _ChatSession {
 
   /// A call in a new chat: the window's temporary and folder choices, for
   /// the turn that makes the chat.
-  ({bool temporary, String? folderId})? callNewChat;
+  ({ChatOwner owner, bool temporary, String? folderId})? callNewChat;
+
+  /// Tells the call in the chat that its scope closed under it.
+  void Function()? callClosed;
 
   /// The last send asked for, until its turn has started (or it failed): a
   /// send that comes meanwhile waits for it ([TurnsService._run]).
@@ -7165,6 +7187,10 @@ final class _Turn {
   bool finished = false;
   bool stopped = false;
 
+  /// The task of its own answer that was stopped by itself, the others
+  /// running on. The answer goes on under another once its tool is approved.
+  String? stoppedTask;
+
   /// What the windows were told last of its own answer's end, with the turn
   /// or before it ([_TurnColumns]). Never what decides that it is over.
   _Told? told;
@@ -7233,6 +7259,10 @@ final class CallScopeHold {
   final ChatSessionScope scope;
   final String? Function() _chatId;
   final void Function() _release;
+
+  /// Called when the scope closes while the call still holds it, as a change
+  /// of account closes its chats: the call can go on no more.
+  void Function()? onClosed;
 
   /// The chat's id now: null for a new chat until its first turn made it.
   String? get chatId => _chatId();
