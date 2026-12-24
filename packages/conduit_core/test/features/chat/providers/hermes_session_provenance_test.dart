@@ -1008,6 +1008,32 @@ void main() {
       check(bound.config.switchedTo).deepEquals(<String>[otherId]);
     });
 
+    for (final late in [false, true]) {
+      test('a switch accepted does not happen once the turn is no longer '
+          'wanted${late ? ', though only while it waits its turn' : ''}',
+          () async {
+        var wanted = true;
+        final bound = await bind(
+          accept: true,
+          connectionIdentity: otherIdentity,
+          activeAnswers: false,
+          prompt: () async {
+            wanted = late;
+            return true;
+          },
+        );
+        addTearDown(bound.container.dispose);
+        bound.config.beforeSwitch = () => wanted = false;
+
+        await check(
+          prepareChatTurnBackend(bound.container, wanted: () => wanted)!,
+        ).throws<ChatSendNotSent>();
+
+        check(bound.asked).deepEquals(<String>['Other agent']);
+        check(bound.config.switchedTo).isEmpty();
+      });
+    }
+
     test('a send is offered the switch once, though the active connection has '
         'not the chat\'s model', () async {
       final bound = await bind(
@@ -1309,8 +1335,16 @@ final class _SwitchableHermesConfig extends _FixedHermesConfig {
       ? other
       : null;
 
+  /// Runs while the switch waits for its turn.
+  void Function()? beforeSwitch;
+
   @override
-  Future<void> setActiveConnection(String connectionId) async {
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) async {
+    beforeSwitch?.call();
+    if (!(wanted?.call() ?? true)) return;
     switchedTo.add(connectionId);
     onSwitch?.call();
   }

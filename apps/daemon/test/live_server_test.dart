@@ -446,7 +446,10 @@ void main() {
         'the composer finds the seed\'s people, skills, context and files',
         () async {
           final composer = ComposerService(runtime.container);
-          final options = await composer.options();
+          // As a window asks: with the model it shows.
+          final options = await composer.options(
+            ComposerOptionsQuery(modelId: turnModel),
+          );
           printOnFailure('options: $options');
           // The server runs code itself (Jupyter), so the switch is offered.
           expect(options.codeInterpreter, isTrue);

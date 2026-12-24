@@ -322,17 +322,22 @@ final class PendingPhotoPick {
 
   /// Shows this message box again, with the model it had, for as long as
   /// [hold] lasts. Nothing opens for a model that is gone or takes no
-  /// pictures.
+  /// pictures, or that nobody can say about now.
   Future<void> show(
     Ref ref,
     LaunchHold hold,
     ConversationSelectionController selection,
   ) async {
-    final model = await modelForId(
-      ref.read,
-      modelId,
-      isCurrent: () => hold.lasts,
-    );
+    Model? model;
+    try {
+      model = await modelForId(
+        ref.read,
+        modelId,
+        isCurrent: () => hold.lasts,
+      );
+    } catch (error) {
+      _logFailure('pending-photo-model-unread', error);
+    }
     if (model == null ||
         !await modelTakesPictures(ref.read, model) ||
         !hold.lasts ||
