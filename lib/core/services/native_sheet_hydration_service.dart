@@ -390,6 +390,7 @@ class NativeSheetHydrationService {
 
   /// The Auto-Send switch that counts, followed while Voice is on screen.
   ProviderSubscription<AutoSendSwitch>? _autoSend;
+  var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
   _NativeProfileRoot? _profileRoot;
   final NativeSheetHydrationGeneration _notificationsHydration =
@@ -893,6 +894,7 @@ class NativeSheetHydrationService {
       stopFollowing(nativeSocketHealthDetailId);
     }
     if (detailId != NativeSheetRoutes.voice) _stopFollowingAutoSend();
+    _voiceOnScreen = detailId == NativeSheetRoutes.voice;
 
     for (final module in _ref.read(settingsPageModulesProvider)) {
       if (module.ownsPage(detailId)) {

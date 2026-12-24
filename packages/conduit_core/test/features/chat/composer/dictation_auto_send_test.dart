@@ -337,6 +337,19 @@ void main() {
       check(on(container)).isFalse();
     });
 
+    test('is off as soon as one of its two reads fails', () async {
+      final defaults = Completer<void>();
+      final flaky = _Flaky(server, defaults.future);
+      final container = open(adapter: flaky);
+      await turnedOn(container);
+
+      flaky.fails = true;
+      readDictationAutoSendAnew(container.invalidate);
+      await pumpEventQueue();
+      check(on(container)).isFalse();
+      defaults.complete();
+    });
+
     test('a tap sets the switch that was shown, or none', () async {
       final accounts = open();
       await turnedOn(accounts);
@@ -602,6 +615,30 @@ final class _Discovery extends DirectModelDiscoveryController {
       : DirectModelDiscoveryState(
           models: listed!.where(hasReservedDirectIdentity),
         );
+}
+
+/// [server], whose account settings fail once [fails], while its other answers
+/// wait for [others].
+final class _Flaky implements HttpClientAdapter {
+  _Flaky(this.server, this.others);
+
+  final HttpClientAdapter server;
+  final Future<void> others;
+  bool fails = false;
+
+  @override
+  Future<ResponseBody> fetch(options, stream, cancel) async {
+    if (fails) {
+      if (options.path.contains('user/settings')) {
+        throw const SocketException('down');
+      }
+      await others;
+    }
+    return server.fetch(options, stream, cancel);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _Down implements HttpClientAdapter {

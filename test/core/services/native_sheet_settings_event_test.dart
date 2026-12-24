@@ -86,8 +86,23 @@ const _ada = User(
 
 /// Its platform voices would never answer here.
 class _NoVoices extends Fake implements TextToSpeechService {
+  Completer<void>? loading;
+
   @override
   bool get deviceEngineAvailable => true;
+
+  @override
+  Future<void> updateSettings({
+    Object? voice,
+    double? speed,
+    double? pitch,
+    double? volume,
+    TtsEngine? engine,
+    Object? serverVoice,
+  }) async => await loading?.future;
+
+  @override
+  Future<List<Map<String, dynamic>>> getAvailableVoices() async => const [];
 }
 
 class _ShownAutoSend extends Notifier<AutoSendSwitch> {
@@ -389,6 +404,32 @@ void main() {
     // Another page is on screen: Voice is not drawn any more.
     await openPage(tester, container, 'message-actions');
     await become((on: true, account: true));
+    check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
+  });
+
+  testWidgets('Voice left while its voices load does not follow Auto-Send', (
+    tester,
+  ) async {
+    final patches = _recordPatches();
+    final voices = _NoVoices()..loading = Completer<void>();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        dictationAutoSendSwitchProvider.overrideWith(
+          (ref) => ref.watch(_shownAutoSend),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(voices),
+      ],
+    );
+    final hydration = container.read(nativeSheetHydrationServiceProvider);
+    final opening = hydration.hydrateDetail('voice');
+    await openPage(tester, container, 'message-actions');
+    voices.loading!.complete();
+    await opening;
+    patches.clear();
+
+    container.read(_shownAutoSend.notifier).become((on: true, account: true));
+    await tester.pumpAndSettle();
     check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
   });
 

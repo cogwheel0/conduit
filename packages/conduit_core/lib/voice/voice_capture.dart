@@ -138,8 +138,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// Whether this listen ran into its time limit, perhaps in mid-sentence.
   bool _cutOff = false;
 
-  /// Whether this listen was asked to stop. The device's recognizers finish
-  /// no words after that.
+  /// Whether a stop ended this listen: its recognizer finishes no more words.
   bool _stopAsked = false;
   StreamController<int>? _intensityController;
   final StreamController<Object> _responseCaptureFailureController =
@@ -846,7 +845,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   @override
   Future<void> stopListening() async {
     ++_stopRequests;
-    _stopAsked = true;
+    if (_isListening && _stopsInFlight.isEmpty) _stopAsked = true;
     await _stopListening();
     _releaseIfIdle();
   }
@@ -983,7 +982,8 @@ abstract class VoiceCapture implements VoiceModeInput {
           _currentText.trim().isNotEmpty &&
           _receivedFinalResult;
       _isListening = false;
-      if (!_discardOnStop &&
+      if (!(_textStreamController?.isClosed ?? true) &&
+          !_discardOnStop &&
           _currentText.isNotEmpty &&
           (!wasUsingNativeLocalStt || !_receivedFinalResult)) {
         _textStreamController?.add(_currentText);

@@ -65,13 +65,13 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
 ) async {
   final api = ref.watch(apiServiceProvider);
   if (api == null || !ref.watch(isAuthenticatedProvider2)) return null;
-  final (settings, server) = await (
-    api.getUserSettings(),
-    api.getServerInterfaceDefaults(),
-  ).wait;
+  final settings = api.getUserSettings();
+  final server = api.getServerInterfaceDefaults();
+  // The first that fails counts at once: until then the last answer does.
+  await Future.wait<Object>([settings, server], eagerError: true);
   return InterfaceSettings.fromUserSettings(
-    settings,
-    serverDefaults: server.ui,
+    await settings,
+    serverDefaults: (await server).ui,
   );
 });
 

@@ -98,6 +98,8 @@ extension _NativeVoicePages on NativeSheetHydrationService {
   /// changes: the account's is read anew as the page opens, and which switch
   /// counts can turn out later.
   AutoSendSwitch _followAutoSend() {
+    // Left while its voices loaded.
+    if (!_voiceOnScreen) return _ref.read(dictationAutoSendSwitchProvider);
     if (_autoSend == null) {
       readDictationAutoSendAnew(_ref.invalidate);
       // Not this service's own listener, which pauses while nobody watches it.
@@ -110,6 +112,7 @@ extension _NativeVoicePages on NativeSheetHydrationService {
   }
 
   void _stopFollowingAutoSend() {
+    _voiceOnScreen = false;
     _autoSend?.close();
     _autoSend = null;
   }

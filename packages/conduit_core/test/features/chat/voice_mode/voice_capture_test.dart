@@ -702,6 +702,31 @@ void main() {
     });
   }
 
+  test('a stop asked for after the recognizer ended by itself finishes none of '
+      'its words', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final gate = capture.speech.stopGate = Completer<void>();
+    final ended = Completer<void>();
+    (await capture.beginListeningEvents()).listen(
+      (_) {},
+      onDone: ended.complete,
+    );
+    capture.speech.events
+      ..add(const NativeSttEvent(type: 'result', text: 'two', isFinal: false))
+      ..add(const NativeSttEvent(type: 'done'));
+    // Still shown as recording while the first stop takes its time.
+    await pumpEventQueue();
+    expect((capture.speech.stops, ended.isCompleted), (1, false));
+    final stopping = capture.stopListening();
+    gate.complete();
+    await stopping;
+    await ended.future;
+    expect(capture.heardToTheEnd, isFalse);
+  });
+
   test('a recognizer that heard words works, so its failure is another',
       () async {
     expect(
