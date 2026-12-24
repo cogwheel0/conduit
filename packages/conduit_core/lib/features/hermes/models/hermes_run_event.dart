@@ -297,6 +297,11 @@ final class HermesComposerPrefill extends HermesRunEvent {
   final String text;
 }
 
+/// Shown when a Hermes restart interrupted a run (`run.interrupted`, or a run
+/// whose outcome Conduit had to acknowledge as unknown).
+const String kHermesRunInterruptedMessage =
+    'Hermes restarted, so this run was interrupted.';
+
 /// A terminal error reported by the run.
 final class HermesRunError extends HermesRunEvent {
   const HermesRunError(
@@ -305,6 +310,13 @@ final class HermesRunError extends HermesRunEvent {
     this.code,
     this.cause,
   });
+
+  /// A run that was interrupted, whatever Hermes says beside it: how far it got
+  /// is open.
+  const HermesRunError.interrupted({this.surface})
+    : message = kHermesRunInterruptedMessage,
+      code = AnswerErrorCode.hermesUnsure,
+      cause = null;
 
   /// A failure in Hermes' own [words] when it gave any, else in Conduit's.
   factory HermesRunError.said(

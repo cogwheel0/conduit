@@ -107,6 +107,10 @@ import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -6825,16 +6829,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return text.isEmpty ? null : text;
   }
 
-  static String _describe(Object error) => switch (error) {
-    ChatCompletionHttpException() => chatErrorContentForException(error),
-    _ when tailscaleAlwaysRefusalMessage(error) != null =>
-      tailscaleAlwaysRefusalMessage(error)!,
-    RpcError(:final debugMessage?) => debugMessage,
-    StateError(:final message) => message,
-    _ => '$error',
-  };
-
-  static RpcError _rpcErrorFor(Object error) {
+  RpcError _rpcErrorFor(Object error) {
     if (error is RpcError) return error;
     if (fileRefusalOf(error) case final refusal?) {
       return OpenChatSend.fileRefused(refusal);

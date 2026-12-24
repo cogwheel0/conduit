@@ -72,6 +72,12 @@ enum ChatVoiceModeError {
   /// speech instead.
   onDeviceSttPowerSaveUseServer,
 
+  /// The call was cut off: its connection was lost or its time was up.
+  callCutOff,
+
+  /// The voice provider set up in the app did not take the call.
+  callRefused,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,

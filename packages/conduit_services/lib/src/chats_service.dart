@@ -41,6 +41,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
@@ -1984,8 +1986,9 @@ final class ChatsService {
       } on LibreChatApiException catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,
-          args: <String, String>{'detail': error.message},
-          debugMessage: 'the chat could not be duplicated: ${error.message}',
+          args: <String, String>{'detail': libreChatRefusalText(error)},
+          debugMessage:
+              'the chat could not be duplicated: ${libreChatRefusalText(error)}',
         );
       }
     }
