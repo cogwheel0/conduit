@@ -14,10 +14,14 @@ final class PreviewFiles {
   }
 
   private let root: URL
-  /// The file a preview shows now.
+  /// The file of the one preview, on screen or on its way there: Quick Look
+  /// takes a second to come up.
   private(set) var current: File?
-  /// The page's turn: another chat showing, or the page stopping, ends it.
-  /// A file asked for in an earlier turn is the earlier chat's.
+  /// `current`'s preview is on screen.
+  private var isShown = false
+  /// The page's turn: another file opened, another chat showing, or the page
+  /// stopping, ends it. A file asked for in an earlier turn is not
+  /// shown any more.
   private(set) var turn = 0
 
   init(root: URL = FileManager.default.temporaryDirectory) {
@@ -28,11 +32,13 @@ final class PreviewFiles {
     if let current { try? FileManager.default.removeItem(at: current.folder) }
   }
 
-  /// `data` as `name` in a new folder. Throws when it cannot be written;
-  /// nothing is left behind then.
-  /// Another chat shows, or the page stops: what was asked for until now
-  /// is not written.
-  func leave() { turn += 1 }
+  /// Another file is opened, another chat shows, or the page stops: what
+  /// was asked for until now is not written. A file whose preview is still on
+  /// its way goes at once; one on screen when that ends.
+  func leave() {
+    turn += 1
+    if let current, !isShown { ended(current) }
+  }
 
   /// `data` as `name`, for a show asked for in `turn` (now when nil). Nil,
   /// with nothing written, when that turn has ended.
@@ -41,6 +47,8 @@ final class PreviewFiles {
     return try write(data, name: name)
   }
 
+  /// `data` as `name` in a new folder. Throws when it cannot be written;
+  /// nothing is left behind then.
   func write(_ data: Data, name: String) throws -> File {
     if let current { ended(current) }
     let folder = root.appendingPathComponent("conduit-preview-\(UUID().uuidString)", isDirectory: true)
@@ -53,13 +61,16 @@ final class PreviewFiles {
       throw error
     }
     current = file
+    isShown = false
     return file
   }
 
-  /// UIKit showed `file`'s preview, or would not: a file whose preview
-  /// never appeared goes at once, since no ending will ever come for it.
-  func presented(_ file: File, accepted: Bool) {
-    if !accepted { ended(file) }
+  /// `file`'s preview has come up. False when it is not the one asked for any
+  /// more: it has to go again.
+  func shown(_ file: File) -> Bool {
+    guard current == file else { return false }
+    isShown = true
+    return true
   }
 
   /// `file`'s preview ended: its folder goes. Said more than once, or late,
