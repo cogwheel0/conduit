@@ -721,24 +721,42 @@ class AdaptivePopupMenuButton<T> {
     onSelected,
     bool triggerOnLongPress = false,
     VoidCallback? onTap,
+    String? semanticLabel,
     required Widget child,
   }) {
-    return Builder(
+    final menu = Builder(
       key: key,
-      builder: (context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: triggerOnLongPress
-            ? onTap
-            : () {
-                onTap?.call();
-                _showWidgetMenu<T>(context, items, onSelected);
-              },
-        onLongPress: triggerOnLongPress
-            ? () => _showWidgetMenu<T>(context, items, onSelected)
-            : null,
-        child: child,
-      ),
+      builder: (context) {
+        if (triggerOnLongPress) {
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            onLongPress: () => _showWidgetMenu<T>(context, items, onSelected),
+            child: child,
+          );
+        }
+        void open() {
+          onTap?.call();
+          _showWidgetMenu<T>(context, items, onSelected);
+        }
+
+        return FocusableActionDetector(
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => open(),
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: open,
+            // One stop for the keyboard: a button drawn here has no press.
+            child: ExcludeFocus(child: child),
+          ),
+        );
+      },
     );
+    if (semanticLabel == null) return menu;
+    return Semantics(label: semanticLabel, button: true, child: menu);
   }
 
   /// Opens [items] from code under [anchorContext]'s widget, for a control

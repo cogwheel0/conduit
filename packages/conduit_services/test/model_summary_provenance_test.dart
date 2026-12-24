@@ -11,6 +11,8 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart';
+
 final class _These extends Models {
   _These(this.models);
   final List<core.Model> models;
@@ -26,6 +28,7 @@ Future<List<ModelSummary>> _told(
 }) async {
   final container = ProviderContainer(
     overrides: [
+      ...signedOut,
       modelsProvider.overrideWith(() => _These(models)),
       if (registry != null)
         directModelRegistryProvider.overrideWithValue(registry),

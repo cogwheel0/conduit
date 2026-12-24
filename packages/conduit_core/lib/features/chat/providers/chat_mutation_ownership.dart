@@ -245,21 +245,21 @@ void _requireChatMutationOpenWebUiAuthSession(
   }
 }
 
+/// Whether the account and session [token] was named in are still in charge,
+/// whichever chat is open.
+bool _chatMutationAccountIsCurrent(dynamic ref, ChatMutationOwnerToken token) =>
+    !token.usesOpenWebUiContext ||
+    // One named before the account's store opened holds once it is open.
+    (token.openWebUiDatabase == null ||
+            identical(_readAppDatabaseOrNull(ref), token.openWebUiDatabase)) &&
+        identical(_readApiServiceOrNull(ref), token.openWebUiApi) &&
+        identical(
+          _readOpenWebUiAuthSessionEpoch(ref),
+          token.openWebUiAuthSessionEpoch,
+        );
+
 bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
-  if (token.usesOpenWebUiContext &&
-      // One named before the account's store opened holds once it is open.
-      (token.openWebUiDatabase != null &&
-              !identical(
-                _readAppDatabaseOrNull(ref),
-                token.openWebUiDatabase,
-              ) ||
-          !identical(_readApiServiceOrNull(ref), token.openWebUiApi) ||
-          !identical(
-            _readOpenWebUiAuthSessionEpoch(ref),
-            token.openWebUiAuthSessionEpoch,
-          ))) {
-    return false;
-  }
+  if (!_chatMutationAccountIsCurrent(ref, token)) return false;
   final current = ref.read(activeConversationProvider) as Conversation?;
   final origin = token.conversation;
   if (origin == null || current == null) {

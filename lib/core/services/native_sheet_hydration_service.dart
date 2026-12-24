@@ -21,11 +21,9 @@ import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        captureOpenWebUiReasoningPickTarget,
         chatDataControlsEntryVisibleProvider,
         modelControlChoicesProvider,
-        modelControlStates,
-        selectReasoningEffortForModel;
+        modelControlStates;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -87,6 +85,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
+import 'native_sheet_effort_row.dart';
 import '../../features/release_notes/data/release_links.dart';
 import '../../features/release_notes/data/release_notes_repository.dart';
 import '../../features/release_notes/release_notes_presenter.dart'
@@ -355,34 +354,6 @@ ReasoningEffortPolicy nativeModelSelectorReasoningEffortPolicy(
   bool hydrated,
   ReasoningEffortPolicy hydratedPolicy,
 ) => hydrated ? hydratedPolicy : ReasoningEffortPolicy.unsupported;
-
-@visibleForTesting
-({ReasoningEffortPolicy policy, String value})
-nativeHydratedServerReasoningEffort({
-  required Model model,
-  required ServerModelReasoningEffort detail,
-  String? personalizationEffort,
-  String? localEffort,
-}) {
-  final modelEffort = detail.value ?? modelConfiguredReasoningEffort(model);
-  // Offer the picker for every server model that does not explicitly refuse
-  // the parameter (issue #779). The user-level fallback stays restricted to
-  // advertising models, mirroring configuredReasoningEffortProvider.
-  final policy = model.explicitlyRejectsReasoningEffort
-      ? ReasoningEffortPolicy.unsupported
-      : ReasoningEffortPolicy.generic;
-  final fallback = model.advertisesReasoningEffort
-      ? personalizationEffort
-      : null;
-  return (
-    policy: policy,
-    value:
-        policy.effectiveConfiguredEffort(
-          localEffort ?? modelEffort ?? fallback,
-        ) ??
-        kAutomaticReasoningEffort,
-  );
-}
 
 class NativeSheetHydrationService {
   NativeSheetHydrationService(this._ref) {
@@ -738,9 +709,14 @@ class NativeSheetHydrationService {
       final activeHydrationGeneration = _modelSelectorHydration.begin();
       hydrationGeneration = activeHydrationGeneration;
       final presentationId = const Uuid().v4();
-      // The chat and account a pick made in this sheet is for, fixed as the
-      // sheet opens: the native sheet outlives a chat or account switch.
-      final reasoningPickTarget = captureOpenWebUiReasoningPickTarget(_ref);
+      final effortRow = effortModel == null
+          ? null
+          : NativeSheetEffortRow(
+              _ref,
+              effortModel,
+              presentationId,
+              bridge.updateModelSelectorReasoningEffort,
+            );
       final result = bridge.presentModelSelector(
         presentationId: presentationId,
         title: title,
@@ -757,7 +733,11 @@ class NativeSheetHydrationService {
         reasoningEffortTitle: l10n?.reasoningEffort ?? 'Effort',
         reasoningEffortValue: effortModel == null || !effortHydrated
             ? kAutomaticReasoningEffort
-            : reasoningEffortForModel(_ref.read, effortModel),
+            : reasoningEffortInOpenChat(
+                _ref.read,
+                effortModel,
+                pick: reasoningEffortForModel(_ref.read, effortModel),
+              ),
         reasoningEffortOptions: effortOptions,
         reasoningEffortLabels: <String, String>{
           kAutomaticReasoningEffort:
@@ -809,22 +789,13 @@ class NativeSheetHydrationService {
                   .read(personalizationSettingsProvider.notifier)
                   .togglePinnedModel(modelId)
             : null,
-        onReasoningEffortChanged: effortModel == null || !effortPolicy.visible
-            ? null
-            : (value) => selectReasoningEffortForModel(
-                _ref,
-                effortModel,
-                value,
-                target: reasoningPickTarget,
-              ),
+        onReasoningEffortChanged: effortPolicy.visible ? effortRow?.pick : null,
         models: nativePresentationOptions,
         rethrowErrors: rethrowErrors,
       );
-      final lateEffortModel = effortHydrated ? null : effortModel;
-      final lateEffortHydration = effortHydrated ? null : effortHydration;
-      if (lateEffortModel != null && lateEffortHydration != null) {
+      if (effortRow != null && effortHydration != null) {
         unawaited(
-          lateEffortHydration
+          effortHydration
               .then((detail) async {
                 if (!detail.canUsePersonalizationFallback ||
                     !context.mounted ||
@@ -834,33 +805,7 @@ class NativeSheetHydrationService {
                     !identical(_ref.read(apiServiceProvider), api)) {
                   return;
                 }
-                final hydrated = nativeHydratedServerReasoningEffort(
-                  model: lateEffortModel,
-                  detail: detail,
-                  personalizationEffort: _ref
-                      .read(personalizationSettingsProvider)
-                      .asData
-                      ?.value
-                      .reasoningEffort,
-                  localEffort: localReasoningEffortForModel(
-                    _ref.read,
-                    lateEffortModel,
-                  ),
-                );
-                await bridge.updateModelSelectorReasoningEffort(
-                  presentationId: presentationId,
-                  value: hydrated.value,
-                  options: hydrated.policy.options,
-                  allowsCustom: hydrated.policy.allowsCustom,
-                  onReasoningEffortChanged: hydrated.policy.visible
-                      ? (value) => selectReasoningEffortForModel(
-                          _ref,
-                          lateEffortModel,
-                          value,
-                          target: reasoningPickTarget,
-                        )
-                      : null,
-                );
+                await effortRow.show();
               })
               .catchError((Object error, StackTrace stackTrace) {
                 DebugLogger.error(

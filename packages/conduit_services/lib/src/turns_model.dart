@@ -5,8 +5,7 @@ extension _TurnModels on TurnsService {
   /// The model a turn runs with.
   ///
   /// The request wins when it names one, as the composer's picker does.
-  /// Otherwise the account's selection or default ([currentModel]), and
-  /// failing that the core's [modelForUnpickedSend], as on mobile.
+  /// Otherwise the account's selection or default ([currentModel]).
   ///
   /// [asked]: with what the turn was asked for. A turn in the app's open chat
   /// that names no model runs on that chat's own, and goes on in it, where it
@@ -76,12 +75,10 @@ extension _TurnModels on TurnsService {
         ? await _appChatModel(asked, appChat, mayLeave: mayLeave)
         : await currentModel(_container, forChat: (null,));
     if (current != null) return current;
-    Model? unpicked;
-    try {
-      unpicked = await modelForUnpickedSend(_container.read);
-    } on Object {
-      // The list failed (logged above): none to take.
-    }
+    // A Hermes session's chat goes on with its gateway's model.
+    final unpicked = appChat != null && isNativeHermesConversation(appChat)
+        ? hermesChatModelNow(_container.read)
+        : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
     throw const RpcError(
       code: ConduitErrorCodes.unsupported,
