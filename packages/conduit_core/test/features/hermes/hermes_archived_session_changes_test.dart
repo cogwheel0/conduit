@@ -279,6 +279,9 @@ void main() {
         ..rows.remove('open');
       await readAgain();
       check(ofOpen()).isNull();
+      server.gone = true;
+      await readAgain();
+      check(ofOpen()).isNull();
     });
 
     // Another client renamed it in the list it leaves, read since; the list

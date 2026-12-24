@@ -20,7 +20,9 @@ Future<List<HermesSessionSummary>> hermesSessionsListedBy(
 Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
   HermesBackendService service,
 ) async {
+  final read = _beginListRead(service, archived: true);
   final raw = await service.listArchivedSessions();
+  read();
   if (raw == null) {
     return hermesReadFrom(
       service,
@@ -59,9 +61,33 @@ List<HermesSessionSummary> hermesSessionRowsOf(
 }
 
 /// Session rows as the gateway last confirmed a change to them, by its
-/// client: only for [hermesOpenSession], never for a list.
-final Expando<Map<String, HermesSessionSummary?>> _hermesLastConfirmed =
-    Expando('hermes-last-confirmed-sessions');
+/// client: only for [hermesOpenSession], never for a list. With each, which
+/// lists (archived or not) were read since: once both were, they alone say
+/// what became of it.
+final Expando<
+  Map<String, ({HermesSessionSummary? row, Set<bool> readSince})>
+>
+_hermesLastConfirmed = Expando('hermes-last-confirmed-sessions');
+
+/// Begins a read of one of the two lists; the answer is to be called once it
+/// has been read. A change confirmed meanwhile is newer than the read.
+void Function() _beginListRead(
+  HermesBackendService service, {
+  required bool archived,
+}) {
+  final before = [
+    for (final known in (_hermesLastConfirmed[service] ??= {}).values)
+      known.readSince,
+  ];
+  return () {
+    for (final readSince in before) {
+      readSince.add(archived);
+    }
+    _hermesLastConfirmed[service]?.removeWhere(
+      (_, known) => known.readSince.length == 2,
+    );
+  };
+}
 
 /// Notes [change], confirmed by the gateway of session [id], on each of the
 /// two lists read, for as long as no newer read replaces it. [change] says
@@ -80,7 +106,9 @@ void _noteConfirmedChange(
       hermesListedSession(id, service, sessions: sessions, archived: archived) ??
       session;
   final confirmed = _hermesLastConfirmed[service] ??= {};
-  if (row ?? confirmed[id] case final known?) confirmed[id] = change(known);
+  if (row ?? confirmed[id]?.row case final known?) {
+    confirmed[id] = (row: change(known), readSince: {});
+  }
   if (row == null) return;
   for (final list in [
     ?hermesStillRead(service, sessions),
@@ -127,6 +155,5 @@ HermesSessionSummary? hermesOpenSession(
   );
   if (listed != null || service == null) return listed;
   if (!sessions.hasError && !archived.hasError) return null;
-  final confirmed = _hermesLastConfirmed[service];
-  return confirmed == null ? null : confirmed[id];
+  return (_hermesLastConfirmed[service] ?? const {})[id]?.row;
 }

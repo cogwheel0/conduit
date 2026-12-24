@@ -665,9 +665,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     guard asked == readsOf else { return }
     let read = try? await client.call(Methods.HermesBotsList.self)
     guard asked == readsOf else { return }
-    // A read that fails keeps the bots shown, and says so unless the gateway
-    // is known to have none.
-    rosterFailed = read == nil && roster?.available != false
+    // A read that fails keeps the bots shown, and says so.
+    rosterFailed = read == nil
     guard let answer = read else {
       republish()
       return
@@ -822,7 +821,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     let answer = await call.value
     guard asked == readsOf else { return }
     guard let answer else {
-      roomsFailed = rooms?.available != false
+      roomsFailed = true
       republish()
       return
     }
@@ -833,7 +832,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// same connection's: those stay, as a failed roster read keeps the bots.
   private func showRooms(_ list: HermesRooms) {
     let kept = list.failed && rooms != nil && rooms?.connection == list.connection
-    roomsFailed = list.failed && !(kept && rooms?.available == false && !roomsFailed)
+    roomsFailed = list.failed
     if !kept { rooms = list }
     republish()
     readPictures()

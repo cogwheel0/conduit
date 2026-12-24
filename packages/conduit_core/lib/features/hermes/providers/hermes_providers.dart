@@ -3063,9 +3063,11 @@ class HermesSessionsController
     // announced) may end last, with the title from before it.
     var replaced = false;
     ref.onDispose(() => replaced = true);
+    final read = _beginListRead(service, archived: false);
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
+    read();
     final sessions = _hermesSessionSummaries(raw);
     if (!replaced) {
       for (final session in sessions) {
