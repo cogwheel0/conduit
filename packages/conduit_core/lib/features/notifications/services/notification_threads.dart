@@ -33,7 +33,7 @@ Set<String> notificationThreadsOfChat(
   if (rawId.isEmpty || rawId.startsWith('local:')) return const {};
   final account = openWebUiAccountId == null
       ? null
-      : '${NotificationScope.openWebUi(openWebUiAccountId).value}|chat:$rawId';
+      : notificationThreadOfOpenWebUiChat(openWebUiAccountId, rawId);
   final device = '${const NotificationScope.direct().value}|chat:$rawId';
   return switch (identity.storage) {
     ChatStorageKind.libreChat => {
@@ -45,6 +45,13 @@ Set<String> notificationThreadsOfChat(
     null => {?account, device},
   };
 }
+
+/// The thread of Open WebUI chat [chatId], as its server names it, in
+/// [openWebUiAccountId].
+String notificationThreadOfOpenWebUiChat(
+  String openWebUiAccountId,
+  String chatId,
+) => '${NotificationScope.openWebUi(openWebUiAccountId).value}|chat:$chatId';
 
 /// The thread of Open WebUI channel [channelId] in [openWebUiAccountId].
 String notificationThreadOfChannel(
