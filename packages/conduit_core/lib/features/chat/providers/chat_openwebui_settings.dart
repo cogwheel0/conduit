@@ -845,6 +845,15 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
+  Conversation? openCopy() {
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    return active != null &&
+            chatMutationOwnerScopeForConversation(active) ==
+                token.ownerConversationId
+        ? active
+        : null;
+  }
+
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
   Map<String, dynamic>? saved;
@@ -872,7 +881,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         OpenWebUiChatSettingsFailure.unavailable,
       );
     }
-    saved = apply(conversation.chatParams);
+    // Kept nowhere but open: over what it has now, as another save may have
+    // ended since [conversation] was read, and not at all once it is gone or
+    // was saved to the server.
+    final open = openCopy();
+    if (open == null) {
+      throw const OpenWebUiChatSettingsException(
+        OpenWebUiChatSettingsFailure.ownerChanged,
+      );
+    }
+    saved = apply(open.chatParams);
   } else if (database != null && contextIsCurrent()) {
     try {
       unawaited(
@@ -885,11 +903,8 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     }
   }
 
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active != null &&
-      contextIsCurrent() &&
-      chatMutationOwnerScopeForConversation(active) ==
-          token.ownerConversationId) {
+  final active = openCopy();
+  if (active != null && contextIsCurrent()) {
     final savedParams = saved;
     (ref.read(activeConversationProvider.notifier)
             as ActiveConversationNotifier)
