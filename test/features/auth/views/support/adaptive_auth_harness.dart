@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -15,7 +19,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
-import 'package:conduit/features/auth/views/authentication_page.dart';
+import 'package:conduit/features/auth/views/authentication_route.dart';
 import 'package:conduit/features/auth/views/backend_chooser_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
@@ -66,6 +70,8 @@ class AdaptiveAuthHarness {
     this.chosenBrowserSignIn,
     this.authState,
     this.activeServer,
+    this.savedAccounts = const [],
+    this.libreChatAccounts = const [],
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
       await savedSignInHeld?.future;
@@ -198,6 +204,22 @@ class AdaptiveAuthHarness {
   /// The account in use, when it is not the one [server] adds.
   final ServerConfig? activeServer;
 
+  /// The saved Open WebUI accounts, the one in use among them.
+  final List<ServerConfig> savedAccounts;
+
+  /// The saved LibreChat accounts.
+  final List<LibreChatAccount> libreChatAccounts;
+
+  /// The account taken into use since the page opened ([switchTo]).
+  ServerConfig? _switchedTo;
+
+  /// Takes [account] into use, as a tap on it in Accounts does.
+  void switchTo(WidgetTester tester, ServerConfig account) {
+    _switchedTo = account;
+    ProviderScope.containerOf(tester.element(find.byType(Navigator).first))
+        .invalidate(activeServerProvider);
+  }
+
   /// When set, reading the account in use waits for it.
   Completer<void>? activeServerHeld;
 
@@ -253,8 +275,8 @@ class AdaptiveAuthHarness {
           builder: (_, _) => ValueListenableBuilder<bool>(
             valueListenable: routeExtraLost,
             builder: (_, extraLost, _) => extraLost
-                ? const AuthenticationPage()
-                : AuthenticationPage(
+                ? const AuthenticationRoute()
+                : AuthenticationRoute(
                     serverConfig: server,
                     backendConfig: backendConfig,
                     browserSignIn: chosenBrowserSignIn,
@@ -307,6 +329,11 @@ class AdaptiveAuthHarness {
           builder: (_, _) => const BackendChooserPage(),
         ),
         GoRoute(
+          path: Routes.accounts,
+          name: RouteNames.accounts,
+          builder: (_, _) => const Text('Saved accounts'),
+        ),
+        GoRoute(
           path: Routes.chat,
           name: RouteNames.chat,
           builder: (_, _) => const SizedBox(key: ValueKey<String>('chat')),
@@ -323,11 +350,35 @@ class AdaptiveAuthHarness {
         ],
         // A page opened without what the server offers asks it.
         if (authActions == null && backendConfig == null)
-          apiServiceProvider.overrideWithValue(_selectedServerApi()),
+          apiServiceProvider.overrideWith((ref) {
+            ref.watch(activeServerProvider);
+            return _selectedServerApi();
+          }),
         accountlessPrimaryBackendUsableProvider.overrideWithValue(
           accountlessBackendUsable,
         ),
         optimizedStorageServiceProvider.overrideWithValue(_storage),
+        openWebUiAccountsProvider.overrideWith(
+          (_) async => [
+            for (final account in savedAccounts)
+              OpenWebUiAccountEntry(
+                account: OpenWebUiAccount(id: account.id, serverId: account.id),
+                server: OpenWebUiServer(
+                  id: account.id,
+                  name: account.name,
+                  endpoints: [
+                    OpenWebUiEndpoint(id: account.id, url: account.url),
+                  ],
+                ),
+                summary: const OpenWebUiAccountSummary(),
+                isActive: account.id == (activeServer ?? server).id,
+                hasSession: account.id != (activeServer ?? server).id,
+              ),
+          ],
+        ),
+        libreChatRegistryProvider.overrideWithBuild(
+          (_, _) async => LibreChatRegistry(accounts: libreChatAccounts),
+        ),
         if (authState case final state?)
           authStateManagerProvider.overrideWith(() => _AuthStateAs(state)),
         if (addingAccountFrom != null)
@@ -354,7 +405,7 @@ class AdaptiveAuthHarness {
           ),
         activeServerProvider.overrideWith((_) async {
           await activeServerHeld?.future;
-          return activeServer ?? server;
+          return _switchedTo ?? activeServer ?? server;
         }),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
@@ -390,7 +441,7 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
-    when(() => api.serverConfig).thenReturn(server);
+    when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
       return serverSays;
