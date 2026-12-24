@@ -14,6 +14,21 @@ import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, socketServiceProvider;
 import 'package:conduit_core/services/socket_service.dart';
 
+/// Whose forms wait, and the socket they wait on, followed together: the
+/// socket follows the user. The last server resolved, through a reload:
+/// removing another account reads the servers again without changing the
+/// active one.
+final _ownerAndSocketProvider =
+    Provider<({String? userId, String? serverId, SocketService? socket})>(
+      (ref) => (
+        userId: ref.watch(currentUserProvider2.select((user) => user?.id)),
+        serverId: ref.watch(
+          activeServerProvider.select((server) => server.value?.id),
+        ),
+        socket: ref.watch(socketServiceProvider),
+      ),
+    );
+
 /// Whether a form held in this container's live prompt joins its chat on
 /// Open WebUI's socket, so that it comes back after a reconnect or a
 /// relaunch. The app's own chat does; a window's chat (a chat scope)
@@ -37,6 +52,11 @@ final openWebUiWaitingFormsProvider =
 
 class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   SocketService? _socket;
+
+  /// [state] as last written, for [_connectionLost]: a socket ended by its
+  /// provider's build calls it, and reading [state] there would bring that
+  /// socket's followers on before it is built.
+  Map<String, DateTime> _kept = const <String, DateTime>{};
   final Map<String, Timer> _resendWaits = <String, Timer>{};
 
   /// The minute Open WebUI waits for a joined session after a connection
@@ -66,25 +86,15 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     });
     // Another person or server: what waited was theirs. A first sign-in
     // after a launch is not a change.
-    void accountChanged(Object? previous, Object? next) {
-      if (previous != null && previous != next) _forgetAll();
-    }
-
-    ref.listen<String?>(
-      currentUserProvider2.select((user) => user?.id),
-      accountChanged,
-    );
-    // The last server resolved, through a reload: removing another account
-    // reads the servers again without changing the active one.
-    ref.listen<String?>(
-      activeServerProvider.select((server) => server.value?.id),
-      accountChanged,
-    );
-    final kept = _read();
-    ref.listen<SocketService?>(
-      socketServiceProvider,
-      (_, next) => _bind(next, state.keys),
-    );
+    bool left(String? before, String? now) => before != null && before != now;
+    final kept = _kept = _read();
+    ref.listen(_ownerAndSocketProvider, (previous, next) {
+      if (left(previous?.userId, next.userId) ||
+          left(previous?.serverId, next.serverId)) {
+        _forgetAll();
+      }
+      _bind(next.socket, state.keys);
+    });
     _bind(ref.read(socketServiceProvider), kept.keys);
     // The app went away with these forms waiting: that was their drop.
     for (final chat in kept.keys) {
@@ -279,7 +289,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   /// form's own deadline still holds).
   void _connectionLost() {
     _joinsLost();
-    for (final chat in state.keys) {
+    for (final chat in _kept.keys) {
       _startRecoveryLimit(chat);
     }
   }
@@ -358,7 +368,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   }
 
   void _write(Map<String, DateTime> next) {
-    state = Map<String, DateTime>.unmodifiable(next);
+    state = _kept = Map<String, DateTime>.unmodifiable(next);
     _schedulePrune(next);
     // Best effort: a write refused while signing out loses nothing, as the
     // account's records are cleared then anyway.

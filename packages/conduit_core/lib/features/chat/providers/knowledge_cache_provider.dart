@@ -406,6 +406,11 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
   }
 }
 
+/// Empties what is kept for every account, for a listener that hears one
+/// leave. [knowledgeCacheProvider] follows the account and starts anew by
+/// itself: reading it there would build it too early.
+void clearKnowledgeCaches() => KnowledgeCacheManager().clear();
+
 final knowledgeCacheProvider =
     NotifierProvider<KnowledgeCacheNotifier, KnowledgeCacheState>(
       KnowledgeCacheNotifier.new,
