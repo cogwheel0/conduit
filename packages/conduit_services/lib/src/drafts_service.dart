@@ -1,5 +1,6 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -100,8 +101,12 @@ final class DraftsService {
         ),
       );
     }
-    if (_temporary.contains(chatId) || TemporaryChats.isTemporary(chatId)) {
-      return bare;
+    if (_temporary.contains(chatId)) return bare;
+    // Never read from the server, which does not know such an id.
+    if (TemporaryChats.isTemporary(chatId)) {
+      return await _keptHere(chatId)
+          ? withChatStorageProvenance(bare, ChatStorageKind.openWebUi)
+          : bare;
     }
     try {
       return await readSettled(
@@ -113,6 +118,27 @@ final class DraftsService {
       return chatId.startsWith('direct-local:')
           ? withChatStorageProvenance(bare, ChatStorageKind.directLocal)
           : bare;
+    }
+  }
+
+  /// Whether the account's database holds the chat first made as [chatId],
+  /// under the id its server gave it since too. It holds no temporary chat.
+  Future<bool> _keptHere(String chatId) async {
+    final database = _container.read(appDatabaseProvider);
+    if (database == null) return false;
+    try {
+      // In one transaction, as the chat takes its server's id in one: between
+      // the two reads it would be found under neither.
+      return await database.transaction(() async {
+        final id = await database.composerDraftsDao.resolveChatId(
+          'chat',
+          chatId,
+        );
+        return await database.chatsDao.getChat(id) != null;
+      });
+    } on Object {
+      // Closed under this read, as an account change does.
+      return false;
     }
   }
 }
