@@ -3171,6 +3171,51 @@
   "noteConflictCopySuffix": "（衝突副本）",
   "notificationChannelDescription": "當有人在頻道或私訊中傳送訊息時通知。",
   "notificationChannelMessagesDescription": "回覆、頻道訊息和已完成的回應",
+  "homeWidgetDescription": "快速開啟 Conduit 聊天，並提供相機、照片和剪貼簿捷徑",
+  "homeWidgetClipboard": "剪貼簿",
+  "voiceShortcut": "語音",
+  "backgroundServiceActive": "背景服務執行中",
+  "backgroundServiceChannelName": "背景服務",
+  "backgroundServiceChannelDescription": "Conduit 的背景服務",
+  "assistantSummarizePage": "摘要頁面",
+  "assistantAskAboutPage": "詢問此頁面",
+  "shareImportInterrupted": "分享內容的匯入已中斷。請重新分享這些檔案。",
+  "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "無法檢查分享內容的儲存空間。請再試一次。",
+  "shareImportFailed": "無法匯入：{name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "圖片超過 20 MB 的限制：{name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "檔案超過 100 MB 的限制：{name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "待處理的分享內容已滿。請先完成較早內容的匯入，然後再試一次。",
+  "shareImportNotFinished": "無法完成並儲存分享內容的匯入。",
+  "shareImportUnnamedFile": "分享的檔案",
   "notificationChannelMessagesName": "訊息",
   "notificationChannelTitle": "頻道訊息",
   "notificationChatDescription": "當你未檢視的聊天中的回應完成時通知。",
@@ -5202,8 +5247,6 @@
   "iosProfileUpload": "上傳",
   "iosPushFallbackBody": "新通知",
   "iosWidgetDescription": "快速使用聊天、相機、照片和語音。",
-  "voiceShortcut": "語音",
-  "homeWidgetClipboard": "剪貼簿",
   "iosRecordingAudio": "正在錄音",
   "iosRecordingInterrupted": "錄音已中斷",
   "iosRecordingSecondsSaved": "已儲存 {seconds} 秒",
@@ -5228,14 +5271,6 @@
   "carPlayStart": "開始",
   "carPlayEnd": "結束",
   "shareExtensionTimedOut": "匯入逾時，部分附件尚未載入完成。",
-  "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "僅處理了前 {count} 個分享的項目。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5262,14 +5297,6 @@
   "shareExtensionTotalOverLimit": "分享的附件超過總大小限制。",
   "shareExtensionFileOverLimit": "檔案超過大小限制：{name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "無法匯入：{name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
