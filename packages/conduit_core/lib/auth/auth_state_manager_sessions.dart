@@ -25,7 +25,8 @@ final class _FinishingSignOut {
   final askers = <bool Function()>[];
   Future<void>? done;
 
-  /// Storage let its lock go again.
+  /// The device's storage let its lock go again, and holds no write of the
+  /// marker.
   var storageAnswered = false;
   var over = false;
 }
@@ -479,23 +480,24 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// account in use, and before any request or window of its own: never for
   /// a result that comes in. One runs at a time, and whoever asks meanwhile
   /// waits for it, [_signOutFinishLimit] at most. It clears only while
-  /// somebody who asked still waits and [wanted] says so. A session that
-  /// signs in meanwhile, or a newer sign-out, owns what is left; nothing is
-  /// cleared under a session in use.
+  /// somebody who asked still waits and [wanted] says so: whether the sign-in
+  /// may still commit, asked before anything else too. A session that signs in
+  /// meanwhile, or a newer sign-out, owns what is left; nothing is cleared
+  /// under a session in use.
   ///
   /// Throws [OpenWebUiWebSignInFailure.signOutUnfinished] when storage did
-  /// not answer in time: its lock is still held, and the sign-in would wait
-  /// for it too.
-  Future<bool> finishUnfinishedSignOut({bool Function()? wanted}) async {
+  /// not answer in time: its lock is still held, or the marker's write still
+  /// out, and the sign-in would wait for it too.
+  Future<bool> finishUnfinishedSignOut({required bool Function() wanted}) async {
     var waiting = true;
     _FinishingSignOut? last;
     Future<void> finish() async {
-      while (waiting && _ref.mounted && signOutUnfinished) {
+      while (waiting && _ref.mounted && signOutUnfinished && wanted()) {
         final revision = _authAttemptRevision;
         final run = last = _finishingSignOut[this] ??= _FinishingSignOut(
           revision,
         );
-        run.askers.add(() => waiting && (wanted?.call() ?? true));
+        run.askers.add(() => waiting && wanted());
         await (run.done ??= _finishSignOutOnce(run).whenComplete(() {
           run.over = true;
           if (identical(_finishingSignOut[this], run)) {
@@ -520,6 +522,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
     return _ref.mounted && !signOutUnfinished;
   }
+
+  /// [finishUnfinishedSignOut] for the sign-in that is [attemptRevision].
+  Future<bool> _finishSignOutFor(int attemptRevision) =>
+      finishUnfinishedSignOut(
+        wanted: () => !_authAttemptSuperseded(attemptRevision),
+      );
 
   Future<void> _finishSignOutOnce(_FinishingSignOut run) async {
     bool mine() =>
@@ -547,13 +555,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           .read(optimizedStorageServiceProvider)
           .clearAuthDataIf(canClear: () => began = mine());
     } finally {
-      run.storageAnswered = true;
+      run.storageAnswered = !began;
       // Also after a clear that failed half-way: the client in memory may
       // still carry the cookie just cleared, and no longer be the account
-      // that is saved. Read again before the sign-in goes on with it.
+      // that is saved. This read can hold storage's lock too.
       if (began && _ref.mounted) {
         _invalidateServerProviders();
-        await _ref.read(activeServerProvider.future);
+        final read = _ref.read(activeServerProvider.future);
+        await read.whenComplete(() => run.storageAnswered = true);
       }
     }
     if (!mine()) return;
@@ -564,9 +573,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         true) {
       _ref.read(failedResetHoldProvider.notifier).set(true);
     }
+    // Every write of the marker waits for the one before, a sign-in's own too.
+    // Done late, this one is still true: all it stood for is cleared.
+    run.storageAnswered = false;
     await _releaseFinishedSignOut(
       _ref.read(incompleteLogoutFenceProvider.notifier),
     );
+    run.storageAnswered = true;
   }
 
   Future<void> _releaseFinishedSignOut(IncompleteLogoutFence fence) async {
@@ -595,7 +608,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// When a sign-in proxy turns the request away it fails with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired]. The host then signs in
   /// at the proxy of the address the refusal names, and begins again with
-  /// [atProxy], all the cookies that left for it: this sign-in goes through
+  /// [atProxy], that refusal and all the cookies left for it: the sign-in,
+  /// unless it was ended since (by a sign-out, say), goes through
   /// them, and the account keeps them only once it is signed in
   /// ([withFreshProxyCookies]). An account reached at another address by
   /// then goes on without them. The answer's `server` is the connection the
@@ -604,11 +618,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// An earlier sign-out unfinished on this device is finished first; when it
   /// can't be, a proxy's refusal is
   /// [OpenWebUiWebSignInFailure.signOutUnfinished].
+  ///
+  /// A host whose window may go before this answers says so in [wanted]: it
+  /// knows no callback to cancel yet. Then nothing is cleared or asked for.
   Future<({Uri approvalUrl, String callbackPrefix, ServerConfig server})>
   beginOpenWebUiWebSignIn({
     String? accountId,
     String? provider,
     OpenWebUiProxySignIn? atProxy,
+    bool Function()? wanted,
   }) async {
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
@@ -624,7 +642,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // old window's late callback then reaches no newer request).
     OpenWebUiWebSignInRequest? made;
     OpenWebUiWebSignInRequest request() => made!;
-    bool owned() => identical(_webSignIns[this], made) && !request().ended;
+    bool stillWanted() => wanted?.call() ?? true;
+    bool owned() =>
+        identical(_webSignIns[this], made) && !request().ended && stillWanted();
     void stillOwned() {
       if (!owned()) {
         throw const OpenWebUiWebSignInException(
@@ -635,8 +655,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
+      final begunAs = atProxy?.refusal.turn ?? turn;
       bool current() =>
-          turn > (_webSignInsEndedUpTo[this] ?? 0) &&
+          stillWanted() &&
+          begunAs > (_webSignInsEndedUpTo[this] ?? 0) &&
           (_webSignIns[this]?.turn ?? 0) <= turn &&
           (_completingWebSignIns[this]?.turn ?? 0) <= turn;
       Future<ServerConfig> eligible() async {
@@ -696,7 +718,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
-      final through = atProxy != null && atProxy.server == config
+      final through = atProxy != null && atProxy.refusal.server == config
           ? withFreshProxyCookies(config, atProxy.cookies)
           : config;
       if (through != config) request.through = through;
@@ -731,7 +753,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
               ? const OpenWebUiWebSignInException(
                   OpenWebUiWebSignInFailure.signOutUnfinished,
                 )
-              : OpenWebUiWebSignInException.atProxy(config);
+              : OpenWebUiWebSignInException.atProxy(config, turn: begunAs);
         }
         final failure = _webSignInFailureFrom(error);
         if (failure == null) rethrow;

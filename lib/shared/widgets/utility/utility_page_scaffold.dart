@@ -59,7 +59,9 @@ class UtilityPageScaffold extends StatefulWidget {
   }) => UtilityPageScaffold._(
     key: key,
     title: title,
-    content: [body],
+    // The body is one item of the list, which would otherwise take its
+    // texts, fields and buttons for one element of a screen reader.
+    content: [Semantics(explicitChildNodes: true, child: body)],
     maxWidth: 480,
     bottomAction: bottomAction,
     backgroundColor: backgroundColor,
