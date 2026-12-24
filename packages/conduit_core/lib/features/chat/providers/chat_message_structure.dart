@@ -362,10 +362,11 @@ bool _isNextMessageHeld(Ref ref) {
   final chat = ref.watch(activeConversationProvider);
   final model = ref.watch(selectedModelProvider);
   if (model == null || !conversationUsesOpenWebUiStorage(chat)) return false;
-  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
-  // The outbox is read last, and not for a message that goes through it.
-  return chatSendRoute(facts) != ChatSendRoute.outbox &&
-      ref.watch(isChatAnswerOwedProvider);
+  // The outbox is read last, and not for a model whose messages take it.
+  final sentAtOnce =
+      isHermesModel(model) ||
+      ref.watch(directModelRegistryProvider).resolve(model) != null;
+  return sentAtOnce && ref.watch(isChatAnswerOwedProvider);
 }
 
 /// Whether the newest reply being written in [messages], the one Stop stops, is
