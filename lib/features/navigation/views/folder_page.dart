@@ -613,6 +613,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   Future<bool> _hasModelFor(
     chat.ChatSendOwner owner,
     ProviderContainer container,
+    bool Function() stillSends,
   ) async {
     if (container.read(selectedModelProvider) == null) {
       // A send that outruns the draft's own model resolution takes the same
@@ -620,14 +621,20 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       await chat.restoreFolderDraftModel(
         container,
         widget.folderId,
-        orDefault: false,
+        awaitDefault: false,
       );
     }
-    final model = await takeModelForSend(container, owner);
+    final model = await takeModelForSend(
+      container,
+      owner,
+      stillSends: stillSends,
+    );
+    // The page over this one may have been the picker.
     if (model == ModelForSend.none &&
         await _isBack() &&
         mounted &&
-        chat.chatSendOwnerIsCurrent(container, owner)) {
+        chat.chatSendOwnerIsCurrent(container, owner) &&
+        container.read(selectedModelProvider) == null) {
       showNoModelToSendWith(context);
     }
     return model == ModelForSend.taken;
@@ -725,9 +732,17 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
+    // The user may go elsewhere, begin opening a chat or start the draft again
+    // while this waits. The message then stays in the field, unsent.
+    bool stillSends() =>
+        mounted &&
+        draft == _composerResetNonce &&
+        selection == container.read(conversationSelectionProvider).generation &&
+        chat.chatSendOwnerIsCurrent(container, owner) &&
+        chat.chatSendTrayIsCurrent(container, owner);
 
     try {
-      if (!await _hasModelFor(owner, container)) return null;
+      if (!await _hasModelFor(owner, container, stillSends)) return null;
       // Asked here, before the folder's draft gives way to a new chat: a
       // refusal leaves the user on this page with the draft.
       await requireChatBackendReady(
@@ -753,16 +768,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         attachmentStates: files.attachments,
       );
       await untilUncovered();
-      // The user may have gone elsewhere, begun opening a chat or started the
-      // draft again meanwhile. The message then stays in the field, unsent.
-      if (!_isShowing ||
-          draft != _composerResetNonce ||
-          selection !=
-              container.read(conversationSelectionProvider).generation ||
-          !chat.chatSendOwnerIsCurrent(container, owner) ||
-          !chat.chatSendTrayIsCurrent(container, owner)) {
-        return null;
-      }
+      if (!_isShowing || !stillSends()) return null;
       final toolIds = container.read(selectedToolIdsProvider);
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(

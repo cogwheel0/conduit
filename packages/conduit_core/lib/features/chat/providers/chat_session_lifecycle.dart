@@ -240,18 +240,25 @@ const _folderDetailWait = Duration(seconds: 4);
 /// object it saw. A pick the user made meanwhile, another folder's draft, an
 /// opened chat or a new account therefore keeps what it has.
 ///
-/// Without [orDefault] only the folder's saved models are looked at, for a send
-/// that then waits for the default itself, and not without end
-/// ([modelForUnpickedSend]).
+/// Without [awaitDefault] it ends once the user's own default is asked for, for
+/// a send that then waits for the answer itself, and not without end
+/// ([modelForUnpickedSend]). It is asked for anew here: the last answer can be
+/// another folder's, which came to nothing once its draft was gone.
 Future<void> restoreFolderDraftModel(
   dynamic ref,
   String folderId, {
-  bool orDefault = true,
+  bool awaitDefault = true,
 }) async {
+  Future<void> restoreDefault([bool Function()? isCurrent]) async {
+    final restored = restoreDefaultModel(ref, isCurrent: isCurrent);
+    if (awaitDefault) return restored;
+    unawaited(restored);
+  }
+
   final owner = captureOpenWebUiConversationSelectionOwner(ref);
   final api = ref.read(apiServiceProvider) as ApiService?;
   if (owner == null || api == null) {
-    if (orDefault) await restoreDefaultModel(ref);
+    await restoreDefault();
     return;
   }
 
@@ -288,7 +295,7 @@ Future<void> restoreFolderDraftModel(
   );
   if (!untouched()) return;
   if (saved.isEmpty) {
-    if (orDefault) await restoreDefaultModel(ref, isCurrent: untouched);
+    await restoreDefault(untouched);
     return;
   }
 
@@ -314,7 +321,7 @@ Future<void> restoreFolderDraftModel(
     return;
   }
 
-  if (orDefault) await restoreDefaultModel(ref, isCurrent: untouched);
+  await restoreDefault(untouched);
   if (models.isNotEmpty &&
       sameDraft() &&
       !(ref.read(isManualModelSelectionProvider) as bool)) {

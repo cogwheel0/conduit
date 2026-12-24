@@ -1946,12 +1946,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final model = await takeModelForSend(
         ProviderScope.containerOf(context, listen: false),
         owner,
+        stillSends: () =>
+            mounted &&
+            (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
       );
-      if (!mounted ||
-          model == ModelForSend.overtaken ||
-          contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
-        return false;
-      }
+      if (!mounted || model == ModelForSend.overtaken) return false;
       if (model == ModelForSend.none) {
         showNoModelToSendWith(context);
         return false;

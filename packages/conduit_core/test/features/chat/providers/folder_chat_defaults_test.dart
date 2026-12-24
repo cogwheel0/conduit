@@ -382,23 +382,32 @@ void main() {
       check(c.read(folderDraftModelNoticeProvider)).isNull();
     });
 
-    for (final (saved, takes) in [
-      (['retired', 'm-b'], _modelB),
-      (['retired'], _previous),
-      (null, _previous),
-    ]) {
-      test('a send that waits for the default itself takes ${takes.id} here '
-          'in a folder that saved $saved', () async {
+    test("a send that does not wait for the default takes the folder's saved "
+        'model, else has the default asked for', () async {
+      for (final (saved, takes) in [
+        (['retired', 'm-b'], _modelB),
+        (['retired'], _fallback),
+        (null, _fallback),
+      ]) {
+        modelsGate = Completer<List<Model>>();
         final c = await draftIn(saved: saved);
-        final started = restoreFolderDraftModel(c, 'f-1', orDefault: false);
+        final started = restoreFolderDraftModel(c, 'f-1', awaitDefault: false);
         modelsGate.complete(_offered);
         await started;
+        if (takes == _fallback) {
+          check(because: '$saved', c.read(defaultModelProvider)).has(
+            (answer) => answer.isLoading,
+            'is asked for',
+          ).isTrue();
+          await c.read(defaultModelProvider.future);
+        }
 
-        check(c.read(selectedModelProvider)).identicalTo(takes);
-        check(c.read(folderDraftModelNoticeProvider))
-            .equals(saved != null && takes == _previous ? 'f-1' : null);
-      });
-    }
+        check(because: '$saved', c.read(selectedModelProvider))
+            .identicalTo(takes);
+        check(because: '$saved', c.read(folderDraftModelNoticeProvider))
+            .equals(saved != null && takes == _fallback ? 'f-1' : null);
+      }
+    });
 
     test(
       'a folder without saved models leaves the user default alone',
