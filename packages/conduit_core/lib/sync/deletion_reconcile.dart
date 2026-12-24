@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
@@ -77,8 +78,9 @@ class ReconcileResult {
   /// Candidates confirmed gone (404/401) and hard-deleted this run.
   final int purged;
 
-  /// Candidates that still existed (pagination gap) or whose probe threw
-  /// (transient) — left untouched this run.
+  /// Candidates that still existed (pagination gap), whose probe threw
+  /// (transient), or that hold a message of the user's the server never got —
+  /// left untouched this run.
   final int skipped;
 
   /// A sampled safety-valve probe or the session-liveness guard stopped the
@@ -299,6 +301,22 @@ class DeletionReconcile {
         }
         if (!gone) {
           // Still exists: it was merely absent from pagination (a race/gap).
+          skipped++;
+          return;
+        }
+        // Words of the user's that the server never got, marked as unsent, are
+        // nowhere else. The chat stays until they are deleted here, or it is.
+        final messages = await _db.messagesDao.getForChat(id);
+        if (messages.any((m) => m.dirty && m.role == 'user')) {
+          // What is here is all of it: it opens, and nothing waits for the
+          // server's copy. Any copy that turns up after all is newer.
+          final chat = await _db.chatsDao.getChat(id);
+          await (_db.update(_db.chats)..where((t) => t.id.equals(id))).write(
+            ChatsCompanion(
+              bodySynced: const Value(true),
+              serverUpdatedAt: Value(chat?.serverUpdatedAt ?? 0),
+            ),
+          );
           skipped++;
           return;
         }
