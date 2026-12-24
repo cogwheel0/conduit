@@ -6195,7 +6195,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// not.
   Future<Conversation?> readTemporary(String chatId) async {
     _refuseDeleted(chatId);
-    return temporary.contains(chatId) ? readChat(chatId) : null;
+    return temporary.contains(chatId)
+        ? asItsOwners(await readChat(chatId))
+        : null;
   }
 
   /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
@@ -6221,7 +6223,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.changes.add(done.future);
     try {
       if (session.saving) _refuseSaving();
-      return await change();
+      final changed = await change();
+      // Deleted meanwhile, it keeps nothing.
+      _refuseDeleted(chatId);
+      return changed;
     } finally {
       session.changes.remove(done.future);
       done.complete();

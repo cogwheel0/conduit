@@ -12,6 +12,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show ChatMessageDeleteOutcome, deleteChatMessageGroup;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatMessagesProvider,
@@ -589,14 +591,15 @@ void main() {
     });
 
     for (final (what, asked, deleted) in [
-      ('before a Direct one', ['harbor-model', directModel], 1),
-      ('after a Direct one', [directModel, 'harbor-model'], 3),
+      // Null: the Direct model.
+      ('before a Direct one', ['harbor-model', null], 1),
+      ('after a Direct one', [null, 'harbor-model'], 3),
       ('and nothing else', ['harbor-model'], 1),
     ]) {
       test('closes at an account change though the answer of its server, '
           '$what, was deleted', () async {
         for (final model in asked) {
-          await ask(model, 'Herons?');
+          await ask(model ?? directModel, 'Herons?');
           await answered();
         }
         final answer = app.read(chatMessagesProvider)[deleted].id;

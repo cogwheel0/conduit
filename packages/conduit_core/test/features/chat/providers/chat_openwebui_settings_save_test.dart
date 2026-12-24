@@ -24,6 +24,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -116,7 +117,7 @@ Future<void> _seed(AppDatabase db, String id, {Map<String, dynamic>? params}) =>
         );
 
 /// Locks that run [_then] as each action ends.
-final class _LocksThen extends ChatLocks {
+final class _LocksThen extends ConversationLocks {
   _LocksThen(this._then);
 
   final void Function() _then;

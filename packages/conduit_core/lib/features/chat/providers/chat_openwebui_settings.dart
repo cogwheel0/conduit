@@ -613,7 +613,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
   Conversation? openCopy() {
     final active = ref.read(activeConversationProvider) as Conversation?;
     return active != null &&
-            chatMutationOwnerScopeForConversation(active) ==
+            chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
                 token.ownerConversationId
         ? active
         : null;
@@ -647,10 +647,10 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
       );
     }
     // Kept nowhere but open: over what it has now, as another save may have
-    // ended since [conversation] was read, and not at all once it is gone or
-    // was saved to the server.
+    // ended since [conversation] was read, and not at all once it is gone,
+    // was saved to the server, or has another account or client.
     final open = openCopy();
-    if (open == null) {
+    if (open == null || !contextIsCurrent()) {
       throw const OpenWebUiChatSettingsException(
         OpenWebUiChatSettingsFailure.ownerChanged,
       );

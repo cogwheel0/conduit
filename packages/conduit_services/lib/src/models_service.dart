@@ -69,6 +69,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'chat_settings_service.dart';
 import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
@@ -122,12 +123,21 @@ typedef _Resolved = ({
 
 /// Implements `models.*` over the core's model providers.
 final class ModelsService {
-  ModelsService(this._container, {EventBus? events}) : _events = events {
+  ModelsService(
+    this._container, {
+    EventBus? events,
+    this.temporary,
+    this.scopeOf,
+  }) : _events = events {
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
     }
   }
+
+  /// How a temporary chat is read and changed, and its open scope.
+  final TemporaryChatAccess? temporary;
+  final ChatScopeLookup? scopeOf;
 
   /// Per account ([AccountScope.identity]: the server and user, the
   /// LibreChat account, whichever backend is in charge), per chat (null:
@@ -682,7 +692,10 @@ final class ModelsService {
   /// entry point. For an Open WebUI model the pick is also the chat's saved
   /// override; a new chat's lands in the window's draft instead, as mobile's
   /// lands in its pending settings.
-  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) async {
+  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) =>
+      temporary.changing(request.chatId, () => _setReasoningEffort(request));
+
+  Future<ModelOptionsDto> _setReasoningEffort(SetReasoningEffort request) async {
     // Picked for the account in use now: the pick's key is that account's,
     // so nothing is written once another one, or another server, is.
     final account = AccountScope.capture(_container);
@@ -734,14 +747,12 @@ final class ModelsService {
           };
         }
       } else {
+        final ref = scopeOf?.call(chatId) ?? _container;
         await selectReasoningEffortForModel(
-          _container,
+          ref,
           model,
           effort,
-          target: captureOpenWebUiReasoningPickTargetFor(
-            _container,
-            conversation,
-          ),
+          target: captureOpenWebUiReasoningPickTargetFor(ref, conversation),
         );
       }
     } on FormatException catch (error) {
@@ -841,6 +852,7 @@ final class ModelsService {
     // A Hermes session's chat is its gateway's: never asked of a server.
     if (hermesSessionOf(chatId) != null) return null;
     try {
+      if (await temporary?.read(chatId) case final kept?) return kept;
       return await readSettled(
         _container,
         loadConversationProvider(chatId).future,

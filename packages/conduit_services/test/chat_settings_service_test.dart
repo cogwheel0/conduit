@@ -158,7 +158,7 @@ void main() {
         },
       );
       addTearDown(owui.close);
-      owui.models = const <String>['harbor-model'];
+      owui.models = const <String>['harbor-model', 'gpt-5'];
       final accounts = AccountsService(
         runtime.container,
         events: events,
@@ -443,6 +443,28 @@ void main() {
       check((await sentWith(chatId)).$1).equals('Answer in Danish.');
     });
 
+    /// A change to [chatId]'s settings under way, until [gate] completes. As
+    /// `save` does once its own waits are over, it writes a system prompt then.
+    Future<({Future<void> ends})> heldSave(
+      String chatId,
+      Completer<void> gate,
+    ) async {
+      final began = Completer<void>();
+      final ends = turns.inTemporary(chatId, () async {
+        final scope = turns.scopeOf(chatId)!;
+        final chat = scope.read(activeConversationProvider);
+        began.complete();
+        await gate.future;
+        await saveOpenWebUiChatSettings(
+          scope,
+          conversation: chat,
+          set: {'system': 'Answer in Danish.'},
+        );
+      });
+      await began.future;
+      return (ends: ends);
+    }
+
     test('so it does while it is open', () async {
       await advanced();
       final chatId = await temporaryChat();
@@ -465,14 +487,10 @@ void main() {
         'saved', () async {
       final chatId = await temporaryChat();
       final gate = Completer<void>();
-      final changing = refused(
-        heldSave(chatId, gate),
-        ConduitErrorCodes.notFound,
-      );
-      await pumpEventQueue();
+      final changing = await heldSave(chatId, gate);
       turns.temporary.delete(chatId);
       gate.complete();
-      await changing;
+      await refused(changing.ends, ConduitErrorCodes.notFound);
     });
 
     test('a reasoning effort picked in a temporary chat is that chat\'s', () async {
@@ -485,7 +503,7 @@ void main() {
       Future<Object?> pick(String effort, {String? chatId}) async =>
           (await models.setReasoningEffort(
             SetReasoningEffort(
-              modelId: 'harbor-model',
+              modelId: 'gpt-5',
               effort: effort,
               chatId: chatId,
             ),
@@ -495,41 +513,16 @@ void main() {
       await pick('low');
       await closed(chatId);
       final shown = await models.options(
-        ModelOptionsQuery(modelId: 'harbor-model', chatId: chatId),
+        ModelOptionsQuery(modelId: 'gpt-5', chatId: chatId),
       );
       check(shown.reasoning.current).equals('high');
-      final (_, params) = await sentWith(chatId);
+      await turns.send(
+        SendTurn(model: 'gpt-5', text: 'And now?', chatId: chatId),
+      );
+      final params = owui.chats.completions.last['params'] as Map;
       check(params['reasoning_effort']).equals('high');
       check(params['top_p']).equals(0.5);
     });
-
-    /// A change to [chatId]'s settings under way, until [gate] completes.
-    Future<({Future<void> ends})> heldChange(
-      String chatId,
-      Completer<void> gate,
-    ) async {
-      final began = Completer<void>();
-      final ends = turns.inTemporary(chatId, () {
-        began.complete();
-        return gate.future;
-      });
-      await began.future;
-      return (ends: ends);
-    }
-
-    /// A system prompt being saved on [chatId], its waits over once [gate]
-    /// completes.
-    Future<void> heldSave(String chatId, Completer<void> gate) =>
-        turns.inTemporary(chatId, () async {
-          final scope = turns.scopeOf(chatId)!;
-          final chat = scope.read(activeConversationProvider);
-          await gate.future;
-          await saveOpenWebUiChatSettings(
-            scope,
-            conversation: chat,
-            set: {'system': 'Answer in Danish.'},
-          );
-        });
 
     /// Time enough for Save Chat to have made the chat, had it not waited.
     Future<void> askedOften() async {
@@ -546,12 +539,11 @@ void main() {
         'the scope closes after it', () async {
       final chatId = await temporaryChat();
       final gate = Completer<void>();
-      final changing = heldSave(chatId, gate);
-      await pumpEventQueue();
+      final changing = await heldSave(chatId, gate);
       final saving = turns.saveTemporary(chatId);
       await askedOften();
       gate.complete();
-      await changing;
+      await changing.ends;
       final saved = (await saving).chatId;
       check(stored(saved)['system']).equals('Answer in Danish.');
       check(stored(saved)['top_p']).equals(0.5);
@@ -574,7 +566,7 @@ void main() {
         }),
       );
       final gate = Completer<void>();
-      final changing = heldSave(chatId, gate);
+      final changing = await heldSave(chatId, gate);
       held.complete();
       await turns.settled(chatId);
       await kept.future;
@@ -584,7 +576,7 @@ void main() {
       final saving = turns.saveTemporary(chatId);
       await askedOften();
       gate.complete();
-      await changing;
+      await changing.ends;
       check(stored((await saving).chatId)['system'])
           .equals('Answer in Danish.');
     });
@@ -596,7 +588,7 @@ void main() {
       test('a temporary chat deleted $name never goes to the server', () async {
         final chatId = await temporaryChat();
         final gate = Completer<void>();
-        final changing = await heldChange(chatId, gate);
+        final changing = await heldSave(chatId, gate);
         final saving = turns.saveTemporary(chatId);
         final gone = refused(saving, ConduitErrorCodes.notFound);
         await askedOften();
@@ -612,7 +604,10 @@ void main() {
           turns.temporary.delete(chatId);
         }
         gate.complete();
-        await changing.ends;
+        // Only one deleted while the change waits loses it.
+        await (deleteLate
+            ? changing.ends
+            : refused(changing.ends, ConduitErrorCodes.notFound));
         await gone;
         check(owui.chats.stored).isEmpty();
       });

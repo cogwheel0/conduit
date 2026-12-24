@@ -5,7 +5,11 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, temporaryChatIsTheDevices;
+    show
+        ChatOwner,
+        accountAnsweredIn,
+        keepAccountAnswered,
+        temporaryChatIsTheDevices;
 import 'package:conduit_core/providers/app_providers.dart'
     show chatStorageKindOf, isTemporaryChat;
 
@@ -23,9 +27,6 @@ final class TemporaryChats {
   /// The chat each transcript is of, without its messages: its own settings,
   /// its folder, its model and which backend it is.
   final Map<String, Conversation> _chats = <String, Conversation>{};
-
-  /// The chats an account has answered in.
-  final Set<String> _accounts = <String>{};
 
   /// Ids deleted in this process. An answer still running, or a chat scope
   /// still lingering, would otherwise write a deleted chat back.
@@ -56,13 +57,15 @@ final class TemporaryChats {
       _chats[chatId]?.copyWith(messages: transcript(chatId));
 
   /// Whose [chatId] is, with [messages] in it now
-  /// ([temporaryChatIsTheDevices]). Once an account has answered in it, the
-  /// chat is the account's for good, whichever answers are deleted later: its
-  /// settings may be too.
-  ChatOwner ownerOf(String? chatId, Iterable<ChatMessage> messages) =>
-      !_accounts.contains(chatId) && temporaryChatIsTheDevices(messages)
-      ? ChatOwner.device
-      : ChatOwner.openWebUi;
+  /// ([temporaryChatIsTheDevices]), unless an account answered in it before
+  /// ([accountAnsweredIn]).
+  ChatOwner ownerOf(String chatId, Iterable<ChatMessage> messages) {
+    final chat = _chats[chatId];
+    return temporaryChatIsTheDevices(messages) &&
+            (chat == null || !accountAnsweredIn(chat))
+        ? ChatOwner.device
+        : ChatOwner.openWebUi;
+  }
 
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
@@ -87,10 +90,11 @@ final class TemporaryChats {
     required Conversation? chat,
   }) {
     if (isDeleted(chatId)) return;
-    if (chat != null) _chats[chatId] = chat.copyWith(messages: const []);
-    if (messages.any((message) => message.role == 'assistant') &&
-        !temporaryChatIsTheDevices(messages)) {
-      _accounts.add(chatId);
+    if (chat != null) {
+      _chats[chatId] = keepAccountAnswered(
+        chat.copyWith(messages: messages),
+        chat.copyWith(messages: const []),
+      );
     }
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
@@ -100,7 +104,6 @@ final class TemporaryChats {
   void forget(String chatId) {
     _transcripts.remove(chatId);
     _chats.remove(chatId);
-    _accounts.remove(chatId);
   }
 
   /// Forgets [chatId] for good: the user deleted it.
@@ -114,6 +117,5 @@ final class TemporaryChats {
   void clear() {
     _transcripts.clear();
     _chats.clear();
-    _accounts.clear();
   }
 }
