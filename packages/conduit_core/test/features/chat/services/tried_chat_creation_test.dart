@@ -221,54 +221,124 @@ void main() {
     });
   }
 
-  // The read after the join fails, or a push lands meanwhile, each time, and
-  // nothing of the copy is stored.
-  for (final fails in [true, false]) {
-    test(
-      'a chat found again whose copy is then ${fails ? 'not read' : 'read but '
-                'not stored'} is read before a change or a question of it is sent',
-      () async {
-        final (app, localId) = await replyLost();
-        final id = server.getChatList().single['id'] as String;
-        final chat = server.getChatById(id)!['chat'] as Map;
-        final history = chat['history'] as Map<String, dynamic>;
-        final question = (history['messages'] as Map).values
-            .cast<Map>()
-            .firstWhere((message) => message['role'] == 'user');
-        question['content'] = 'Any grey herons?';
-        server.saveFromTask(id, {'history': history});
-        await renameOpenWebUiConversation(app.container, localId, 'Waders');
-        client.onRead = fails
-            ? client.failChatIds.add
-            : db.chatsDao.notePushLanded;
+  // A copy that is not stored, each time the chat is read, holds back what
+  // sends the chat's words. Either op is alone, as one would hold the other.
+  for (final (why, fail) in [
+    ('not read', (String id) => client.failChatIds.add(id)),
+    ('not found, as behind a proxy', (String id) => client.nullChatIds.add(id)),
+    ('read but not stored', (String id) => db.chatsDao.notePushLanded(id)),
+  ]) {
+    for (final kind in ['updateChat', 'requestCompletion']) {
+      test(
+        'a chat found again whose copy is then $why is read before its $kind '
+        'goes out',
+        () async {
+          final (app, localId) = await replyLost();
+          final id = server.getChatList().single['id'] as String;
+          final chat = server.getChatById(id)!['chat'] as Map;
+          final history = chat['history'] as Map<String, dynamic>;
+          final question = (history['messages'] as Map).values
+              .cast<Map>()
+              .firstWhere((message) => message['role'] == 'user');
+          question['content'] = 'Any grey herons?';
+          server.saveFromTask(id, {'history': history});
+          if (kind == 'updateChat') {
+            await renameOpenWebUiConversation(app.container, localId, 'Waders');
+            await (db.delete(
+              db.outboxOps,
+            )..where((t) => t.kind.equals('requestCompletion'))).go();
+          }
+          // Not before the read by which the chat is known.
+          client.onRead = fail;
 
-        await app.engine.drainOutbox();
-        await due();
-        await app.engine.drainOutbox();
+          await app.engine.drainOutbox();
+          await due();
+          await app.engine.drainOutbox();
 
-        check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
-        check(client.updates).isEmpty();
-        check(app.runner.asked).isEmpty();
-        check(await waiting())
-            .unorderedEquals(['updateChat', 'requestCompletion']);
+          check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
+          check(client.updates).isEmpty();
+          check(app.runner.asked).isEmpty();
+          check(await waiting()).deepEquals([kind]);
 
-        client
-          ..onRead = null
-          ..failChatIds.clear();
-        await due();
-        await app.engine.drainOutbox();
+          client
+            ..onRead = null
+            ..failChatIds.clear()
+            ..nullChatIds.clear();
+          await due();
+          await app.engine.drainOutbox();
 
-        check(client.createChatCalls).equals(1);
-        await isOne(localId);
-        check(app.runner.asked).length.equals(1);
-        check(server.getChatById(id)!['title']).equals('Waders');
-        check(onServer(id)).deepEquals(['Any grey herons?']);
-        check((await db.messagesDao.getMessage(id, question['id'] as String))!)
-            .has((message) => message.content, 'content')
-            .equals('Any grey herons?');
-      },
-    );
+          check(client.createChatCalls).equals(1);
+          await isOne(localId);
+          if (kind == 'updateChat') {
+            check(server.getChatById(id)!['title']).equals('Waders');
+          } else {
+            check(app.runner.asked).length.equals(1);
+          }
+          check(onServer(id)).deepEquals(['Any grey herons?']);
+          check(
+                (await db.messagesDao.getMessage(
+                  id,
+                  question['id'] as String,
+                ))!,
+              )
+              .has((message) => message.content, 'content')
+              .equals('Any grey herons?');
+        },
+      );
+    }
   }
+
+  for (final mark in ['stopped', 'held', 'submitted']) {
+    test('a $mark question of a chat that cannot be read is settled all the '
+        'same', () async {
+      final (app, _) = await replyLost();
+      client.onRead = client.failChatIds.add;
+      await db.customStatement(
+        "UPDATE outbox_ops SET payload = json_set(payload, '\$.$mark', "
+        "json('true')) WHERE kind = 'requestCompletion'",
+      );
+
+      await app.engine.drainOutbox();
+      await due();
+      await app.engine.drainOutbox();
+
+      check(app.runner.asked).length.equals(1);
+      check(await waiting()).isEmpty();
+    });
+  }
+
+  test(
+    'a question that waited for the read of its chat goes out with the words '
+    'just read',
+    () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?']);
+      client.loseReply = true;
+      app.goOnline();
+      await app.engine.drainNow();
+      client.loseReply = false;
+      final id = server.getChatList().single['id'] as String;
+      final chat = server.getChatById(id)!['chat'] as Map;
+      final history = chat['history'] as Map<String, dynamic>;
+      (history['messages'] as Map).values.cast<Map>().firstWhere(
+        (message) => message['role'] == 'user',
+      )['content'] = 'Any grey herons?';
+      server.saveFromTask(id, {'history': history});
+      client.onRead = client.failChatIds.add;
+      await due();
+      await app.engine.drainOutbox();
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
+      check(app.web.questionsSent).isEmpty();
+
+      client
+        ..onRead = null
+        ..failChatIds.clear();
+      await due();
+      await app.engine.drainOutbox();
+
+      check(app.web.questionsSent).deepEquals(['Any grey herons?']);
+    },
+  );
 
   test('a chat found again whose read then fails is read by the next sync, '
       'whatever its date', () async {
@@ -293,10 +363,20 @@ void main() {
     await app.engine.drainOutbox();
     await isOne(localId);
     check(await db.messagesDao.getMessage(id, 'elsewhere')).isNull();
+    // Long past its date, and not held back by it.
+    await db.syncMetaDao.setPullWatermark(9000);
+    server.seedChat(
+      id: 'other',
+      blob: const {'title': 'Other'},
+      createdAt: 9100,
+      updatedAt: 9100,
+    );
+    check((await app.pull()).success).isTrue();
+    check(await db.syncMetaDao.getPullWatermark()).equals(9100);
     client
       ..onRead = null
       ..failChatIds.clear();
-    await db.syncMetaDao.setPullWatermark(9000);
+    await db.syncMetaDao.setPullWatermark(10000);
 
     await app.pull();
     check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();

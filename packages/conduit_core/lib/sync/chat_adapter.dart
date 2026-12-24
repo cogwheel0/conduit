@@ -74,14 +74,22 @@ class ChatAdapter
       _push.retryOwnedMessageDeletes();
 
   /// An update sends the whole history, and a question goes with the words
-  /// before it: what others wrote there comes first.
+  /// before it: what others wrote there comes first. One stopped, held or
+  /// already with the server is only settled here.
   @override
   Future<bool> readBeforePush(OutboxOp op) async =>
       switch ((OutboxKind.fromName(op.kind), op.chatId)) {
+        (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
         (OutboxKind.updateChat || OutboxKind.requestCompletion, final id?) =>
           _pull.readIfUnread(id),
         _ => false,
       };
+
+  static bool _onlySettles(OutboxOp op) {
+    final payload = decodeOutboxPayload(op.payload);
+    return const ['stopped', 'held', 'submitted']
+        .any((mark) => payload[mark] == true);
+  }
 
   @override
   Future<void> pushOp(OutboxOp op) async {

@@ -748,7 +748,7 @@ class PullSync {
             case _ChatFetch.stored:
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
-              staleFetches++;
+              if (listed.contains(item.id)) staleFetches++;
             case _ChatFetch.missing || _ChatFetch.gone:
               final memo = _fetchMemo;
               if (fetched == _ChatFetch.missing) {
@@ -764,7 +764,8 @@ class PullSync {
               await _db.chatsDao.forgetHeldText(item.id);
           }
         } catch (error, stackTrace) {
-          failedFetches++;
+          // One read whatever its date is asked for in every cycle anyway.
+          if (listed.contains(item.id)) failedFetches++;
           DebugLogger.error(
             'chat-fetch-failed',
             scope: 'sync/pull',
@@ -852,17 +853,14 @@ class PullSync {
 
   /// Reads chat [chatId] when it was joined with no copy of the server's read
   /// since, to merge what other devices did in it. Whether it did. Throws when
-  /// that fails, or when the copy could not be stored.
+  /// no copy was stored: a 404 may come from a proxy, as Open WebUI answers 401
+  /// for a chat it doesn't have.
   Future<bool> readIfUnread(String chatId) async {
     Future<bool> unread() async =>
         (await _db.chatsDao.getChat(chatId))?.lacksServerCopy ?? false;
     if (!await unread()) return false;
-    var found = false;
-    await pullChat(chatId, storeIf: (_) => found = true);
-    // One the server no longer has is for whoever asks for it next to meet.
-    if (found && await unread()) {
-      throw StateError('no copy of $chatId was stored');
-    }
+    await pullChat(chatId);
+    if (await unread()) throw StateError('no copy of $chatId was stored');
     return true;
   }
 
