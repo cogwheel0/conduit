@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart'
+    show settingsChatsPageId, settingsPagesProvider;
 import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
@@ -637,6 +639,8 @@ final class CoreSettingsService {
     var tools = const <Tool>[];
     final filters = <ToggleFilter>[];
     if (_container.read(apiServiceProvider) != null) {
+      // Asked for as the desktop's Settings › Chats opens.
+      _container.read(settingsPagesProvider).opened(settingsChatsPageId);
       try {
         tools = await readSettled(_container, toolsListProvider.future);
       } on Object {
