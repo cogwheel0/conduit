@@ -22,6 +22,7 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/interrupted_send.dart';
 import '../support/on_fake_time.dart';
 
 const _t1 = 1718000000000000000;
@@ -41,12 +42,16 @@ class _EndedSession extends FakeSyncApiClient {
 class _HoldsReads extends FakeSyncApiClient {
   _HoldsReads(super.server);
 
+  /// Names a note's owner only as its `user`.
+  var ownerAsUser = false;
+
   final held = <String, Completer<void>>{};
   final reached = Completer<void>();
 
   @override
   Future<Map<String, dynamic>?> getNoteRaw(String id) async {
     final raw = await super.getNoteRaw(id);
+    if (ownerAsUser) raw?['user'] = {'id': raw.remove('user_id')};
     if (held[id] case final gate?) {
       if (!reached.isCompleted) reached.complete();
       await gate.future;
@@ -118,13 +123,16 @@ void main() {
     ),
   );
 
-  Future<void> pull() => runPullFor(adapterFor(client), db: db);
+  Future<AdapterPullResult> pull() => runPullFor(adapterFor(client), db: db);
 
   Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
 
   /// Three notes of the server's pulled, n1 the middle one; n1 edited here,
   /// then deleted before the edit was sent.
-  Future<OutboxOp> deletedHere({String? askedBy = _me}) async {
+  Future<OutboxOp> deletedHere({
+    String? askedBy = _me,
+    String owner = _me,
+  }) async {
     for (final (id, at) in [('n0', -_hour), ('n1', 0), ('n2', _hour)]) {
       server.seedNote(
         id: id,
@@ -134,6 +142,7 @@ void main() {
         },
         createdAt: _t1 - _hour,
         updatedAt: _t1 + at,
+        extra: {'user_id': owner},
       );
     }
     await pull();
@@ -201,7 +210,7 @@ void main() {
       await pumpEventQueue();
       await adapterFor(client).pushOp(op);
       held.complete();
-      await running;
+      expect((await running).watermarkAdvanced, isFalse);
       expect(await db.notesDao.getNote('n1'), isNull);
 
       client.noteFetchStarts.clear();
@@ -244,7 +253,62 @@ void main() {
     expect(told, isEmpty);
   });
 
+  // A note with the same words, waiting to be created, was taken for it.
+  for (final (what, tried, owner, asUser, taken) in [
+    ('never sent', false, _me, false, false),
+    ('sent before', true, _me, false, true),
+    ('sent before, with its owner named as its user', true, _me, true, true),
+    ("sent before, when it is somebody else's", true, 'user-b', false, false),
+  ]) {
+    test('coming back, it is ${taken ? '' : 'not '}taken for a new note with '
+        'the same words that was $what', () async {
+      client.ownerAsUser = asUser;
+      final op = await deletedHere(owner: owner);
+      client.terminalNoteWriteIds.add('n1');
+      await adapterFor(client).pushOp(op);
+      await db.notesDao.insertLocalNoteWithCreateOp(
+        note: NotesCompanion.insert(
+          id: 'local:mine',
+          title: 'Buoy list',
+          data: Value(
+            jsonEncode({
+              'content': {'md': 'Three buoys'},
+            }),
+          ),
+          createdAt: _t1,
+          updatedAt: _t1,
+        ),
+      );
+      if (tried) await interruptNextSend(db.outboxDao);
+
+      await pull();
+
+      expect(await db.notesDao.getNote('n1'), isNotNull);
+      final mine = await db.notesDao.getNote('local:mine');
+      expect(mine, taken ? isNull : isNotNull);
+      expect(await ops(), hasLength(taken ? 0 : 1));
+    });
+  }
+
   group('one an earlier version left refused', () {
+    test('is asked for again though letting go of a later one fails', () async {
+      await park(await deletedHere(), 403);
+      await db.notesDao.tombstoneWithOutbox('n2', askedBy: _me);
+      await park((await ops()).last, 403);
+      await db.customStatement(
+        "CREATE TRIGGER stuck BEFORE DELETE ON notes WHEN old.id = 'n2' "
+        "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+      );
+
+      await expectLater(
+        adapterFor(client).rearmRecoverable(nowEpochSeconds: 0),
+        throwsA(anything),
+      );
+
+      expect(await db.notesDao.getNote('n1'), isNull);
+      expect(told, [null]);
+    });
+
     test('is let go and comes with the next pull, not named, and not deleted '
         'though it could be now', () async {
       await park(await deletedHere(), 403);
