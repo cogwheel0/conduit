@@ -20,6 +20,9 @@ enum HermesDashboardSignInOutcome {
   /// Not opened, or stopped on the way: a web view rule that its server, or
   /// one it went on to, needs is not in force.
   notCovered,
+
+  /// As [notCovered], since the saved servers could not be read.
+  serversUnread,
 }
 
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
@@ -59,28 +62,39 @@ class HermesDashboardSignIn {
   /// ([TailscaleWebViewGate]): it opens only once the rule covers this
   /// server, and not at all when a rule it needs is not in force, which
   /// the sign-in answers for Settings to say. A page it goes on to is asked
-  /// about too; its frames, which the sheet does not tell, are not.
+  /// about too; its frames, which the sheet does not tell, are not. The
+  /// sheet's words for a failed load are set before it opens, so a page kept
+  /// out by an unread saved-server list is not left to fail there.
   Future<HermesDashboardSignInOutcome> _signInOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
     var covered = true;
+    var unread = false;
     try {
       if (await _presentOverSheet(
         bridge,
         config,
-        () async => covered = await gate.ready(),
+        () async {
+          covered = await gate.ready();
+          unread = gate.serversUnread();
+          return covered = covered && !unread;
+        },
         (url) async {
+          // Asked again before the sheet has gone: why it stopped stays.
+          if (!covered) return true;
           final stopped = await gate.stopsAddress(url);
-          if (stopped) covered = false;
-          return stopped;
+          unread = gate.serversUnread(stopped: url);
+          if (stopped || unread) covered = false;
+          return !covered;
         },
       )) {
         return HermesDashboardSignInOutcome.signedIn;
       }
-      return covered
-          ? HermesDashboardSignInOutcome.notSignedIn
+      if (covered) return HermesDashboardSignInOutcome.notSignedIn;
+      return unread
+          ? HermesDashboardSignInOutcome.serversUnread
           : HermesDashboardSignInOutcome.notCovered;
     } finally {
       gate.dispose();

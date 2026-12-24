@@ -350,6 +350,37 @@ final class TailscaleRouter {
     };
   }
 
+  /// Why a web view shows no page of [uri], reached by [routing], when that
+  /// is a saved-server list that could not be read ([webViewsHeldBack]) and
+  /// nothing else: not one still being read, nor a page the node carries, or
+  /// that would need it all the same. [leavesOutDirect] is whether the rule
+  /// in force leaves out [heldBackDirectHosts].
+  TailscaleRefusalReason? webViewRefusalFor(
+    Uri uri, {
+    ServerTailscaleRouting? routing,
+    bool leavesOutDirect = false,
+  }) {
+    if (!_heldBack || !_overridesLoaded) return null;
+    if (_config.enabled && _status.hasProxyReady) return null;
+    if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
+    bool isOwn(Uri direct) =>
+        direct.isScheme(uri.scheme) &&
+        direct.host == uri.host &&
+        direct.port == uri.port;
+    if (leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)) {
+      return null;
+    }
+    const unread = TailscaleRefusalReason.savedServersUnread;
+    return switch (decide(uri, explicitOverride: routing, waited: true)) {
+      TailscaleRefusedRoute(reason: unread) => unread,
+      // The rule is by host: one set to Always there needs the node.
+      TailscaleDirectRoute()
+          when !alwaysHosts.contains(tailscaleHostKey(uri.host)) =>
+        unread,
+      _ => null,
+    };
+  }
+
   /// Completes once no saved-server list is loading ([serversRead]), or
   /// after [kTailscaleNodeWait]: then what is known is all there is.
   Future<void> waitForServers() => _waitUntil(() => _overridesLoaded);
