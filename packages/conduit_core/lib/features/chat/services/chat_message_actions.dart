@@ -429,8 +429,11 @@ Future<bool> resendEditedUserMessage(
       attachmentStates: states,
       contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
-      onAssistantPlaceholderCreated: (handle) =>
-          pendingSend = handle..takenBackUnlessAccepted = true,
+      onAssistantPlaceholderCreated: (handle) {
+        pendingSend = handle..takenBackUnlessAccepted = true;
+        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .storeOnlyOnceAccepted(handle);
+      },
       // A Direct or Hermes answer is stored by then, and runs on.
       onTurnStarted: taken,
       backendPrepared: true,
@@ -464,15 +467,29 @@ Future<bool> resendEditedUserMessage(
         cutFor != null &&
         chatSendAccountIsCurrent(ref, cutFor) &&
         (isSameStoredConversation(openChat, current) ||
-            isActiveConversationInPlaceRemap(ref, openChat?.id, current?.id)) &&
-        _sameMessageIds(page, cut)) {
-      (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-          .setMessages([
-            // One changed since is newer than what was cut.
-            for (final (index, message) in page.indexed)
-              _sameButMetadata(message, cut[index]) ? messages[index] : message,
-            ...messages.sublist(cut.length),
-          ]);
+            isActiveConversationInPlaceRemap(ref, openChat?.id, current?.id))) {
+      if (_sameMessageIds(page, cut)) {
+        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .setMessages([
+              // One changed since is newer than what was cut.
+              for (final (index, message) in page.indexed)
+                _sameButMetadata(message, cut[index])
+                    ? messages[index]
+                    : message,
+              ...messages.sublist(cut.length),
+            ]);
+      }
+      // A backend that ended the answer copied the page into the open chat,
+      // the edit with it.
+      if (current != null && !identical(current.messages, openChat?.messages)) {
+        ref
+            .read(activeConversationProvider.notifier)
+            .set(
+              current.copyWith(
+                messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+              ),
+            );
+      }
     }
     rethrow;
   }

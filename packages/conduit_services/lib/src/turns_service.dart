@@ -3803,6 +3803,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           error: error,
           stackTrace: stackTrace,
         );
+        // An edit the chat has all the same: its turn starts, and ends failed.
+        if (pending.taken) _project(session);
         // Only the turn this send started: one handed off to the outbox
         // has ended already, and the chat's turn may be a later one now.
         final turn = session.turn;

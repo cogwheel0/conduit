@@ -270,6 +270,7 @@ void main() {
         'was', () async {
       if (model != null) container.read(_model.notifier).pick(model);
       final before = container.read(chatMessagesProvider);
+      final open = container.read(activeConversationProvider)!.messages;
       await db.customStatement(broken);
       var taken = 0;
       await check(
@@ -281,9 +282,36 @@ void main() {
         ),
       ).throws<SqliteException>();
       check(container.read(chatMessagesProvider)).deepEquals(before);
+      check(container.read(activeConversationProvider)!.messages)
+          .deepEquals(open);
       check(taken).equals(0);
     });
   }
+
+  test('an edit that waits to be stored is not stored by the app going to the '
+      'background', () async {
+    // The messages could be written, the request beside them not.
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON outbox_ops '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    Future<void>? paused;
+    container.listen(chatMessagesProvider, (_, messages) {
+      if (paused != null || !messages.any((m) => m.content == 'Rook?')) return;
+      paused = Future<void>.microtask(
+        () => container
+            .read(chatMessagesProvider.notifier)
+            .persistPauseCheckpoint(),
+      );
+    });
+    await check(
+      resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
+    ).throws<SqliteException>();
+    check(paused).isNotNull();
+    await paused;
+    check(page()).deepEquals(_shown);
+    check((await _chat(db)).messages.map((m) => m.content)).deepEquals(_shown);
+  });
 
   test('an edit that fails leaves another account\'s chat of the same id '
       'alone', () async {
