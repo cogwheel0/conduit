@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/message_rating.dart';
@@ -60,6 +61,15 @@ class _Server {
   Map<String, dynamic> chat;
   int reads = 0;
 
+  /// The version it names; it can't be read while this is null.
+  String? version;
+
+  /// The chat updates it was sent.
+  final sent = <Map<String, dynamic>>[];
+
+  /// Runs just before a write is taken (another client's change).
+  void Function(Map<String, dynamic> chat)? beforeWrite;
+
   /// Runs before each read is answered (another client's change).
   void Function(Map<String, dynamic> chat, int read)? meanwhile;
 
@@ -75,7 +85,76 @@ class _Server {
   static Map messagesOf(Map<String, dynamic> chat) =>
       ((chat['chat'] as Map)['history'] as Map)['messages'] as Map;
 
+  bool get keepsFields =>
+      const {'0.13.5', '0.14.3', '0.14.3-custom'}.contains(version);
+
+  /// Open WebUI 0.13.5's `merge_history` and `_apply_message_data`: messages
+  /// left out stay, and so do the columns a message leaves out; what has no
+  /// column is replaced as one.
+  void _merge(Map incoming) {
+    const columns = {'id', 'role', 'parentId', 'model', 'content', 'output', 'done'};
+    final messages = messagesOf(chat);
+    for (final MapEntry(key: id, value: message) in incoming.entries) {
+      final stored = messages[id] as Map?;
+      messages[id] = <String, dynamic>{
+        for (final column in columns)
+          if (stored?.containsKey(column) ?? false) column: stored![column],
+        'parentId': stored?['parentId'],
+        ...(message as Map).cast<String, dynamic>(),
+      };
+    }
+    _link(messages);
+  }
+
+  static void _link(Map messages) {
+    for (final MapEntry(key: id, value: message) in messages.entries) {
+      (message as Map)['childrenIds'] = [
+        for (final other in messages.values)
+          if ((other as Map)['parentId'] == id) other['id'],
+      ];
+    }
+  }
+
+  /// As `delete_message_from_history`: [id] and what answers it go, and what
+  /// followed moves up.
+  static void delete(Map<String, dynamic> chat, String id) {
+    final messages = messagesOf(chat);
+    final gone = {
+      id,
+      for (final message in messages.values)
+        if ((message as Map)['parentId'] == id) message['id'],
+    };
+    final parent = (messages[id] as Map)['parentId'];
+    _link(messages);
+    messages.removeWhere((key, _) => gone.contains(key));
+    for (final message in messages.values) {
+      if (gone.contains((message as Map)['parentId'])) {
+        message['parentId'] = parent;
+      }
+    }
+    _link(messages);
+    // The end of the newest branch from there.
+    Object? end = parent;
+    List<Object?> next() => end == null
+        ? [
+            for (final message in messages.values)
+              if ((message as Map)['parentId'] == null) message['id'],
+          ]
+        : ((messages[end] as Map)['childrenIds'] as List).cast();
+    while (next().isNotEmpty) {
+      end = next().last;
+    }
+    ((chat['chat'] as Map)['history'] as Map)['currentId'] = end;
+  }
+
   void serve(_Api api) {
+    when(() => api.getBackendConfig(withAudio: false)).thenAnswer(
+      (_) async => version == null ? null : BackendConfig(version: version),
+    );
+    when(() => api.deleteConversationMessage('c1', any())).thenAnswer(
+      (call) async =>
+          delete(chat, call.positionalArguments[1] as String),
+    );
     when(() => api.getChatRaw('c1')).thenAnswer((_) async {
       final read = reads++;
       meanwhile?.call(chat, read);
@@ -85,6 +164,17 @@ class _Server {
       final incoming = _copy(
         call.positionalArguments[1] as Map<String, dynamic>,
       );
+      sent.add(incoming);
+      beforeWrite?.call(chat);
+      beforeWrite = null;
+      if (keepsFields) {
+        final history = incoming['history'] as Map;
+        _merge(history['messages'] as Map? ?? const {});
+        if (history['currentId'] case final end?) {
+          ((chat['chat'] as Map)['history'] as Map)['currentId'] = end;
+        }
+        return <String, dynamic>{};
+      }
       final stored = messagesOf(chat);
       final messages = (incoming['history'] as Map)['messages'] as Map;
       for (final entry in stored.entries) {
@@ -470,6 +560,153 @@ void main() {
         expect(server.answer('a2')['annotation'], {'rating': 1});
       },
     );
+  });
+
+  group('a message deleted as an answer is rated', () {
+    /// Two turns; the second answer is rated.
+    _Server twoTurns(String? version) {
+      Map<String, dynamic> message(String id, String role, String? parent) => {
+        'id': id,
+        'role': role,
+        'parentId': parent,
+        'childrenIds': <String>[],
+        'content': 'Text of $id',
+        if (role == 'assistant') ...{
+          'model': 'm1',
+          'done': true,
+          'output': [
+            {'type': 'message', 'role': 'assistant'},
+          ],
+        },
+      };
+      final messages = {
+        'q1': message('q1', 'user', null),
+        'a1': message('a1', 'assistant', 'q1'),
+        'q2': message('q2', 'user', 'a1'),
+        'a2': {...message('a2', 'assistant', 'q2'), 'followUps': ['More?']},
+      };
+      _Server._link(messages);
+      when(() => api.createFeedback(any()))
+          .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+      return serve({
+        'id': 'c1',
+        'chat': {
+          'history': {'currentId': 'a2', 'messages': messages},
+        },
+      })..version = version;
+    }
+
+    Future<void> rate() =>
+        MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1);
+    Iterable<Object?> ids(_Server server) =>
+        _Server.messagesOf(server.chat).keys;
+
+    for (final version in ['0.13.5', '0.14.3']) {
+      test('stays deleted on $version, and the answer keeps the place that '
+          'gave it', () async {
+        final server = twoTurns(version)
+          ..beforeWrite = (chat) => _Server.delete(chat, 'a1');
+        await rate();
+        expect(ids(server), ['q1', 'a2']);
+        final rated = server.answer('a2');
+        expect(rated['parentId'], 'q1');
+        expect(rated['annotation'], {'rating': 1, 'reason': null, 'details': null});
+        expect(rated['feedbackId'], 'fb1');
+        expect(rated['model'], 'm1');
+        expect(rated['content'], 'Text of a2');
+        expect(rated['output'], isNotEmpty);
+        expect(rated['followUps'], ['More?']);
+      });
+    }
+
+    test('stays deleted when it was before the first answer', () async {
+      final server = twoTurns('0.14.3');
+      _Server.delete(server.chat, 'q1');
+      // Now q2, a2. A greeting before them goes as the answer is rated.
+      final messages = _Server.messagesOf(server.chat);
+      (messages['q2'] as Map)['parentId'] = 'hi';
+      messages['hi'] = <String, dynamic>{'id': 'hi', 'role': 'assistant', 'parentId': null};
+      server.beforeWrite = (chat) => _Server.delete(chat, 'hi');
+      await rate();
+      expect(ids(server), ['a2']);
+      expect(server.answer('a2')['parentId'], isNull);
+      expect(server.answer('a2')['feedbackId'], 'fb1');
+    });
+
+    for (final model in ['m1', null]) {
+      test('is not made anew when it is the rated one, of model $model, and '
+          'leaves no evaluation and the chat where it was', () async {
+        final server = twoTurns('0.14.3');
+        final messages = _Server.messagesOf(server.chat);
+        (messages['a2'] as Map)['model'] = model;
+        // Newer than the first question, with an answer of its own.
+        messages['q3'] = <String, dynamic>{'id': 'q3', 'role': 'user', 'parentId': null};
+        messages['a3'] = <String, dynamic>{'id': 'a3', 'role': 'assistant', 'parentId': 'q3'};
+        final deleted = <Object?>[];
+        when(() => api.deleteFeedback(any())).thenAnswer((call) async {
+          deleted.add(call.positionalArguments.single);
+          return true;
+        });
+        server.beforeWrite = (chat) => _Server.delete(chat, 'q2');
+        await expectLater(rate(), throwsStateError);
+        expect(ids(server), ['q1', 'a1', 'q3', 'a3']);
+        expect(deleted, ['fb1']);
+        expect(
+          ((server.chat['chat'] as Map)['history'] as Map)['currentId'],
+          'a1',
+        );
+      });
+    }
+
+    test('leaves a text edited at the same moment as it is', () async {
+      final server = twoTurns('0.14.3')
+        ..beforeWrite = (chat) =>
+            (_Server.messagesOf(chat)['a2'] as Map)['content'] = 'Edited';
+      await rate();
+      expect(server.answer('a2')['content'], 'Edited');
+      expect(server.answer('a2')['feedbackId'], 'fb1');
+    });
+
+    test('stays deleted when a refused removal puts the rating back', () async {
+      final server = twoTurns('0.14.3');
+      await rate();
+      when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
+      when(() => api.deleteFeedback(any())).thenAnswer((_) async {
+        server.beforeWrite = (chat) => _Server.delete(chat, 'a1');
+        throw StateError('refused');
+      });
+      await expectLater(
+        MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
+        throwsStateError,
+      );
+      expect(ids(server), ['q1', 'a2']);
+      expect(server.answer('a2')['parentId'], 'q1');
+      expect(server.answer('a2')['feedbackId'], 'fb1');
+    });
+
+    test('stays deleted as a rating is taken off', () async {
+      final server = twoTurns('0.14.3');
+      await rate();
+      when(() => api.deleteFeedback(any())).thenAnswer((_) async => true);
+      server.beforeWrite = (chat) => _Server.delete(chat, 'a1');
+      await MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
+      expect(ids(server), ['q1', 'a2']);
+      expect(server.answer('a2').containsKey('annotation'), isFalse);
+      expect(server.answer('a2')['parentId'], 'q1');
+    });
+
+    // They would lose what an update leaves out, or can't say.
+    for (final version in [null, '0.13.4', '0.9.6', '0.14.3-custom']) {
+      test('leaves a server of version $version the whole chat', () async {
+        final server = twoTurns(version);
+        await rate();
+        expect(
+          ((server.sent.single['history'] as Map)['messages'] as Map).keys,
+          ['q1', 'a1', 'q2', 'a2'],
+        );
+        expect(server.answer('a2')['parentId'], 'q2');
+      });
+    }
   });
 
   test('a thumb with no evaluation that the server keeps is reported, not '
