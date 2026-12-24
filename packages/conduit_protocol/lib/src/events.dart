@@ -26,6 +26,9 @@ abstract final class ConduitEvents {
 
   static const String chatsChanged = 'chats.changed';
 
+  /// The server refused a change of a chat. Payload [ChatChangeRefused].
+  static const String chatsChangeRefused = 'chats.changeRefused';
+
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -237,6 +240,7 @@ abstract final class ConduitEvents {
     turnFailed,
     turnFinished,
     chatsChanged,
+    chatsChangeRefused,
     chatsOpenChanged,
     accountsChanged,
     serversChanged,

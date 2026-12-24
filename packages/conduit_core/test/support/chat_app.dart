@@ -48,6 +48,21 @@ List<String> questionsTo(
   return questions;
 }
 
+/// The questions stored of chat [chatId], in the order the chat shows them.
+Future<List<MessageRow>> questionRows(AppDatabase db, String chatId) async {
+  final rows = await db.messagesDao.getForChat(chatId);
+  final shown = questionsTo(
+    (await db.chatsDao.getChat(chatId))?.currentMessageId,
+    {
+      for (final row in rows)
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
+  return rows.where((row) => row.role == 'user').toList()..sort(
+    (a, b) => shown.indexOf(a.content).compareTo(shown.indexOf(b.content)),
+  );
+}
+
 class ChatModels extends Models {
   @override
   Future<List<Model>> build() async => const [model1, model2, model3];

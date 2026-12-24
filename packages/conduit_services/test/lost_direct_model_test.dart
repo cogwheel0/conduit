@@ -15,7 +15,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
-    show kHermesModelIdPrefix;
+    show hermesSyntheticModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
@@ -47,6 +47,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import 'support/core.dart';
 
 final class _Listed extends Models {
   _Listed(this.models);
@@ -131,6 +133,57 @@ final class _OpenChat extends ActiveConversationNotifier {
 }
 
 void main() {
+  test('a default that cannot resolve leaves nothing chosen', () async {
+    final container = ProviderContainer(
+      overrides: [
+        ...signedOut,
+        modelsProvider.overrideWith(
+          () => _Listed(const [
+            core.Model(id: 'first-model', name: 'First model'),
+            core.Model(id: 'preferred-model', name: 'Preferred'),
+          ]),
+        ),
+        defaultModelProvider.overrideWith(
+          (ref) async => throw StateError('settings unavailable'),
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+
+    final list = await ModelsService(container).list();
+
+    check(list.models).length.equals(2);
+    // The list names what a turn there runs on; nothing is selected by it.
+    check(list.selectedId).equals(list.models.first.id);
+    check(container.read(selectedModelProvider)).isNull();
+  });
+
+  test("while an account's own models can't be read, New Chat shows none and "
+      'a turn that names none runs on none', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(_AgentApi()),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        modelsProvider.overrideWith(() => _Listed([hermesSyntheticModel()])),
+        defaultModelProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final list = await ModelsService(container).list();
+    check(list.models).length.equals(1);
+    check(list.selectedId).isNull();
+
+    final turns = TurnsService(container, EventBus());
+    addTearDown(turns.dispose);
+    await check(turns.send(const SendTurn(text: 'Tides?'))).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+  });
+
   test("a window's chat whose Direct model is gone names that model for its "
       'turn, never another, until it is back or another is picked', () async {
     final registry = DirectModelRegistry();
