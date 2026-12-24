@@ -1291,7 +1291,6 @@ class PullSync {
           serverCreatedAt: serverCreatedAt,
           serverUpdatedAt: serverUpdatedAt,
           isReply: false,
-          serverTitle: rows.chat.title,
         );
         // With no chat here any more there is nothing to join, and nothing to
         // create either: the op is done all the same.

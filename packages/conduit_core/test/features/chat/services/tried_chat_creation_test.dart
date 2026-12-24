@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -340,40 +339,6 @@ void main() {
       check(app.web.questionsSent).deepEquals(['Any grey herons?']);
     },
   );
-
-  for (final (pulls, elsewhere, title) in [
-    (false, null, 'And egrets?'),
-    (true, null, 'And egrets?'),
-    (false, 'Birds', 'Birds'),
-    (true, 'Birds', 'Birds'),
-  ]) {
-    test('a chat found again by ${pulls ? 'a pull' : 'the next try'} is no '
-        'longer named after the question deleted here since, but keeps the '
-        'name ${elsewhere ?? 'the next one gives it'}', () async {
-      final app = start(online: false);
-      final localId = await written(app, ['Any herons?', 'And egrets?']);
-      client.loseReply = true;
-      app.goOnline();
-      await app.engine.drainNow();
-      client.loseReply = false;
-      final id = server.getChatList().single['id'] as String;
-      if (elsewhere != null) server.saveFromTask(id, {'title': elsewhere});
-      await deleteChatMessageGroup(app.container, [
-        app.container.read(chatMessagesProvider).first.id,
-      ]);
-
-      if (pulls) await app.pull();
-      for (var i = 0; i < 3; i++) {
-        await due();
-        await app.engine.drainNow();
-      }
-
-      check(client.createChatCalls).equals(1);
-      await isOne(localId);
-      check(server.getChatById(id)!['title']).equals(title);
-      check((await db.chatsDao.getChat(id))!.title).equals(title);
-    });
-  }
 
   test('a chat found again whose read then fails is read by the next sync, '
       'whatever its date', () async {

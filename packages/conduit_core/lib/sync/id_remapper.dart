@@ -150,15 +150,13 @@ class IdRemapper {
   /// base (`serverUpdatedAt`) unless [isReply]: the server's own answer to the
   /// creation, at [serverUpdatedAt], with no copy stored since. Otherwise the
   /// chat was found, and what changed here since it was sent is kept as still
-  /// to send: the messages that say something else now, the deletes, and the
-  /// title, while the server's ([serverTitle]) is the one that was sent.
+  /// to send: the messages that say something else now, and the deletes.
   Future<ChatRemapResult> remapChat({
     required String localId,
     required String serverId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
     bool isReply = true,
-    String? serverTitle,
   }) async {
     if (localId == serverId) {
       // Idempotent no-op: a prior crash-heal already adopted the server id.
@@ -240,21 +238,6 @@ class IdRemapper {
         await _db.syncMetaDao.deleteChatRemapTargetsForServer(serverId);
         await _deleteMessagesForChat(serverId);
         await _deleteChatRow(serverId);
-      }
-
-      // Named after another question since it was sent, the first one deleted. A
-      // name given elsewhere stays.
-      final title = create == null ? null : sentCreationOf(create)?.title;
-      final titleThere = isReply ? serverRow?.title : serverTitle;
-      if (!asSent &&
-          title != null &&
-          title == titleThere &&
-          title != local.title) {
-        await _db.outboxDao.enqueue(
-          kind: OutboxKind.updateChat,
-          chatId: localId,
-          payload: const {'titleEdit': true},
-        );
       }
 
       // (a) INSERT a row at serverId copying every column from the local row,

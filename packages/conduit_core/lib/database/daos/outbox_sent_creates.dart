@@ -5,15 +5,11 @@ import 'package:drift/drift.dart';
 
 import 'outbox_dao.dart';
 
-/// What a chat's creation sent: its title, and its messages, by the ids made
-/// on this device, each with the hash of what it said ([sentMessageHash]).
-/// [after] is the newest date of the server's that a pull had seen then: the
-/// chat it made is no older, by the server's own clock.
-typedef SentCreation = ({
-  String? title,
-  Map<String, String> messages,
-  int after,
-});
+/// What a chat's creation sent: its messages, by the ids made on this device,
+/// each with the hash of what it said ([sentMessageHash]). [after] is the
+/// newest date of the server's that a pull had seen then: the chat it made is
+/// no older, by the server's own clock.
+typedef SentCreation = ({Map<String, String> messages, int after});
 
 /// `sent` in a createChat op's payload, written just before its request and
 /// kept until the chat has the server's id, whatever changes here meanwhile.
@@ -25,19 +21,12 @@ SentCreation? sentCreationOf(OutboxOp op) {
     return null;
   }
   return switch (payload) {
-    {
-      'sent':
-          {'messages': final Map messages, 'after': final int after} &&
-          final Map sent,
-    } =>
-      (
-        title: sent['title'] as String?,
-        messages: {
-          for (final MapEntry(:key, :value) in messages.entries)
-            '$key': '$value',
-        },
-        after: after,
-      ),
+    {'sent': {'messages': final Map messages, 'after': final int after}} => (
+      messages: {
+        for (final MapEntry(:key, :value) in messages.entries) '$key': '$value',
+      },
+      after: after,
+    ),
     _ => null,
   };
 }
@@ -54,11 +43,7 @@ extension OutboxSentCreations on OutboxDao {
         OutboxOpsCompanion(
           payload: Value(
             jsonEncode({
-              'sent': {
-                'title': sent.title,
-                'messages': sent.messages,
-                'after': sent.after,
-              },
+              'sent': {'messages': sent.messages, 'after': sent.after},
             }),
           ),
         ),

@@ -54,7 +54,6 @@ Future<Map<String, dynamic>?> findSentChatElseNote(
     if (found != null) return found;
   }
   await db.outboxDao.noteCreationSent(create.seq, (
-    title: local.chat.title,
     messages: {
       for (final message in local.messages)
         message.id: sentMessageHash(message.payload),

@@ -169,7 +169,7 @@ void main() {
           FutureOr<void> Function(String id)? there,
           List<String> says,
           String end,
-          String? title,
+          String title,
         })
       >[
         (
@@ -318,9 +318,7 @@ void main() {
           }),
           says: ['And little egrets?'],
           end: 'And little egrets?',
-          // The next question's once it is found again; a chat that has the
-          // server's id by then keeps its name.
-          title: null,
+          title: 'Any herons?',
         ),
         (
           what: 'a new name here and words changed elsewhere',
@@ -411,8 +409,7 @@ void main() {
               (jsonDecode(row.payload) as Map)['childrenIds'],
             ],
         });
-        check(chat.title).equals(stored['title'] as String);
-        if (title != null) check(chat.title).equals(title);
+        check((chat.title, stored['title'])).equals((title, title));
         check(chat.pinned).equals(stored['pinned'] as bool);
         final last = rows.firstWhere((row) => row.id == chat.currentMessageId);
         check([
