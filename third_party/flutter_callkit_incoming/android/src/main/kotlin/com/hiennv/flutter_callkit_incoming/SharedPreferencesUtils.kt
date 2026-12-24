@@ -62,6 +62,10 @@ fun getDataActiveCalls(context: Context?): ArrayList<Data> {
         .readValue(json, object : TypeReference<ArrayList<Data>>() {})
 }
 
+/** Whether the call was started or shown, and has not ended since. */
+fun isCallActive(context: Context?, id: String): Boolean =
+    getDataActiveCalls(context).any { it.id == id }
+
 fun getDataActiveCallsForFlutter(context: Context?): ArrayList<Map<String, Any?>> {
     val json = getString(context, "ACTIVE_CALLS", "[]")
     return Utils.getGsonInstance().readValue(json, object : TypeReference<ArrayList<Map<String, Any?>>>() {})

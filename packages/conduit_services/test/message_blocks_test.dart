@@ -14,7 +14,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
-    show parseOpenWebUIStructuredOutput;
+    show ShownTerminalFile, parseOpenWebUIStructuredOutput;
 import 'package:conduit_core/services/structured_output_renderer.dart'
     show renderStructuredOutputBlocks;
 import 'package:conduit_core/services/file_refusal.dart';
@@ -965,6 +965,36 @@ void main() {
           ChatFileDto(id: 'doc-1', name: 'ferry.pdf'),
         ],
       );
+    });
+
+    // No `/files` route holds it: an id would have a window ask for one.
+    test('a file the model showed from a terminal carries where it is, and '
+        'nothing to load it by, a picture too', () {
+      final blocks = MessageBlocks.toDtos([
+        AssistantFilesBlock(
+          const [
+            {'type': 'file', 'url': 'doc-1', 'name': 'ferry.pdf'},
+          ],
+          terminalFiles: const [
+            ShownTerminalFile(
+              serverId: 'box',
+              path: '/home/demo/chart.png',
+              contentType: 'image/png',
+            ),
+          ],
+        ),
+      ]);
+      expect(blocks.single.files, const <ChatFileDto>[
+        ChatFileDto(id: 'doc-1', name: 'ferry.pdf'),
+        ChatFileDto(
+          name: 'chart.png',
+          contentType: 'image/png',
+          terminal: ChatFileTerminalDto(
+            serverId: 'box',
+            path: '/home/demo/chart.png',
+          ),
+        ),
+      ]);
     });
 
     test('a file keeps its name, under whichever key it was saved', () {

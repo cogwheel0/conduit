@@ -10,6 +10,7 @@ import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -51,13 +52,17 @@ class _FlagsService extends HermesApiService {
 
   final List<Map<String, dynamic>> sessions;
   final Map<String, Map<String, dynamic>> rows;
+
+  /// While set, no list can be read.
+  bool gone = false;
+
   /// `id key=value ...` per edit, in the order the flags were given.
   final edits = <String>[];
 
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => sessions;
+  }) async => gone ? throw Exception('gone') : sessions;
 
   @override
   Future<Map<String, dynamic>> getCapabilities() async => const {};
@@ -110,6 +115,50 @@ ProviderContainer _container(_FlagsService service) {
   return container;
 }
 
+/// A connection with one archived chat, whose list cannot be read while
+/// [fails].
+Future<ProviderContainer> _withArchived(bool Function() fails) async {
+  final service = _FlagsService(
+    rows: {
+      'old': {'id': 'old', 'title': 'Synthetic archived', 'archived': true},
+    },
+  );
+  await HermesSetAsideSessionStore.remember(
+    HermesSetAsideSession(
+      scope: _scope,
+      sessionId: 'old',
+      title: 'Synthetic archived',
+      kind: HermesSetAsideKind.archived,
+      archived: false,
+      source: null,
+    ),
+  );
+  final container = ProviderContainer(
+    overrides: [
+      hermesApiServiceProvider.overrideWithValue(service),
+      hermesArchivedSessionsProvider.overrideWith(
+        (ref) => fails()
+            ? throw StateError('synthetic outage')
+            : hermesArchivedSessionsListedBy(service),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+/// The connection in use, switched by a test.
+final class _InUse extends Notifier<_FlagsService> {
+  _InUse(this.first);
+
+  final _FlagsService first;
+
+  @override
+  _FlagsService build() => first;
+
+  void use(_FlagsService service) => state = service;
+}
+
 ConduitContextMenu _menu(WidgetTester tester, String title) =>
     tester.widget<ConduitContextMenu>(
       find
@@ -135,6 +184,181 @@ Future<void> _select(WidgetTester tester, String title, String label) async {
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
+
+  group('conversations that could not be read', () {
+    final failed = find.text(_l10n.hermesConversationsLoadError);
+    final row = find.text('Tide tables');
+    final retry = find.text(_l10n.retry);
+    _FlagsService away([List<Map<String, dynamic>>? sessions]) => _FlagsService(
+      sessions:
+          sessions ??
+          [
+            {'id': 'chat-1', 'title': 'Tide tables'},
+          ],
+    )..gone = true;
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('are read again by Retry, and as the drawer opens', (
+      tester,
+    ) async {
+      final service = away();
+      final container = _container(service);
+      Widget drawer(bool open) => _host(
+        container,
+        OnScreenScope(onScreen: open, child: const HermesSessionsTab()),
+      );
+      await tester.pumpWidget(drawer(true));
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      service.gone = false;
+      await tester.tap(retry);
+      await settle(tester);
+      expect(failed, findsNothing);
+      expect(row, findsOneWidget);
+
+      await tester.pumpWidget(drawer(false));
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      service.gone = false;
+      await tester.pump(const Duration(minutes: 1));
+      expect(failed, findsOneWidget);
+      await tester.pumpWidget(drawer(true));
+      await settle(tester);
+      expect(failed, findsNothing);
+    });
+
+    testWidgets('keep the rows of the connection in use', (tester) async {
+      final service = away()..gone = false;
+      final inUse = NotifierProvider<_InUse, _FlagsService>(
+        () => _InUse(service),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(row, findsOneWidget);
+
+      container.read(inUse.notifier).use(away());
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('show no archived row of the last connection', (tester) async {
+      final first = _FlagsService(
+        rows: {
+          'old': {'id': 'old', 'title': 'Old plans', 'archived': true},
+        },
+      );
+      await HermesSetAsideSessionStore.remember(
+        HermesSetAsideSession(
+          scope: _scope,
+          sessionId: 'old',
+          title: 'Old plans',
+          kind: HermesSetAsideKind.archived,
+          archived: false,
+          source: null,
+        ),
+      );
+      final inUse = NotifierProvider<_InUse, _FlagsService>(() => _InUse(first));
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+          hermesArchivedSessionsProvider.overrideWith((ref) {
+            final service = ref.watch(inUse);
+            return identical(service, first)
+                ? hermesArchivedSessionsListedBy(service)
+                : throw StateError('synthetic outage');
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      final section = find.byKey(
+        const ValueKey<String>('hermes-archived-sessions'),
+      );
+      expect(section, findsOneWidget);
+
+      container.read(inUse.notifier).use(away()..gone = false);
+      await settle(tester);
+      expect(row, findsOneWidget);
+      expect(find.text(_l10n.hermesArchivedLoadError), findsOneWidget);
+      expect(section, findsNothing);
+    });
+
+    testWidgets('lose the row that was archived meanwhile', (tester) async {
+      final service = away([
+        {'id': 'chat-1', 'title': 'Tide tables'},
+        {'id': 'chat-2', 'title': 'Kite repairs', 'unread': true},
+      ])..gone = false;
+      final container = _container(service);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      service.gone = true;
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      final chats = container.read(hermesSessionsProvider.notifier);
+      HermesSessionSummary kept(String id) => hermesSessionRowsOf(
+        service,
+        container.read(hermesSessionsProvider),
+      ).singleWhere((session) => session.id == id);
+
+      await chats.setArchived(kept('chat-1'), true);
+      await settle(tester);
+      expect(row, findsNothing);
+      expect(find.text('Kite repairs'), findsOneWidget);
+      expect(failed, findsOneWidget);
+
+      await chats.setUnread(kept('chat-2'), false);
+      await settle(tester);
+      expect(kept('chat-2').unread, isFalse);
+      expect(failed, findsOneWidget);
+    });
+
+    testWidgets('leave the archived ones on screen', (tester) async {
+      final service = away([]);
+      final container = ProviderContainer(
+        overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      await HermesSetAsideSessionStore.remember(
+        HermesSetAsideSession(
+          scope: _scope,
+          sessionId: 'old',
+          title: 'Synthetic archived',
+          kind: HermesSetAsideKind.archived,
+          archived: false,
+          source: null,
+        ),
+      );
+      service.rows['old'] = {
+        'id': 'old',
+        'title': 'Synthetic archived',
+        'archived': true,
+      };
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(retry, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('hermes-archived-sessions')),
+        findsOneWidget,
+      );
+    });
+  });
 
   testWidgets('a session tile pins, archives and hides its chat', (
     tester,
@@ -520,22 +744,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var fail = true;
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWithValue(_FlagsService()),
-        hermesArchivedSessionsProvider.overrideWith((ref) async {
-          if (fail) throw StateError('synthetic outage');
-          return const [
-            HermesSessionSummary(
-              id: 'old',
-              title: 'Synthetic archived',
-              archived: true,
-            ),
-          ];
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = await _withArchived(() => fail);
     await tester.pumpWidget(
       _host(
         container,
@@ -565,22 +774,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var fail = false;
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWithValue(_FlagsService()),
-        hermesArchivedSessionsProvider.overrideWith((ref) async {
-          if (fail) throw StateError('synthetic outage');
-          return const [
-            HermesSessionSummary(
-              id: 'old',
-              title: 'Synthetic archived',
-              archived: true,
-            ),
-          ];
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = await _withArchived(() => fail);
     await tester.pumpWidget(
       _host(
         container,

@@ -960,6 +960,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       },
       transcript: realtime.userCaption,
       assistantPreview: realtime.assistantCaption,
+      answeredByVoice: realtime.answeredByVoice,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1144,7 +1145,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           _fail(
             'Could not start the microphone.',
             token,
-            ChatVoiceModeError.message,
+            ChatVoiceModeError.inputUnavailable,
           ),
           'realtime-hold-over',
         ),

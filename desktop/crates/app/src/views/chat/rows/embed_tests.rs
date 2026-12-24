@@ -415,7 +415,59 @@ fn embed_keys_follow_the_blocks_that_draw_them() {
     blocks.extend(embeds(&["<p>a</p>", "<p>b</p>"]));
     let ids = super::super::blocks::embed_ids(&blocks);
     assert_eq!(ids.len(), 2);
-    assert!(ids.contains("e1.0") && ids.contains("e1.1"));
+    // An answer's files arrive above what is there: its page stays.
+    blocks.insert(0, empty_block(MessageBlockKind::Files));
+    assert_eq!(super::super::blocks::embed_ids(&blocks), ids);
+}
+
+#[gpui_kit::test]
+fn a_panel_stays_open_when_the_answers_files_arrive_above_it(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let subscribe: Subscribe = Rc::new(|_, _| {});
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+    let host = RowHost {
+        store: store.downgrade(),
+        pane: RowSink::None,
+        server_id: None,
+        composer: None,
+    };
+    let thought = |body: &str| MessageBlockDto {
+        body: Some(body.into()),
+        ..empty_block(MessageBlockKind::Reasoning)
+    };
+    let mut blocks = vec![
+        thought("first"),
+        empty_block(MessageBlockKind::Text),
+        thought("second"),
+    ];
+    let open_ones = |row: &AssistantRow, blocks: &[MessageBlockDto]| -> Vec<bool> {
+        let numbers = super::super::blocks::block_numbers(blocks);
+        let of = blocks.iter().zip(numbers);
+        of.filter(|(b, _)| b.kind == MessageBlockKind::Reasoning)
+            .map(|(_, (i, _))| row.is_open(&format!("x{i}")))
+            .collect()
+    };
+    let row = cx.new(|_| AssistantRow::new(host, RowItem::default(), RowFlags::default()));
+    let (second, _) = super::super::blocks::block_numbers(&blocks)[2];
+    row.update(cx, |r, cx| r.toggle(&format!("x{second}"), cx));
+    assert_eq!(
+        row.read_with(cx, |r, _| open_ones(r, &blocks)),
+        [false, true]
+    );
+
+    blocks.insert(0, empty_block(MessageBlockKind::Files));
+    assert_eq!(
+        row.read_with(cx, |r, _| open_ones(r, &blocks)),
+        [false, true]
+    );
+}
+
+/// The key the row gives the one embed of `blocks`.
+fn only_embed(blocks: &[MessageBlockDto]) -> String {
+    let ids = super::super::blocks::embed_ids(blocks);
+    assert_eq!(ids.len(), 1);
+    ids.into_iter().next().unwrap()
 }
 
 #[gpui_kit::test]
@@ -438,7 +490,14 @@ fn an_embed_the_answer_no_longer_has_lets_go_of_its_view(cx: &mut TestAppContext
     let row = cx.new(|_| AssistantRow::new(host, item.clone(), RowFlags::default()));
     row.update(cx, |r, cx| {
         let embed = page("<p>a</p>");
-        r.embed_view("e0.0", &embed, false, cx);
+        let key = only_embed(&item.blocks);
+        r.embed_view(&key, &embed, false, cx);
+        // Drawn again with more words, it stays.
+        let more = RowItem {
+            text: "more".into(),
+            ..item.clone()
+        };
+        r.set(more, RowFlags::default(), cx);
         assert_eq!(r.embeds.len(), 1);
         // Another version of the answer, without the embed.
         r.set(
@@ -450,6 +509,40 @@ fn an_embed_the_answer_no_longer_has_lets_go_of_its_view(cx: &mut TestAppContext
             cx,
         );
         assert!(r.embeds.is_empty(), "the old page kept running");
+    });
+}
+
+#[gpui_kit::test]
+fn another_version_with_the_same_embed_starts_with_it_closed(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let subscribe: Subscribe = Rc::new(|_, _| {});
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+    let host = RowHost {
+        store: store.downgrade(),
+        pane: RowSink::None,
+        server_id: None,
+        composer: None,
+    };
+    let item = |version, text: &str| RowItem {
+        key: "a1".into(),
+        text: text.into(),
+        blocks: embeds(&["<p>a</p>"]),
+        version,
+        ..Default::default()
+    };
+    let row = cx.new(|_| AssistantRow::new(host, item(None, "one"), RowFlags::default()));
+    row.update(cx, |r, cx| {
+        let embed = page("<p>a</p>");
+        let key = only_embed(&item(None, "").blocks);
+        let first = r.embed_view(&key, &embed, false, cx);
+        // More of its words, then a version beside it: the same answer.
+        for (version, text) in [(None, "one two"), (Some((1, 2)), "one two")] {
+            r.set(item(version, text), RowFlags::default(), cx);
+            assert_eq!(r.embed_view(&key, &embed, false, cx), first);
+        }
+        r.set(item(Some((2, 2)), "other"), RowFlags::default(), cx);
+        assert_ne!(r.embed_view(&key, &embed, false, cx), first);
     });
 }
 
@@ -472,7 +565,8 @@ fn a_regenerated_answer_and_the_one_it_replaces_keep_their_own_embeds(cx: &mut T
     };
     let row = cx.new(|_| AssistantRow::new(host, old.clone(), RowFlags::default()));
     row.update(cx, |r, cx| {
-        let first = r.embed_view("e0.0", &page("<p>old</p>"), false, cx);
+        let key = only_embed(&old.blocks);
+        let first = r.embed_view(&key, &page("<p>old</p>"), false, cx);
         // Regenerate: stale, then its first words with an embed of the
         // same key.
         r.set(
@@ -491,7 +585,7 @@ fn a_regenerated_answer_and_the_one_it_replaces_keep_their_own_embeds(cx: &mut T
             RowFlags::default(),
             cx,
         );
-        let second = r.embed_view("e0.0", &page("<p>new</p>"), false, cx);
+        let second = r.embed_view(&key, &page("<p>new</p>"), false, cx);
         assert_ne!(
             first.entity_id(),
             second.entity_id(),

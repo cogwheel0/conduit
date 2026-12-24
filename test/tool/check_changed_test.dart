@@ -173,6 +173,7 @@ void main() {
       'ARB descriptions',
       'ARB locales',
       'iOS strings',
+      'iPhone Localizable.strings',
       'Core strings',
       'Analyze app',
     ]);
@@ -185,6 +186,10 @@ void main() {
     check(_names(_plan(['lib/l10n/desktop/desktop_de.arb'])))
       ..not((it) => it.contains('iOS strings'))
       ..not((it) => it.contains('Core strings'));
+    // One edited by hand is checked against the ARBs.
+    check(
+      _names(_plan(['ios/Runner/de.lproj/Localizable.strings'])),
+    ).contains('iPhone Localizable.strings');
     // The core's list of keys is checked against its table.
     check(
       _names(_plan(['packages/conduit_core/lib/l10n/core_strings_keys.txt'])),

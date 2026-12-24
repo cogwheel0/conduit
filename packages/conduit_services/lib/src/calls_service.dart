@@ -348,6 +348,7 @@ final class CallsService {
         reply: snapshot.spokenResponse.trim().isNotEmpty
             ? snapshot.spokenResponse
             : snapshot.assistantPreview,
+        answeredByVoice: snapshot.answeredByVoice,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         canPause: snapshot.canPause,
