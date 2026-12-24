@@ -157,6 +157,8 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         sessionScopeId: scope,
       );
       if (!current() || !mounted) return;
+      // The answer may have named another page while this was read.
+      file = _files.firstWhere((file) => _chipOf(file) == chip);
       openings.end(opening);
       await showTerminalFileDialog(
         context,

@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -72,4 +73,66 @@ void main() {
       },
     );
   }
+
+  test('a name given as a request goes out loses no note that it was sent', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'c1',
+      title: 'Birds',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    await db
+        .into(db.messages)
+        .insert(
+          MessagesCompanion.insert(
+            id: 'a1',
+            chatId: 'c1',
+            role: 'assistant',
+            content: '',
+            createdAt: 1,
+            orderIndex: 0,
+            payload: '{}',
+          ),
+        );
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'c1',
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'm',
+      ).toJson(),
+    );
+
+    await Future.wait([
+      db.outboxDao.nameCompletions('c1'),
+      db.outboxDao.noteCompletionTry('c1', 'a1', listed: true),
+    ]);
+
+    expect(await db.outboxDao.completionNamed('c1', 'a1'), isTrue);
+    expect(await db.outboxDao.completionTried('c1', 'a1'), isNotNull);
+  });
+
+  test('a delete passes the mark of a named chat on to the requests left', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    Future<void> ask(String answerId) => db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'c1',
+      payload: RequestCompletionPayload(
+        assistantMessageId: answerId,
+        model: 'm',
+      ).toJson(),
+    );
+    await ask('a1');
+    await db.outboxDao.nameCompletions('c1');
+    // Asked once the server had the name.
+    await ask('a2');
+    expect(await db.outboxDao.completionNamed('c1', 'a2'), isFalse);
+
+    await db.outboxDao.requeueCompletionsWithout('c1', {'a1'});
+
+    expect(await db.outboxDao.completionNamed('c1', 'a2'), isTrue);
+  });
 }

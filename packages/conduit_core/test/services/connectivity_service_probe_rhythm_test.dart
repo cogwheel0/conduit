@@ -140,6 +140,23 @@ void main() {
           ),
         ),
         (
+          'an update behind an answer given up on, which lets it past,',
+          (async, db) {
+            queue(
+              async,
+              db,
+              _park,
+              kind: OutboxKind.requestCompletion,
+              payload: const {
+                'assistantMessageId': 'answer-1',
+                'model': 'tide-model',
+                'toolIds': <String>[],
+              },
+            );
+            queue(async, db, _putOff);
+          },
+        ),
+        (
           'a note\'s update, beside a parked folder op with the same id,',
           (async, db) {
             queue(
@@ -190,17 +207,7 @@ void main() {
           'only a delete waiting on an update held up behind a parked op is '
               'queued',
           (async, db) {
-            queue(
-              async,
-              db,
-              _park,
-              kind: OutboxKind.requestCompletion,
-              payload: const {
-                'assistantMessageId': 'answer-1',
-                'model': 'tide-model',
-                'toolIds': <String>[],
-              },
-            );
+            queue(async, db, _park);
             queue(async, db, _putOff);
             queue(
               async,
