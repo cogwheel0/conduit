@@ -20,9 +20,10 @@ import 'openwebui_server_address.dart';
 /// same check and save as one typed.
 ///
 /// [savedAs] is the address as saved, when [address] is one of [serverId]'s
-/// ([endpointId]). While it is in use, https has to know its account too: the
-/// session goes there with every request's redirect anyway. No other session
-/// is sent; saving asks for that one.
+/// ([endpointId]). While it is in use and [address] reaches it as it is stored,
+/// https has to know its account too: the session goes there, that way, with
+/// every request's redirect anyway. No other session is sent, and none another
+/// way; saving asks for it.
 Future<String?> httpsAddressToOffer(
   ProviderContainer container,
   ServerConfig address, {
@@ -44,6 +45,19 @@ Future<String?> httpsAddressToOffer(
     // be one throws as it is read.
     final typed = Uri.parse(address.url);
     if (!typed.isScheme('http') || typed.port != 80) return null;
+    final storage = container.read(optimizedStorageServiceProvider);
+    if (serverId != null) {
+      // Before anything is sent: https there may be another saved server's.
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      final https = openWebUiServerIdentityUrl(
+        '${typed.replace(scheme: 'https', port: 443)}',
+      );
+      if (registry.servers
+          .expand((server) => server.endpoints)
+          .any((saved) => openWebUiServerIdentityUrl(saved.url) == https)) {
+        return null;
+      }
+    }
     final plain = routeAt(address.url);
     final secure = await upgradeSchemeLessServerUrl(
       address.url,
@@ -72,16 +86,15 @@ Future<String?> httpsAddressToOffer(
       return secure;
     }
 
-    final storage = container.read(optimizedStorageServiceProvider);
-    final registry = await storage.getOpenWebUiRegistryStrict();
-    final offered = openWebUiServerIdentityUrl(secure);
-    if (registry.servers
-        .expand((server) => server.endpoints)
-        .any((saved) => openWebUiServerIdentityUrl(saved.url) == offered)) {
-      return null;
+    // Read anew each time: another window can change it meanwhile.
+    Future<OpenWebUiRegistry?> storedAsHere() async {
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      final stored = registry.server(serverId)?.endpoint(endpointId);
+      return stored != null && stored.carries(address) ? registry : null;
     }
-    if (openWebUiServerIdentityUrl(savedAs.url) !=
-            openWebUiServerIdentityUrl(address.url) ||
+
+    final registry = await storedAsHere();
+    if (registry == null ||
         !isServerAddressInUse(
           container.read(openWebUiRouteResolverProvider),
           serverId: serverId,
@@ -97,6 +110,7 @@ Future<String?> httpsAddressToOffer(
       onlyAccountId: await storage.getEffectiveActiveServerId(),
       confirmSendingSession: (_) async => true,
       userAt: (_, token) async {
+        if (await storedAsHere() == null) throw StateError('Changed since');
         final signedIn = buildAddressCheckApi(
           container,
           config,

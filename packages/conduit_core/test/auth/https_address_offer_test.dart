@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -58,6 +60,157 @@ void main() {
     });
   });
 
+  /// Saves [config] with a signed-in account, and with [savedToo] beside it.
+  Future<
+    ({
+      ProviderContainer container,
+      OpenWebUiServer server,
+      OpenWebUiEndpoint endpoint,
+    })
+  >
+  signedIn(
+    ServerConfig config, {
+    String? savedToo,
+    bool inUse = true,
+    void Function()? onToken,
+  }) async {
+    await storage.saveServerConfigs([
+      config,
+      if (savedToo != null) ServerConfig(id: 'b', name: 'Other', url: savedToo),
+    ]);
+    await storage.setActiveServerId('a');
+    await storage.bindAccountUser('a', 'user-a');
+    await storage.saveAuthToken('live-a');
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final server = registry.server(registry.account('a')!.serverId)!;
+    final endpoint = server.endpoints.single;
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        workerManagerProvider.overrideWithValue(workers),
+        authTokenProvider3.overrideWith((ref) {
+          onToken?.call();
+          return 'live-a';
+        }),
+        openWebUiRouteResolverProvider.overrideWith(
+          () => _InUse(server.id, inUse ? endpoint.id : 'another'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    return (container: container, server: server, endpoint: endpoint);
+  }
+
+  // The session goes only the way the saved address sends it already.
+  for (final (what, change, storedSince) in [
+    ('nothing is', (ServerConfig saved) => saved, null),
+    (
+      'its Tailscale routing is',
+      (ServerConfig saved) =>
+          saved.copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+      null,
+    ),
+    (
+      'its trust in self-signed certificates is',
+      (ServerConfig saved) => saved.copyWith(allowSelfSignedCertificates: true),
+      null,
+    ),
+    (
+      'its routing was, elsewhere meanwhile,',
+      (ServerConfig saved) => saved,
+      ServerTailscaleRouting.always,
+    ),
+  ]) {
+    test('the address in use, $what changed: '
+        '${what == 'nothing is' ? 'the session is sent' : 'no session is '
+                  'sent'}, and https is offered', () async {
+      const config = ServerConfig(
+        id: 'a',
+        name: 'Chat',
+        url: 'http://chat.example',
+      );
+      final (:container, :server, :endpoint) = await signedIn(config);
+      if (storedSince != null) {
+        await storage.editServerEndpoints(
+          server.id,
+          (saved) => [
+            OpenWebUiEndpoint(
+              id: endpoint.id,
+              url: endpoint.url,
+              tailscaleRouting: storedSince,
+            ),
+          ],
+        );
+      }
+      final network = await _Network.start({
+        'location': 'https://chat.example/health',
+        'secure': 'openWebUi',
+        'account': 'same',
+      });
+
+      final offer = await HttpOverrides.runWithHttpOverrides(
+        () => httpsAddressToOffer(
+          container,
+          change(config),
+          serverId: server.id,
+          endpointId: endpoint.id,
+          savedAs: endpoint,
+        ),
+        network,
+      );
+
+      check(offer).equals('https://chat.example');
+      check(network.asked.any((request) => request.session))
+          .equals(what == 'nothing is');
+    });
+  }
+
+  test('no session is sent once the address was changed elsewhere, however '
+      'late', () async {
+    const config = ServerConfig(
+      id: 'a',
+      name: 'Chat',
+      url: 'http://chat.example',
+    );
+    late OpenWebUiServer saved;
+    final (:container, :server, :endpoint) = await signedIn(
+      config,
+      // The session is about to be sent.
+      onToken: () => unawaited(
+        storage.editServerEndpoints(
+          saved.id,
+          (endpoints) => [
+            OpenWebUiEndpoint(
+              id: endpoints.single.id,
+              url: endpoints.single.url,
+              tailscaleRouting: ServerTailscaleRouting.always,
+            ),
+          ],
+        ),
+      ),
+    );
+    saved = server;
+    final network = await _Network.start({
+      'location': 'https://chat.example/health',
+      'secure': 'openWebUi',
+      'account': 'same',
+    });
+
+    final offer = await HttpOverrides.runWithHttpOverrides(
+      () => httpsAddressToOffer(
+        container,
+        config,
+        serverId: server.id,
+        endpointId: endpoint.id,
+        savedAs: endpoint,
+      ),
+      network,
+    );
+
+    check(network.asked.any((request) => request.session)).isFalse();
+    check(offer).isNull();
+  });
+
   for (final example in cases.cast<Map<String, dynamic>>()) {
     test(
       '${example['name']}: ${example['offer'] ?? 'nothing offered'}',
@@ -71,29 +224,11 @@ void main() {
           url: address,
           customHeaders: const {'X-Gate': 'synthetic', 'Cookie': 'proxy=1'},
         );
-        await storage.saveServerConfigs([
+        final (:container, :server, :endpoint) = await signedIn(
           config,
-          if (savedToo != null)
-            ServerConfig(id: 'b', name: 'Other', url: savedToo),
-        ]);
-        await storage.setActiveServerId('a');
-        await storage.bindAccountUser('a', 'user-a');
-        await storage.saveAuthToken('live-a');
-        final registry = await storage.getOpenWebUiRegistryStrict();
-        final server = registry.server(registry.account('a')!.serverId)!;
-        final endpoint = server.endpoints.single;
-        final container = ProviderContainer(
-          overrides: [
-            optimizedStorageServiceProvider.overrideWithValue(storage),
-            workerManagerProvider.overrideWithValue(workers),
-            authTokenProvider3.overrideWithValue('live-a'),
-            openWebUiRouteResolverProvider.overrideWith(
-              () =>
-                  _InUse(server.id, account == null ? 'another' : endpoint.id),
-            ),
-          ],
+          savedToo: savedToo,
+          inUse: account != null,
         );
-        addTearDown(container.dispose);
         final network = await _Network.start(example);
 
         // Typed for a new server, and one saved. Only what is saved can be
@@ -111,7 +246,9 @@ void main() {
         check(saved).equals(example['offer'] as String?);
 
         final Uri(:host, :port, :scheme) = Uri.parse(address);
-        if (scheme != 'http' || port != 80) check(network.asked).isEmpty();
+        if (scheme != 'http' || port != 80 || savedToo != null) {
+          check(network.asked).isEmpty();
+        }
         for (final (:url, :gate, :cookie, :session) in network.asked) {
           check(because: '$url', url.host).equals(host);
           check(because: '$url', cookie).isFalse();
