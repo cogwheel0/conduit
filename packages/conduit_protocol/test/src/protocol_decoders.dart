@@ -110,6 +110,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'toolSignInCancel': ToolSignInCancel.fromJson,
       'chatFile': ChatFileDto.fromJson,
       'chatFileLibrary': ChatFileDto.fromJson,
+      'chatFileTerminal': ChatFileDto.fromJson,
+      'chatFileTerminalRef': ChatFileTerminalDto.fromJson,
       'chatUsage': ChatUsageDto.fromJson,
       'chatSource': ChatSourceDto.fromJson,
       'directConnectionSummary': DirectConnectionSummary.fromJson,
