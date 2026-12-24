@@ -589,6 +589,7 @@
   "desktopEmbedClose": "關閉預覽",
   "desktopEmbedLoadFailed": "無法顯示此內容。",
   "desktopEmbedNeedsTailscale": "此頁面需要 Tailscale，但 Tailscale 未連線。",
+  "desktopEmbedServersUnread": "無法顯示此頁面，因為 Conduit 無法讀取已儲存的伺服器清單。請重新啟動 Conduit。",
   "desktopImageViewerZoomIn": "放大",
   "desktopImageViewerZoomOut": "縮小",
   "desktopImageViewerActualSize": "實際大小",

@@ -14732,8 +14732,9 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// again, so only Remove is offered.
   public var parentGone: Bool
   /// Why it waits, when that is its server being set to always use
-  /// Tailscale while Tailscale can't reach it: the refusal's `reason`
-  /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
+  /// Tailscale while Tailscale can't reach it, or a list of saved servers
+  /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
+  /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
   /// of waiting for the server to be reachable. Null otherwise, and while
   /// the refusal is still pending (the node starting).
@@ -38633,6 +38634,8 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   case tailscaleAlwaysNoRoute
+  /// Not tried: a list of saved servers could not be read.
+  case savedServersUnread
   case notOpenWebUi
   case serverUnavailable
   case serverError
@@ -38675,6 +38678,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
     case "tailscaleAlwaysNoRoute": self = .tailscaleAlwaysNoRoute
+    case "savedServersUnread": self = .savedServersUnread
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
     case "serverError": self = .serverError
@@ -38716,6 +38720,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
     case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
     case .tailscaleAlwaysNoRoute: return "tailscaleAlwaysNoRoute"
+    case .savedServersUnread: return "savedServersUnread"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
     case .serverError: return "serverError"
@@ -49645,7 +49650,8 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   /// tailnet address while inbuilt Tailscale is on) and the node is not
   /// ready, or has no route to a server set to Always, so the request was not
   /// sent. `args.reason` says why: starting, needsLogin, error, off,
-  /// notInBuild or noRoute.
+  /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+  /// servers that may hold a server set to Always could not be read.
   ///
   /// `net.tailscaleNotConnected`
   case tailscaleNotConnected
@@ -58686,7 +58692,7 @@ let wireEntries: [UInt64] = [
   0x027c505b0b19, // enum ServerAddressChangeOutcome
   0x429edb4e4a1f, // enum ServerAddressCheckOutcome
   0x04ce5f581eea, // enum ServerAddressConfirmation
-  0xb8f1e34bac27, // enum ServerAddressProblemCode
+  0x2aefc8283b96, // enum ServerAddressProblemCode
   0x70925fd4cc34, // enum ServerReachability
   0xbebd540032cc, // enum ServerWrittenKind
   0xf014df815a68, // enum SettingsKeyboard

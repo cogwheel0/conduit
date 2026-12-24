@@ -506,8 +506,9 @@ final class AuthService {
     // does; the core's words name only whether the build lacks Tailscale.
     if (failure == SignInFailure.tailscaleAlwaysNotConnected ||
         failure == SignInFailure.tailscaleAlwaysNotInBuild ||
-        failure == SignInFailure.tailscaleAlwaysNoRoute) {
-      if (witnessedRefusal() case final refusal? when refusal.always) {
+        failure == SignInFailure.tailscaleAlwaysNoRoute ||
+        failure == SignInFailure.savedServersUnread) {
+      if (witnessedRefusal() case final refusal? when refusal.saysWhy) {
         return tailscaleRefusalRpcError(refusal)!;
       }
     }
@@ -519,8 +520,9 @@ final class AuthService {
     );
   }
 
-  /// A sign-in refused for a server set to Always, told as the refusal
-  /// itself is (`tailscaleRefusalRpcError`); null for any other failure.
+  /// A sign-in refused for a server set to Always, or for the saved servers
+  /// unread, told as the refusal itself is (`tailscaleRefusalRpcError`); null
+  /// for any other failure.
   static Map<String, String>? _alwaysRefusalArgs(SignInFailure failure) =>
       switch (failure) {
         SignInFailure.tailscaleAlwaysNotConnected => const <String, String>{
@@ -533,6 +535,9 @@ final class AuthService {
         SignInFailure.tailscaleAlwaysNoRoute => const <String, String>{
           'routing': 'always',
           'reason': 'noRoute',
+        },
+        SignInFailure.savedServersUnread => const <String, String>{
+          'reason': 'savedServersUnread',
         },
         _ => null,
       };
@@ -556,7 +561,8 @@ final class AuthService {
     SignInFailure.serverRedirect => ConduitErrorCodes.serverRedirect,
     SignInFailure.tailscaleAlwaysNotConnected ||
     SignInFailure.tailscaleAlwaysNotInBuild ||
-    SignInFailure.tailscaleAlwaysNoRoute =>
+    SignInFailure.tailscaleAlwaysNoRoute ||
+    SignInFailure.savedServersUnread =>
       ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,
     SignInFailure.timedOut => ConduitErrorCodes.timeout,

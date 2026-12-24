@@ -47,6 +47,7 @@ void main() {
         l.tailscaleAlwaysNotInBuild,
     ServerAddressProblem.tailscaleAlwaysNoRoute: (l) =>
         l.tailscaleAlwaysNoRoute,
+    ServerAddressProblem.savedServersUnread: (l) => l.savedServersUnread,
     ServerAddressProblem.notOpenWebUi: (l) => l.serverNotOpenWebUI,
     ServerAddressProblem.serverUnavailable: (l) => l.serverErrorUnavailable,
     ServerAddressProblem.serverError: (l) => l.serverErrorGeneric,

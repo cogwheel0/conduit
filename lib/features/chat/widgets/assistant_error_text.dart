@@ -30,6 +30,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
     AssistantErrorWording.tailscaleAlwaysNotInBuild =>
       l10n.tailscaleAlwaysNotInBuild,
     AssistantErrorWording.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
+    AssistantErrorWording.savedServersUnread => l10n.savedServersUnread,
     AssistantErrorWording.fileRefused => fileRefusalText(
       l10n,
       fileRefusalOfStoredText(error.content)!,
