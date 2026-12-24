@@ -589,14 +589,16 @@ void main() {
       }
 
       await settle();
-      for (final (failed, message) in [
-        ({'bots'}, 'hermes-bots-error'),
-        ({'rooms'}, 'hermes-rooms-error'),
-        ({'capabilities'}, 'hermes-rooms-error'),
-        ({'archived'}, 'hermes-archived-sessions-error'),
-        ({'sessions'}, null),
+      const sections = {'bots', 'rooms', 'archived'};
+      for (final (failed, message, read) in [
+        ({'rooms'}, 'hermes-rooms-error', {'rooms'}),
+        ({'capabilities'}, 'hermes-rooms-error', {'capabilities'}),
+        (sections, 'hermes-bots-error', {'bots'}),
+        (sections, 'hermes-rooms-error', {'rooms'}),
+        (sections, 'hermes-archived-sessions-error', {'archived'}),
+        ({'sessions'}, null, {'sessions'}),
         // The chats' message speaks for the bots and rooms too.
-        ({'sessions', 'bots', 'archived'}, null),
+        ({'sessions', ...sections}, null, {'sessions', ...sections}),
       ]) {
         failing.addAll(failed);
         container
@@ -619,11 +621,11 @@ void main() {
           await tester.tap(retry);
           await settle();
         }
-        expect(reads, unorderedEquals(failed));
+        expect(reads, unorderedEquals(read));
         slow!.complete();
         slow = null;
         await settle();
-        expect(find.text('Retry'), findsNothing);
+        expect(retry, findsNothing);
       }
 
       // A pull reads them all.
