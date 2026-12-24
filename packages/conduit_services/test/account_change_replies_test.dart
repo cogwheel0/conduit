@@ -11,6 +11,8 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show ChatMessageDeleteOutcome, deleteChatMessageGroup;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatMessagesProvider,
@@ -458,6 +460,42 @@ void main() {
     expect(gone?.messages ?? const <ChatMessageDto>[], isEmpty);
   });
 
+  for (final (whose, stays) in [('Direct', true), ('Open WebUI', false)]) {
+    for (final open in [true, false]) {
+      test('a temporary chat whose only answer, $whose, was deleted '
+          '${stays ? 'outlasts' : 'ends with'} an account change, '
+          '${open ? 'open' : 'closed'}', () async {
+        owui.models = const <String>['harbor-model'];
+        await signIn('ada@example.com', 'pw-ada');
+        final sent = await turns.send(
+          SendTurn(
+            model: stays ? directModel : 'harbor-model',
+            text: 'A note to self',
+            temporary: true,
+          ),
+        );
+        final chatId = sent.chatId;
+        follow(chatId);
+        await finished(chatId);
+        await turns.settled(chatId);
+        await turns.deleteMessages(
+          DeleteMessages(
+            chatId: chatId,
+            messageIds: [sent.assistantMessageId],
+          ),
+        );
+        expect(turns.temporary.transcript(chatId), hasLength(1));
+        if (!open) turns.forgetIdle(chatId);
+        expect(turns.hasScope(chatId), open);
+
+        await signInAgain('ada@example.com', 'pw-ada');
+        await pumpEventQueue();
+
+        expect(turns.temporary.contains(chatId), stays);
+      });
+    }
+  }
+
   test('an account change forgets a temporary chat unless every answer in it, '
       'kept versions too, is this device\'s', () async {
     owui.models = const <String>['harbor-model'];
@@ -478,9 +516,14 @@ void main() {
         ),
       ],
     );
-    turns.temporary
-      ..replace('local:device', [answer(kDirectTransport)], chat: null)
-      ..replace('local:account', [answer('taskSocket')], chat: null);
+    // As a caller with no chat at hand keeps one: what was kept counts.
+    void keep(String id, String transport) =>
+        turns.temporary.replace(id, [answer(transport)], chat: null);
+    keep('local:device', kDirectTransport);
+    keep('local:account', 'taskSocket');
+    keep('local:deleted', 'taskSocket');
+    // The account's answer deleted.
+    keep('local:deleted', kDirectTransport);
 
     await signInAgain('ada@example.com', 'pw-ada');
     await pumpEventQueue();
@@ -573,6 +616,32 @@ void main() {
       expect(app.read(activeConversationProvider), isNull);
       expect(app.read(chatMessagesProvider), isEmpty);
     });
+
+    for (final (what, asked, deleted) in [
+      // Null: the Direct model.
+      ('before a Direct one', ['harbor-model', null], 1),
+      ('after a Direct one', [null, 'harbor-model'], 3),
+      ('and nothing else', ['harbor-model'], 1),
+    ]) {
+      test('closes at an account change though the answer of its server, '
+          '$what, was deleted', () async {
+        for (final model in asked) {
+          await ask(model ?? directModel, 'Herons?');
+          await answered();
+        }
+        final answer = app.read(chatMessagesProvider)[deleted].id;
+        expect(
+          await deleteChatMessageGroup(app, [answer]),
+          ChatMessageDeleteOutcome.deleted,
+        );
+        expect(app.read(chatMessagesProvider), isNotEmpty);
+
+        resetOpenWebUiAccountState(app);
+
+        expect(app.read(activeConversationProvider), isNull);
+        expect(app.read(chatMessagesProvider), isEmpty);
+      });
+    }
 
     test('of a Direct model alone stays open at an account change', () async {
       await ask(directModel, 'Herons?');

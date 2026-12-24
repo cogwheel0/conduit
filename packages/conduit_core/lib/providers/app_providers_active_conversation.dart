@@ -172,7 +172,9 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
     if (selectionChanged) {
       ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
     }
-    state = conversation;
+    state = previous == null || conversation == null
+        ? conversation
+        : keepAccountAnswered(previous, conversation);
   }
 
   void remapIdInPlace({required String fromId, required String toId}) {
