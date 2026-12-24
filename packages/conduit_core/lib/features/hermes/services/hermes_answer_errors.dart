@@ -9,7 +9,6 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
-import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
@@ -220,45 +219,33 @@ ChatMessageError hermesRunErrorFor(
   AnswerSource source, {
   Iterable<String> sensitiveValues = const <String>[],
 }) {
-  final text = sanitizeHermesProviderErrorMessage(
-    event.message,
-    sensitiveValues: sensitiveValues,
-  );
-  if (event.surface != null) return ChatMessageError(content: text);
+  if (event.surface != null) {
+    return ChatMessageError(
+      content: sanitizeHermesProviderErrorMessage(
+        event.message,
+        sensitiveValues: sensitiveValues,
+      ),
+    );
+  }
   if (event.cause case final cause?) {
     return hermesTurnError(cause, source, sensitiveValues: sensitiveValues);
   }
-  if (event.code ?? _ownRunEndings[text] case final code?) {
-    return answerErrorFor(code, source);
-  }
-  return answerErrorFor(AnswerErrorCode.serverProblem, source, words: text);
+  if (event.code case final code?) return answerErrorFor(code, source);
+  return answerErrorFor(
+    AnswerErrorCode.serverProblem,
+    source,
+    words: answerServerWords(event.message, sensitiveValues: sensitiveValues),
+  );
 }
 
-/// The sentences Conduit itself writes for a run that ended without one from
-/// Hermes: none is the server's words.
-const Map<String, AnswerErrorCode> _ownRunEndings = {
-  'Hermes run failed.': AnswerErrorCode.serverProblem,
-  'Hermes failed.': AnswerErrorCode.serverProblem,
-  'Hermes response failed.': AnswerErrorCode.serverProblem,
-  'The Hermes response failed.': AnswerErrorCode.serverProblem,
-  'Hermes failed to complete the response.': AnswerErrorCode.serverProblem,
-  'Hermes run was cancelled.': AnswerErrorCode.cutOff,
-  'Hermes run was stopped.': AnswerErrorCode.cutOff,
-  'Hermes cancelled this message before running it.': AnswerErrorCode.cutOff,
-  'The Hermes response was cancelled.': AnswerErrorCode.cutOff,
-  'The Hermes response was incomplete.': AnswerErrorCode.cutOff,
-  'The Hermes response is not complete.': AnswerErrorCode.cutOff,
-  'The Hermes response has an unsupported status.': AnswerErrorCode.unreadable,
-  kHermesRunInterruptedMessage: AnswerErrorCode.hermesUnsure,
-  kHermesUnknownAdmissionMessage: AnswerErrorCode.hermesUnsure,
-  kHermesAdmissionUnansweredMessage: AnswerErrorCode.hermesUnsure,
-};
-
-/// How a recovered run with [status], which is no answer, ended. Only a run
-/// that Hermes says failed or was cancelled is over: an interrupted one may
+/// How a run with [status], which is no answer, ended. Only a run that Hermes
+/// says failed, was cancelled or stopped short is over: an interrupted one may
 /// have done part of its work, and any other status says nothing.
 AnswerErrorCode hermesEndedRunCode(String status) => switch (status) {
-  'cancelled' || 'canceled' || 'stopped' => AnswerErrorCode.cutOff,
+  'cancelled' ||
+  'canceled' ||
+  'stopped' ||
+  'incomplete' => AnswerErrorCode.cutOff,
   'failed' => AnswerErrorCode.serverProblem,
   _ => AnswerErrorCode.hermesUnsure,
 };

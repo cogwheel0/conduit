@@ -883,7 +883,9 @@ class Job:
         reply is saved with its error as the text, then the stream says so."""
         state = self.state
         with state.lock:
-            state.messages.setdefault(self.cid, []).append(
+            # Deleted, or the server was reset, since the turn began.
+            saved = state.messages.get(self.cid)
+            reply = (
                 state.message(
                     self.cid,
                     self.parent_for_reply,
@@ -892,9 +894,12 @@ class Job:
                     model=self.body.get("model") or "harbour-small",
                     messageId=self.response_id,
                     error=True,
+                    sender=self.label(),
                 )
             )
-            self.conversation["updatedAt"] = iso(now())
+            if saved is not None:
+                saved.append(reply)
+                self.conversation["updatedAt"] = iso(now())
         self.emit({"error": text}, event="error")
         with self.cond:
             self.done = True

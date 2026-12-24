@@ -45,7 +45,7 @@ final class LibreChatSessionHandle {
   /// that has ended.
   List<String> get sentValues => _sent.values;
 
-  void _noteSent(LibreChatSession session) => _sent.add([
+  void _noteSent(LibreChatSession session) => _sent.use([
     session.accessToken,
     for (final cookie in session.cookies.all)
       // Names a kind of sign-in ("openid"), a word of ordinary sentences.

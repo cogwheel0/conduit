@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -90,10 +91,25 @@ void main() {
           'regenerate': assistantAllowsRegenerate(
             terminalAgentChat: testCase['terminalAgentChat'] as bool,
             answerModel: testCase['answerModel'] as String?,
+            error: null,
           ),
         }).deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
     }
+    // The native UIs run the shared gates too, and still owe this one
+    // (docs/parity), so it is here alone.
+    test('a turn that may have run is not sent again', () {
+      for (final code in AnswerErrorCode.values) {
+        check(
+          because: code.name,
+          assistantAllowsRegenerate(
+            terminalAgentChat: false,
+            answerModel: 'hermes-agent',
+            error: answerErrorFor(code, const AnswerSource('Hermes')),
+          ),
+        ).equals(code != AnswerErrorCode.hermesUnsure);
+      }
+    });
     // The Swift page and the Mac run the shared cases too, and gate a
     // message Open WebUI's server wrote before their copy of this rule; the
     // phone's bubble asks this one, so its case is this table's alone.

@@ -383,7 +383,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
   }
 
   void _noteTokens(HermesDesktopTokenSet? tokens) =>
-      _sentTokens.add([tokens?.accessToken, tokens?.refreshToken]);
+      _sentTokens.use([tokens?.accessToken, tokens?.refreshToken]);
 
   Future<void> _saveTokens(HermesDesktopTokenSet? tokens) async {
     _nativeTokens = tokens;

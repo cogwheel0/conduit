@@ -539,8 +539,8 @@ void main() {
         check(gateway.calls('prompt.submit')).length.equals(2);
         check(events.last).isA<HermesRunDone>();
         if (answer['status'] == 'unknown') {
-          check(events.whereType<HermesRunError>().single.message)
-              .contains('does not know how far it got');
+          check(events.whereType<HermesRunError>().single.code)
+              .equals(AnswerErrorCode.hermesUnsure);
         } else {
           check(events.whereType<HermesRunError>()).isEmpty();
         }
@@ -556,8 +556,8 @@ void main() {
         }, admission: 'adm-1');
       });
 
-      check(events.whereType<HermesRunError>().single.message)
-          .contains('cancelled');
+      check(events.whereType<HermesRunError>().single.code)
+          .equals(AnswerErrorCode.cutOff);
       check(events.last).isA<HermesRunDone>();
     });
 
@@ -671,8 +671,8 @@ void main() {
       });
 
       check(gateway.calls('prompt.receipt')).length.equals(3);
-      check(events.whereType<HermesRunError>().single.message)
-          .contains('could not say whether this message ran');
+      check(events.whereType<HermesRunError>().single.code)
+          .equals(AnswerErrorCode.hermesUnsure);
       check(events.last).isA<HermesRunDone>();
     });
 
@@ -709,8 +709,8 @@ void main() {
       status = 'unknown';
       gateway.incoming.addError(StateError('gone again'));
       await done.future.timeout(const Duration(seconds: 5));
-      check(events.whereType<HermesRunError>().single.message)
-          .contains('does not know how far it got');
+      check(events.whereType<HermesRunError>().single.code)
+          .equals(AnswerErrorCode.hermesUnsure);
     });
 
     test('a receipt given on a second try settles the turn', () async {

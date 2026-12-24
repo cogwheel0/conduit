@@ -2070,7 +2070,7 @@ void _handleEvent(
       if (safeApprovalId == null || safeRunId == null) {
         updateMessage(
           (m) => m.copyWith(
-            error: answerErrorFor(AnswerErrorCode.unreadable, source),
+            error: answerErrorFor(AnswerErrorCode.hermesUnsure, source),
           ),
         );
         break;
@@ -2177,7 +2177,7 @@ void _handleEvent(
       if (safeRequestId == null || safeRuntimeId == null) {
         updateMessage(
           (message) => message.copyWith(
-            error: answerErrorFor(AnswerErrorCode.unreadable, source),
+            error: answerErrorFor(AnswerErrorCode.hermesUnsure, source),
           ),
         );
         break;
@@ -2426,7 +2426,6 @@ ChatMessage _hermesFailure(
   Iterable<String> sensitiveValues, {
   required HermesTurnStart start,
 }) => hermesMayHaveRun(error, start)
-    // No card either: its Retry would send the turn again.
     ? hermesFailedMessage(
         message,
         answerErrorFor(AnswerErrorCode.hermesUnsure, source),
@@ -2441,14 +2440,15 @@ AnswerSource _hermesSource(HermesBackendService service) =>
     AnswerSource('Hermes', name: service.config.name);
 
 /// [message] with [error], and [surface] kept as the card for it. A failure
-/// without one drops any earlier card.
+/// without one drops any earlier card, and so does one of a turn that may have
+/// run: a card can offer to send it again.
 ChatMessage hermesFailedMessage(
   ChatMessage message,
   ChatMessageError error, {
   HermesErrorSurface? surface,
 }) {
   final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
-  if (surface == null) {
+  if (surface == null || error.turnMayHaveRun) {
     metadata.remove(kHermesErrorSurfaceMeta);
   } else {
     // Bound to the error it explains: a later error without a card on the

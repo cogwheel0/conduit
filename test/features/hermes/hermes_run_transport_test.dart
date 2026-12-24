@@ -1959,7 +1959,7 @@ void main() {
       );
 
       check(message.metadata?[kHermesApprovalMeta]).isNull();
-      check(message.error?.failure?.code).equals('unreadable');
+      check(message.error?.failure?.code).equals('hermesUnsure');
     }
   });
 

@@ -278,26 +278,33 @@ String sanitizeProviderErrorMessage(
   return '${String.fromCharCodes(prefix.take(maxCharacters - 1))}…';
 }
 
-/// The values a client sent lately that it renews on its own (tokens,
-/// cookies), the last ones: an error can quote the one before a renewal, or
-/// one that came after its reader was set up.
+/// The values a client sends that it renews on its own (tokens, cookies):
+/// all it sends now, and the last ones it sent before, since an error can
+/// quote the one from before a renewal.
 final class SentValues {
-  static const int _kept = 24;
-  final Set<String> _values = <String>{};
+  static const int _keptFormer = 24;
+  Set<String> _inUse = const {};
+  final Set<String> _former = <String>{};
 
-  void add(Iterable<String?> values) {
-    for (final value in values) {
-      if (value == null || value.isEmpty) continue;
-      _values
+  /// [values] are what goes out from now on, in place of those before.
+  void use(Iterable<String?> values) {
+    final before = _inUse;
+    _inUse = {
+      for (final value in values)
+        if (value != null && value.isNotEmpty) value,
+    };
+    for (final value in before) {
+      _former
         ..remove(value)
         ..add(value);
     }
-    while (_values.length > _kept) {
-      _values.remove(_values.first);
+    _former.removeAll(_inUse);
+    while (_former.length > _keptFormer) {
+      _former.remove(_former.first);
     }
   }
 
-  List<String> get values => List.of(_values);
+  List<String> get values => [..._inUse, ..._former];
 }
 
 /// What a server must not be quoted with of the custom [headers] it is sent:

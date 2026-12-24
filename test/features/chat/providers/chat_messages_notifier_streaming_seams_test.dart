@@ -1560,7 +1560,7 @@ void main() {
         await service.runEventsStarted.future.timeout(
           const Duration(seconds: 1),
         );
-        events.add(const HermesRunError('Hermes run was cancelled.'));
+        events.add(const HermesRunError('', code: AnswerErrorCode.cutOff));
         await dispatch.timeout(const Duration(seconds: 1));
 
         final visible = container.read(chatMessagesProvider).single;

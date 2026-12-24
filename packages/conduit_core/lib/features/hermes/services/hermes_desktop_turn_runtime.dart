@@ -166,13 +166,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           state != HermesDesktopTurnState.unsupportedGateway;
     }
 
-    void finish({
-      String? error,
-      HermesErrorSurface? surface,
-      Object? cause,
-      AnswerErrorCode? code,
-      bool authoritativeIdle = false,
-    }) {
+    void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
       _eventBuffer.deactivate(activeRuntimeId);
@@ -184,11 +178,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           runtimeId: binding.runtimeId,
         );
       }
-      if (error != null) {
-        controller.add(
-          HermesRunError(error, surface: surface, cause: cause, code: code),
-        );
-      }
+      if (error != null) controller.add(error);
       controller.add(const HermesRunDone());
       unawaited(subscription.cancel());
       unawaited(disconnectSubscription.cancel());
@@ -317,17 +307,19 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
                   outcome == 'steered')) {
             finish(
               error: outcome == 'cancelled'
-                  ? 'Hermes cancelled this message before running it.'
+                  ? const HermesRunError(
+                      'Hermes cancelled this message before running it.',
+                      code: AnswerErrorCode.cutOff,
+                    )
                   : null,
             );
           } else if (failed) {
             finish(
-              error: value('error').isNotEmpty
-                  ? value('error')
-                  : errorCopy && content.isNotEmpty
-                  ? content
-                  : 'Hermes failed to complete the response.',
-              surface: surface,
+              error: HermesRunError.said(
+                value('error').isEmpty && errorCopy ? content : value('error'),
+                fallback: 'Hermes failed to complete the response.',
+                surface: surface,
+              ),
             );
           } else if (forwarded) {
             // The owner wrote the reply to the stored transcript; read it.
@@ -463,12 +455,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         case 'error':
           if (promptAcknowledged) {
             finish(
-              error: value('message').isEmpty
-                  ? 'Hermes failed.'
-                  : value('message'),
-              surface: HermesErrorSurface.fromCompletion(
-                payload,
-                sensitiveValues: hermesSentSecrets(this),
+              error: HermesRunError.said(
+                value('message'),
+                fallback: 'Hermes failed.',
+                surface: HermesErrorSurface.fromCompletion(
+                  payload,
+                  sensitiveValues: hermesSentSecrets(this),
+                ),
               ),
             );
           }
@@ -566,16 +559,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // A drop while it was asked: the next pass asks again.
             if (status == null && droppedAgain) return;
             if (status == null) {
-              finish(
-                error: kHermesAdmissionUnansweredMessage,
-              );
+              finish(error: kHermesAdmissionUnanswered);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
             // `unknown`: a restart cut the run off, and Hermes does not know
             // how far it got.
             if (status == 'unknown') {
-              finish(error: kHermesUnknownAdmissionMessage);
+              finish(error: kHermesUnknownAdmission);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
@@ -593,7 +584,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             droppedAgain = true;
           } else if (!terminal) {
             // The turn goes on without this window, or is over already.
-            finish(error: error.toString(), code: AnswerErrorCode.hermesUnsure);
+            finish(
+              error: HermesRunError(
+                error.toString(),
+                code: AnswerErrorCode.hermesUnsure,
+              ),
+            );
           }
         } finally {
           disconnectReconciliationRunning = false;
@@ -732,7 +728,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           data: {'errorType': error.runtimeType.toString()},
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
-        finish(error: error.toString(), cause: error);
+        finish(error: HermesRunError(error.toString(), cause: error));
         return response();
       }
     }
@@ -775,8 +771,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
         finish(
-          error: error is StateError ? error.message : error.toString(),
-          cause: error,
+          error: HermesRunError(
+            error is StateError ? error.message : error.toString(),
+            cause: error,
+          ),
         );
         return response();
       }
@@ -885,7 +883,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             _emitTranscriptChange(storedId);
           } else if (submitted is Map && submitted['status'] == 'unknown') {
             // A restart cut it off; Hermes will not resume it.
-            finish(error: kHermesUnknownAdmissionMessage);
+            finish(error: kHermesUnknownAdmission);
             _emitTranscriptChange(storedId);
           } else {
             if (hasAuthoritativeState()) {
@@ -956,9 +954,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       await _detachStaged(binding.runtimeId, stagedPaths);
       if (freshSession) _freshSessionIds.add(storedId);
       finish(
-        error: error.toString(),
-        cause: unsure ? null : error,
-        code: unsure ? AnswerErrorCode.hermesUnsure : null,
+        error: HermesRunError(
+          error.toString(),
+          cause: unsure ? null : error,
+          code: unsure ? AnswerErrorCode.hermesUnsure : null,
+        ),
       );
     }
     return response();

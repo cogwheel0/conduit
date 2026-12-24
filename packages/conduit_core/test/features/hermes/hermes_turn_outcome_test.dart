@@ -7,6 +7,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
@@ -14,7 +15,9 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -194,6 +197,101 @@ void main() {
       )).error!.failure!.known;
       check(await failed(true)).equals(AnswerErrorCode.hermesUnsure);
       check(await failed(false)).equals(AnswerErrorCode.unknown);
+    });
+  });
+
+  group('a run that ended', () {
+    ChatMessageError ended(
+      HermesRunError event, [
+      List<String> sent = const [],
+    ]) => hermesRunErrorFor(
+      event,
+      const AnswerSource('Hermes'),
+      sensitiveValues: sent,
+    );
+    Future<HermesRunError> read(Map<String, Object?> frame) async =>
+        (await parseHermesRunStream(
+          Stream.value(utf8.encode('data: ${jsonEncode(frame)}\n\n')),
+        ).toList()).whereType<HermesRunError>().single;
+    Object deep() {
+      Object value = 'leaf';
+      for (var depth = 0; depth <= 128; depth++) {
+        value = [value];
+      }
+      return value;
+    }
+
+    Map<String, Object?> response(String status, [Object? output]) => {
+      'type': 'response.completed',
+      'response': {'status': status, 'output': ?output},
+    };
+
+    test('is told by its status, whatever the redaction takes out', () async {
+      for (final (frame, code) in [
+        ({'type': 'run.interrupted'}, AnswerErrorCode.hermesUnsure),
+        ({'status': 'interrupted'}, AnswerErrorCode.hermesUnsure),
+        (response('in_progress'), AnswerErrorCode.hermesUnsure),
+        (response('new_status'), AnswerErrorCode.hermesUnsure),
+        (response('cancelled'), AnswerErrorCode.cutOff),
+        (response('incomplete'), AnswerErrorCode.cutOff),
+        (response('failed'), AnswerErrorCode.serverProblem),
+        ({'type': 'run.stopped'}, AnswerErrorCode.cutOff),
+        ({'type': 'run.failed'}, AnswerErrorCode.serverProblem),
+        // Over, but nobody can read what came of it.
+        for (final type in ['run.completed', 'run.failed', 'run.stopped'])
+          ({'type': type, 'output': deep()}, AnswerErrorCode.hermesUnsure),
+        (response('completed', deep()), AnswerErrorCode.hermesUnsure),
+        (
+          {
+            'type': 'response.incomplete',
+            'response': {'output': deep()},
+          },
+          AnswerErrorCode.hermesUnsure,
+        ),
+      ]) {
+        final event = await read(frame);
+        for (final sent in [
+          const <String>[],
+          // A value that is a word of Conduit's sentence, and one too long
+          // to look for.
+          const ['Hermes'],
+          ['x' * (kMaxProviderErrorSecretCharacters + 1)],
+        ]) {
+          final failure = ended(event, sent).failure!;
+          check(because: event.message, failure.known).equals(code);
+          check(because: event.message, failure.words).isNull();
+        }
+      }
+    });
+
+    test('keeps what Hermes says after a header it quotes', () async {
+      final event = await read({
+        'type': 'run.failed',
+        'error': 'Authorization: Bearer abc123\nThe model has no credit left.',
+      });
+      check(ended(event).failure!.words!)
+        ..contains('The model has no credit left.')
+        ..not((it) => it.contains('abc123'));
+    });
+
+    test('has no card when it may have done its work', () {
+      ChatMessage failed(AnswerErrorCode code) => hermesFailedMessage(
+        ChatMessage(
+          id: 'm',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime(2026),
+        ),
+        answerErrorFor(code, const AnswerSource('Hermes')),
+        surface: const HermesErrorSurface(
+          layer: HermesErrorLayer.gateway,
+          code: 'gateway_draining',
+        ),
+      );
+      check(hermesErrorSurfaceOf(failed(AnswerErrorCode.hermesUnsure)))
+          .isNull();
+      check(hermesErrorSurfaceOf(failed(AnswerErrorCode.serverProblem)))
+          .isNotNull();
     });
   });
 

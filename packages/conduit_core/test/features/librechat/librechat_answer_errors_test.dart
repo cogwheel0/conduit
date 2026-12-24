@@ -136,6 +136,37 @@ void main() {
     }
   });
 
+  test('no number of cookies pushes out what is sent now', () async {
+    LibreChatCookie cookie(int n, String round) =>
+        LibreChatCookie(name: 'c$n', value: 'tide-$round-$n');
+    final handle = LibreChatSessionHandle(
+      session: LibreChatSession(
+        accessToken: 'tide-access-1',
+        user: const LibreChatUser(id: 'u1'),
+        cookies: LibreChatCookies.of([
+          for (var n = 0; n < 40; n++) cookie(n, 'old'),
+        ]),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (session) async => session,
+    );
+    check(handle.sentValues)
+      ..length.equals(41)
+      ..contains('tide-access-1')
+      ..contains('tide-old-0');
+    // One renewed over and over: only its former values are let go.
+    for (var round = 0; round < 60; round++) {
+      await handle.absorbCookies(['c0=tide-new-$round; Path=/']);
+    }
+    check(handle.sentValues)
+      ..length.equals(41 + 24)
+      ..contains('tide-access-1')
+      ..contains('tide-old-1')
+      ..contains('tide-new-59')
+      ..contains('tide-new-58')
+      ..not((it) => it.contains('tide-new-0'));
+  });
+
   test('the secrets of a source are the ones of the moment', () async {
     final handle = LibreChatSessionHandle(
       session: LibreChatSession(
