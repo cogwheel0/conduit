@@ -104,6 +104,54 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
   );
 }
 
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
+
+/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
+/// not write is kept nowhere, so the open chat loses the mark again: its next
+/// message would look for a chat that is not there.
+Future<void> _whileStored(
+  dynamic ref,
+  Conversation chat,
+  Future<void> Function() store,
+) async {
+  try {
+    await store();
+  } catch (_) {
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    if (open?.id == chat.id) {
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            open!.copyWith(
+              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
+            ),
+          );
+    }
+    rethrow;
+  }
+}
+
 /// How long [_requireServerHasChat] waits for a chat to be made.
 const Duration _chatCreationWait = Duration(seconds: 10);
 
