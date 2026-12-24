@@ -1,0 +1,80 @@
+{
+  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own.",
+  "cases": [
+    {
+      "name": "waits its turn",
+      "waits": {},
+      "expected": {"title": "pending", "line": "pending"}
+    },
+    {
+      "name": "waits for the connection",
+      "waits": {"offline": true},
+      "expected": {"title": "offline", "line": "offline"}
+    },
+    {
+      "name": "waits for its next try after the settings could not be read",
+      "waits": {"settingsUnread": true},
+      "expected": {"title": "pending", "line": "settingsUnread"}
+    },
+    {
+      "name": "without a connection, that is what it waits for, not the settings",
+      "waits": {"offline": true, "settingsUnread": true},
+      "expected": {"title": "offline", "line": "offline"}
+    },
+    {
+      "name": "its server is set to Always, and Tailscale is off",
+      "waits": {"alwaysRefused": "off"},
+      "expected": {"title": "pending", "line": "tailscaleNotConnected"}
+    },
+    {
+      "name": "the same without a connection",
+      "waits": {"offline": true, "alwaysRefused": "needsLogin"},
+      "expected": {"title": "offline", "line": "tailscaleNotConnected"}
+    },
+    {
+      "name": "Tailscale has no route to its server",
+      "waits": {"alwaysRefused": "noRoute"},
+      "expected": {"title": "pending", "line": "tailscaleNoRoute"}
+    },
+    {
+      "name": "this build has no Tailscale",
+      "waits": {"alwaysRefused": "notInBuild"},
+      "expected": {"title": "pending", "line": "tailscaleNotInBuild"}
+    },
+    {
+      "name": "Tailscale's refusal is said over settings that could not be read",
+      "waits": {"alwaysRefused": "off", "settingsUnread": true},
+      "expected": {"title": "pending", "line": "tailscaleNotConnected"}
+    },
+    {
+      "name": "stopped trying",
+      "waits": {"failed": true},
+      "expected": {"title": "failed", "line": "failed"}
+    },
+    {
+      "name": "stopped trying as the settings could not be read",
+      "waits": {"failed": true, "settingsUnread": true},
+      "expected": {"title": "failed", "line": "settingsUnread"}
+    },
+    {
+      "name": "stopped trying, whatever Tailscale does now",
+      "waits": {"failed": true, "alwaysRefused": "off"},
+      "expected": {"title": "failed", "line": "failed"}
+    },
+    {
+      "name": "stopped trying, without a connection now",
+      "waits": {"failed": true, "offline": true, "settingsUnread": true},
+      "expected": {"title": "failed", "line": "settingsUnread"}
+    },
+    {
+      "name": "the message it follows is gone",
+      "waits": {"failed": true, "parentGone": true},
+      "expected": {"title": "failed", "line": "none"}
+    },
+    {
+      "name": "held up behind a message that is gone",
+      "waits": {"failed": true, "parentGone": true, "offline": true, "alwaysRefused": "off"},
+      "expected": {"title": "failed", "line": "none"}
+    }
+  ]
+}

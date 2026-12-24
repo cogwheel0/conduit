@@ -22,6 +22,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/step_clock.dart';
 import 'support/window.dart';
 
 /// Continue Response, as Open WebUI's: the model keeps writing the chat's
@@ -52,7 +53,10 @@ void main() {
   setUp(() async {
     temporary = Directory.systemTemp.createTempSync('continue-response');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [settingsOnClock(StepClock())],
+    );
     addTearDown(runtime.dispose);
     owui = await FakeOwuiAuthServer.start(
       users: const {
