@@ -97,6 +97,7 @@ Future<ChannelFormResult?> showChannelFormDialog(
           child: ThemedDialogs.buildBase(
             context: dialogContext,
             title: title,
+            scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

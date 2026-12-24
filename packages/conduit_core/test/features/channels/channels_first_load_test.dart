@@ -136,11 +136,11 @@ void main() {
       }
       expect((await making).id, 'made');
       expect(api.created, ['Two']);
-      while (api.requestCount < 2) {
-        api.complete(api.requestCount - 1, const []);
-        await pumpEventQueue();
-      }
-      api.complete(api.requestCount - 1, <Map<String, dynamic>>[
+      // The read asked for before it was made is followed by another.
+      await api.asked(1);
+      api.complete(0, const []);
+      await api.asked(2);
+      api.complete(1, <Map<String, dynamic>>[
         <String, dynamic>{'id': 'c1', 'name': 'One'},
         <String, dynamic>{'id': 'made', 'name': 'Two'},
       ]);
@@ -185,10 +185,18 @@ class _QueuedChannelsApi implements ApiService {
 
   int get requestCount => _requests.length;
 
+  final _asked = <int, Completer<void>>{};
+
+  /// Completes once the list has been read [count] times.
+  Future<void> asked(int count) => requestCount >= count
+      ? Future.value()
+      : (_asked[count] = Completer()).future;
+
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() {
     final request = Completer<(List<Map<String, dynamic>>, bool)>();
     _requests.add(request);
+    _asked.remove(requestCount)?.complete();
     return request.future;
   }
 
