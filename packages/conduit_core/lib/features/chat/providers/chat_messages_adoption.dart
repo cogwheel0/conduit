@@ -426,8 +426,8 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
   /// [copy] with each answer that ended here as it is shown, where the copy
   /// still has it running only because its end waits to be stored
-  /// ([_endsBeingStored]). It keeps the copy's versions that it lacks: a
-  /// comparison's other answers are messages of their own on screen.
+  /// ([_endsBeingStored]). A comparison is taken as stored: the copy holds the
+  /// other answers as versions, which on screen are messages of their own.
   List<ChatMessage> _withEndsShownHere(List<ChatMessage> copy) {
     if (_endsBeingStored.isEmpty) return copy;
     final db = _maybeDatabase();
@@ -441,14 +441,12 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     };
     return [
       for (final message in copy)
-        if (ended[message.id] case final shown? when message.isStreaming)
-          shown.copyWith(
-            versions: [
-              ...shown.versions,
-              for (final version in message.versions)
-                if (!shown.versions.any((v) => v.id == version.id)) version,
-            ],
-          )
+        if (ended[message.id] case final shown?
+            when message.isStreaming &&
+                message.versions.every(
+                  (version) => shown.versions.any((v) => v.id == version.id),
+                ))
+          shown
         else
           message,
     ];

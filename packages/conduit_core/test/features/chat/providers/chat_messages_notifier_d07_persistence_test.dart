@@ -496,18 +496,18 @@ void main() {
       pull.complete();
     });
 
-    test('the other answer of a comparison stays while the end of the shown one '
-        'waits to be stored', () async {
+    test('a comparison is taken as stored: its answer that still runs keeps a '
+        'message of its own while the end of the other waits', () async {
       const id = 'd07-compared';
-      Map<String, dynamic> stored(String message, int slot, String content) => {
+      Map<String, dynamic> running(String message, int slot, String text) => {
         'id': message,
         'parentId': 'u-1',
         'childrenIds': <String>[],
         'role': 'assistant',
-        'content': content,
+        'content': text,
         'model': 'model-$slot',
         'modelIdx': slot,
-        'done': true,
+        'done': false,
         'timestamp': 1704067201 + slot,
       };
       await db.chatsDao.upsertServerChat(
@@ -526,8 +526,8 @@ void main() {
                   'models': ['model-0', 'model-1'],
                   'timestamp': 1704067200,
                 },
-                'a-1': stored('a-1', 0, ''),
-                'b-1': stored('b-1', 1, 'Second'),
+                'a-1': running('a-1', 0, ''),
+                'b-1': running('b-1', 1, 'Sec'),
               },
             },
           },
@@ -536,12 +536,16 @@ void main() {
           updatedAt: 1704067200,
         ),
       );
+      final question = _user('u-1', 'Compare').copyWith(
+        metadata: const {
+          'childrenIds': ['a-1', 'b-1'],
+          'models': ['model-0', 'model-1'],
+        },
+      );
       final container = buildContainer();
       container
           .read(activeConversationProvider.notifier)
-          .set(
-            _conversation(id).copyWith(messages: [_user('u-1', 'Compare')]),
-          );
+          .set(_conversation(id).copyWith(messages: [question]));
       final notifier = container.read(chatMessagesProvider.notifier);
       await pumpEventQueue();
       ChatMessage answer(String message, int slot, String content) =>
@@ -550,7 +554,7 @@ void main() {
             metadata: {'parentId': 'u-1', 'modelIdx': slot},
           );
       notifier.setMessages([
-        _user('u-1', 'Compare'),
+        question,
         answer('a-1', 0, 'First'),
         answer('b-1', 1, 'Second'),
       ]);
@@ -560,25 +564,21 @@ void main() {
         container.read(chatLocksProvider).runExclusive(id, () => pull.future),
       );
       await db.chatsDao.recordCompletionSubmitted(chatId: id, messageId: 'a-1');
-      notifier
-        ..finishStreamingMessage('a-1')
-        ..finishStreamingMessage('b-1');
+      notifier.finishStreamingMessage('a-1');
       await pumpEventQueue();
 
-      Map<String, String> shown() => {
+      Map<String, (String, bool)> shown() => {
         for (final message in container.read(chatMessagesProvider))
-          if (message.role == 'assistant') ...{
-            message.id: message.content,
-            for (final version in message.versions) version.id: version.content,
-          },
+          if (message.role == 'assistant')
+            message.id: (message.content, message.isStreaming),
       };
-      check(shown()).deepEquals({'a-1': 'First', 'b-1': 'Second'});
-      check(container.read(isChatStreamingProvider)).isFalse();
+      check(shown()['b-1']).equals(('Second', true));
 
       pull.complete();
       await container.read(chatLocksProvider).runExclusive(id, () async {});
       await pumpEventQueue();
-      check(shown()).deepEquals({'a-1': 'First', 'b-1': 'Second'});
+      check(shown()['a-1']).equals(('First', false));
+      check(shown()['b-1']).equals(('Second', true));
     });
 
     test('an end waiting to be stored in one chat holds nothing back in '
