@@ -98,6 +98,26 @@ Future<void> showChatShareSheet({
   required BuildContext context,
   required Conversation conversation,
 }) async {
+  if (isUnsentChat(conversation)) {
+    // Its server may have made it since the menu or the list took it.
+    final (:id, :gone) = await openableChatId(
+      ProviderScope.containerOf(context, listen: false),
+      conversation.id,
+    );
+    if (!context.mounted) return;
+    if (id == null || id == conversation.id) {
+      final l10n = AppLocalizations.of(context)!;
+      AdaptiveSnackBar.show(
+        context,
+        message: gone == ChatGone.deleted
+            ? l10n.notificationDeviceChatGone
+            : l10n.chatShareUnavailableUnsent,
+        type: AdaptiveSnackBarType.info,
+      );
+      return;
+    }
+    conversation = conversation.copyWith(id: id);
+  }
   if (PlatformUiCapabilities.isIOS) {
     try {
       return await _showNativeChatShareSheet(

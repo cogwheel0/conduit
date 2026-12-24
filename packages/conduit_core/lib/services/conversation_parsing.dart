@@ -10,11 +10,9 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
 import 'package:conduit_core/database/chat_database_repository.dart'
     show kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
-import 'package:conduit_core/features/tether/tether_relay_failure.dart'
-    show tetherRelayFailureByCode;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
-    show kTetherRelayErrorKey, tetherRelayFailureFromJson;
+    show kTetherRelayErrorKey;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
@@ -504,73 +502,13 @@ Map<String, dynamic>? _extractErrorData(
   Map<String, dynamic> msgData,
   Map<String, dynamic>? historyMsg,
 ) {
-  final data = _extractErrorContent(msgData, historyMsg);
-  final errorRaw = msgData['error'] ?? historyMsg?['error'];
-  // What this app saved with the error, else a relay's code in what Open
-  // WebUI saved: only the code is kept from the whole of it.
-  final relay =
-      (errorRaw is Map
-          ? tetherRelayFailureFromJson(errorRaw[kTetherRelayErrorKey])
-          : null) ??
-      tetherRelayFailureByCode(errorRaw);
-  final failure = errorRaw is Map
-      ? AnswerFailure.fromJson(errorRaw[kAnswerFailureKey]) ??
-            (relay == null ? savedAnswerFailure(errorRaw) : null)
-      : null;
-  if (data == null || (relay == null && failure == null)) return data;
+  final error = savedAnswerError(msgData['error'] ?? historyMsg?['error']);
+  if (error == null) return null;
   return {
-    ...data,
-    kTetherRelayErrorKey: ?relay?.name,
-    kAnswerFailureKey: ?failure?.toJson(),
+    'content': error.content,
+    kTetherRelayErrorKey: ?error.relay?.name,
+    kAnswerFailureKey: ?error.failure?.toJson(),
   };
-}
-
-Map<String, dynamic>? _extractErrorContent(
-  Map<String, dynamic> msgData,
-  Map<String, dynamic>? historyMsg,
-) {
-  // Check msgData first, then historyMsg
-  final errorRaw = msgData['error'] ?? historyMsg?['error'];
-  if (errorRaw == null) return null;
-
-  // Handle different error formats from OpenWebUI
-  if (errorRaw is Map) {
-    // Most common: { error: { content: "error message" } }
-    final content = errorRaw['content'];
-    if (content is String && content.isNotEmpty) {
-      return {'content': content};
-    }
-    // Alternative: { error: { message: "error message" } }
-    final message = errorRaw['message'];
-    if (message is String && message.isNotEmpty) {
-      return {'content': message};
-    }
-    // Nested error: { error: { error: { message: "..." } } }
-    final nestedError = errorRaw['error'];
-    if (nestedError is Map) {
-      final nestedMessage = nestedError['message'];
-      if (nestedMessage is String && nestedMessage.isNotEmpty) {
-        return {'content': nestedMessage};
-      }
-    }
-    // FastAPI detail format: { detail: "..." }
-    final detail = errorRaw['detail'];
-    if (detail is String && detail.isNotEmpty) {
-      return {'content': detail};
-    }
-    // If it's a map but we couldn't extract content, still return an error
-    // to indicate there was an error (matches legacy error === true behavior)
-    return const {'content': null};
-  } else if (errorRaw is String && errorRaw.isNotEmpty) {
-    // Simple string error
-    return {'content': errorRaw};
-  } else if (errorRaw == true) {
-    // Legacy format: error === true means content IS the error message
-    // Return a marker so the UI knows this is an error message
-    return const {'content': null};
-  }
-
-  return null;
 }
 
 /// [metadata] without LibreChat-owned keys or a LibreChat backend marker,

@@ -18,8 +18,6 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isTailscaleAlwaysRefusal,
         tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/services/connectivity_service.dart'
-    show answeredWithWebPage;
 
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -36,6 +34,7 @@ import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/browser_sign_in_session.dart';
@@ -3574,7 +3573,7 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (error, stackTrace) {
       if (proxyPageForNow &&
           error is DioException &&
-          _turnedAwayByProxy(error)) {
+          turnedAwayByProxy(error)) {
         Error.throwWithStackTrace(
           const BrowserSignInException(
             BrowserSignInFailure.proxySignInRequired,
@@ -4621,7 +4620,11 @@ class AuthStateManager extends _$AuthStateManager {
       unawaited(_renewBrowserSessionInBackground(token, rejected: true));
       return;
     }
-    _publishAuthIssue();
+    if (kind == null || kind == AuthFailureKind.sessionRejected) {
+      _publishAuthIssue();
+    } else {
+      _noteProxyRefusal();
+    }
   }
 
   /// Deletes, and revokes, browser sign-in sessions an operation interrupted

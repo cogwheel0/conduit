@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:meta/meta.dart';
 
 const _redirectStatusCodes = {
   HttpStatus.movedPermanently,
@@ -36,7 +35,8 @@ bool isCredentialSafeRedirectTarget(Uri from, Uri to) {
       _effectiveHttpPort(to) == 443;
 }
 
-@visibleForTesting
+/// The request that follows [response], a redirect of [options], with what it
+/// carried; null when it is none, or not one that may keep credentials.
 RequestOptions? nextSameOriginRedirectRequest({
   required RequestOptions options,
   required Response<dynamic> response,
@@ -48,8 +48,10 @@ RequestOptions? nextSameOriginRedirectRequest({
   final convertsToGet = status == HttpStatus.seeOther && method != 'HEAD';
   if (method != 'GET' && method != 'HEAD' && !convertsToGet) return null;
 
-  final locationValue = response.headers.value(HttpHeaders.locationHeader);
-  final location = locationValue == null ? null : Uri.tryParse(locationValue);
+  final locations = response.headers[HttpHeaders.locationHeader];
+  final location = locations?.length == 1
+      ? Uri.tryParse(locations!.single)
+      : null;
   if (location == null) return null;
   final target = options.uri.resolveUri(location);
   final hops = (options.extra[_hopExtraKey] as int?) ?? 0;
