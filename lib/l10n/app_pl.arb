@@ -8687,6 +8687,18 @@
     }
   },
   "accountsAddressConfirmAction": "Sprawdź adres",
+  "serverHttpsOfferTitle": "Użyć https?",
+  "serverHttpsOfferMessage": "Ten serwer odpowiada pod adresem {address}. Tylko tam można wysyłać wiadomości i wyświetlać obrazy, a Twoje logowanie jest przesyłane w postaci zaszyfrowanej.",
+  "@serverHttpsOfferMessage": {
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
+  "serverHttpsOfferAccept": "Użyj https",
+  "serverHttpsOfferDecline": "Zostaw http",
   "voiceProviderTitle": "Dostawca głosu",
   "voiceProviderDescription": "Czaty Direct i Apple używają tego połączenia, gdy zamiana mowy na tekst lub tekstu na mowę jest ustawiona na Serwer.",
   "voiceProviderConnection": "Połączenie",

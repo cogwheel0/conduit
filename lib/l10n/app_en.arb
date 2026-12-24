@@ -10281,6 +10281,28 @@
   "@accountsAddressConfirmAction": {
     "description": "Confirms sending a saved account's session to a new address of an Open WebUI server, to check that it reaches the same server."
   },
+  "serverHttpsOfferTitle": "Use https?",
+  "@serverHttpsOfferTitle": {
+    "description": "Title of the question shown when an Open WebUI server typed or saved with an http:// address also answers at https:// on the same host."
+  },
+  "serverHttpsOfferMessage": "This server answers at {address}. Sending messages and showing pictures only work there, and your sign-in is encrypted on the way.",
+  "@serverHttpsOfferMessage": {
+    "description": "Body of the question about an Open WebUI server's https address, and the text under the Use https row on the server's Addresses page. {address} is the full https address.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
+  "serverHttpsOfferAccept": "Use https",
+  "@serverHttpsOfferAccept": {
+    "description": "Button, and row on a server's Addresses page, that changes the server's http:// address to its https:// one. Keep https in lower case."
+  },
+  "serverHttpsOfferDecline": "Keep http",
+  "@serverHttpsOfferDecline": {
+    "description": "Button that leaves an Open WebUI server's http:// address as it is and carries on with it. Keep http in lower case."
+  },
   "chatHandoffPromptTitle": "Switch to {model}?",
   "@chatHandoffPromptTitle": {
     "description": "Title of the dialog asking whether to follow the Open WebUI server's suggestion to continue in a new chat with another model.",
