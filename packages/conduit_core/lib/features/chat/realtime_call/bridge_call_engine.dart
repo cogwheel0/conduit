@@ -427,6 +427,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
 
   void _show(String responseId, String words) {
     if (_interrupted.contains(responseId)) return;
+    // A part without words says nothing in place of those before it.
+    if (words.trim().isEmpty) return;
     _words = words.trim();
     _update(_state);
   }
@@ -458,6 +460,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (text.isEmpty) {
       // Silence or a cough is not a request, and must not get a reply.
       if (failed) {
+        _update(_state.copyWith(ownReply: false));
         _host.notice(ChatVoiceModeNotice.transcriptionFailed);
       }
       _flush();
@@ -479,11 +482,18 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _transcriptTimer?.cancel();
     _transcriptTimer = Timer(transcriptWait, () {
       if (!_connected || _receivingSpeech != itemId) return;
-      _receivingSpeech = '';
-      _update(_state);
+      _dropSpeech();
       _audio.setPlaybackPaused(false);
       _flush();
     });
+  }
+
+  /// Forgets the speech under way, whose words stay unknown. Somebody spoke
+  /// all the same.
+  void _dropSpeech() {
+    if (_receivingSpeech.isEmpty) return;
+    _receivingSpeech = '';
+    _update(_state.copyWith(ownReply: false));
   }
 
   void _onFunctionCall(
@@ -897,8 +907,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       // The cleared speech brings no transcript, so a reply waiting for it
       // would wait until the user spoke again, and a held voice would stay
       // silent.
-      _receivingSpeech = '';
-      _update(_state);
+      _dropSpeech();
       _audio.setPlaybackPaused(false);
       _flush();
     }
@@ -1015,7 +1024,7 @@ final class _Input {
 
   /// Whether the chat still owed an answer as these words came. No reply to
   /// them counts as the voice's own.
-  final bool whileChatOwes;
+  bool whileChatOwes;
 
   /// Each segment's words with when it began (see
   /// [BridgeCallEngine._spokenAt]), in that order: this input's own, and
@@ -1029,6 +1038,7 @@ final class _Input {
   /// Takes on the words of [earlier], which is not answered on its own: the
   /// reply to this input answers them too.
   void takeOver(_Input earlier) {
+    whileChatOwes |= earlier.whileChatOwes;
     _segments
       ..addAll(earlier._segments)
       ..sort((a, b) => a.spokenAt.compareTo(b.spokenAt));

@@ -653,6 +653,66 @@ void main() {
     });
   }
 
+  for (final (ending, stays) in [
+    ('speech that could not be made out', false),
+    ('speech cut off by muting', false),
+    ('muting with nobody speaking', true),
+  ]) {
+    test('an answer of its own ${stays ? 'outlasts' : 'goes with'} $ending',
+        () async {
+      await plays([CallStep.asks, CallStep.answers]);
+      if (!stays) begins('unheard');
+      await _settle();
+      if (ending == 'speech that could not be made out') {
+        transport.receive({
+          'type': 'conversation.item.input_audio_transcription.failed',
+          'item_id': 'unheard',
+        });
+      } else {
+        engine.setMuted(true);
+      }
+      await _settle();
+      check(engine.state.answeredByVoice).equals(stays);
+      check(engine.state.assistantCaption).equals(stays ? 'Done.' : '');
+    });
+  }
+
+  test('a second part without words leaves those of the reply', () async {
+    say('item-1', 'Create a note');
+    replyStarts('resp-1', {'input_item_id': 'item-1'});
+    speaks('resp-1', 'speech-1', 'Done.');
+    speaks('resp-1', 'speech-2', ' ');
+    await replyEnds('resp-1');
+    check(engine.state.answeredByVoice).isTrue();
+    check(engine.state.assistantCaption).equals('Done.');
+  });
+
+  test('words answered together count as said while the chat owed an answer '
+      'when some were', () async {
+    await plays([CallStep.asks, CallStep.passesOn, CallStep.finishes]);
+    final result = transport.sent.lastWhere(
+      (command) => command['type'] == 'bridge.result',
+    );
+    replyStarts('tells', {'call_id': result['call_id']});
+    begins('before');
+    // Heard now, so that nothing is owed any more.
+    speaks('tells', 'speech-tells', 'Done.');
+    begins('after');
+    ends('before', 'And the shelf');
+    // Still under way, whatever became of the one before.
+    begins('after');
+    ends('after', 'on the balcony');
+    transport.receive({
+      'type': 'response.done',
+      'response': {'id': 'tells', 'status': 'cancelled'},
+    });
+    await _settle();
+    replyStarts('resp-after', {'input_item_id': 'after'});
+    speaks('resp-after', 'speech-after', 'Sure.');
+    await replyEnds('resp-after');
+    check(engine.state.answeredByVoice).isFalse();
+  });
+
   test('words of the voice hide behind a cough, and never show over the next '
       'reply', () async {
     await plays([CallStep.asks, CallStep.answers]);
@@ -1079,7 +1139,8 @@ void main() {
     check(slow.stops).equals(2);
   });
 
-  test('a transcript that never comes does not keep the voice held', () {
+  test('a transcript that never comes does not keep the voice held, nor '
+      'brings back what it answered before', () {
     fakeAsync((async) {
       final transport = _Transport();
       final audio = _Audio();
@@ -1090,6 +1151,36 @@ void main() {
       );
       unawaited(engine.connect());
       async.flushMicrotasks();
+
+      for (final event in [
+        {
+          'type': 'conversation.item.input_audio_transcription.completed',
+          'item_id': 'item-0',
+          'transcript': 'Create a note',
+        },
+        {
+          'type': 'response.created',
+          'response': {
+            'id': 'resp-0',
+            'metadata': {'input_item_id': 'item-0'},
+          },
+        },
+        {
+          'type': 'response.output_audio_transcript.done',
+          'response_id': 'resp-0',
+          'item_id': 'speech-0',
+          'transcript': 'Done.',
+        },
+        {
+          'type': 'response.done',
+          'response': {'id': 'resp-0', 'status': 'completed'},
+        },
+      ]) {
+        transport.receive(event);
+        async.flushMicrotasks();
+      }
+      check(engine.state.answeredByVoice).isTrue();
+      audio.pauses.clear();
 
       transport
         ..receive({
@@ -1106,6 +1197,8 @@ void main() {
 
       async.elapse(const Duration(seconds: 1));
       check(audio.pauses).deepEquals([true, false]);
+      check(engine.state.answeredByVoice).isFalse();
+      check(engine.state.assistantCaption).isEmpty();
       check(engine.state.phase).equals(RealtimeCallPhase.live);
     });
   });
