@@ -671,6 +671,11 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
           await WebViewCookieHelper.clearCookies(wanted: wanted) &&
           await WebViewCookieHelper.clearWebsiteData(wanted: wanted);
     }
+    // Left before its account is saved, nothing would tell that the session
+    // is somebody else's: the next sign-in page clears it either way.
+    if (cleared && widget.config.freshSession) {
+      cleared = await WebViewCookieHelper.clearBeforeNextSignIn();
+    }
     final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {

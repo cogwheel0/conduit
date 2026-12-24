@@ -53,4 +53,36 @@ void main() {
       await tester.pump();
     });
   }
+
+  testWidgets('a connection left before its account is saved leaves no proxy '
+      'session to the one account that is', (tester) async {
+    final rig = WebSignInRig(server)..savedAccounts = 1;
+    InAppWebViewPlatform.instance = rig.webViews;
+    Future<void> show(ProxyAuthConfig config) async {
+      await tester.pumpWidget(rig.app(ProxyAuthPage(config: config)));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await show(
+      const ProxyAuthConfig(serverConfig: server, freshSession: true),
+    );
+    // Somebody else signs in at the proxy, and goes back.
+    rig.windowCookies['proxy_session'] = 'somebody else';
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    await show(renewal);
+    check(rig.webViewsBuilt).equals(2);
+    check(rig.windowCookies).isEmpty();
+    // Cleared once, the session of who signs in now stays.
+    rig.windowCookies['proxy_session'] = 'own';
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await show(renewal);
+    check(rig.windowCookies).deepEquals({'proxy_session': 'own'});
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
 }
