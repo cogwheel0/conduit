@@ -6,15 +6,6 @@ import '../app_database.dart';
 import 'outbox_dao.dart';
 
 extension OutboxUpdateEdits on OutboxDao {
-  /// The chats moved to a folder here whose server has not taken the move yet,
-  /// one that failed included.
-  Future<Set<String>> chatsBeingMoved() async => {
-    for (final op in await (select(
-      outboxOps,
-    )..where((t) => t.kind.equals(OutboxKind.updateChat.name))).get())
-      if (ChatUpdateEdits.decode(op.payload).folder) ?op.chatId,
-  };
-
   /// Adds [flags] to `updateChat` op [seq], claimed or not, so a retry of it
   /// carries them. An unversioned op already covers the envelope fields.
   Future<void> addUpdateChatEdits(int seq, Set<String> flags) {
