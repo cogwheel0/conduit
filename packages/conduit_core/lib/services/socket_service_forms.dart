@@ -19,7 +19,7 @@ extension _SocketForms on SocketService {
         final user = reply is List && reply.isNotEmpty ? reply.first : reply;
         final id = user is Map ? user['id'] : null;
         if (id is! String || id.isEmpty) return;
-        _signedInUserId = id;
+        signedInUserId = id;
         // Open WebUI handles a connection's events at once, so a join sent
         // before the sign-in is answered may meet an unknown session.
         for (final chat in _joinedChats) {
@@ -51,7 +51,7 @@ extension _SocketForms on SocketService {
   /// the signed-in person's own, which already came in their own room. The
   /// web client drops these too, all but `chat:messages`.
   bool _isOwnSharedCopy(Map<String, dynamic> map) {
-    final me = _signedInUserId;
+    final me = signedInUserId;
     if (me == null || map['shared'] != true || map['user_id'] != me) {
       return false;
     }
@@ -108,7 +108,7 @@ extension _SocketForms on SocketService {
   /// dropped; the rest of the buffer stays for the stream to replay.
   void _endAllInteractions() {
     // A new connection signs in again before it joins anything.
-    _signedInUserId = null;
+    signedInUserId = null;
     chatJoinsLostHandler?.call();
     for (final scope in _bufferScopes) {
       scope.events.removeWhere((event) {
@@ -155,14 +155,14 @@ extension SocketChatJoins on SocketService {
   void joinChat(String chatId) {
     if (!_joinedChats.add(chatId)) return;
     final socket = _socket;
-    if (socket != null && _signedInUserId != null) _sendJoin(socket, chatId);
+    if (socket != null && signedInUserId != null) _sendJoin(socket, chatId);
   }
 
   /// Leaves [chatId], if it was joined.
   void leaveChat(String chatId) {
     if (!_joinedChats.remove(chatId)) return;
     final socket = _socket;
-    if (socket == null || _signedInUserId == null) return;
+    if (socket == null || signedInUserId == null) return;
     socket.emit('events:chat', <String, dynamic>{
       'chat_id': chatId,
       'data': <String, dynamic>{'type': 'leave'},
