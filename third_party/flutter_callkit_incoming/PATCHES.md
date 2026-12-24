@@ -5,7 +5,7 @@ A copy of
 (hiennguyen92/flutter_callkit_incoming, MIT, see `LICENSE`), taken from its
 pub.dev archive (sha256
 `2d47db2e8d32d333e0352d37b0a4e643f606a54f8a541db17af7c42f18c58318`, the hash
-`pubspec.lock` recorded for 3.1.6), with three changes.
+`pubspec.lock` recorded for 3.1.6), with four changes.
 
 ## iOS: generic handles only
 

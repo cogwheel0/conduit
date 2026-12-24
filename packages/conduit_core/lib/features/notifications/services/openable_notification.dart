@@ -8,8 +8,7 @@ import '../models/notification_scope.dart';
 
 /// [notification] as it can be shown now, or null when its chat was a
 /// temporary one that was left: nothing keeps it, so there is nothing to
-/// open. While the account's store can't be asked it is shown as it is.
-/// One about a stored chat with a `local:` id names the id the chat
+/// open. One about a stored chat with a `local:` id names the id the chat
 /// goes by now. Asked right before it goes to the router.
 FutureOr<AppNotification?> openableNotification(
   dynamic ref,
@@ -35,12 +34,7 @@ Future<AppNotification?> _inOpenWebUi(
   AppNotification notification,
 ) async {
   try {
-    final (id: chatId, :gone) = await openableChatId(
-      ref,
-      notification.sourceId,
-    );
-    // Not known to be gone: a tap looks again, once the store is open.
-    if (gone == ChatGone.notLoaded) return notification;
+    final chatId = (await openableChatId(ref, notification.sourceId)).id;
     if (chatId == null) return null;
     return chatId == notification.sourceId
         ? notification

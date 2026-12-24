@@ -253,6 +253,20 @@ void main() {
       }
     });
 
+    test('a chat still loading as a channel is tapped is not chosen', () async {
+      final container = containerAnswering(
+        const ConversationSelectionResult.canceled(),
+      );
+      attachRouter();
+      final loading = container.read(conversationSelectionProvider).generation;
+
+      container.read(_navigatorProvider).openChannel('general');
+
+      check(container.read(conversationSelectionProvider).generation)
+          .not((it) => it.equals(loading));
+      check(NavigationService.currentRoute).equals('/channel/general');
+    });
+
     test('a chat that fails to load does not throw', () async {
       final container = containerAnswering(
         ConversationSelectionResult.failed(

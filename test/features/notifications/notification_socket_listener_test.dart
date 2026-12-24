@@ -635,6 +635,28 @@ void main() {
     check(await told('local:s1:harbour')).isEmpty();
   });
 
+  test('signing out while a finished reply\'s chat is looked up tells nothing',
+      () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.upsertServerChat(rows: storedChatRows('local:tides'));
+    for (final signsOut in [false, true]) {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final container = makeContainer(socket, chats: db);
+      container.read(notificationSocketListenerProvider);
+
+      socket.chat.single.handler(_chatCompletion(chatId: 'local:tides'), null);
+      await Future<void>.value();
+      check(routed).isEmpty();
+      if (signsOut) {
+        container.read(notificationRouterProvider).signedOut('owui:acct-1');
+      }
+      await pumpEventQueue();
+      check(routed).length.equals(signsOut ? 0 : 1);
+    }
+  });
+
   test('routes nothing before an account settles', () async {
     final socket = _MockSocketService();
     addTearDown(socket.disposeController);
