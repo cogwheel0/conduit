@@ -80,10 +80,14 @@ public struct PushPayload: Equatable {
     )
   }
 
-  /// When the server built the push for a finished or failed reply, in Unix
-  /// seconds; nil for any other kind, or without a time.
+  /// When the server built the push for a finished or failed reply, or for a
+  /// channel's message outside its threads, in Unix seconds; nil for any other,
+  /// or without a time.
   public var replyTime: Int? {
-    guard kind == .reply || kind == .replyFailed, let timestamp, timestamp > 0 else { return nil }
+    let isMessage = kind == .channel && ids["thread"] == nil
+    guard kind == .reply || kind == .replyFailed || isMessage,
+      let timestamp, timestamp > 0
+    else { return nil }
     return timestamp
   }
 

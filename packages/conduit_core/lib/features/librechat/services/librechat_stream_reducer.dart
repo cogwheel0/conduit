@@ -39,7 +39,10 @@ final class LibreChatStreamReducer {
   /// The terminal frame, once it arrived.
   LibreChatStreamFinal? finalFrame;
 
-  /// What a failed stream said.
+  /// Whether the stream ended with an error.
+  bool failed = false;
+
+  /// What a failed stream said; null when it said nothing.
   String? error;
 
   final List<Map<String, dynamic>?> _parts = <Map<String, dynamic>?>[];
@@ -55,7 +58,7 @@ final class LibreChatStreamReducer {
       if (part != null) Map<String, dynamic>.of(part),
   ];
 
-  bool get isDone => finalFrame != null || error != null;
+  bool get isDone => finalFrame != null || failed;
 
   /// Folds [event] in. Returns whether what the reply shows changed.
   bool apply(LibreChatStreamEvent event) {
@@ -80,6 +83,7 @@ final class LibreChatStreamReducer {
       case LibreChatStreamFinal():
         return _applyFinal(event);
       case LibreChatStreamFailed(:final message):
+        failed = true;
         error = message;
         return true;
       case LibreChatStreamIgnored():

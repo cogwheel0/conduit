@@ -5,36 +5,43 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sidebar_ios26_scaffold.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-ConduitToolbarClusterItem _item(String id, {String symbol = 'circle'}) =>
-    ConduitToolbarClusterItem(
-      id: id,
-      fallbackIcon: Icons.circle_outlined,
-      action: ConduitNativeToolbarAction(
-        iosSymbol: symbol,
-        accessibilityLabel: id,
-        onPressed: () {},
-      ),
-    );
-
-ConduitToolbarClusterItem _menu(String id) => ConduitToolbarClusterItem(
+ConduitToolbarClusterItem _item(
+  String id, {
+  String symbol = 'circle',
+  bool enabled = true,
+}) => ConduitToolbarClusterItem(
   id: id,
-  fallbackIcon: Icons.more_horiz,
+  fallbackIcon: Icons.circle_outlined,
   action: ConduitNativeToolbarAction(
-    iosSymbol: 'ellipsis',
+    iosSymbol: symbol,
     accessibilityLabel: id,
-    menuItems: [
-      ConduitNativeToolbarMenuItem(label: 'Rename', onSelected: () {}),
-      ConduitNativeToolbarMenuItem(
-        label: 'Delete',
-        isDestructive: true,
-        onSelected: () {},
-      ),
-    ],
+    enabled: enabled,
+    onPressed: () {},
   ),
 );
+
+ConduitToolbarClusterItem _menu(String id, {bool enabled = true}) =>
+    ConduitToolbarClusterItem(
+      id: id,
+      fallbackIcon: Icons.more_horiz,
+      action: ConduitNativeToolbarAction(
+        iosSymbol: 'ellipsis',
+        accessibilityLabel: id,
+        enabled: enabled,
+        menuItems: [
+          ConduitNativeToolbarMenuItem(label: 'Rename', onSelected: () {}),
+          ConduitNativeToolbarMenuItem(
+            label: 'Delete',
+            isDestructive: true,
+            onSelected: () {},
+          ),
+        ],
+      ),
+    );
 
 Widget _host(
   List<ConduitToolbarClusterItem> items, {
@@ -213,6 +220,56 @@ void main() {
       closeTo(201, 0.01),
     );
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('actions that are not native tell their press and focus on '
+        '${platform.name}', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      Future<void> tab() async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+
+      await tester.pumpWidget(
+        _host([
+          _item('off', enabled: false),
+          _menu('off-menu', enabled: false),
+        ]),
+      );
+      await tester.pump();
+      await tab();
+      for (final id in ['off', 'off-menu']) {
+        expect(
+          find.semantics.byLabel(id),
+          isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_host([_item('new-chat'), _menu('more')]));
+      await tester.pump();
+      for (final id in ['new-chat', 'more']) {
+        await tab();
+        expect(
+          find.semantics.byLabel(id),
+          isSemantics(
+            label: id,
+            isButton: true,
+            isEnabled: true,
+            isFocusable: true,
+            isFocused: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+    });
+  }
 
   testWidgets(
     'on iOS 26 the actions sit on one glass surface as plain glyphs',

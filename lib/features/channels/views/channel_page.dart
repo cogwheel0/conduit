@@ -359,6 +359,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     setState(() => _isLoadingMore = true);
     try {
       await notifier.loadMore();
+    } catch (e) {
+      // Those shown stay, and scrolling up asks again.
+      DebugLogger.error('older-failed', scope: 'channels/page', error: e);
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isLoadingMore = false);

@@ -2,21 +2,20 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
-import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
-/// The LibreChat [server] as an answer's error names it, [name] being what the
-/// person calls it.
-AnswerSource libreChatSource(LibreChatServer? server, {String? name}) =>
+/// The LibreChat server behind [api] as an answer's error names it, [name]
+/// being what the person calls it.
+AnswerSource libreChatSource(LibreChatApiService? api, {String? name}) =>
     AnswerSource(
       'LibreChat',
       name: name,
-      secrets: headerSecrets(server?.customHeaders.values ?? const []),
+      secrets: api?.sentSecrets ?? const [],
     );
 
 /// The error a LibreChat reply that failed with [error] keeps.
@@ -34,17 +33,28 @@ ChatMessageError libreChatAnswerError(
     _ => null,
   };
   if (code != null) return answerErrorFor(code, source);
-  // Conduit's own words, with nothing of the server's to go by.
+  // Conduit's own words, with nothing of the server's to go by, or a proxy's
+  // to a renewal.
   if (error.statusCode == null && error.code == null && !error.said) {
-    return ChatMessageError(content: error.message);
+    return ChatMessageError(content: libreChatRefusalText(error));
   }
   return libreChatReplyError(
     error.said ? error.message : null,
-    source,
+    AnswerSource(
+      source.kind,
+      name: source.name,
+      secrets: source.secrets.followedBy(error.sent),
+    ),
     status: error.statusCode,
     type: error.code,
   );
 }
+
+/// What a refusal of LibreChat's says as text alone, without what its request
+/// carried: [LibreChatApiException.message] can quote any of it.
+String libreChatRefusalText(LibreChatApiException error) =>
+    withoutSecrets(error.message, error.sent) ??
+    'The LibreChat server refused the request.';
 
 /// The error a LibreChat reply that ended with [failed] keeps.
 ChatMessageError libreChatTurnError(
@@ -87,7 +97,8 @@ ChatMessageError libreChatReplyError(
     code == AnswerErrorCode.serverProblem &&
             knownStatus == null &&
             given != null &&
-            given != 'upstream_model_error'
+            given != 'upstream_model_error' &&
+            !providerCodeSaysWhy(given)
         ? AnswerErrorCode.refused
         : code,
     source,

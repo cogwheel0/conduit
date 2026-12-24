@@ -628,6 +628,7 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(_ren),
         ..._signedIn,
+        isOnlineProvider.overrideWithValue(true),
         workspaceCapabilitiesProvider.overrideWith(
           (ref) async => throw StateError('offline'),
         ),

@@ -25,6 +25,9 @@ final class LibreChatApiService {
 
   LibreChatServer get server => _client.server;
 
+  /// [LibreChatHttpClient.sentSecrets].
+  Iterable<String> get sentSecrets => _client.sentSecrets;
+
   Dio get _dio => _client.dio;
 
   // ---- account --------------------------------------------------------------

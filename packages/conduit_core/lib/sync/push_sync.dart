@@ -77,6 +77,10 @@ class PushSync {
   final SyncClock _clock;
   final IdRemapper _remapper;
 
+  /// Asked as a push starts: what to tell the title of its chat, should the
+  /// server refuse the move and the chat be put back.
+  void Function(String title) Function()? onMoveRefused;
+
   /// [SyncEngine.folderIdNow].
   final String Function(String id) _folderIdNow;
 
@@ -258,8 +262,22 @@ class PushSync {
     int? opSeq,
   }) async {
     final client = _ownedClient(chatId);
+    final tellMoveRefused = onMoveRefused?.call();
     await _chatLocks.runExclusive(chatId, () async {
-      final (:chat, :folderGone) = await _chatAndFolder(chatId);
+      var found = await _chatAndFolder(chatId);
+      bool waitsForFolder() =>
+          !found.folderGone &&
+          (found.chat?.folderId?.startsWith('local:') ?? false);
+      final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
+      if (found.chat case ChatRow(deleted: false, bodySynced: true)
+          when edit.folder && waitsForFolder()) {
+        // The server may never take the folder. A chat that is gone waits for
+        // none: this read says so ([saysChatIsGone]). The folder can be there
+        // once it has.
+        await client.getChatRaw(chatId);
+        found = await _chatAndFolder(chatId);
+      }
+      final (:chat, :folderGone) = found;
       if (chat == null || chat.deleted) {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
@@ -269,13 +287,9 @@ class PushSync {
           'updateChat deferred until body sync completes: $chatId',
         );
       }
-      final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
       // Also when it joined an update queued before edits were named.
       final renamed = edit.flags.contains('titleEdit');
-      if (edit.folder &&
-          !folderGone &&
-          chat.folderId != null &&
-          chat.folderId!.startsWith('local:')) {
+      if (edit.folder && waitsForFolder()) {
         DebugLogger.log(
           'update-defer-local-folder',
           scope: 'sync/push',
@@ -340,6 +354,13 @@ class PushSync {
           scope: 'sync/push',
           data: {'chatId': chatId},
         );
+        // Not done while it carries words the server never got.
+        if (messages.any((m) => m.dirty && m.role == 'user')) {
+          throw const SyncTerminalException(
+            statusCode: 404,
+            message: 'updateChat with an unsent message',
+          );
+        }
         return;
       }
       // The server holds these rows now, whatever happens to the reconcile
@@ -397,6 +418,19 @@ class PushSync {
       }
       final serverUpdatedAt = _epoch(resp['updated_at']) ?? chat.updatedAt;
 
+      // The move, the pin and the archive are asked for one by one: one that
+      // is refused holds back no other, nor what the server took above.
+      SyncTerminalException? refused;
+      Future<bool> takes(Future<void> Function() change) async {
+        try {
+          await change();
+          return true;
+        } on SyncTerminalException catch (error) {
+          refused ??= error;
+          return false;
+        }
+      }
+
       try {
         // folder-move delta runs BEFORE the pin/archive reconcile: the server's
         // update_chat_folder_id forces pinned=false on every move (vendored
@@ -431,9 +465,15 @@ class PushSync {
             await _db.outboxDao.addUpdateChatEdits(opSeq, const {'pinEdit'});
           });
         }
+        Object? moved;
         if (movedFolder &&
-            (folderGone ||
-                await client.moveChatToFolder(chatId, chat.folderId) == null)) {
+            !folderGone &&
+            !await takes(() async {
+              moved = await client.moveChatToFolder(chatId, chat.folderId);
+            })) {
+          movedFolder = false;
+        }
+        if (movedFolder && moved == null) {
           movedFolder = false;
           // Open WebUI answers 404 for a folder it no longer has (a missing
           // chat is a 401): the chat stays where the server keeps it, here
@@ -442,6 +482,7 @@ class PushSync {
             chatId,
             folderId: Value(serverFolderId),
           );
+          if (!folderGone) tellMoveRefused?.call(chat.title);
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless
@@ -467,7 +508,9 @@ class PushSync {
           // rather than the ChatResponse copy. This path intentionally skips
           // getChatRaw; no archive liveness check is needed for a pin-only
           // delta.
-          await _setChatPinned(client, chatId, desired: desiredPin);
+          await takes(
+            () => _setChatPinned(client, chatId, desired: desiredPin),
+          );
         } else if (needsArchiveCheck) {
           // A liveness fetch is needed only for archive reconciliation: the
           // archive flag rides the ChatResponse, while pin has a dedicated
@@ -475,13 +518,17 @@ class PushSync {
           final liveRaw = await client.getChatRaw(chatId);
           if (liveRaw != null) {
             if (needsPinCheck) {
-              await _setChatPinned(client, chatId, desired: desiredPin);
+              await takes(
+                () => _setChatPinned(client, chatId, desired: desiredPin),
+              );
             }
-            await _setChatArchived(
-              client,
-              chatId,
-              desired: chat.archived,
-              initialRaw: liveRaw,
+            await takes(
+              () => _setChatArchived(
+                client,
+                chatId,
+                desired: chat.archived,
+                initialRaw: liveRaw,
+              ),
             );
           }
         }
@@ -531,14 +578,17 @@ class PushSync {
         await _clearDirty(
           chatId: chatId,
           messageIds: sent,
-          // New work can queue after claim but before this lock was taken.
+          // New work can queue after claim but before this lock was taken. With
+          // a part refused the chat keeps its mark and its date, so that the
+          // next pull reads it.
           chatRow:
-              opSeq == null ||
-              !await _db.outboxDao.hasUnconfirmedUpdate(
-                chatId,
-                exceptSeq: opSeq,
-              ),
-          serverUpdatedAt: serverUpdatedAt,
+              refused == null &&
+              (opSeq == null ||
+                  !await _db.outboxDao.hasUnconfirmedUpdate(
+                    chatId,
+                    exceptSeq: opSeq,
+                  )),
+          serverUpdatedAt: refused == null ? serverUpdatedAt : null,
         );
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread
@@ -566,6 +616,7 @@ class PushSync {
           }
         }
       });
+      if (refused case final refused?) throw ChatBodyTakenRefusal(refused);
     });
   }
 
@@ -576,8 +627,14 @@ class PushSync {
   }) async {
     var livePinned = await client.getChatPinned(chatId);
     if (livePinned != desired) {
-      await client.togglePin(chatId);
-      livePinned = await client.getChatPinned(chatId);
+      final taken = await client.togglePin(chatId) != null;
+      try {
+        livePinned = await client.getChatPinned(chatId);
+      } on SyncTerminalException {
+        // Only the look at a pin the server took is refused.
+        if (!taken) rethrow;
+        return;
+      }
     }
     if (livePinned != desired) {
       DebugLogger.warning(
@@ -1025,7 +1082,7 @@ class PushSync {
             local.content,
             storedAnswerShows(server.content, stale),
           )) {
-        payload['output'] = null;
+        payload['output'] = const <Object?>[];
       }
     }
     return _settledMarked(

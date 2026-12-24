@@ -26,6 +26,7 @@ import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -700,6 +701,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   Widget? _cachedComposerGlassBackdrop;
   bool _pendingFocus = false;
   bool _isRecording = false;
+  ProviderSubscription<bool>? _autoSendSub;
 
   ComposerRecordingSession? _recordingSession;
   ComposerDraftContext? _transcribingRecordingOwner;
@@ -1162,7 +1164,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Plain text would drop a picked model or skill; the page steps aside
     // for such a draft, and an edit on its way meanwhile is not taken.
     if (_controller.hasMentions) return false;
-    if (_controller.text != text) _controller.replacePlainText(text);
+    if (text.isEmpty) {
+      // The page empties its field as it sends, before the answer is known.
+      _draftBinding?.emptyForNow();
+    } else if (_controller.text != text) {
+      _controller.replacePlainText(text);
+    }
     return true;
   }
 
@@ -6308,6 +6315,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!widget.enabled || _startingVoice) return;
     _startingVoice = true;
     final generation = ++_voiceStartGeneration;
+    // An account's setting takes a request, and can have been changed on the web
+    // since the last dictation.
+    readDictationAutoSendAnew(ref.invalidate);
+    _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
     final run = _dictation = ComposerDictation(
@@ -6316,6 +6327,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       baseText: _controller.text,
       apply: (owner, expected, next) async =>
           await _draftBinding?.applyDictation(owner, expected, next) == true,
+      target: dictationTarget(ref.read),
     );
     if (mounted) setState(() {});
     try {
@@ -6382,8 +6394,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
+              _autoSend(run);
             },
             onError: (Object error) async {
+              run.noteFailure();
               final saved = await recording.noteFailure(error);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
@@ -6433,6 +6447,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _startingVoice = false;
       if (mounted) setState(() {});
     }
+  }
+
+  /// Sends what [run] wrote, as Return would, when Auto-Send is on. Not in a
+  /// channel, where others read it, as on the web, nor under the native page
+  /// or the expanded editor, which does not show the words. Nor with a file
+  /// that is not uploaded: Return would queue the two.
+  void _autoSend(ComposerDictation run) {
+    if (_isDeactivated ||
+        _expandModalOpen ||
+        widget.onPostDraft != null ||
+        ref
+            .read(attachedFilesProvider)
+            .any((file) => file.status != FileUploadStatus.completed) ||
+        (widget.nativePage?.covered ?? false)) {
+      return;
+    }
+    final sends = run.sends(
+      dictationTarget(ref.read),
+      text: _controller.text,
+      complete: _voiceInputService.heardToTheEnd,
+      autoSend: ref.read(dictationAutoSendProvider),
+    );
+    if (sends) _sendMessage();
   }
 
   /// The native page's Cancel: nothing of the dictation is kept. No words

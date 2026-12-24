@@ -85,7 +85,25 @@ class DefaultModelRestoreGuard extends _$DefaultModelRestoreGuard {
   @override
   bool Function()? build() => null;
 
-  void set(bool Function()? isCurrent) => state = isCurrent;
+  String? _folderId;
+
+  /// [folderId] names the folder whose draft the restore is for, if it is.
+  void set(bool Function()? isCurrent, {String? folderId}) {
+    _folderId = folderId;
+    state = isCurrent;
+  }
+
+  /// Whether a restore for the draft in [folderId] is out, and that draft still
+  /// the one.
+  bool isFor(String folderId) {
+    if (_folderId != folderId) return false;
+    try {
+      return state?.call() ?? false;
+    } catch (_) {
+      // The page that asked is gone, and its draft with it.
+      return false;
+    }
+  }
 }
 
 // Track if the current model selection is manual (user-selected) or automatic (default)
@@ -555,7 +573,7 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
           selected = models.firstWhere((model) => model.id == current.id);
         }
 
-        selected ??= models.isNotEmpty ? models.first : null;
+        selected ??= automaticModel(ref.read, models);
 
         if (selected != null) {
           ref.read(selectedModelProvider.notifier).offer(selected);

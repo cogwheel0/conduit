@@ -52,6 +52,14 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (!_regenerationPreparesHere) _showAnswersFinishedHere();
   }
 
+  /// Once a regeneration has prepared. A look at the chat's tasks that ends
+  /// while its answer starts finishes nothing, and one that gave up brings no
+  /// stored copy to look again.
+  void _lookAgainAtEarlierAnswers() {
+    _showAnswersFinishedHere();
+    _recheckEarlierAnswers();
+  }
+
   void _showAnswersFinishedHere() {
     final next = _withoutAnswersFinishedHere(_messages);
     if (!identical(next, _messages)) _messages = next;

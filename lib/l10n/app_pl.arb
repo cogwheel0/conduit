@@ -7717,6 +7717,28 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”, więc nie jest tam zapisana.",
+  "@chatChangeRefused": {
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatMoveRefused": "Serwer nie przeniósł czatu „{title}”. Czat jest znów tam, gdzie był.",
+  "@chatMoveRefused": {
+    "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
+  "@chatGoneFromServer": {
+    "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
@@ -10710,6 +10732,8 @@
   "answerErrorHermesTooOld": "Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.",
   "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
   "answerErrorUnknown": "Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.",
+  "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
+  "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",

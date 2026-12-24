@@ -61,6 +61,7 @@ import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -455,12 +456,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   /// A model chosen in the picker is one model: it ends a comparison the draft
   /// started with, even when it is the first of the two.
-  void _pickSingleModel(Model? model) {
+  void _pickSingleModel(Model model, chat.ChatSendOwner target) {
+    if (!applyChatModelPick(ref, model, target: target)) return;
     ref.read(folderDraftComparisonProvider.notifier).clear();
-    ref.read(selectedModelProvider.notifier).set(model);
   }
 
   Future<void> _showModelSelector() async {
+    final target = captureChatModelPickTarget(ref);
     final hadFocus = ref.read(chat.composerHasFocusProvider);
     _dismissComposerFocus();
 
@@ -485,16 +487,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           if (!mounted) {
             return;
           }
-          if (selectedId != null) {
-            Model? selected;
-            for (final model in models) {
-              if (model.id == selectedId) {
-                selected = model;
-                break;
-              }
-            }
-            _pickSingleModel(selected);
-          }
+          final selected = models
+              .where((model) => model.id == selectedId)
+              .firstOrNull;
+          if (selected != null) _pickSingleModel(selected, target);
           return;
         } catch (_) {
           if (!mounted) {
@@ -509,7 +505,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         builder: (sheetContext) => ModelSelectorSheet(
           models: models,
           selectedModelId: ref.read(selectedModelProvider)?.id,
-          onPick: _pickSingleModel,
+          onPick: (model) => _pickSingleModel(model, target),
         ),
       );
     } catch (_) {
@@ -614,26 +610,34 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     } catch (_) {}
   }
 
-  Future<bool> _ensureSelectedModel(ProviderContainer container) async {
-    if (container.read(selectedModelProvider) != null) {
-      return true;
+  Future<bool> _hasModelFor(
+    chat.ChatSendOwner owner,
+    ProviderContainer container,
+    bool Function() stillSends,
+  ) async {
+    if (container.read(selectedModelProvider) == null) {
+      // A send that outruns the draft's own model resolution takes the same
+      // answer: the folder's saved model first, then the user's default.
+      await chat.restoreFolderDraftModel(
+        container,
+        widget.folderId,
+        awaitDefault: false,
+      );
     }
-
-    // A send that outruns the draft's own model resolution takes the same
-    // answer: the folder's saved model first, then the user's default.
-    await chat.restoreFolderDraftModel(container, widget.folderId);
-    if (container.read(selectedModelProvider) != null) {
-      return true;
+    final model = await takeModelForSend(
+      container,
+      owner,
+      stillSends: stillSends,
+    );
+    // The page over this one may have been the picker.
+    if (model == ModelForSend.none &&
+        await _isBack() &&
+        mounted &&
+        chat.chatSendOwnerIsCurrent(container, owner) &&
+        container.read(selectedModelProvider) == null) {
+      showNoModelToSendWith(context);
     }
-
-    try {
-      final model = await modelForUnpickedSend(container.read);
-      if (model == null) return false;
-      container.read(selectedModelProvider.notifier).set(model);
-      return true;
-    } catch (_) {
-      return false;
-    }
+    return model == ModelForSend.taken;
   }
 
   Future<chat.ChatSendPlaceholderHandle?> _handleDraftSend(
@@ -728,12 +732,17 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
+    // The user may go elsewhere, begin opening a chat or start the draft again
+    // while this waits. The message then stays in the field, unsent.
+    bool stillSends() =>
+        mounted &&
+        draft == _composerResetNonce &&
+        selection == container.read(conversationSelectionProvider).generation &&
+        chat.chatSendOwnerIsCurrent(container, owner) &&
+        chat.chatSendTrayIsCurrent(container, owner);
 
     try {
-      if (!await _ensureSelectedModel(container) ||
-          !chat.chatSendOwnerIsCurrent(container, owner)) {
-        return null;
-      }
+      if (!await _hasModelFor(owner, container, stillSends)) return null;
       // Asked here, before the folder's draft gives way to a new chat: a
       // refusal leaves the user on this page with the draft.
       await requireChatBackendReady(
@@ -759,16 +768,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         attachmentStates: files.attachments,
       );
       await untilUncovered();
-      // The user may have gone elsewhere, begun opening a chat or started the
-      // draft again meanwhile. The message then stays in the field, unsent.
-      if (!_isShowing ||
-          draft != _composerResetNonce ||
-          selection !=
-              container.read(conversationSelectionProvider).generation ||
-          !chat.chatSendOwnerIsCurrent(container, owner) ||
-          !chat.chatSendTrayIsCurrent(container, owner)) {
-        return null;
-      }
+      if (!_isShowing || !stillSends()) return null;
       final toolIds = container.read(selectedToolIdsProvider);
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(

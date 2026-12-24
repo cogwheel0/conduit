@@ -132,9 +132,11 @@ void main() {
       preferredBackend: PreferredBackend.libreChat,
       preferredModelId: preference,
     );
-    final unpicked = unpickedSendModelAmong(
+    final unpicked = automaticModelAmong(
       available,
-      PrimaryAccountKind.libreChat,
+      preferred: PreferredBackend.libreChat,
+      openWebUiAccount: false,
+      openWebUiHasNone: false,
     );
     return {
       'preference': label(preference),

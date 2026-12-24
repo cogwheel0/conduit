@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -13,6 +15,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -21,6 +24,8 @@ import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../support/on_fake_time.dart';
 
 final _now = DateTime.utc(2026, 11, 7, 12);
 
@@ -442,7 +447,7 @@ void main() {
     test('carries the card for its error', () {
       final failed = hermesFailedMessage(
         message,
-        'Synthetic overflow.',
+        const ChatMessageError(content: 'Synthetic overflow.'),
         surface: surface,
       );
 
@@ -453,8 +458,12 @@ void main() {
 
     test('drops the card when a later error has none', () {
       final failed = hermesFailedMessage(
-        hermesFailedMessage(message, 'First.', surface: surface),
-        'Second.',
+        hermesFailedMessage(
+          message,
+          const ChatMessageError(content: 'First.'),
+          surface: surface,
+        ),
+        const ChatMessageError(content: 'Second.'),
       );
 
       check(hermesErrorSurfaceOf(failed)).isNull();
@@ -464,7 +473,7 @@ void main() {
     test('shows no card for an error set some other way', () {
       final failed = hermesFailedMessage(
         message,
-        'First.',
+        const ChatMessageError(content: 'First.'),
         surface: surface,
       ).copyWith(error: const ChatMessageError(content: 'Other.'));
 
@@ -665,8 +674,8 @@ void main() {
         check(surface.kind).equals(HermesErrorKind.busy);
         check(surface.actionAt(_now)).equals(HermesErrorAction.retry);
         check(
-          hermesApiRefusalMessage(error),
-        ).equals('Hermes is restarting or busy. Try again in a moment.');
+          hermesTurnError(error, const AnswerSource('Hermes')).failure?.code,
+        ).equals('serverProblem');
       }
     });
 
@@ -759,6 +768,25 @@ void main() {
       return events.timeout(const Duration(seconds: 5));
     }
 
+    test('is unsure when the prompt got no answer and is not found', () {
+      onFakeTime(() async {
+        final gateway = _Gateway()..unanswered.add('prompt.submit');
+        final service = _service(gateway);
+        final response = await service.streamDesktopResponse(
+          HermesChatInput.text('Plan a synthetic picnic'),
+          sessionId: 'stored-1',
+          options: const HermesDesktopSessionOptions(),
+        );
+        final error = (await response.events.toList())
+            .whereType<HermesRunError>()
+            .single;
+        check(gateway.calls('prompt.submit')).isNotEmpty();
+        check(hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!)
+            .has((it) => it.known, 'known')
+            .equals(AnswerErrorCode.hermesUnsure);
+      });
+    });
+
     test('reports the descriptor and not its copy as the answer', () async {
       final events = await run(
         _Gateway(),
@@ -774,6 +802,75 @@ void main() {
       check(error.surface?.kind).equals(HermesErrorKind.contextOverflow);
       check(events.whereType<HermesFinalOutput>()).isEmpty();
     });
+
+    test('may have done its work when it was interrupted', () async {
+      final events = await run(_Gateway(), {
+        ..._failed(
+          {'layer': 'provider', 'code': 'truncated', 'retryable': true},
+          partial: true,
+          text: 'Synthetic half answer',
+        ),
+        'status': 'interrupted',
+      });
+
+      final error = events.whereType<HermesRunError>().single;
+      check(hermesRunErrorFor(error, const AnswerSource('Hermes')))
+          .has((it) => it.turnMayHaveRun, 'turnMayHaveRun')
+          .isTrue();
+      check(events.whereType<HermesFinalOutput>().single.text)
+          .equals('Synthetic half answer');
+    });
+
+    for (final partial in [false, true]) {
+      test(
+        'keeps ${partial ? 'a partial' : 'no error as its'} answer when it was '
+        'interrupted',
+        () async {
+          final gateway = _Gateway();
+          final service = _service(gateway);
+          var message = ChatMessage(
+            id: 'm',
+            role: 'assistant',
+            content: '',
+            timestamp: DateTime(2026),
+          );
+          final response = await service.streamDesktopResponse(
+            HermesChatInput.text('Plan a synthetic picnic'),
+            sessionId: 'stored-1',
+            options: const HermesDesktopSessionOptions(),
+          );
+          final done = dispatchHermesTurn(
+            startTurn: (_) async => response,
+            sensitiveValues: const [],
+            registry: HermesRunRegistry(),
+            assistantMessageId: 'm',
+            appendContent: (text) =>
+                message = message.copyWith(content: message.content + text),
+            replaceContent: (text) => message = message.copyWith(content: text),
+            appendStatus: (_) {},
+            updateMessage: (update) => message = update(message),
+            finishStreaming: () {},
+            completeStreamingUi: () {},
+          );
+          await _settle();
+          gateway
+            ..emit('message.start', const {})
+            ..emit('message.delta', const {'text': 'Synthetic words'})
+            ..emit('message.complete', {
+              ..._failed(
+                {'layer': 'provider', 'code': 'truncated', 'retryable': true},
+                partial: partial,
+                text: 'Synthetic words',
+              ),
+              'status': 'interrupted',
+            });
+          await done;
+          check(message.content).equals(partial ? 'Synthetic words' : '');
+          check(message.error!.turnMayHaveRun).isTrue();
+          check(hermesErrorSurfaceOf(message)).isNull();
+        },
+      );
+    }
 
     test('keeps a partial answer', () async {
       final events = await run(
@@ -849,6 +946,7 @@ final class _Gateway {
       final params = Map<String, dynamic>.from(
         (frame['params'] as Map?) ?? const {},
       );
+      if (unanswered.contains(method)) return;
       final refusal = refusals[method];
       scheduleMicrotask(
         () => incoming.add(
@@ -869,6 +967,9 @@ final class _Gateway {
 
   /// JSON-RPC errors answered instead of a result, by method.
   final refusals = <String, Map<String, Object?>>{};
+
+  /// Methods whose answer never comes.
+  final unanswered = <String>{};
   final channel = _MockWebSocketChannel();
   final sink = _MockWebSocketSink();
   final incoming = StreamController<dynamic>.broadcast();

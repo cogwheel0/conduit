@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show TlsException;
 
 import 'package:dio/dio.dart';
 
@@ -127,7 +128,7 @@ String answerErrorText(ChatMessageError error) {
   final content = error.content ?? '';
   final failure = error.failure;
   final code = failure?.known;
-  if (failure == null || code == null) return _withoutKeys(content) ?? '';
+  if (failure == null || code == null) return withoutKeys(content) ?? '';
   // Read from a server's copy, its account not at hand: nothing is filtered
   // yet, and the text says more than the sentence.
   final said = failure.name == null ? answerServerWords(content) : null;
@@ -190,6 +191,10 @@ AnswerErrorCode answerErrorCodeOf({
     null => AnswerErrorCode.serverProblem,
   };
 }
+
+/// Whether a provider's machine [code] names a reason Conduit knows.
+bool providerCodeSaysWhy(String code) =>
+    _codeMeaning(code, ownKey: true) != null;
 
 /// What a provider's machine [code] says by itself; null for one that names no
 /// reason, such as `invalid_request_error`, or that Conduit doesn't know.
@@ -298,11 +303,17 @@ ChatMessageError keptAnswerError(
       read.relay != null) {
     return read;
   }
+  final here = exactness(known.failure), there = exactness(read.failure);
   if (known.relay != null ||
-      exactness(known.failure) >= exactness(read.failure)) {
+      here > there ||
+      // Of two alike, the one read with its account at hand.
+      here == there &&
+          (known.failure?.name != null || read.failure?.name == null)) {
     return known;
   }
-  final code = read.failure!.known!;
+  final code = read.failure?.known;
+  // Neither can be read by this version: the copy's is as good.
+  if (code == null) return read;
   return read.copyWith(
     failure: AnswerFailure(
       code,
@@ -327,6 +338,7 @@ AnswerErrorCode answerErrorCodeOfException(Object error) {
     DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
     DioExceptionType.connectionError ||
     DioExceptionType.badCertificate => AnswerErrorCode.unreachable,
+    _ when error.error is TlsException => AnswerErrorCode.unreachable,
     _ => AnswerErrorCode.unknown,
   };
 }
@@ -345,11 +357,23 @@ String? answerServerWords(
   if (raw == null) return null;
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
-  final words = _withoutKeys(
+  final safe = withoutKeys(
     raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
-  )?.replaceAll(_blank, ' ').trim();
-  if (words == null) return null;
+  );
+  if (safe == null) return null;
+  var words = '';
+  for (final part in safe.split(_lineBreak)) {
+    final line = part.replaceAll(_blank, ' ').trim();
+    if (line.isEmpty) continue;
+    // A header's value is masked to the end of its line, so its line stays
+    // one: filtered again, the words after it would go with it.
+    words = words.isEmpty
+        ? line
+        : '$words${_maskedHeader.hasMatch(words) ? '\n' : ' '}$line';
+    // More than is shown: a scalar takes two of these at most.
+    if (words.length > 2 * kMaxAnswerServerWords) break;
+  }
   if (words.isEmpty || _html.hasMatch(words) || _holdsJson(words)) return null;
   final scalars = words.runes;
   return scalars.length <= kMaxAnswerServerWords
@@ -359,7 +383,7 @@ String? answerServerWords(
 
 /// [text] without [sensitiveValues] and what reads as a key; null when that
 /// can't be told.
-String? _withoutKeys(
+String? withoutKeys(
   String text, {
   Iterable<String> sensitiveValues = const <String>[],
 }) => redactSecretsAndCredentialLabels(
@@ -375,7 +399,7 @@ String? _withoutKeys(
 String? withoutSecrets(String? text, Iterable<String> secrets) =>
     text == null || !secrets.any(text.contains)
     ? text
-    : _withoutKeys(text, sensitiveValues: secrets);
+    : withoutKeys(text, sensitiveValues: secrets);
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
@@ -398,6 +422,14 @@ final RegExp _keyShaped = RegExp(
   r'\b(?:sk|pk|rk|gsk|xai|hf|ghp|gho|key)[-_][A-Za-z0-9_*.-]{6,}'
   r'|\bAIza[A-Za-z0-9_-]{10,}'
   r'|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+',
+);
+
+final RegExp _lineBreak = RegExp(r'[\r\n]+');
+
+/// A line that ends in a header whose value was taken out.
+final RegExp _maskedHeader = RegExp(
+  r'\b(?:authorization|cookie)\b\s*:\s*\[REDACTED\]$',
+  caseSensitive: false,
 );
 
 final RegExp _blank = RegExp(r'[\s\u0000-\u001F\u007F-\u009F\u2028\u2029]+');

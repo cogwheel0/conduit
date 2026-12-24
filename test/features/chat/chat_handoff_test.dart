@@ -101,8 +101,8 @@ void main() {
     expect(container.read(activeConversationProvider), isNull);
     expect(container.read(chatMessagesProvider), isEmpty);
     expect(container.read(selectedModelProvider), _coder);
-    // What the old composer held doesn't follow into the new chat.
-    expect(container.read(attachedFilesProvider), isEmpty);
+    // Its file is on the server the new chat uses too: nothing vanishes.
+    expect(container.read(attachedFilesProvider).single.fileId, 'file-1');
   });
 
   testWidgets(
@@ -391,7 +391,7 @@ Future<ProviderContainer> _pumpChat(
                 openWebUiHandoffModel(const [_general, _coder], modelId),
             confirm: (modelName) =>
                 confirmChatHandoff(const FlutterUiRequests(), modelName),
-            open: (model, prompt) => openChatHandoffInApp(ref, model, prompt),
+            open: (model, prompt) => openChatHandoff(ref, model, prompt),
           ),
         ),
       ],

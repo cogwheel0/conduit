@@ -34,6 +34,8 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -113,7 +115,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show asItsOwners;
+    show ChatOwner, asItsOwners;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -130,7 +132,11 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OfflineOutboxDeferral, OutboxDeferralException, TimedOutboxDeferral;
+    show
+        OfflineOutboxDeferral,
+        OutboxDeferralException,
+        RefusalUnconfirmed,
+        TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -265,10 +271,13 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
 import 'package:conduit_core/features/tether/tether_offers.dart'
     show isTetherModel, tetherAnswerRecord;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
+    show LibreChatApiService;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show
         answerViaTether,

@@ -269,6 +269,9 @@ final class OpenWebUiUserSettingsCache {
   Map<String, dynamic>? copyFor(Object? ownerKey) =>
       _copyFor(ownerKey, _lasts)?.settings;
 
+  /// Whether the copy is new enough for a stored message to go by it unasked.
+  bool isFresh(Object? ownerKey) => _copyFor(ownerKey, _fresh) != null;
+
   _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
     final copy?
         when copy.owner == ownerKey &&
@@ -332,12 +335,14 @@ final class OpenWebUiUserSettingsCache {
   /// same time the turn asks once more, when the save is through; it has 10
   /// seconds then if the save took its copy. What a later read brought meanwhile
   /// serves every turn at once. With [stored], the message was stored on a read
-  /// and goes by the copy when there is one. [brief] (a message being stored)
+  /// and goes by the copy of the last minute; once it has waited longer,
+  /// something may have been switched off elsewhere. [brief] (a message being stored)
   /// waits 3 seconds without a copy too, on a read no older.
   ///
   /// With [own], the turn joins no read and takes nothing another one brought,
   /// but the copy once its time is up; [needed] takes no copy even then, and
-  /// waits the 10 seconds.
+  /// waits the 10 seconds. A turn that waited for another read before counts its
+  /// time from [since].
   ///
   /// Once the session has ended there is nothing for the turn, and nothing more
   /// is asked.
@@ -350,8 +355,9 @@ final class OpenWebUiUserSettingsCache {
     bool brief = false,
     bool own = false,
     bool needed = false,
+    Stopwatch? since,
   }) async {
-    final asked = _clock.stopwatch()..start();
+    final asked = since ?? (_clock.stopwatch()..start());
     // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy() =>
         needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
@@ -359,7 +365,9 @@ final class OpenWebUiUserSettingsCache {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
     };
-    if (stored && !own && copy() != null) return kept();
+    if (stored && !own && !needed && isFresh(ownerKey)) {
+      return kept();
+    }
     var joinedAt = Duration.zero;
     Duration left() =>
         (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
@@ -431,6 +439,7 @@ final class OpenWebUiUserSettingsCache {
     return kept();
   }
 
+  static const Duration _fresh = Duration(minutes: 1);
   static const Duration _slow = Duration(seconds: 3);
   static const Duration _late = Duration(seconds: 10);
 }
@@ -845,14 +854,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
-  Conversation? openCopy() {
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    return active != null &&
-            chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
-                token.ownerConversationId
-        ? active
-        : null;
-  }
+  Conversation? openCopy() => _openCopyOf(ref, token);
 
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
@@ -911,6 +913,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         .set(active.copyWith(chatParams: savedParams));
   }
   return saved;
+}
+
+/// The chat [token] names as it is open now, or null when another one is.
+Conversation? _openCopyOf(dynamic ref, ChatMutationOwnerToken token) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  return active != null &&
+          chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
+              token.ownerConversationId
+      ? active
+      : null;
 }
 
 /// The chat (or the draft for the next chat) and the account a reasoning pick
@@ -1041,7 +1053,31 @@ Future<Map<String, dynamic>> _paramsSentWith(
   } catch (_) {
     // An unreadable row: the copy in memory stands in.
   }
-  return conversation.chatParams;
+  return (_openCopyOf(ref, target._owner) ?? conversation).chatParams;
+}
+
+/// What a turn through [model] is sent in the chat or draft of [target],
+/// whichever chat is open now ([reasoningEffortSent]). Null once that can't be
+/// told: another account is in charge, or the draft is gone.
+Future<String?> reasoningEffortSentTo(
+  dynamic ref,
+  Model model,
+  OpenWebUiReasoningPickTarget target,
+) async {
+  if (!_reasoningPickIsSavedOnChat(ref, model)) {
+    return reasoningEffortForModel(ref.read, model);
+  }
+  bool known() => target._conversation == null
+      ? chatMutationTokenStillActive(ref, target._owner)
+      : _chatMutationAccountIsCurrent(ref, target._owner);
+  if (!known()) return null;
+  final params = await _paramsSentWith(ref, target);
+  if (!known()) return null;
+  return reasoningEffortSent(
+    model,
+    chatParams: params,
+    pick: reasoningEffortForModel(ref.read, model),
+  );
 }
 
 /// An explicit reasoning pick on an Open WebUI model also becomes the target

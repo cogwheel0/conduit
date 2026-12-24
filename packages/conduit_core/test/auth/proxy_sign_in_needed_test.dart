@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -184,6 +185,55 @@ void main() {
     });
   });
 
+  test('the server answers only when it has itself since being asked for: not '
+      'by an answer already on its way, by none, or for another client', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      Future<bool> answers() => process.container
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers();
+      final asks = proxyAnswers['a 401 with an empty object'];
+      server
+        ..proxy = asks
+        ..proxied = ((path) => path == '/api/models');
+      check(await answers()).isTrue();
+      server.openWebUi.userChecksOffline = true;
+      check(await answers()).isFalse();
+      check(needed(process)).isNull();
+
+      // Asked as the session there still held; it ends before the answer.
+      final held = server.openWebUi
+        ..userChecksOffline = false
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      await later();
+      await ask(process);
+      await held.userCheckAsked.future;
+      server.proxied = null;
+      final refusedSince = [answers(), answers()];
+      server.openWebUiAndProxyRequests.clear();
+      held.holdUserChecks!.complete();
+      check(await Future.wait(refusedSince)).deepEquals([false, false]);
+      check(sessionChecks()).equals(1);
+      check(needed(process)).equals('a');
+
+      server
+        ..proxy = null
+        ..held = null;
+      held.holdUserChecks = null;
+      await later();
+      await ask(process);
+      check(needed(process)).isNull();
+      held.holdUserChecks = Completer<void>();
+      final before = [answers(), answers()];
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await use(process, account.copyWith(url: 'https://moved.example'));
+      held.holdUserChecks!.complete();
+      check(await Future.wait(before)).deepEquals([false, false]);
+      check(needed(process)).isNull();
+    });
+  });
+
   test('an address the proxy lets through does not end it: asked again only '
       'after a while', () {
     onFakeTime(() async {
@@ -212,6 +262,66 @@ void main() {
         // Whose body is still to be read, or is bytes.
         ('a download', 'a 401 in plain text', (api) => api.getFileContent('f')),
         ('a chat', 'a 401 in plain text', (api) => api.getChatRaw('c')),
+        (
+          'a chat',
+          'a 401 that gives its type twice',
+          (api) => api.getChatRaw('c'),
+        ),
+        (
+          'a chat',
+          'a page in place of the answer',
+          (api) => api.getChatRaw('c'),
+        ),
+        (
+          'a shared chat',
+          'a page in place of the answer',
+          (api) => api.getSharedChatRaw('s'),
+        ),
+        (
+          'a fork',
+          'a page in place of the answer',
+          (api) => api.forkChatRaw('c', 'm'),
+        ),
+        (
+          'a clone',
+          'a page in place of the answer',
+          (api) => api.cloneChatRaw('c'),
+        ),
+        (
+          'a copy of a shared chat',
+          'a page in place of the answer',
+          (api) => api.cloneSharedChatRaw('s'),
+        ),
+        (
+          'an open chat',
+          'a page in place of the answer',
+          (api) => api.getConversation('c'),
+        ),
+        (
+          'a new chat',
+          'a page in place of the answer',
+          (api) => api.createConversation(title: 'Reeds', messages: const []),
+        ),
+        (
+          'a cloned chat',
+          'a page in place of the answer',
+          (api) => api.cloneConversation('c'),
+        ),
+        (
+          'a search',
+          'a page in place of the answer',
+          (api) => api.searchChats(query: 'reeds'),
+        ),
+        (
+          'an import',
+          'a page in place of the answer',
+          (api) => api.importChatsRaw(Uint8List(0)),
+        ),
+        (
+          'a chat',
+          "a refusal in plain text with Open WebUI's words",
+          (api) => api.getChatRaw('c'),
+        ),
         // Nothing fails: the list reads as empty.
         ('a list', 'a page in place of the answer', (api) => api.getModels()),
       ]) {
@@ -225,6 +335,88 @@ void main() {
         check(needed(process)).equals('a');
       });
     });
+  }
+
+  test('a file that is a web page is no sign of a proxy', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      server
+        ..proxy = proxyAnswers['a page in place of the answer']
+        ..openWebUiAndProxyRequests.clear();
+      await quietly(
+        process.container.read(apiServiceProvider)!.getFileContent('f'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(sessionChecks()).equals(0);
+      check(needed(process)).isNull();
+    });
+  });
+
+  for (final (what, request)
+      in <(String, Future<Object?> Function(ApiService))>[
+        ('the models', (api) => api.getModels()),
+        ('a chat, taken as bytes', (api) => api.getChatRaw('c')),
+      ]) {
+    test(
+      "Open WebUI's own 403 for $what ends it: the proxy let it through",
+      () {
+        onFakeTime(() async {
+          final process = await signedIn();
+          await later();
+          server.proxy = proxyAnswers['a 401 with an empty object'];
+          await ask(process);
+          check(needed(process)).equals('a');
+          await later();
+
+          server
+            ..proxy = (
+              status: 403,
+              type: 'application/json',
+              location: null,
+              body: '{"detail":"Not enough permissions"}',
+            )
+            ..proxied = ((path) => path != '/api/v1/auths/');
+          await quietly(request(process.container.read(apiServiceProvider)!));
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      },
+    );
+  }
+
+  for (final (where, inPlace, first) in [
+    ('a host that says nothing in place', false, account),
+    (
+      "an account without a proxy's cookie",
+      true,
+      const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+    ),
+  ]) {
+    for (final status in [401, 403]) {
+      test("Open WebUI's own $status for a chat is no connection issue on "
+          '$where', () {
+        onFakeTime(() async {
+          final process = await signedIn(first: first, inPlace: inPlace);
+          await later();
+          server
+            ..proxy = (
+              status: status,
+              type: 'application/json',
+              location: null,
+              body: '{"detail":"Not enough permissions"}',
+            )
+            ..proxied = ((path) => path != '/api/v1/auths/');
+          await quietly(
+            process.container.read(apiServiceProvider)!.getChatRaw('c'),
+          );
+          await later();
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      });
+    }
   }
 
   for (final what in ['a page in place of the answer', 'a 401 in plain text']) {

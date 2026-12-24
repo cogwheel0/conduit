@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerErrorCode, answerErrorCodeOf, answerErrorCodeOfException;
+import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -26,9 +29,13 @@ typedef RealtimeBridgeReady = ({String model, String voice});
 
 /// A bridge could not start or keep a call; [message] is safe to show.
 final class RealtimeBridgeException implements Exception {
-  const RealtimeBridgeException(this.message);
+  const RealtimeBridgeException(
+    this.message, {
+    this.kind = ChatVoiceModeError.callCutOff,
+  });
 
   final String message;
+  final ChatVoiceModeError kind;
 
   @override
   String toString() => message;
@@ -51,6 +58,9 @@ abstract interface class RealtimeBridgeTransport {
 
   /// Completes when the connection is gone: with why, or null after [close].
   Future<String?> get closed;
+
+  /// Why the call ended, once [closed] says that it did.
+  ChatVoiceModeError get endKind;
 
   Future<void> close();
 }
@@ -127,23 +137,43 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
     final channel = _channel = _connect(uri, headers, httpClient: httpClient);
     _subscription = channel.stream.listen(
       _frame,
-      onError: (Object _) => finish('Voice connection failed.'),
+      onError: _failed,
       onDone: () => finish('Voice connection closed.'),
     );
     try {
       await channel.ready;
-    } on Object {
-      finish('Voice connection failed.');
+    } on Object catch (error) {
+      _failed(error);
     }
     if (!_closed.isCompleted) onOpen();
     return _ready.future.timeout(
       readyTimeout,
       onTimeout: () {
-        finish('Voice connection timed out.');
-        throw const RealtimeBridgeException('Voice connection timed out.');
+        finish('Voice connection timed out.', ChatVoiceModeError.timeout);
+        throw const RealtimeBridgeException(
+          'Voice connection timed out.',
+          kind: ChatVoiceModeError.timeout,
+        );
       },
     );
   }
+
+  void _failed(Object error) {
+    final cause = error is WebSocketChannelException ? error.inner : error;
+    final status = cause is WebSocketException ? cause.httpStatusCode : null;
+    final code = status == null
+        ? answerErrorCodeOfException(cause ?? error)
+        : answerErrorCodeOf(status: status);
+    finish('Voice connection failed.', switch (code) {
+      AnswerErrorCode.timedOut => ChatVoiceModeError.timeout,
+      AnswerErrorCode.refused || AnswerErrorCode.noCredit => refusedKind,
+      // A server in trouble or asked too often: a new call can go through.
+      _ => ChatVoiceModeError.callCutOff,
+    });
+  }
+
+  /// Why a call that the server refused before its socket opened ended.
+  ChatVoiceModeError get refusedKind => ChatVoiceModeError.callCutOff;
 
   void _frame(Object? data) {
     if (data is! String || data.length > _maxFrameCharacters) {
@@ -176,12 +206,19 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
   }
 
   /// Ends the bridge, with why it ended unless the call closed it.
-  void finish(String? message) {
+  @override
+  ChatVoiceModeError endKind = ChatVoiceModeError.callCutOff;
+
+  void finish(
+    String? message, [
+    ChatVoiceModeError kind = ChatVoiceModeError.callCutOff,
+  ]) {
     if (_closed.isCompleted) return;
+    endKind = kind;
     _closed.complete(message);
     if (!_ready.isCompleted) {
       _ready.completeError(
-        RealtimeBridgeException(message ?? 'The call ended.'),
+        RealtimeBridgeException(message ?? 'The call ended.', kind: kind),
       );
       // Nobody may be waiting for it any more.
       unawaited(_ready.future.then((_) {}, onError: (Object _) {}));
@@ -248,7 +285,12 @@ final class OpenWebUiRealtimeBridge extends _SocketBridge {
     final type = frame['type'];
     if (type == 'bridge.error') {
       final message = frame['message'];
-      return finish(message is String ? message : 'Voice connection failed.');
+      return finish(
+        message is String ? message : 'Voice connection failed.',
+        // Why it takes no call, Open WebUI says in a sentence of its own: it
+        // passes on none of the provider's.
+        isReady ? ChatVoiceModeError.callCutOff : ChatVoiceModeError.message,
+      );
     }
     if (isReady) return emit(frame);
     if (type != 'bridge.ready') return;
@@ -302,6 +344,9 @@ final class DirectRealtimeBridge extends _SocketBridge {
   Duration get readyTimeout => const Duration(seconds: 30);
 
   @override
+  ChatVoiceModeError get refusedKind => ChatVoiceModeError.callRefused;
+
+  @override
   void onOpen() {}
 
   @override
@@ -323,6 +368,7 @@ final class DirectRealtimeBridge extends _SocketBridge {
         finish(
           'The voice provider rejected the call. Check the Voice '
           "provider's realtime model, voice and transcription model.",
+          ChatVoiceModeError.callRefused,
         );
       }
       return;

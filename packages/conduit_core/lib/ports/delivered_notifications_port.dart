@@ -12,10 +12,10 @@ abstract interface class DeliveredNotificationsPort {
   /// Those shown now that are listed under a thread.
   Future<List<DeliveredNotification>> delivered();
 
-  /// When the server built each push of a finished or failed reply shown now,
-  /// in seconds of the server's own clock, by the push's id in [delivered].
-  /// The app's own notifications, any other push and one without a time have
-  /// none here.
+  /// When the server built each push shown now of a finished or failed reply,
+  /// or of a channel's message outside its threads, in seconds of the server's
+  /// own clock, by the push's id in [delivered]. The app's own notifications,
+  /// any other push and one without a time have none here.
   Future<Map<String, int>> replyTimes();
 
   /// Removes the notifications named by [ids], as [delivered] gave them, and

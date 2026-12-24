@@ -18,6 +18,7 @@ import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/socket_health.dart';
+import 'package:conduit_core/models/server_names.dart';
 
 import '../services/native_sheet_bridge.dart';
 
@@ -597,13 +598,13 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
                 id:
                     '$nativeServerAddressesPagePrefix'
                     '${Uri.encodeComponent(group.first.server.id)}',
-                title: serverDisplayName(group.first.server),
+                title: group.first.serverName,
                 // A server known only by its address gets a server symbol;
                 // initials of "127.0.0.1" would read "12".
                 sfSymbol: 'server.rack',
                 avatarName: serverIsKnownOnlyByAddress(group.first.server)
                     ? null
-                    : serverDisplayName(group.first.server),
+                    : group.first.serverName,
               ),
               for (final entry in group)
                 buildNativeAccountItem(
@@ -635,7 +636,7 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
                   if (account.id == libreChatInChargeId &&
                       !libreChatInChargeSignedIn)
                     l10n.accountsSignedOut,
-                  account.serverTitle ?? account.host,
+                  libreChatServerName(account, accounts: libreChatAccounts),
                 ].join(' · '),
                 avatarName: account.displayName,
                 checked: account.id == libreChatInChargeId,
@@ -909,7 +910,7 @@ NativeSheetDetailConfig buildNativeAccountSignOutDetail(
             row(
               id: '$nativeAccountSignOutOfActionId:${entry.id}',
               name: accountDisplayName(entry, l10n),
-              subtitle: serverDisplayName(entry.server),
+              subtitle: entry.serverName,
               actionId: nativeAccountSignOutOfActionId,
               actionValue: entry.id,
             ),
@@ -917,7 +918,10 @@ NativeSheetDetailConfig buildNativeAccountSignOutDetail(
             row(
               id: '$nativeLibreChatSignOutActionId:${account.id}',
               name: account.displayName,
-              subtitle: account.serverTitle ?? account.host,
+              subtitle: libreChatServerName(
+                account,
+                accounts: libreChatAccounts,
+              ),
               actionId: nativeLibreChatSignOutActionId,
               actionValue: account.id,
             ),
@@ -1353,7 +1357,7 @@ const nativeVoiceProviderFieldIds = {
 
 /// [voiceProviderCandidates] are the connections that can be the Voice
 /// provider. [serverOffersVoiceChoice] hides the server voice picker for
-/// backends that speak with their own voice.
+/// backends that speak with their own voice. [autoSend] is that switch's row.
 NativeAudioSheetParts buildNativeAudioSheetParts(
   AppLocalizations l10n,
   AppSettings appSettings, {
@@ -1361,6 +1365,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
   List<DirectConnectionProfile> voiceProviderCandidates =
       const <DirectConnectionProfile>[],
   bool serverOffersVoiceChoice = true,
+  NativeSheetItemConfig? autoSend,
   NativeVoiceEngineAvailability availability =
       const NativeVoiceEngineAvailability(),
 }) {
@@ -1515,6 +1520,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       sttLanguageField,
       silenceSlider,
     ],
+    ?autoSend,
     NativeSheetItemConfig(
       id: 'voice-barge-in',
       title: l10n.voiceBargeIn,

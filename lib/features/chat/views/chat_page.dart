@@ -1939,34 +1939,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     dynamic selectedModel = ref.read(selectedModelProvider);
 
-    // Resolve model on-demand if none selected yet
+    // Resolve model on-demand if none selected yet. An open chat with a model
+    // of its own has it asked for below, which waits while it is loading and
+    // knows why it can't be had.
     if (selectedModel == null) {
-      Model? fallback;
-      var failed = false;
-      try {
-        fallback = await modelForUnpickedSend(ref.read);
-      } catch (_) {
-        failed = true;
-      }
-      if (!mounted ||
-          !chatSendOwnerIsCurrent(ref, owner) ||
-          contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
+      final model = await takeModelForSend(
+        ProviderScope.containerOf(context, listen: false),
+        owner,
+        stillSends: () =>
+            mounted &&
+            (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
+      );
+      if (!mounted || model == ModelForSend.overtaken) return false;
+      if (model == ModelForSend.none) {
+        showNoModelToSendWith(context);
         return false;
       }
-      // A model picked while that waited is the user's choice; the fallback
-      // only stands in for none.
-      selectedModel = ref.read(selectedModelProvider) ?? fallback;
-      if (selectedModel == null) {
-        // The draft stays in the composer: say why it was not sent.
-        final l10n = AppLocalizations.of(context)!;
-        AdaptiveSnackBar.show(
-          context,
-          message: failed ? l10n.failedToLoadModels : l10n.noModelsAvailable,
-          type: AdaptiveSnackBarType.error,
-        );
-        return false;
-      }
-      ref.read(selectedModelProvider.notifier).offer(selectedModel);
+      selectedModel = ref.read(selectedModelProvider);
     }
 
     ChatSendPlaceholderHandle? pendingSend;
@@ -2025,7 +2014,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         model: selectedModel,
         temporary: owner.temporary,
       );
-      final hasDurableOutbox = chatSendMayQueueOffline(routeFacts);
+      final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
 
       var admissionConfirmed = false;
       var signalsTurnStart = false;
@@ -2053,7 +2042,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
       } else {
         signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
-        final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
         await durableSend(
           ref,
           text,
@@ -2108,7 +2096,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         retireSentFilesOnce();
       }
 
-      if (wasOffline && hasDurableOutbox && mounted) {
+      if (wasOffline && (usesOutbox || compareModels != null) && mounted) {
         AdaptiveSnackBar.show(
           context,
           message: AppLocalizations.of(context)!.chatQueuedSnackBar,
@@ -4374,6 +4362,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
         answerModel: latestMessage.model,
+        error: latestMessage.error,
       ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(

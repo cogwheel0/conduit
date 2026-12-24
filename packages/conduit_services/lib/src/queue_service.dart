@@ -258,9 +258,17 @@ extension TurnsQueue on TurnsService {
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
     final session = _queueSession(request.chatId);
-    final outcome = await session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .sendNow(request.draftId);
+    final before = session.stoppedToSend;
+    session.noteStopToSend();
+    final ChatDraftSendNowOutcome outcome;
+    try {
+      outcome = await session.scope.container
+          .read(chatDraftQueueProvider.notifier)
+          .sendNow(request.draftId);
+    } finally {
+      // Ended by now: held longer, it would keep a whole turn in memory.
+      session.stoppedToSend = before;
+    }
     return QueueSendNowResult(
       outcome: outcome.name,
       queue: session.scope.isDisposed
