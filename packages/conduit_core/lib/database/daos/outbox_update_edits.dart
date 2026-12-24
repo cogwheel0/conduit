@@ -5,6 +5,11 @@ import 'package:drift/drift.dart';
 import '../app_database.dart';
 import 'outbox_dao.dart';
 
+/// The last error of a refused update that runs again with a newer one
+/// ([OutboxUpdateEdits.takeRefusedAlong]), until that try has ended: an answer
+/// behind it still waits, which the op in flight alone does not say.
+const String kRefusedRunsAgain = 'refused, runs again';
+
 extension OutboxUpdateEdits on OutboxDao {
   /// Adds [flags] to `updateChat` op [seq], claimed or not, so a retry of it
   /// carries them. An unversioned op already covers the envelope fields.
@@ -60,7 +65,7 @@ extension OutboxUpdateEdits on OutboxDao {
       status: OutboxStatus.pending,
       attempts: 0,
       nextAttemptAt: const Value(null),
-      lastError: const Value(null),
+      lastError: const Value(kRefusedRunsAgain),
     );
     await (delete(
       outboxOps,

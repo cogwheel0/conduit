@@ -15,6 +15,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
+import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -769,9 +770,13 @@ class OutboxDrainer {
         terminalStatus ??
         (error is DioException ? error.response?.statusCode : null);
     final refused = mayBeProxyAnswer(status);
-    // A terminal error of these was asked about where it was settled.
+    // A terminal error of these was asked about where it was settled, but for
+    // what the read before a completion finds.
     final settled =
-        terminalStatus != null && (completion || kind == OutboxKind.updateChat);
+        terminalStatus != null &&
+        (completion
+            ? !identical(error, chatIsGone)
+            : kind == OutboxKind.updateChat);
     if ((completion || refused) &&
         !settled &&
         !await (_serverAnswers?.call() ?? Future.value(true)) &&

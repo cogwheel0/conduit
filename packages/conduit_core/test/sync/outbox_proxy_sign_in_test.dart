@@ -88,6 +88,7 @@ final class _Server implements HttpClientAdapter {
   String? asksFrom;
   int before = 0;
   int asksWith = 401;
+  String asksSaying = '{}';
   bool proxyAsks = false;
 
   /// What the proxy, or anything else in front, refuses for good.
@@ -139,7 +140,7 @@ final class _Server implements HttpClientAdapter {
           302,
           'text/html',
         )..headers['location'] = ['https://idp.example/authorize?state=x'],
-        _ => _answer('{}', asksWith),
+        _ => _answer(asksSaying, asksWith),
       };
     }
     if (path == refused || '${options.method} $path' == refused) {
@@ -848,6 +849,29 @@ void main() {
           .equals(1);
     },
   );
+
+  for (final kind in [OutboxKind.updateChat, OutboxKind.requestCompletion]) {
+    queued(
+      'a proxy that says not found to the read before ${kind.name} is not '
+      'taken for the server without the chat',
+      kind: kind,
+      payload: kind == OutboxKind.requestCompletion ? _message() : null,
+      libreChat: true,
+      queue: kind == OutboxKind.updateChat ? _pin : null,
+      given: (server) => server
+        ..asksFrom = '/api/v1/chats/$_chatId'
+        ..asksSaying = '{"message":"Page not found"}',
+      (server, op, drain, signInAtProxy) async {
+        check(server.told).isEmpty();
+        check((await op())!.lastError).equals('offline');
+
+        await signInAtProxy();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.told).isEmpty();
+      },
+    );
+  }
 
   late AppDatabase stored;
   queued(
