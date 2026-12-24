@@ -20,39 +20,45 @@ void main() {
     isActive: true,
   );
 
+  /// The page open over home, and what it answered.
+  Future<(GoRouter, List<ProxyAuthResult?>)> open(WidgetTester tester) async {
+    // No web view: the page shows its error, with Retry and Back.
+    debugIsWebViewSupportedOverride = false;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final answers = <ProxyAuthResult?>[];
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const Text('home')),
+        GoRoute(
+          path: '/proxy',
+          builder: (_, _) => ProxyAuthPage(
+            config: ProxyAuthConfig(
+              serverConfig: server,
+              onFinished: answers.add,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AdaptiveApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    router.push('/proxy');
+    await tester.pumpAndSettle();
+    return (router, answers);
+  }
+
   for (final byButton in [true, false]) {
     testWidgets('left ${byButton ? 'with its Back button' : 'by a pop'}, it '
         'answers ${byButton ? 'a failure' : 'nothing'} once', (tester) async {
-      // No web view: the page shows its error, with Retry and Back.
-      debugIsWebViewSupportedOverride = false;
-      addTearDown(() => debugIsWebViewSupportedOverride = null);
-      final answers = <ProxyAuthResult?>[];
-      final router = GoRouter(
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const Text('home')),
-          GoRoute(
-            path: '/proxy',
-            builder: (_, _) => ProxyAuthPage(
-              config: ProxyAuthConfig(
-                serverConfig: server,
-                onFinished: answers.add,
-              ),
-            ),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          child: AdaptiveApp.router(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            routerConfig: router,
-          ),
-        ),
-      );
-      router.push('/proxy');
-      await tester.pumpAndSettle();
+      final (router, answers) = await open(tester);
 
       if (byButton) {
         await tester.tap(find.text('Back').last);
@@ -78,5 +84,37 @@ void main() {
         check(answers.single).isNull();
       }
     });
+  }
+
+  testWidgets('gone with all around it in the frame in which its window gives '
+      'way to the next, it still answers', (tester) async {
+    final (_, answers) = await open(tester);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    check(answers).deepEquals([null]);
+  });
+
+  // Before the next frame, the window that gave way is still in the tree, and
+  // the one that takes its place does not exist yet.
+  for (final leftFirst in [true, false]) {
+    for (final popped in [true, false]) {
+      testWidgets('${popped ? 'popped' : 'taken away'} in the frame in which '
+          'its window gives way to the next, ${leftFirst ? 'before' : 'after'} '
+          'that, it answers nothing once', (tester) async {
+        final (router, answers) = await open(tester);
+        void leave() => popped ? router.pop() : router.go('/');
+
+        if (leftFirst) leave();
+        await tester.tap(find.text('Retry'));
+        if (!leftFirst) leave();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pumpAndSettle();
+
+        expect(find.text('home'), findsOneWidget);
+        check(answers).deepEquals([null]);
+      });
+    }
   }
 }
