@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -305,8 +307,7 @@ class DeletionReconcile {
         }
         // Words of the user's that the server never got are nowhere else. The
         // chat stays until they are deleted here, or it is.
-        final messages = await _db.messagesDao.getForChat(id);
-        if (messages.any((m) => m.dirty && m.role == 'user')) {
+        if (await _holdsUnsentWords(id)) {
           skipped++;
           return;
         }
@@ -350,6 +351,21 @@ class DeletionReconcile {
       candidates: candidates.length,
       purged: purged,
       skipped: skipped,
+    );
+  }
+
+  /// Whether chat [id] holds a message of the user's marked as unsent, or a
+  /// question whose request the server never took: one taken over from an old
+  /// version's queue has no mark.
+  Future<bool> _holdsUnsentWords(String id) async {
+    final messages = await _db.messagesDao.getForChat(id);
+    if (messages.any((m) => m.dirty && m.role == 'user')) return true;
+    final ops = await _db.outboxDao.chatQueueWithCompletions(id);
+    return ops.any(
+      (op) =>
+          op.kind == OutboxKind.requestCompletion.name &&
+          !requestCompletionSubmitted(op.payload) &&
+          !requestCompletionStopped(op.payload),
     );
   }
 

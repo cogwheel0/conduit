@@ -108,11 +108,20 @@ class ChatAdapter
         }
         break;
       case OutboxKind.updateChat:
-        await _push.pushUpdateChat(
-          _requiredChatId(op, OutboxKind.updateChat),
-          edits: ChatUpdateEdits.decode(op.payload),
-          opSeq: op.seq,
-        );
+        try {
+          await _push.pushUpdateChat(
+            _requiredChatId(op, OutboxKind.updateChat),
+            edits: ChatUpdateEdits.decode(op.payload),
+            opSeq: op.seq,
+          );
+        } on DioException catch (error) {
+          // A read the update began with says so before the update can.
+          if (!saysChatIsGone(error.response)) rethrow;
+          throw const SyncTerminalException(
+            statusCode: 401,
+            message: 'updateChat, the chat is gone',
+          );
+        }
         break;
       case OutboxKind.deleteChat:
         await _push.pushDeleteChat(_requiredChatId(op, OutboxKind.deleteChat));

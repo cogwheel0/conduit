@@ -2219,10 +2219,16 @@ void main() {
     });
 
     test(
-      '404 (chat gone) is non-fatal: logs and returns, no dirty cleared',
+      '404 (chat gone) is refused with an unsent message, and otherwise '
+          'non-fatal: logs and returns, no dirty cleared',
       () async {
         await seedLocalChat(db, id: 'absent', messageCount: 1, dirty: true);
-        // No server chat seeded -> updateChat returns null (404).
+        // No server chat seeded -> updateChat returns null (404). A message of
+        // the user's that the server never got is not taken for sent.
+        await check(push.pushUpdateChat('absent'))
+            .throws<SyncTerminalException>();
+        await (db.update(db.messages)..where((t) => t.role.equals('user')))
+            .write(const MessagesCompanion(dirty: Value(false)));
         await push.pushUpdateChat('absent');
         // Dirty stays set (nothing confirmed).
         final chat = await db.chatsDao.getChat('absent');
