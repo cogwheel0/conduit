@@ -1307,6 +1307,16 @@ final folderConversationSummariesProvider =
           .firstOrNull;
       final api = ref.watch(apiServiceProvider);
       final isShared = folder?.shared ?? false;
+      final db = ref.watch(appDatabaseProvider);
+      // While a chat's move waits, its folder is the one here, whatever the
+      // server lists. Once one ends, either way, the folder is read again.
+      final outbox = api != null && folder != null ? db?.outboxDao : null;
+      final asked = outbox?.chatsBeingMoved();
+      final moves = outbox?.chatsBeingMovedChanges().listen((now) async {
+        final same = const SetEquality<String>().equals(now, await asked);
+        if (!same && ref.mounted) ref.invalidateSelf();
+      });
+      ref.onDispose(() => moves?.cancel());
       List<Conversation> remote = const <Conversation>[];
       if (api != null && folder != null) {
         try {
@@ -1329,7 +1339,7 @@ final folderConversationSummariesProvider =
       }
       if (isShared && api == null) return remote;
 
-      final db = ref.watch(appDatabaseProvider);
+      final moving = await asked ?? const <String>{};
       if (db == null) {
         return remote;
       }
@@ -1337,9 +1347,11 @@ final folderConversationSummariesProvider =
       final entries = await db.chatsDao.getChatsInFolder(folderId);
       final local = [
         // The server lists this user's own chats there too. Only one it does
-        // not have yet is missing.
+        // not have yet, or not there, is missing.
         for (final entry in entries)
-          if (!isShared || isTemporaryChat(entry.id))
+          if (!isShared ||
+              isTemporaryChat(entry.id) ||
+              moving.contains(entry.id))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
@@ -1350,7 +1362,7 @@ final folderConversationSummariesProvider =
       return [
         ...local,
         for (final c in remote)
-          if (!localIds.contains(c.id)) c,
+          if (!localIds.contains(c.id) && !moving.contains(c.id)) c,
       ];
     });
 
