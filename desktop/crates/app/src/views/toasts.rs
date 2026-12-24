@@ -227,6 +227,11 @@ fn toast_column(
                         // press. Only the press: a drag from the terminal
                         // that ends here still has to end there.
                         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                        // One that stays scrolls its words, before this
+                        // hears of it.
+                        .when(toast.stays, |d| {
+                            d.on_scroll(|_, _, cx| cx.stop_propagation())
+                        })
                         .role(if toast.level == NoticeLevel::Error {
                             Role::Alert
                         } else {
@@ -394,6 +399,90 @@ mod tests {
             .map(|d| (d.toast.id, d.toast.message.as_str(), d.leaving))
             .collect();
         assert_eq!(now, [(1, "Second\nFirst", false), (2, "Copied", false)]);
+    }
+
+    /// The notices over something that scrolls, as over a terminal.
+    struct Over {
+        store: Entity<ToastStore>,
+        scrolled_under: Rc<std::cell::Cell<u32>>,
+        renders: u32,
+    }
+
+    impl Render for Over {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            self.renders += 1;
+            let under = self.scrolled_under.clone();
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    div()
+                        .id("under")
+                        .size_full()
+                        .on_scroll(move |_, _, _| under.set(under.get() + 1)),
+                )
+                .child(div().absolute().bottom_0().w_full().children(toast_dock(
+                    &self.store,
+                    0.,
+                    window,
+                    cx,
+                )))
+        }
+    }
+
+    /// Scrolling a notice that stays scrolls its words, and nothing under it.
+    /// One that goes by itself has nothing to scroll and lets it through.
+    #[gpui_kit::test]
+    fn a_scroll_on_a_notice_that_stays_is_its_own(cx: &mut gpui_kit::TestAppContext) {
+        for stays in [false, true] {
+            cx.update(crate::views::test_globals);
+            let store = cx.new(|_| ToastStore::new());
+            let scrolled_under = Rc::new(std::cell::Cell::new(0));
+            let (shown, under) = (store.clone(), scrolled_under.clone());
+            let (view, vcx) = cx.add_window_view(move |_, _| Over {
+                store: shown,
+                scrolled_under: under,
+                renders: 0,
+            });
+            store.update(vcx, |t, cx| {
+                if stays {
+                    for i in 0..12 {
+                        t.add_line(NoticeLevel::Warning, "garden", &format!("Line {i}"), cx);
+                    }
+                } else {
+                    t.show(NoticeLevel::Info, "Copied", cx);
+                }
+            });
+            for _ in 0..30 {
+                view.update(vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                vcx.executor()
+                    .advance_clock(std::time::Duration::from_millis(20));
+            }
+            vcx.run_until_parked();
+            let card = vcx.debug_bounds("toast").expect("the notice");
+            // On its words, and on its edge beside them.
+            let edge = gpui_kit::point(card.left() + px(4.), card.center().y);
+            for (at, on_words) in [(card.center(), true), (edge, false)] {
+                let before = view.read_with(vcx, |v, _| v.renders);
+                scrolled_under.set(0);
+                vcx.simulate_event(gpui_kit::ScrollEvent {
+                    position: at,
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-30.))),
+                    ..Default::default()
+                });
+                vcx.run_until_parked();
+                let case = format!("stays {stays}, on the words {on_words}");
+                assert_eq!(scrolled_under.get(), u32::from(!stays), "{case}");
+                // Words that move are drawn again.
+                let drawn = view.read_with(vcx, |v, _| v.renders) > before;
+                assert_eq!(drawn, stays && on_words, "{case}");
+            }
+        }
     }
 
     /// One that only made room is not replaced: the new one joins at the
