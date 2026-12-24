@@ -15,6 +15,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show redirectsToHttps;
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ChatCompletionHttpException;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
@@ -128,6 +130,10 @@ class OutboxDrainer {
   /// Short retry window for a sync op that failed only because we were
   /// offline (pure sync ops retry indefinitely; this just paces re-checks).
   static const int _offlineRetrySeconds = 5;
+
+  /// How long an op waits that a server sent on to https: each try sends it in
+  /// the clear first.
+  static const int _httpsOnlyRetrySeconds = 300;
 
   final AppDatabase _db;
 
@@ -708,9 +714,7 @@ class OutboxDrainer {
       if (await _db.outboxDao.opBySeq(op.seq) == null) return;
       if (await _handledAsStopped(op)) return;
     }
-    final message = error is DioException && redirectsToHttps(error.response)
-        ? kHttpsOnlyError
-        : error.toString();
+    final message = error.toString();
     // The server must go through Tailscale and the node is not ready: nothing
     // left the device. Paced as offline; the node connecting drains it.
     if (tailscaleRefusalIn(error) case final refusal?) {
@@ -794,6 +798,28 @@ class OutboxDrainer {
       return _waitForServer(op);
     }
     if (completion && await _handledAsStopped(op)) return;
+
+    if (error is DioException && redirectsToHttps(error.response) ||
+        error is ChatCompletionHttpException && error.httpsOnly) {
+      // Nothing changes until its address does, which brings another drainer.
+      DebugLogger.error(
+        'outbox op sent on to https',
+        scope: 'outbox/drain',
+        data: {'seq': op.seq, 'kind': kind.name},
+      );
+      final at = _retryAt(
+        op,
+        _clock.nowEpochSeconds() + _httpsOnlyRetrySeconds,
+      );
+      await _db.outboxDao.markDeferred(
+        op.seq,
+        error: kHttpsOnlyError,
+        nextAttemptAt: at,
+      );
+      _retries[op.seq] = at;
+      await _tellWait();
+      return;
+    }
 
     final newAttempts = op.attempts + 1;
 

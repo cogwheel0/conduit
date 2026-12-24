@@ -14,6 +14,7 @@ import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -97,6 +98,12 @@ final class _Server implements HttpClientAdapter {
 
   bool pinned = false;
 
+  /// Where the account's server is saved.
+  String url = 'https://a.example';
+
+  /// What it sends on to https when asked over http.
+  String? httpsOnly;
+
   /// Who is signed in gets no answer.
   bool silent = false;
 
@@ -129,6 +136,10 @@ final class _Server implements HttpClientAdapter {
         timeout: const Duration(seconds: 1),
         requestOptions: options,
       );
+    }
+    if (path == httpsOnly && options.uri.isScheme('http')) {
+      return _answer('<html>Moved</html>', 308, 'text/html')
+        ..headers['location'] = ['${options.uri.replace(scheme: 'https')}'];
     }
     if (path == _whoIsSignedIn) await onWho?.call();
     if (path == asksFrom && before-- == 0) proxyAsks = true;
@@ -398,20 +409,21 @@ void main() {
     bool proxyCookie = true,
     bool libreChat = false,
     bool open = false,
+    String url = 'https://a.example',
     Future<void> Function(AppDatabase db)? queue,
   }) {
     test(what, () {
       onFakeTime(() async {
         final db = AppDatabase(NativeDatabase.memory());
         final workers = WorkerManager(maxConcurrentTasks: 1);
-        final server = _Server();
+        final server = _Server()..url = url;
         final clients = <ApiService>[];
         ApiService client(String cookie) {
           final api = ApiService(
             serverConfig: ServerConfig(
               id: 'a',
               name: 'A',
-              url: 'https://a.example',
+              url: server.url,
               customHeaders: {
                 if (proxyCookie) 'Cookie': 'proxy_session=$cookie',
               },
@@ -609,6 +621,40 @@ void main() {
       'DELETE /api/v1/chats/$_chatId',
     ),
   };
+  // Its chat is saved, but the request for the answer goes on to https: only a
+  // proxy in front of a few addresses does that, and it is the same wait.
+  for (final MapEntry(key: what, value: payload) in {
+    'a message': _message(),
+    'a message to two models': _message(compared: true),
+  }.entries) {
+    queued(
+      '$what a server takes at its https address only waits, however long, '
+      'and goes once it is saved there',
+      url: 'http://a.example',
+      payload: payload,
+      proxyCookie: false,
+      given: (server) => server.httpsOnly = _completions,
+      (server, op, drain, useAnotherClient) async {
+        for (var tries = 0; tries < 8; tries++) {
+          final waiting = (await op())!;
+          check(waiting.status).equals(OutboxStatus.pending);
+          check(waiting.lastError).equals(kHttpsOnlyError);
+          await Future<void>.delayed(const Duration(minutes: 6));
+          await drain();
+        }
+        check(server.arrived).not((it) => it.contains('POST $_completions'));
+
+        server.url = 'https://a.example';
+        await useAnotherClient();
+        // A second try looks for the first one's answer before it asks.
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.arrived.where((it) => it == 'POST $_completions')).length
+            .equals(1);
+      },
+    );
+  }
+
   for (final MapEntry(key: what, value: (kind, payload, from, sent))
       in changes.entries) {
     queued(

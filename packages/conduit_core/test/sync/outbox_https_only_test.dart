@@ -84,14 +84,41 @@ void main() {
     }
   }
 
-  for (final (code, to, httpsOnly) in [
-    (301, 'https://chat.example/api', true),
-    (308, 'https://chat.example/api', true),
-    (308, 'https://chat.example:8443/api', true),
-    (301, 'https://login.example/api', false),
-    (301, 'http://chat.example/api/', false),
-  ]) {
-    test('$code to $to: the message waits and '
+  List<String> same(Uri from) => ['${from.replace(scheme: 'https')}'];
+  for (final (code, what, to, httpsOnly)
+      in <(int, String, List<String> Function(Uri), bool)>[
+        (301, 'its https', same, true),
+        (302, 'its https', same, true),
+        (307, 'its https', same, true),
+        (308, 'its https', same, true),
+        (
+          308,
+          'https on another port',
+          (from) => ['${from.replace(scheme: 'https', port: 8443)}'],
+          false,
+        ),
+        (302, 'a sign-in page', (_) => ['https://chat.example/login'], false),
+        (
+          302,
+          'a sign-in page that comes back',
+          (from) => ['${from.replace(scheme: 'https', query: 'next=1')}'],
+          false,
+        ),
+        (
+          301,
+          'another host',
+          (from) => ['${from.replace(scheme: 'https', host: 'login.example')}'],
+          false,
+        ),
+        (301, 'http', (_) => ['http://chat.example/api/'], false),
+        (
+          308,
+          'two places',
+          (from) => [...same(from), 'https://b.example'],
+          false,
+        ),
+      ]) {
+    test('$code to $what: the message waits and '
         '${httpsOnly ? 'says at once why, and goes out at the https '
                   'address' : 'shows nothing for one failed try'}', () async {
       final outbox = await _Outbox.withMessage();
@@ -107,9 +134,11 @@ void main() {
 
       check(server.saves).equals(httpsOnly ? 1 : 0);
       check(outbox.answers.asked).deepEquals([if (httpsOnly) 'c1']);
+      // Whatever it is, the next try is to come.
+      check(await outbox.waiting()).equals(!httpsOnly);
     });
 
-    test('$code to $to: a temporary chat says '
+    test('$code to $what: a temporary chat says '
         '${httpsOnly ? 'the same' : 'that it was refused'}', () async {
       final error = await api('http://chat.example', _Server(code, to))
           .sendMessageSession(
@@ -216,6 +245,11 @@ final class _Outbox {
     );
   }
 
+  /// Whether everything here waits for a next try.
+  Future<bool> waiting() async => (await _db.select(_db.outboxOps).get()).any(
+    (op) => op.status == OutboxStatus.pending,
+  );
+
   /// What the answer shows while it waits.
   Future<QueuedCompletionDisplay?> shown() async => queuedCompletionDisplaysOf(
     await _db.select(_db.outboxOps).get(),
@@ -228,8 +262,8 @@ final class _Server implements HttpClientAdapter {
 
   final int code;
 
-  /// Where http leads; null for the same path at https.
-  final String? to;
+  /// Where http leads; null for the same at https.
+  final List<String> Function(Uri from)? to;
 
   /// Whether a proxy answers who is signed in with its own page.
   bool proxyAsks = false;
@@ -253,7 +287,9 @@ final class _Server implements HttpClientAdapter {
         '<html><h1>Moved</h1></html>',
         code,
         headers: {
-          'location': [to ?? '${options.uri.replace(scheme: 'https')}'],
+          'location':
+              to?.call(options.uri) ??
+              ['${options.uri.replace(scheme: 'https')}'],
           Headers.contentTypeHeader: ['text/html'],
         },
       );
