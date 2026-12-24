@@ -39,8 +39,11 @@ ChatMessageError openWebUiAnswerError(
   );
 }
 
-/// The failure an error Open WebUI saved names by its code; null for one
-/// without a code, whose words were read when it arrived.
+/// The failure an error Open WebUI saved names by its code; null for one whose
+/// code doesn't say why, whose text says more.
+///
+/// Without the server's words: what this app sent it can only be taken out of
+/// them where the account is at hand ([ownAnswerFailure]).
 AnswerFailure? savedAnswerFailure(Object? saved) {
   if (saved is! Map) return null;
   final coded = {...saved}
@@ -48,24 +51,25 @@ AnswerFailure? savedAnswerFailure(Object? saved) {
     ..remove('message');
   final found = providerErrorCodeIn(coded);
   if (found.code == null && found.status == null) return null;
-  final text = saved['content'] ?? saved['message'];
-  return _failureOf(
-    coded,
-    name: _kind,
-    words: text is String ? answerServerWords(text) : null,
-  );
+  final failure = _failureOf(coded, name: _kind, words: null);
+  return switch (failure.known) {
+    AnswerErrorCode.refused || AnswerErrorCode.serverProblem => null,
+    _ => failure,
+  };
 }
 
-/// [saved], a [savedAnswerFailure] read with no account at hand, for the
-/// server it came from: with its name, and without what this app sent it.
+/// [saved], a [savedAnswerFailure] of an error that said [content], for the
+/// server it came from: with its name, and its words without what this app
+/// sent it.
 AnswerFailure ownAnswerFailure(
   AnswerFailure saved, {
+  required String? content,
   required String serverName,
   required Iterable<String> sensitiveValues,
 }) => AnswerFailure(
   saved.known ?? AnswerErrorCode.unknown,
   name: AnswerSource(_kind, name: serverName).shownName,
-  words: answerServerWords(saved.words, sensitiveValues: sensitiveValues),
+  words: answerServerWords(content, sensitiveValues: sensitiveValues),
 );
 
 AnswerFailure _failureOf(
@@ -87,21 +91,4 @@ AnswerFailure _failureOf(
     name: name,
     words: words,
   );
-}
-
-/// [read], just read from the server's copy, or [known], the error the answer
-/// has, when both say the same: the copy often lacks the code [known] was
-/// read with.
-ChatMessageError keptAnswerError(
-  ChatMessageError read,
-  ChatMessageError? known,
-) {
-  if (known == null || known.content != read.content || read.relay != null) {
-    return read;
-  }
-  final vague = switch (known.failure?.known) {
-    null || AnswerErrorCode.unknown || AnswerErrorCode.refused => true,
-    _ => false,
-  };
-  return known.relay != null || !vague ? known : read;
 }

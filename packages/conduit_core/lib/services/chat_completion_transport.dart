@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
-import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/models/chat_message.dart';
 
 /// The transport mode chosen by the server for a chat completion request.
 enum ChatCompletionTransport { httpStream, taskSocket, jsonCompletion }
@@ -14,10 +14,14 @@ final class ChatCompletionHttpException implements Exception {
     this.detail, {
     this.viaTether = false,
     this.failure,
+    this.words,
   });
 
   final int statusCode;
   final String detail;
+
+  /// [detail] as it may be stored and shown: without what the app sent.
+  final String? words;
 
   /// Why, read from the whole answer for the server that gave it.
   final AnswerFailure? failure;
@@ -103,7 +107,7 @@ final class ChatCompletionSession {
     String? conversationId,
     required Stream<List<int>> byteStream,
     required Future<void> Function() abort,
-    AnswerFailure? refusal,
+    ChatMessageError? refusal,
   }) => ChatCompletionSession._(
     transport: ChatCompletionTransport.httpStream,
     messageId: messageId,
@@ -179,9 +183,9 @@ final class ChatCompletionSession {
   /// Which transport mode the server chose.
   final ChatCompletionTransport transport;
 
-  /// Why the server refused the request whose saved answer this session reads
-  /// instead: an error saved with it often has the words alone.
-  final AnswerFailure? refusal;
+  /// What the server refused the request with, whose saved answer this session
+  /// reads instead: an error saved with it often has the words alone.
+  final ChatMessageError? refusal;
 
   /// The assistant message ID for this completion.
   final String messageId;

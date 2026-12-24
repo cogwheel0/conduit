@@ -6162,11 +6162,12 @@ void main() {
       check(lastMsg.metadata!['serverFlag']).equals(true);
     });
 
-    // -----------------------------------------------------------------------
     // 7. httpStream premature end recovers from newer server state
-    // -----------------------------------------------------------------------
-    // Its reason is in the saved error, or known from the refused request.
-    for (final coded in [true, false]) test(
+    // Its reason is in the saved error, or known from a refusal that said it.
+    for (final (coded, refusal, said) in [
+      (false, AnswerErrorCode.modelUnavailable, 'Gone.'),
+      (true, AnswerErrorCode.timedOut, 'Try later.'),
+    ]) test(
       'empty httpStream adopts a persisted error and finishes once ($coded)',
       () async {
         final log = _CallbackLog();
@@ -6176,23 +6177,22 @@ void main() {
             messages: [_serverAssistantMessage(error: saved)],
           ),
         );
-
         _attach(
           session: ChatCompletionSession.httpStream(
             messageId: 'msg-1',
             conversationId: 'conv-1',
             byteStream: const Stream<List<int>>.empty(),
             abort: () async {},
-            refusal: coded
-                ? null
-                : AnswerFailure(AnswerErrorCode.modelUnavailable),
+            refusal: ChatMessageError(
+              content: said,
+              failure: AnswerFailure(refusal),
+            ),
           ),
           log: log,
           api: api,
           activeConversationId: 'conv-1',
         );
-
-        await waitForCondition(() => log.finishCount == 1);
+        await log.finished.future;
         await pumpEventQueue();
         final error = log.messages.last.error!;
         check(error.content).equals('Gone.');

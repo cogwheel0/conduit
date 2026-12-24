@@ -9,7 +9,7 @@ ChatMessageError chatMessageErrorFor(Object e, [AnswerSource? source]) {
   if (e is ChatCompletionHttpException) {
     if (e.relay case final relay?) {
       return ChatMessageError(
-        content: answerServerWords(e.detail) ?? '',
+        content: e.words ?? answerServerWords(e.detail) ?? '',
         relay: relay,
       );
     }

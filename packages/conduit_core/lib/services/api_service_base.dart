@@ -2227,7 +2227,7 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
-    AnswerFailure? refusal,
+    ChatMessageError? refusal,
   }) {
     final persistedChatId = conversationId?.trim();
     if (persistedChatId == null ||
@@ -2303,11 +2303,14 @@ abstract class _ApiServiceBase {
           sessionId: sessionId,
           conversationId: conversationId,
           abort: abort,
-          refusal: _refusedCompletion(
-            status,
-            refusal,
-            viaTether: viaTether,
-          ).failure,
+          refusal: ChatMessageError(
+            content: refusal.detail,
+            failure: _refusedCompletion(
+              status,
+              refusal,
+              viaTether: viaTether,
+            ).failure,
+          ),
         );
       }
     }
@@ -2394,6 +2397,8 @@ abstract class _ApiServiceBase {
     ?authToken,
     for (final header in serverConfig.customHeaders.values) ...[
       header,
+      // However short, what follows a scheme is a credential.
+      ?_schemeCredential.firstMatch(header)?[1],
       for (final part in header.split(';'))
         for (final secret in [
           part,
@@ -2404,6 +2409,11 @@ abstract class _ApiServiceBase {
           if (secret.trim().length >= 6) secret.trim(),
     ],
   };
+
+  static final _schemeCredential = RegExp(
+    r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
+    caseSensitive: false,
+  );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

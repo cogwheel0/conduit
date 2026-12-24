@@ -143,39 +143,8 @@ AnswerErrorCode answerErrorCodeOf({
   bool ownKey = false,
   bool limitsImages = false,
 }) {
-  switch (providerCode?.trim().toLowerCase()) {
-    case 'insufficient_quota' || 'token_balance':
-      return AnswerErrorCode.noCredit;
-    case 'rate_limit_exceeded' ||
-        'rate_limit_error' ||
-        'overloaded_error' ||
-        'concurrent' ||
-        'message_limit' ||
-        // LibreChat's for its provider's rate limit and for no credit left.
-        'model_rate_limit':
-      return AnswerErrorCode.tooManyRequests;
-    case 'model_not_found' || 'illegal_model_request':
-      return AnswerErrorCode.modelUnavailable;
-    case 'context_length_exceeded' ||
-        'input_length' ||
-        'final_context_overflow' ||
-        'empty_messages':
-      return AnswerErrorCode.chatTooLong;
-    case 'content_filter' ||
-        'content_policy_violation' ||
-        'moderation' ||
-        'refusal':
-      return AnswerErrorCode.declined;
-    case 'invalid_api_key' || 'authentication_error' when ownKey:
-      return AnswerErrorCode.keyRejected;
-    case 'model_stream_closed':
-      return AnswerErrorCode.cutOff;
-    case 'model_stream_stalled':
-      return AnswerErrorCode.timedOut;
-    case 'ban':
-      return AnswerErrorCode.accountBlocked;
-    case 'server_error' || 'internal_server_error' || 'api_error':
-      return AnswerErrorCode.serverProblem;
+  if (_codeMeaning(providerCode, ownKey: ownKey) case final meaning?) {
+    return meaning;
   }
   final refusal = status == null || (status >= 400 && status < 500);
   if (words != null && refusal) {
@@ -197,13 +166,48 @@ AnswerErrorCode answerErrorCodeOf({
   };
 }
 
+/// What a provider's machine [code] says by itself; null for one that names no
+/// reason, such as `invalid_request_error`, or that Conduit doesn't know.
+AnswerErrorCode? _codeMeaning(String? code, {required bool ownKey}) =>
+    switch (code?.trim().toLowerCase()) {
+      'insufficient_quota' || 'token_balance' => AnswerErrorCode.noCredit,
+      'rate_limit_exceeded' ||
+      'rate_limit_error' ||
+      'overloaded_error' ||
+      'concurrent' ||
+      'message_limit' ||
+      // LibreChat's for its provider's rate limit and for no credit left.
+      'model_rate_limit' => AnswerErrorCode.tooManyRequests,
+      'model_not_found' ||
+      'illegal_model_request' => AnswerErrorCode.modelUnavailable,
+      'context_length_exceeded' ||
+      'input_length' ||
+      'final_context_overflow' ||
+      'empty_messages' => AnswerErrorCode.chatTooLong,
+      'content_filter' ||
+      'content_policy_violation' ||
+      'moderation' ||
+      'refusal' => AnswerErrorCode.declined,
+      'invalid_api_key' ||
+      'authentication_error' when ownKey => AnswerErrorCode.keyRejected,
+      'model_stream_closed' => AnswerErrorCode.cutOff,
+      'model_stream_stalled' => AnswerErrorCode.timedOut,
+      'ban' => AnswerErrorCode.accountBlocked,
+      'server_error' ||
+      'internal_server_error' ||
+      'api_error' => AnswerErrorCode.serverProblem,
+      _ => null,
+    };
+
 /// The status and machine code in an error [body] of any shape a provider
 /// uses: `{"error": {"code": ...}}`, a bare error, one inside `detail`,
 /// `content` or `message`, or JSON text of one. OpenRouter's `code` is the
-/// HTTP status.
+/// HTTP status. A code that says why stands before one that doesn't
+/// ("invalid_request_error"), wherever they are.
 ({int? status, String? code}) providerErrorCodeIn(Object? body) {
   int? status;
   String? code;
+  String? vagueCode;
   void read(Object? value, int depth) {
     if (depth > 5) return;
     if (value is String) {
@@ -225,25 +229,54 @@ AnswerErrorCode answerErrorCodeOf({
       if (found is int && found >= 400 && found < 600) {
         status ??= found;
       } else if (found is String && _machineCode.hasMatch(found)) {
-        // `type` is often only the family ("invalid_request_error"), so a
-        // `code` read first stays.
-        code ??= found;
+        if (_codeMeaning(found, ownKey: true) == null) {
+          vagueCode ??= found;
+        } else {
+          code ??= found;
+        }
       }
     }
     final given = value['status'] ?? value['status_code'];
     if (given is int && given >= 400 && given < 600) status ??= given;
     if (code != null) return;
-    // No code of its own: a gateway can pass one on inside the text.
+    // None of its own that says why: a gateway can pass one on in the text.
     for (final key in const ['content', 'message']) {
       read(value[key], depth + 1);
     }
   }
 
   read(body, 0);
-  return (status: status, code: code);
+  return (status: status, code: code ?? vagueCode);
 }
 
 final RegExp _machineCode = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{1,63}$');
+
+/// [read], just read from a server's copy of an answer, or [known], the error
+/// this device has for it, when both say the same: the copy often lacks what
+/// [known] was read with. A reason never gives way to a vaguer one, and an
+/// error with another text is another error.
+ChatMessageError keptAnswerError(
+  ChatMessageError read,
+  ChatMessageError? known,
+) {
+  int exactness(AnswerFailure? failure) => switch (failure?.known) {
+    null || AnswerErrorCode.unknown => 0,
+    AnswerErrorCode.refused || AnswerErrorCode.serverProblem => 1,
+    // A status alone says these, also of a model without credit (429).
+    AnswerErrorCode.tooManyRequests || AnswerErrorCode.timedOut => 2,
+    _ => 3,
+  };
+  if (known == null ||
+      known == read ||
+      known.content != read.content ||
+      read.relay != null) {
+    return read;
+  }
+  return known.relay != null ||
+          exactness(known.failure) >= exactness(read.failure)
+      ? known
+      : read;
+}
 
 /// What an exception no backend gave a reason for means: a request that got
 /// no answer, ran out of time, or was refused with a status.
@@ -328,8 +361,12 @@ final RegExp _html = RegExp(
 
 bool _holdsJson(String words) =>
     words.startsWith('{') ||
-    words.startsWith('[{') ||
-    words.startsWith('["') ||
+    _jsonArray.hasMatch(words) ||
     _jsonField.hasMatch(words);
+
+/// Not a label words can start with: "[429] Slow down", "[Errno 61] ...".
+final RegExp _jsonArray = RegExp(
+  r'^\[\s*(?:[\[{"]|\]$|(?:-?[\d.]+|null|true|false)\s*(?:,|\]$))',
+);
 
 final RegExp _jsonField = RegExp(r'''\{\s*["'][^"']{1,64}["']\s*:''');

@@ -46,6 +46,7 @@ extension _CompletionRefusals on _ApiServiceBase {
     status,
     refusal.detail,
     viaTether: viaTether,
+    words: answerServerWords(refusal.detail, sensitiveValues: sentSecrets),
     failure: openWebUiAnswerError(
       refusal.detail,
       raw: refusal.body,

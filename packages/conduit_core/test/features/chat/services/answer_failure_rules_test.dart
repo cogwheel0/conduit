@@ -54,6 +54,17 @@ void main() {
         AnswerErrorCode.chatTooLong,
       ),
       (
+        '400 whose reason a gateway passes on in the text',
+        400,
+        error(
+          type: 'invalid_request_error',
+          message: jsonEncode({
+            'error': {'code': 'context_length_exceeded'},
+          }),
+        ),
+        AnswerErrorCode.chatTooLong,
+      ),
+      (
         '400 for the content',
         400,
         error(code: 'content_policy_violation'),
@@ -119,6 +130,11 @@ void main() {
           'error': {'code': 'insufficient_quota', 'message': quoted},
         }).code,
       ).equals('insufficient_quota');
+      check(
+        providerErrorCodeIn({
+          'error': {'type': 'rate_limit_error', 'message': quoted},
+        }).code,
+      ).equals('rate_limit_error');
       // Without one of its own, the quoted one is all there is.
       check(
         providerErrorCodeIn({
@@ -161,8 +177,13 @@ void main() {
       check(answerServerWords(said)).equals(said);
       check(answerServerWords('  two\n\nlines\t here '))
           .equals('two lines here');
-      check(answerServerWords('Use a value < 3 and > 1 {x}'))
-          .equals('Use a value < 3 and > 1 {x}');
+      for (final said in [
+        'Use a value < 3 and > 1 {x}',
+        '[429] Slow down.',
+        '[Errno 61] Connect call failed',
+      ]) {
+        check(answerServerWords(said)).equals(said);
+      }
     });
 
     test('lose tokens and keys, wherever they stand', () {
@@ -198,6 +219,9 @@ void main() {
         'Error: <b>no</b>',
         '{"type":"model_rate_limit"}',
         '[{"loc":["body"],"msg":"field required"}]',
+        '[123,null]',
+        '[null]',
+        '[]',
         'Failed with {"detail": "no"}',
         ' \u202E ',
         '',
@@ -368,7 +392,78 @@ void main() {
         'code': 'model_not_found',
       })!;
       check(failure.known).equals(AnswerErrorCode.modelUnavailable);
-      check(failure.words).equals('No such model.');
+      // One whose code gives no reason leaves the text to say it.
+      for (final code in ['invalid_request_error', 'server_error']) {
+        check(savedAnswerFailure({'content': 'No.', 'code': code})).isNull();
+      }
+    });
+
+    test('that was saved shows no part of what this app sent', () {
+      const secret = 'tide-secret-crossing-the-boundary';
+      final said = '${'x' * 500} $secret';
+      final saved = savedAnswerFailure({
+        'content': said,
+        'code': 'model_not_found',
+      })!;
+      check(saved.words).isNull();
+      final own = ownAnswerFailure(
+        saved,
+        content: said,
+        serverName: 'Study',
+        sensitiveValues: const [secret],
+      );
+      check(own.words!)
+        ..startsWith('xxx')
+        ..not((it) => it.contains('tide'));
+    });
+
+    test('keeps the more exact reason of two for the same text', () {
+      ChatMessageError error(AnswerErrorCode? code, [String text = 'No.']) =>
+          ChatMessageError(
+            content: text,
+            failure: code == null ? null : AnswerFailure(code, name: 'Study'),
+          );
+      const model = AnswerErrorCode.modelUnavailable;
+      const refused = AnswerErrorCode.refused;
+      const problem = AnswerErrorCode.serverProblem;
+      const busy = AnswerErrorCode.tooManyRequests;
+      for (final (here, served, kept) in [
+        (refused, model, model),
+        (problem, model, model),
+        // By a 429, and by the code saved with the same words.
+        (busy, AnswerErrorCode.noCredit, AnswerErrorCode.noCredit),
+        (refused, busy, busy),
+        (busy, refused, busy),
+        (AnswerErrorCode.unknown, refused, refused),
+        (model, refused, model),
+        (model, null, model),
+        (refused, null, refused),
+        (null, model, model),
+        (AnswerErrorCode.noCredit, model, AnswerErrorCode.noCredit),
+      ]) {
+        final because = '$here here, $served in the copy';
+        check(
+          because: because,
+          keptAnswerError(error(served), error(here)).failure?.known,
+        ).equals(kept);
+        final answer = ChatMessage(
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime(2026),
+          error: error(served),
+        );
+        check(
+          because: because,
+          withTetherRecordOf(answer, localError: error(here))
+              .error!
+              .failure
+              ?.known,
+        ).equals(kept);
+      }
+      // Of another request's error, nothing.
+      check(keptAnswerError(error(model, 'Gone.'), error(problem)))
+          .equals(error(model, 'Gone.'));
     });
 
     test('without a code shows its words, and nothing without words', () {
@@ -381,6 +476,35 @@ void main() {
       final error = read('503: Tether is offline.');
       check(error.relay).equals(TetherRelayFailure.unavailable);
       check(error.failure).isNull();
+      // Also one read as a relay only once its device is known, or stored
+      // with both.
+      final late = withTetherRecord(
+        ChatMessage(
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime(2026),
+          error: ChatMessageError(
+            content: 'Open WebUI: Server Connection Error',
+            failure: AnswerFailure(AnswerErrorCode.serverProblem),
+          ),
+        ),
+      ).error!;
+      check(late.relay).equals(TetherRelayFailure.interrupted);
+      check(late.failure).isNull();
+      final stored = ChatMessage.fromJson({
+        'id': 'a1',
+        'role': 'assistant',
+        'content': '',
+        'timestamp': '2026-12-22T10:00:00.000Z',
+        'error': {
+          'content': 'No.',
+          kTetherRelayErrorKey: 'interrupted',
+          kAnswerFailureKey: {'code': 'serverProblem'},
+        },
+      }).error!;
+      check(stored.relay).equals(TetherRelayFailure.interrupted);
+      check(stored.failure).isNull();
     });
   });
 }

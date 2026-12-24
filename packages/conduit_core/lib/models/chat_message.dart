@@ -175,7 +175,10 @@ ChatMessageError? _chatMessageErrorFromJson(dynamic value) {
 
   if (value is Map) {
     final relay = tetherRelayFailureFromJson(value[kTetherRelayErrorKey]);
-    final failure = AnswerFailure.fromJson(value[kAnswerFailureKey]);
+    // A failed relay is the exact reason, and has its own advice.
+    final failure = relay == null
+        ? AnswerFailure.fromJson(value[kAnswerFailureKey])
+        : null;
 
     // Most common: { content: "error message" }
     final content = value['content'];

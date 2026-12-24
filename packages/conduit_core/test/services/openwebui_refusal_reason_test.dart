@@ -3,16 +3,23 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessageErrorFor;
+    show chatMessageErrorFor, chatMessagesProvider;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
+import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// Answers every request with [body] and keeps what it was sent.
@@ -50,6 +57,7 @@ final class _Server implements HttpClientAdapter {
 const _headerKey = 'tide-table-9f3k2';
 const _cookieKey = 'orchardDoor77';
 const _bearer = 'lanternRow4821';
+const _shortBearer = 'qz7v2';
 
 ApiService _api(_Server server) => ApiService(
   serverConfig: const ServerConfig(
@@ -60,6 +68,7 @@ ApiService _api(_Server server) => ApiService(
       'X-Gate': _headerKey,
       'Cookie': 'gate=$_cookieKey; mode=app',
       'X-Upstream-Authorization': 'Bearer $_bearer',
+      'X-Relay-Authorization': 'bearer $_shortBearer',
     },
   ),
   workerManager: WorkerManager(),
@@ -103,7 +112,7 @@ void main() {
     }
 
     test('keeps no key of a custom header it quotes', () async {
-      for (final key in [_headerKey, _cookieKey, _bearer]) {
+      for (final key in [_headerKey, _cookieKey, _bearer, _shortBearer]) {
         final error = await refused(403, {
           'detail': 'No entry for $key in this app.',
         });
@@ -112,6 +121,13 @@ void main() {
           ..contains('in this app')
           ..not((it) => it.contains(key));
         check(error.content!).not((it) => it.contains(key));
+        final relay = await refused(502, {
+          'detail': 'Tether connection interrupted: No entry for $key.',
+        });
+        check(relay.relay).equals(TetherRelayFailure.interrupted);
+        check(relay.content!)
+          ..startsWith('Tether connection interrupted: No entry')
+          ..not((it) => it.contains(key));
       }
     });
 
@@ -147,8 +163,48 @@ void main() {
         conversationId: 'c1',
         responseMessageId: 'a1',
       );
-      check(session.refusal!.known).equals(AnswerErrorCode.noCredit);
+      check(session.refusal!.content).equals('Limit reached');
+      check(session.refusal!.failure!.known).equals(AnswerErrorCode.noCredit);
     });
+  });
+
+  test('a failed send names the Open WebUI server only when it went there', () {
+    final failure = DioException.connectionError(
+      requestOptions: RequestOptions(),
+      reason: 'refused',
+    );
+    for (final (transport, named) in [
+      (null, true),
+      (kDirectTransport, false),
+      (kHermesTransport, false),
+      (kLibreChatTransport, false),
+    ]) {
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(chatMessagesProvider.notifier)
+        ..setMessages([
+          ChatMessage(
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            timestamp: DateTime(2026),
+            isStreaming: true,
+            metadata: {'transport': ?transport},
+          ),
+        ])
+        ..failLastStreamingAssistant(failure);
+      final error = container.read(chatMessagesProvider).single.error!;
+      check(because: '$transport', error.content!.contains('Open WebUI'))
+          .equals(named);
+      check(because: '$transport', error.failure != null).equals(named);
+      notifier.clearMessages();
+    }
   });
 
   group('why an answer failed', () {
@@ -200,6 +256,12 @@ void main() {
     test('is not taken from a server', () async {
       final shared = await _api(_Server(200, served)).getSharedChatRaw('s1');
       check(jsonEncode(shared))
+        ..contains('Refused.')
+        ..not((it) => it.contains('Harbour home'));
+      final imported = await _api(
+        _Server(200, [served]),
+      ).importChatsRaw(Uint8List(0));
+      check(jsonEncode(imported))
         ..contains('Refused.')
         ..not((it) => it.contains('Harbour home'));
       final conversation = parseFullConversationModelWorker(

@@ -17,6 +17,8 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart'
 import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
 
 import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show keptAnswerError;
 import 'package:conduit_core/services/socket_service.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -2099,12 +2101,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                   : null,
               raw: rawError,
             );
-      if (error != null && session.refusal != null) {
-        error = keptAnswerError(
-          error,
-          error.copyWith(failure: session.refusal),
-        );
-      }
+      if (error != null) error = keptAnswerError(error, session.refusal);
 
       // Check completion status
       final isDone =
@@ -2600,6 +2597,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             ChatMessageError(:final failure?) && final saved => saved.copyWith(
               failure: ownAnswerFailure(
                 failure,
+                content: saved.content,
                 serverName: api.serverConfig.name,
                 sensitiveValues: api.sentSecrets,
               ),

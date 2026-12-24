@@ -8,6 +8,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show keptAnswerError;
 import 'package:conduit_core/models/chat_message.dart';
 
 export 'package:conduit_core/models/chat_message.dart' show TetherRelayFailure;
@@ -112,7 +114,11 @@ ChatMessage withTetherRecord(ChatMessage answer) {
       ...?answer.metadata,
       kCompletionViaTetherKey: true,
     },
-    error: error?.copyWith(relay: relay),
+    // The relay is the exact reason, and has its own advice.
+    error: error?.copyWith(
+      relay: relay,
+      failure: relay == null ? error.failure : null,
+    ),
   );
 }
 
@@ -125,7 +131,7 @@ ChatMessage withTetherRecordOf(
   ChatMessageError? localError,
   bool viaTether = false,
 }) {
-  final error = _withRelayOf(incoming.error, localError);
+  final error = _keptOf(incoming.error, localError);
   final kept = identical(error, incoming.error)
       ? incoming
       : incoming.copyWith(error: error);
@@ -141,30 +147,18 @@ ChatMessageVersion withTetherRecordOfVersion(
   ChatMessageError? localError,
   bool viaTether = false,
 }) {
-  var error = _withRelayOf(incoming.error, localError);
+  var error = _keptOf(incoming.error, localError);
   if (viaTether && error != null && error.relay == null) {
     final relay = tetherRelayFailureOf(error.content, viaTether: true);
-    if (relay != null) error = error.copyWith(relay: relay);
+    if (relay != null) error = error.copyWith(relay: relay, failure: null);
   }
   return identical(error, incoming.error)
       ? incoming
       : incoming.copyWith(error: error);
 }
 
-/// [incoming] with what [local], this device's copy of the same error, was
-/// read as (its relay failure, or why the answer failed). Another error,
-/// though it replaced that one, does not take it.
-ChatMessageError? _withRelayOf(
-  ChatMessageError? incoming,
-  ChatMessageError? local,
-) =>
-    incoming != null &&
-        incoming.relay == null &&
-        local != null &&
-        (local.relay != null || local.failure != null) &&
-        local.content == incoming.content
-    ? incoming.copyWith(relay: local.relay, failure: local.failure)
-    : incoming;
+ChatMessageError? _keptOf(ChatMessageError? read, ChatMessageError? local) =>
+    read == null ? null : keptAnswerError(read, local);
 
 /// [payload], a stored answer, as [withTetherRecord] makes it, its error
 /// read from the whole of what the server saved.
