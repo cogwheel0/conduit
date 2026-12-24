@@ -594,7 +594,7 @@ Future<void> durableSend(
       activeAtSendStart == null &&
       !asked.temporary &&
       !(selectedModel != null && isLibreChatModel(selectedModel)) &&
-      _chatsAreKeptTemporary(ref);
+      _chatsAreKeptTemporary(ref, session: asked.authSessionEpoch);
   enforcedLate = becomesTemporary();
   final route = chatSendRoute(
     chatSendRouteFactsFor(
@@ -770,6 +770,10 @@ Future<void> durableSend(
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
     );
+    final rights = activeAtSendStart == null && !asked.temporary
+        ? accountRightsForNewChat(ref, selectedModel, asked.authSessionEpoch)
+        : null;
+    if (rights != null) await rights;
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
       required String? legacyChatSystem,
@@ -1136,7 +1140,9 @@ final class _AttachmentFacts {
   final int? size;
 
   bool get complete =>
-      (contentType?.isNotEmpty ?? false) && (name?.isNotEmpty ?? false);
+      (contentType?.isNotEmpty ?? false) &&
+      (name?.isNotEmpty ?? false) &&
+      size != null;
 
   /// These facts, with what they lack taken from [other].
   _AttachmentFacts fill(_AttachmentFacts other) => _AttachmentFacts(
@@ -1251,7 +1257,8 @@ _AttachmentFactsMap _durableAttachmentFactsFromState(
   } catch (_) {}
 
   try {
-    final cachedFiles = ref.read(userFilesProvider).asData?.value;
+    final cachedFiles =
+        (ref.read(userFilesProvider) as AsyncValue<List<FileInfo>>).asData?.value;
     if (cachedFiles != null) {
       for (final FileInfo file in cachedFiles) {
         if (!ids.contains(file.id)) continue;

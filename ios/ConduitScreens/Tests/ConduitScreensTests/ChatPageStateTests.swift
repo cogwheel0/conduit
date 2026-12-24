@@ -306,6 +306,19 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true, composing: false))
   }
 
+  func testDictatedWordsGoOutOnceTheDictationIsOverAndTheFieldHoldsJustThem() {
+    func sends(_ dictation: ChatPageFacts.Dictation, field: String, editing: Bool = false) -> Bool? {
+      ComposerRules.sendsDictated("Low tide?", dictation: dictation, field: field, editing: editing)
+    }
+    XCTAssertEqual(sends(.idle, field: "Low tide?"), true)
+    for running in [ChatPageFacts.Dictation.starting, .listening, .transcribing] {
+      XCTAssertNil(sends(running, field: "Low tide?"), "they wait")
+    }
+    XCTAssertEqual(sends(.idle, field: ""), false, "another chat's field")
+    XCTAssertEqual(sends(.idle, field: "Low tide? And high?"), false)
+    XCTAssertEqual(sends(.idle, field: "Low tide?", editing: true), false)
+  }
+
   func testReturnConfirmsMarkedTextAndNeverSendsWhileComposing() {
     for key in [ComposerRules.Key.plain, .shift, .command] {
       XCTAssertFalse(ComposerRules.sends(key, sendOnEnter: true, composing: true))

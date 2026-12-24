@@ -156,14 +156,21 @@ bool _newChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
 }
 
 /// Whether the account's server makes every chat temporary, as its rights say
-/// now: they can arrive while a send waits. Not for a LibreChat send.
-bool _chatsAreKeptTemporary(dynamic ref) =>
+/// now: they can arrive while a send waits. Not for a LibreChat send. With
+/// [session], what another account's say since is nothing to it.
+bool _chatsAreKeptTemporary(dynamic ref, {Object? session}) =>
+    (session == null ||
+        identical(session, _readOpenWebUiAuthSessionEpoch(ref))) &&
     ref.read(temporaryChatEnforcedProvider) as bool;
 
 /// Refuses a comparison that would start a chat ([active] is null) such a
 /// server does not keep.
-void _refuseComparisonKeptTemporary(dynamic ref, Conversation? active) {
-  if (active != null || !_chatsAreKeptTemporary(ref)) return;
+void _refuseComparisonKeptTemporary(
+  dynamic ref,
+  Conversation? active, {
+  required Object? session,
+}) {
+  if (active != null || !_chatsAreKeptTemporary(ref, session: session)) return;
   throw const ComparisonAdmissionException(
     ComparisonAdmissionFailure.unavailable,
   );

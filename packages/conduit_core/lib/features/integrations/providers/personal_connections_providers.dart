@@ -68,7 +68,7 @@ final personalConnectionsAccessProvider = Provider<PersonalConnectionsAccess>((
 
   // The cached config can belong to another server after a switch. Only a
   // config fetched from this server counts, and only an explicit true.
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (config == null ||
       config.serverId != api.serverConfig.id ||
       config.enableDirectIntegrations != true) {
@@ -90,7 +90,7 @@ final personalConnectionsAccessProvider = Provider<PersonalConnectionsAccess>((
   final role = ref.watch(currentUserProvider2.select((user) => user?.role));
   if (role == 'admin') return const PersonalConnectionsAccess.allowed();
   if (role == 'user') {
-    final permissions = ref.watch(userPermissionsProvider).asData?.value;
+    final permissions = ref.watch(accountPermissionsProvider);
     final features = permissions?['features'];
     if (features is Map && features['direct_tool_servers'] == true) {
       return const PersonalConnectionsAccess.allowed();
