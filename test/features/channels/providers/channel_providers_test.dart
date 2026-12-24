@@ -260,12 +260,11 @@ void main() {
       api.complete(1, <Map<String, dynamic>>[
         <String, dynamic>{'id': 'c2', 'name': 'Two', 'is_channel_muted': false},
       ]);
-      await loading;
       await _waitFor(() => api.requestCount == 3);
       api.complete(2, <Map<String, dynamic>>[
         <String, dynamic>{'id': 'c2', 'name': 'Two', 'is_channel_muted': true},
       ]);
-      await pumpEventQueue();
+      await loading;
       final channels = await container.read(channelsListProvider.future);
 
       expect(channels.single.isChannelMuted, isTrue);
@@ -293,12 +292,11 @@ void main() {
     api.complete(1, <Map<String, dynamic>>[
       <String, dynamic>{'id': 'c2', 'name': 'Two'},
     ]);
-    await loading;
     await _waitFor(() => api.requestCount == 3);
     api.complete(2, <Map<String, dynamic>>[
       <String, dynamic>{'id': 'c2', 'name': 'Tides'},
     ]);
-    await pumpEventQueue();
+    await loading;
     final channels = await container.read(channelsListProvider.future);
 
     expect(channels.single.name, 'Tides');
