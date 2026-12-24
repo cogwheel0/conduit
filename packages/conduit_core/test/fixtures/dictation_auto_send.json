@@ -1,0 +1,84 @@
+{
+  "cases": [
+    {
+      "name": "new words in an empty box",
+      "base": "",
+      "text": "Any herons?",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": true
+    },
+    {
+      "name": "new words after what was typed",
+      "base": "Tomorrow:",
+      "text": "Tomorrow: any herons?",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": true
+    },
+    {
+      "name": "Auto-Send is off",
+      "base": "",
+      "text": "Any herons?",
+      "cancelled": false,
+      "autoSend": false,
+      "sends": false
+    },
+    {
+      "name": "cancelled",
+      "base": "",
+      "text": "Any herons?",
+      "cancelled": true,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "cancelled, with the box as it was",
+      "base": "Tomorrow:",
+      "text": "Tomorrow:",
+      "cancelled": true,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "nothing was heard",
+      "base": "",
+      "text": "",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "nothing was heard after what was typed",
+      "base": "Tomorrow:",
+      "text": "Tomorrow:",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "only spaces were added",
+      "base": "Tomorrow:",
+      "text": "Tomorrow:  \n",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "only spaces in an empty box",
+      "base": "",
+      "text": "  ",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": false
+    },
+    {
+      "name": "not dictated into the box",
+      "base": null,
+      "text": "Any herons?",
+      "cancelled": false,
+      "autoSend": true,
+      "sends": false
+    }
+  ]
+}
