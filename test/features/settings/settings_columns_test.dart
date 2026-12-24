@@ -330,6 +330,65 @@ void main() {
     check(appeared).deepEquals(['test-note']);
   });
 
+  testWidgets("a page searched stays as it is in the device's new language, "
+      'until its search is cleared', (tester) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    final rig = await _pump(tester, _tablet);
+    await _openBeside(tester, 'test-list');
+    final pages = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    ).read(settingsPagesProvider.notifier);
+    void search(String query) => pages.register([
+      NativeSheetDetailConfig(
+        id: 'test-list',
+        title: 'Test List',
+        search: NativeSheetSearchConfig(id: 'test-search', value: query),
+      ),
+    ]);
+    rig.controller.appeared.clear();
+
+    search('ada');
+    speak('de');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).isEmpty();
+    search('');
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).deepEquals(['test-list']);
+  });
+
+  testWidgets('a page keeps its rows when the window narrows as the '
+      "device's language changes", (tester) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    await _pump(tester, _tablet);
+    const id = NativeSheetRoutes.appearance;
+    await _openBeside(tester, id);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    );
+    final filled = NativeSheetDetailConfig(
+      id: id,
+      title: 'Filled',
+      items: [NativeSheetItemConfig(id: 'test-row', title: 'Row')],
+    );
+    container.read(settingsPagesProvider.notifier).register([filled]);
+    await tester.pumpAndSettle();
+
+    speak('de');
+    tester.view.physicalSize = const Size(800, 1280);
+    await tester.pumpAndSettle();
+
+    check(identical(container.read(settingsPagesProvider)[id], filled))
+        .isTrue();
+    check(find.text('Row').evaluate()).length.equals(1);
+  });
+
   testWidgets('another root row asks first when the page beside the list '
       'holds unsaved changes', (tester) async {
     final rig = await _pump(tester, _tablet);

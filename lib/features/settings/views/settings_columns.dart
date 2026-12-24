@@ -111,6 +111,10 @@ final class SettingsColumnMove {
   /// What page [pageId] held before it moved, once.
   SettingsPageDraft? take(String pageId) => _drafts.remove(pageId);
 
+  /// Whether page [pageId], drawn before, is on its way to where a move puts
+  /// it: open, though nothing shows it.
+  bool isArriving(String pageId) => _arriving.contains(pageId);
+
   /// Whether page [pageId] opens again where a move put it: true once.
   bool arrives(String pageId) => _arriving.remove(pageId);
 

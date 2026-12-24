@@ -227,6 +227,7 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
 
   bool _isOpen(String pageId) =>
       ref.read(settingsColumnMoveProvider).routeOf(pageId) != null ||
+      ref.read(settingsColumnMoveProvider).isArriving(pageId) ||
       (_columns.currentState?.openPageIds.contains(pageId) ?? false);
 
   String _displayName(AppLocalizations l10n, Object? user) =>

@@ -115,7 +115,7 @@ class SettingsPages extends Notifier<SettingsPagesState> {
   void wordPasswordForm(AppLocalizations l10n) {
     final drawn = state['password'];
     if (drawn?.confirmActionId == null) return;
-    final form = buildNativePasswordDetail(l10n, passwordChangeEnabled: true);
+    final form = buildNativePasswordForm(l10n);
     if (form.title != drawn!.title) register([form]);
   }
 

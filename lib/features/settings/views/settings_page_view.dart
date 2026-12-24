@@ -201,17 +201,18 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
   /// Describes the page again in the new language. One under another page
   /// is described as it comes back. Describing can start a new visit, which
   /// drops what is typed, what the page answered and what is still to come:
-  /// a form, and any page while a change is under way, stays as it is until
-  /// it is opened again.
+  /// a form, a page searched, and any page while a change is under way,
+  /// stays as it is until it is opened again.
   void _languageChanged() {
     if (!mounted) return;
     // Another page moves this one aside; a picker or question does not.
     final aside = ModalRoute.of(context)?.secondaryAnimation;
     if (aside != null && !aside.isDismissed) return;
+    final page = ref.read(settingsPagesProvider)[widget.detailId];
     if (_controller.changesUnderWay ||
         widget.detailId == 'password' ||
-        ref.read(settingsPagesProvider)[widget.detailId]?.discardPrompt !=
-            null ||
+        page?.discardPrompt != null ||
+        (page?.search?.value.isNotEmpty ?? false) ||
         _move.holdsText(widget.detailId)) {
       return;
     }

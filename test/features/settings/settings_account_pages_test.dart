@@ -377,6 +377,9 @@ void main() {
       await tester.pumpAndSettle();
       check(rig.page('password')!.title).equals(german.changePasswordTitle);
       check(rig.page('password')!.confirmActionId).isNotNull();
+      // Worded as Settings first hands it over.
+      check(rig.page('password')!.subtitle)
+          .equals(german.passwordFieldsRequired);
     });
 
     testWidgets('a page waits while a change is under way', (tester) async {

@@ -1734,6 +1734,14 @@ String _nativeVoiceSubtitle(AppLocalizations l10n, AppSettings settings) {
 /// Change Password's Done: the one control that sends the change.
 const nativePasswordSaveActionId = 'password-save';
 
+/// Change Password as it opens, with nothing sent yet.
+NativeSheetDetailConfig buildNativePasswordForm(AppLocalizations l10n) =>
+    buildNativePasswordDetail(
+      l10n,
+      passwordChangeEnabled: true,
+      subtitle: l10n.passwordFieldsRequired,
+    );
+
 /// The Change Password page: three fields and Done, or, once [changed],
 /// a note that the password was changed and nothing more to do there.
 NativeSheetDetailConfig buildNativePasswordDetail(
