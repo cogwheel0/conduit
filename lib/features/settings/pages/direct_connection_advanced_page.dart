@@ -89,13 +89,25 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
         title: l10n.directCustomHeaders,
         footer: l10n.customHeadersDescription,
         items: [
-          for (final header in form.customHeaders.entries)
+          for (final header in form.headers.edited.rows.entries)
             NativeSheetItemConfig(
-              id: directConnectionRowId('header', editorKey, header.key),
+              id: directConnectionRowId(
+                form.asksHeader(header.key) ? 'header-answer' : 'header',
+                editorKey,
+                header.key,
+              ),
               title: header.key,
-              subtitle: header.value,
+              subtitle: form.asksHeader(header.key)
+                  ? null
+                  : form.customHeaders[header.key],
               sfSymbol: 'list.bullet.rectangle',
-              kind: NativeSheetItemKind.info,
+              kind: form.asksHeader(header.key)
+                  ? NativeSheetItemKind.secureTextField
+                  : NativeSheetItemKind.info,
+              value: form.asksHeader(header.key)
+                  ? header.value.typed ?? ''
+                  : null,
+              placeholder: l10n.headerValue,
               rowActions: [
                 NativeSheetRowAction(
                   id: directConnectionRowId(

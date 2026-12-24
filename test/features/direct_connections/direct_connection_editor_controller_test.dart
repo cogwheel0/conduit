@@ -187,7 +187,7 @@ void main() {
     check(editor.form.originBoundSecretsReviewed).isFalse();
   });
 
-  test('adding a custom header reviews saved origin-bound headers', () {
+  test('a header added for a new server does not answer for the saved one', () {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);
     editor.form.hydrate(
@@ -205,7 +205,18 @@ void main() {
 
     check(editor.form.originBoundSecretsReviewed).isFalse();
     check(editor.form.addCustomHeader()).isTrue();
+    check(editor.form.originBoundSecretsReviewed).isFalse();
+    check(editor.form.customHeaders)
+        .deepEquals({'X-Replacement-Tenant': 'replacement'});
+
+    editor.form.headers.answer('X-Tenant', 'new-secret');
     check(editor.form.originBoundSecretsReviewed).isTrue();
+    check(editor.form.customHeaders).deepEquals({
+      'X-Tenant': 'new-secret',
+      'X-Replacement-Tenant': 'replacement',
+    });
+    editor.form.baseUrl.text = 'https://old.example/v1';
+    check(editor.form.customHeaders['X-Tenant']).equals('secret');
   });
 
   test(

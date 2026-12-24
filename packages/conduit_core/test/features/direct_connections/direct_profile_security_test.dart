@@ -83,7 +83,7 @@ void main() {
             ),
             originChanged: row['changed'] as bool,
             apiKeyDirty: row['keyDirty'] as bool,
-            headersDirty: row['headersDirty'] as bool,
+            headersAsk: !(row['headersDirty'] as bool),
           ),
           row['reviewed'],
         );

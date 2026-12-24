@@ -284,6 +284,23 @@ final class _NativeCompletionApiGroup extends StatelessWidget {
   }
 }
 
+/// Every header the form holds, with the value shown for it: none for one
+/// that asks for its value at another server.
+Map<String, String> _shownHeaders(DirectConnectionEditorForm form) => {
+  for (final name in form.headers.edited.rows.keys)
+    name: form.customHeaders[name] ?? '',
+};
+
+String? _answerHeader(
+  DirectConnectionEditorForm form,
+  AppLocalizations l10n,
+  String name,
+  String value,
+) {
+  form.headers.answer(name, value);
+  return directHeaderValidationMessage(l10n, form.headers.error);
+}
+
 final class _NativeCustomHeadersGroup extends StatelessWidget {
   const _NativeCustomHeadersGroup({required this.form});
 
@@ -307,21 +324,38 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
           enabled: form.canAddCustomHeader,
           onTap: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        for (final entry in form.customHeaders.entries)
-          UtilityRow(
-            title: entry.key,
-            subtitle: entry.value,
-            titleFontWeight: FontWeight.w400,
-            preserveTrailingSemantics: true,
-            trailing: ConduitIconButton(
-              icon: CupertinoIcons.minus_circle,
-              tooltip: l10n.removeHeader,
-              onPressed: () => form.removeCustomHeader(entry.key),
-              backgroundColor: Colors.transparent,
-              iconColor: context.conduitTheme.error,
-              isCompact: true,
+        for (final entry in _shownHeaders(form).entries)
+          if (form.asksHeader(entry.key))
+            AskedHeaderRow(
+              key: ValueKey<String>('direct-asked-header-${entry.key}'),
+              name: entry.key,
+              typed: form.headers.edited.rows[entry.key]?.typed ?? '',
+              onTyped: (value) => _answerHeader(form, l10n, entry.key, value),
+              remove: ConduitIconButton(
+                icon: CupertinoIcons.minus_circle,
+                tooltip: l10n.removeHeader,
+                onPressed: () => form.removeCustomHeader(entry.key),
+                backgroundColor: Colors.transparent,
+                iconColor: context.conduitTheme.error,
+                isCompact: true,
+              ),
+              iosSettingsRow: true,
+            )
+          else
+            UtilityRow(
+              title: entry.key,
+              subtitle: entry.value,
+              titleFontWeight: FontWeight.w400,
+              preserveTrailingSemantics: true,
+              trailing: ConduitIconButton(
+                icon: CupertinoIcons.minus_circle,
+                tooltip: l10n.removeHeader,
+                onPressed: () => form.removeCustomHeader(entry.key),
+                backgroundColor: Colors.transparent,
+                iconColor: context.conduitTheme.error,
+                isCompact: true,
+              ),
             ),
-          ),
       ],
     );
   }
@@ -378,9 +412,9 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                 ],
               ),
             ),
-            if (form.customHeaders.isNotEmpty)
+            if (form.headers.edited.rows.isNotEmpty)
               Text(
-                '${form.customHeaders.length}',
+                '${form.headers.edited.rows.length}',
                 style: theme.bodySmall?.copyWith(color: theme.textTertiary),
               ),
           ],
@@ -397,59 +431,79 @@ final class _AdvancedSettingsContent extends StatelessWidget {
           isFullWidth: true,
           onPressed: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
-        if (form.customHeaders.isNotEmpty) ...[
+        if (form.headers.edited.rows.isNotEmpty) ...[
           const SizedBox(height: Spacing.md),
-          for (final entry in form.customHeaders.entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: Spacing.xs),
-              child: Container(
-                padding: const EdgeInsets.only(
-                  left: Spacing.md,
-                  top: Spacing.sm,
-                  bottom: Spacing.sm,
-                  right: Spacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.surfaceBackground,
-                  borderRadius: BorderRadius.circular(AppBorderRadius.small),
-                  border: Border.all(
-                    color: theme.cardBorder,
-                    width: BorderWidth.thin,
+          for (final entry in _shownHeaders(form).entries)
+            if (form.asksHeader(entry.key))
+              Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.sm),
+                child: AskedHeaderRow(
+                  key: ValueKey<String>('direct-asked-header-${entry.key}'),
+                  name: entry.key,
+                  typed: form.headers.edited.rows[entry.key]?.typed ?? '',
+                  onTyped: (value) =>
+                      _answerHeader(form, l10n, entry.key, value),
+                  remove: ConduitIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: l10n.removeHeader,
+                    onPressed: () => form.removeCustomHeader(entry.key),
+                    backgroundColor: Colors.transparent,
+                    iconColor: theme.textTertiary,
+                    isCompact: true,
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Text(
-                      entry.key,
-                      style: theme.bodySmall?.copyWith(
-                        color: theme.buttonPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.xs),
+                child: Container(
+                  padding: const EdgeInsets.only(
+                    left: Spacing.md,
+                    top: Spacing.sm,
+                    bottom: Spacing.sm,
+                    right: Spacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.surfaceBackground,
+                    borderRadius: BorderRadius.circular(AppBorderRadius.small),
+                    border: Border.all(
+                      color: theme.cardBorder,
+                      width: BorderWidth.thin,
                     ),
-                    const SizedBox(width: Spacing.sm),
-                    Expanded(
-                      child: Text(
-                        entry.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        entry.key,
                         style: theme.bodySmall?.copyWith(
-                          color: theme.textSecondary,
-                          fontFamily: AppTypography.monospaceFontFamily,
+                          color: theme.buttonPrimary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
-                    ConduitIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: l10n.removeHeader,
-                      onPressed: () => form.removeCustomHeader(entry.key),
-                      backgroundColor: Colors.transparent,
-                      iconColor: theme.textTertiary,
-                      isCompact: true,
-                    ),
-                  ],
+                      const SizedBox(width: Spacing.sm),
+                      Expanded(
+                        child: Text(
+                          entry.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.bodySmall?.copyWith(
+                            color: theme.textSecondary,
+                            fontFamily: AppTypography.monospaceFontFamily,
+                          ),
+                        ),
+                      ),
+                      ConduitIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: l10n.removeHeader,
+                        onPressed: () => form.removeCustomHeader(entry.key),
+                        backgroundColor: Colors.transparent,
+                        iconColor: theme.textTertiary,
+                        isCompact: true,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
         ],
         const SizedBox(height: Spacing.xl),
         _modelPrefixField(form, l10n, native: false),

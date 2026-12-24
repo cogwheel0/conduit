@@ -185,30 +185,26 @@ void main() {
 
     check(controller.buildDraft(saved).config.accessHeaders).isEmpty();
 
-    controller.setAccessHeaders({'X-New-Origin': 'new-origin-secret'});
+    controller.setAccessHeader('X-New-Origin', 'new-origin-secret');
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-New-Origin': 'new-origin-secret'});
+    check(controller.draftIsUsable(saved)).isFalse();
 
-    controller.setAccessHeaders({
-      'CF-Access-Client-Secret': 'old-origin-secret',
+    check(controller.answerAccessHeader('CF-Access-Client-Secret', 'new\u0001'))
+        .isNotNull();
+    check(controller.draftIsUsable(saved)).isFalse();
+    controller.answerAccessHeader('CF-Access-Client-Secret', 'new-secret');
+    check(controller.draftIsUsable(saved)).isTrue();
+    check(controller.buildDraft(saved).config.accessHeaders).deepEquals({
+      'CF-Access-Client-Secret': 'new-secret',
       'X-New-Origin': 'new-origin-secret',
     });
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
 
-    controller.setAccessHeaders({
-      'cf-access-client-secret': 'old-origin-secret',
-      'X-New-Origin': 'new-origin-secret',
-    });
+    controller.url.text = 'https://one.example';
+    controller.markUrlChanged();
     check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
-
-    controller.setAccessHeaders({
-      'X-Renamed': 'old-origin-secret',
-      'X-New-Origin': 'new-origin-secret',
-    });
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
+        .has((it) => it['CF-Access-Client-Secret'], 'its saved value')
+        .equals('old-origin-secret');
   });
 
   test('saved headers become the baseline for a later origin change', () async {
@@ -223,13 +219,14 @@ void main() {
       gateway: gateway,
     );
     addTearDown(controller.dispose);
-    controller.setAccessHeaders({'X-One': 'one-secret'});
+    controller.setAccessHeader('X-One', 'one-secret');
     check(await controller.save(saved, messages: _messages)).isTrue();
     saved = gateway.persistedDraft!.config;
 
     controller.url.text = 'https://two.example';
     controller.markUrlChanged();
-    controller.setAccessHeaders({'X-One': 'one-secret', 'X-Two': 'two-secret'});
+    controller.setAccessHeader('X-Two', 'two-secret');
+    check(controller.accessHeaders.asking(another: true)).deepEquals(['X-One']);
 
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-Two': 'two-secret'});

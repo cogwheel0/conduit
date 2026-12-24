@@ -21,6 +21,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
       onChanged: _handleHeaderChanged,
       apiKeyHeader: () =>
           authentication == DirectAuthenticationMode.apiKeyHeader,
+      serverChanged: () => originChanged,
     );
     name.addListener(_generalTextChanged);
     baseUrl.addListener(_baseUrlTextChanged);
@@ -124,8 +125,25 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     saved: savedProfile,
     originChanged: originChanged,
     apiKeyDirty: apiKeyDirty,
-    headersDirty: headers.isDirty,
+    headersAsk: headers.asking.isNotEmpty,
   );
+
+  /// What is wrong with the address: what the last try found, or that the
+  /// server it names now needs what is saved typed again.
+  DirectDraftValidationIssue? get urlIssue =>
+      errors.url ??
+      (!originBoundSecretsReviewed &&
+              DirectConnectionProfile.originOf(
+                    normalizeDirectBaseUrl(baseUrl.text, savedProfile),
+                  ) !=
+                  null
+          ? DirectDraftValidationIssue.credentialsReentryRequired
+          : null);
+
+  /// Whether [name] was saved for another server than the address typed, and
+  /// so takes a value of its own.
+  bool asksHeader(String name) =>
+      originChanged && headers.edited.rows[name]?.saved != null;
 
   bool get apiKeyRequired => _draftSnapshot.apiKeyRequired;
 

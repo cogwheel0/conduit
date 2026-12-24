@@ -8,6 +8,7 @@ import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../../../shared/widgets/adaptive_dropdown_field.dart';
+import '../../../shared/widgets/asked_header_row.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../profile/widgets/adaptive_segmented_selector.dart';
 
@@ -249,7 +250,7 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
       keyboardType: TextInputType.url,
       textInputAction: TextInputAction.next,
       autocorrect: false,
-      errorText: directDraftValidationMessage(l10n, form.errors.url),
+      errorText: directDraftValidationMessage(l10n, form.urlIssue),
       isRequired: true,
       iosSettingsRow: native,
       iosLabelFlex: 4,
@@ -292,7 +293,7 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
     final apiKeyField = AccessibleFormField(
       key: const ValueKey<String>('direct-api-key-field'),
       label: l10n.directApiKey,
-      hint: (form.savedProfile?.apiKey ?? '').isNotEmpty
+      hint: !form.originChanged && (form.savedProfile?.apiKey ?? '').isNotEmpty
           ? l10n.directConfiguredReplacePlaceholder
           : l10n.directApiKeyPlaceholder,
       controller: form.apiKey,
@@ -523,9 +524,9 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
             title: l10n.advancedSettings,
             subtitle:
                 headerError ??
-                (form.customHeaders.isEmpty
+                (form.headers.edited.rows.isEmpty
                     ? null
-                    : '${l10n.directCustomHeaders}: ${form.customHeaders.length}'),
+                    : '${l10n.directCustomHeaders}: ${form.headers.edited.rows.length}'),
             titleFontWeight: FontWeight.w400,
             foregroundColor: headerError == null
                 ? null
@@ -540,9 +541,9 @@ final class DirectConnectionAdvancedSettingsSection extends StatelessWidget {
       key: const ValueKey<String>('direct-advanced-settings-toggle'),
       title: l10n.advancedSettings,
       flat: flat,
-      subtitle: form.customHeaders.isEmpty
+      subtitle: form.headers.edited.rows.isEmpty
           ? null
-          : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+          : '${l10n.directCustomHeaders}: ${form.headers.edited.rows.length}',
       leading: Icon(
         usesCupertinoChrome ? CupertinoIcons.gear_alt : Icons.tune_rounded,
         color: theme.iconSecondary,

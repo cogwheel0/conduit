@@ -62,6 +62,7 @@ final class _ConnectionEditor {
 
   /// Whether the editor page was last drawn edited.
   bool shownEdited = false;
+  DirectDraftValidationIssue? shownUrlIssue;
 
   /// How the provider had loaded when the page was last drawn: a change
   /// redraws it.
@@ -454,7 +455,9 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     bool registerChildren = false,
   }) {
     final known = _ref.read(settingsPagesProvider);
-    editor.shownEdited = editor.edited;
+    editor
+      ..shownEdited = editor.edited
+      ..shownUrlIssue = editor.form.urlIssue;
     return _surface.applyDetail(
       buildDirectConnectionEditorPage(
         l10n,
@@ -795,6 +798,8 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         form.tags.text = value;
       case 'models' when value is String:
         form.models.text = value;
+      case 'header-answer' when row.extra != null && value is String:
+        form.headers.answer(row.extra!, value);
       case 'header-remove' when row.extra != null:
         form.removeCustomHeader(row.extra!);
         await _applyAdvanced(l10n, key, editor);
@@ -819,11 +824,18 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
           'prefix',
           'tags',
           'models',
+          'header-answer',
           'header-remove',
           'header-add',
         }.contains(row.field) &&
         identical(_editors[key], editor)) {
       await _showEdited(l10n, key, editor);
+    }
+    // The address is another server's now, or what was saved for the old one
+    // is typed again: the editor's page says so at once.
+    if (editor.shownUrlIssue != form.urlIssue &&
+        identical(_editors[key], editor)) {
+      await _applyEditor(l10n, key, editor);
     }
   }
 

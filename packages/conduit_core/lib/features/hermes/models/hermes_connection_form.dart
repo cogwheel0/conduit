@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/edited_headers.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
@@ -5,7 +6,14 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// Why a connection form cannot be tested or saved yet.
-enum HermesConnectionValidationIssue { invalidUrl, credentialsReentryRequired }
+enum HermesConnectionValidationIssue {
+  invalidUrl,
+  credentialsReentryRequired,
+
+  /// The connection moves to another server, and a saved access header or
+  /// session token has no value for that one yet.
+  savedSecretsLeftBehind,
+}
 
 /// What a Hermes connection editor holds: its fields as typed, and which of
 /// its secrets were touched. The phone's editor and the desktop's send the
@@ -33,9 +41,7 @@ final class HermesConnectionForm {
     this.sessionKeyDirty = false,
     this.legacyToken = '',
     this.desktopCredentialsDirty = false,
-    this.initialAccessHeaders = const {},
-    this.accessHeaders = const {},
-    this.accessHeadersDirty = false,
+    this.accessHeaders = const EditedHeaders(),
   });
 
   /// The saved connection being edited; null for a new one.
@@ -65,14 +71,13 @@ final class HermesConnectionForm {
   /// The Desktop Gateway's credentials (its legacy token, its access
   /// headers) were edited.
   final bool desktopCredentialsDirty;
-  final Map<String, String> initialAccessHeaders;
-  final Map<String, String> accessHeaders;
-  final bool accessHeadersDirty;
+  final EditedHeaders accessHeaders;
 }
 
-bool _originChanged(HermesConfig saved, String nextUrl) =>
-    HermesConfig.connectionOrigin(saved.baseUrl) !=
-    HermesConfig.connectionOrigin(nextUrl);
+/// Whether [url], as typed, is another server than the one at [savedUrl].
+bool hermesServerChanged(String savedUrl, String url) =>
+    HermesConfig.connectionOrigin(savedUrl) !=
+    HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl));
 
 /// The draft [form] makes of [saved], the connection as stored: what a test
 /// probes and a save persists.
@@ -81,28 +86,16 @@ HermesConnectionDraft buildHermesConnectionDraft(
   HermesConnectionForm form,
 ) {
   final trimmedUrl = networkAddress(form.url.trim(), saved: saved.baseUrl);
-  final originChanged = _originChanged(saved, trimmedUrl);
+  final originChanged = hermesServerChanged(saved.baseUrl, form.url);
   final trimmedApiKey = form.apiKey.trim();
   final trimmedSessionKey = form.sessionKey.trim();
   final trimmedLegacyToken = form.legacyToken.trim();
   final previousDesktop = saved.desktopCredentials;
-  final initialHeadersByName = {
-    for (final entry in form.initialAccessHeaders.entries)
-      entry.key.toLowerCase(): entry.value,
-  };
-  final initialHeaderValues = form.initialAccessHeaders.values.toSet();
-  final newOriginHeaders = <String, String>{
-    for (final entry in form.accessHeaders.entries)
-      if (initialHeadersByName[entry.key.toLowerCase()] != entry.value &&
-          !initialHeaderValues.contains(entry.value))
-        entry.key: entry.value,
-  };
+  final accessHeaders = form.accessHeaders.toSend(another: originChanged);
   final nextDesktop = originChanged
       ? HermesDesktopCredentials(
           legacyToken: trimmedLegacyToken.isEmpty ? null : trimmedLegacyToken,
-          accessHeaders: form.accessHeadersDirty
-              ? newOriginHeaders
-              : const {},
+          accessHeaders: accessHeaders,
         )
       : form.desktopCredentialsDirty
       ? HermesDesktopCredentials(
@@ -110,7 +103,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
               ? previousDesktop?.legacyToken
               : trimmedLegacyToken,
           nativeTokens: previousDesktop?.nativeTokens,
-          accessHeaders: form.accessHeaders,
+          accessHeaders: accessHeaders,
         )
       : previousDesktop;
   return HermesConnectionDraft(
@@ -152,8 +145,9 @@ HermesConnectionDraft buildHermesConnectionDraft(
 }
 
 /// Why [form] cannot be tested or saved against [saved], or null when it
-/// can: a URL Hermes cannot use, or an API server with no key (a key left
-/// behind on another server must be typed again).
+/// can: a URL Hermes cannot use, an API server with no key (a key left
+/// behind on another server must be typed again), or a header or session
+/// token left behind.
 HermesConnectionValidationIssue? validateHermesConnectionForm(
   HermesConfig saved,
   HermesConnectionForm form,
@@ -168,5 +162,33 @@ HermesConnectionValidationIssue? validateHermesConnectionForm(
       (draft.apiKey?.trim().isEmpty ?? true)) {
     return HermesConnectionValidationIssue.credentialsReentryRequired;
   }
-  return null;
+  final another = hermesServerChanged(saved.baseUrl, form.url);
+  final tokenLeftBehind =
+      another &&
+      draft.mode == HermesBackendMode.desktopGateway &&
+      draft.desktopAuthKind == HermesDesktopAuthKind.legacyToken &&
+      (saved.desktopCredentials?.legacyToken?.isNotEmpty ?? false) &&
+      draft.desktopCredentials?.legacyToken == null;
+  return tokenLeftBehind ||
+          form.accessHeaders.asking(another: another).isNotEmpty
+      ? HermesConnectionValidationIssue.savedSecretsLeftBehind
+      : null;
+}
+
+/// What keeps [form] from being tested or saved because its address is now
+/// another server's: said as soon as the address changes, not first when
+/// Save or Test Connection is chosen.
+HermesConnectionValidationIssue? hermesSecretsToReenter(
+  HermesConfig saved,
+  HermesConnectionForm form,
+) {
+  if (!hermesServerChanged(saved.baseUrl, form.url)) return null;
+  return switch (validateHermesConnectionForm(saved, form)) {
+    HermesConnectionValidationIssue.savedSecretsLeftBehind =>
+      HermesConnectionValidationIssue.savedSecretsLeftBehind,
+    HermesConnectionValidationIssue.credentialsReentryRequired
+        when saved.apiKey?.trim().isNotEmpty ?? false =>
+      HermesConnectionValidationIssue.credentialsReentryRequired,
+    _ => null,
+  };
 }

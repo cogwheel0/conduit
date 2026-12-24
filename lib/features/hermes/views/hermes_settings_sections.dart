@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/asked_header_row.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../controllers/hermes_connection_controller.dart';
@@ -29,7 +30,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   final _headerName = TextEditingController();
   final _headerValue = TextEditingController();
   String? _headerError;
-  late bool _expanded = widget.controller.accessHeaders.isNotEmpty;
+  late bool _expanded = widget.controller.accessHeaders.rows.isNotEmpty;
 
   HermesConnectionController get _controller => widget.controller;
 
@@ -43,10 +44,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   void _addAccessHeader() {
     final name = _headerName.text.trim();
     if (name.isEmpty) return;
-    final error = _controller.setAccessHeaders({
-      ..._controller.accessHeaders,
-      name: _headerValue.text,
-    });
+    final error = _controller.setAccessHeader(name, _headerValue.text);
     setState(() {
       _headerError = error;
       if (error == null) {
@@ -62,7 +60,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   }
 
   void _removeAccessHeader(String name) {
-    _controller.setAccessHeaders({..._controller.accessHeaders}..remove(name));
+    _controller.removeAccessHeader(name);
     setState(() => _headerError = null);
   }
 
@@ -106,22 +104,40 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
             text: l10n.addHeader,
             isSecondary: true,
             onPressed:
-                _controller.accessHeaders.length >=
+                _controller.accessHeaders.rows.length >=
                     HermesConfig.maxAccessHeaders
                 ? null
                 : _addAccessHeader,
           ),
-          for (final entry in _controller.accessHeaders.entries)
-            UtilityRow(
-              title: entry.key,
-              subtitle: '••••••',
-              trailing: ConduitIconButton(
-                icon: Icons.close,
-                tooltip: l10n.removeHeader,
-                onPressed: () => _removeAccessHeader(entry.key),
-                isCompact: true,
+          for (final entry in _controller.accessHeaders.rows.entries)
+            if (_controller.serverChanged && entry.value.saved != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Spacing.sm),
+                child: AskedHeaderRow(
+                  key: ValueKey<String>('hermes-asked-header-${entry.key}'),
+                  name: entry.key,
+                  typed: entry.value.typed ?? '',
+                  onTyped: (value) =>
+                      _controller.answerAccessHeader(entry.key, value),
+                  remove: ConduitIconButton(
+                    icon: Icons.close,
+                    tooltip: l10n.removeHeader,
+                    onPressed: () => _removeAccessHeader(entry.key),
+                    isCompact: true,
+                  ),
+                ),
+              )
+            else
+              UtilityRow(
+                title: entry.key,
+                subtitle: '••••••',
+                trailing: ConduitIconButton(
+                  icon: Icons.close,
+                  tooltip: l10n.removeHeader,
+                  onPressed: () => _removeAccessHeader(entry.key),
+                  isCompact: true,
+                ),
               ),
-            ),
           const SizedBox(height: Spacing.sm),
           UtilityRow(
             key: const ValueKey<String>('hermes-allow-self-signed'),

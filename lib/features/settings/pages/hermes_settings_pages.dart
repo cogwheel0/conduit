@@ -15,6 +15,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
+import 'package:conduit_core/network/edited_headers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -1009,6 +1010,7 @@ final class _Editor {
   bool saving = false;
   bool edited = false;
   bool shownEdited = false;
+  HermesConnectionValidationIssue? shownIssue;
 
   /// Whether the user chose how to sign in to the Desktop Gateway; the
   /// server's recommendation never replaces their choice.
@@ -1524,10 +1526,11 @@ class HermesSettingsPages extends SettingsPageModule {
     final editsActive = _editsActive(editor);
     final config = _saved(editor);
     final activeConfig = _ref.read(hermesConfigProvider);
-    final urlError = switch (controller.validationIssue) {
+    final urlError = switch (controller.shownIssue(config)) {
       HermesConnectionValidationIssue.invalidUrl =>
         l10n.directConnectionUrlInvalid,
-      HermesConnectionValidationIssue.credentialsReentryRequired =>
+      HermesConnectionValidationIssue.credentialsReentryRequired ||
+      HermesConnectionValidationIssue.savedSecretsLeftBehind =>
         l10n.directConnectionCredentialsReentryRequired,
       null => null,
     };
@@ -1549,8 +1552,10 @@ class HermesSettingsPages extends SettingsPageModule {
       nameHint: HermesConnectionProfile.deriveName(controller.url.text),
       url: controller.url.text,
       urlError: urlError,
-      apiKeyConfigured: config.apiKey?.isNotEmpty == true,
+      apiKeyConfigured:
+          !controller.serverChanged && config.apiKey?.isNotEmpty == true,
       legacyTokenConfigured:
+          !controller.serverChanged &&
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
       offersNativeSignIn: _offersNativeSignIn(editor),
@@ -1559,7 +1564,7 @@ class HermesSettingsPages extends SettingsPageModule {
       profilesError: editor.profilesError,
       profilesLoading: editor.profilesLoading,
       gatewayStopped: editsActive && statusValue?['gateway_running'] == false,
-      headerCount: controller.accessHeaders.length,
+      headerCount: controller.accessHeaders.rows.length,
       attempt: controller.attempt,
       testing: controller.operation == HermesConnectionOperation.testing,
       busy:
@@ -1596,8 +1601,10 @@ class HermesSettingsPages extends SettingsPageModule {
     bool withPages = true,
   }) async {
     if (!identical(_editors[key], editor)) return;
-    editor.shownEdited = editor.edited;
     final controller = editor.controller;
+    editor
+      ..shownEdited = editor.edited
+      ..shownIssue = controller?.shownIssue(_saved(editor));
     await _surface.applyDetail(
       buildHermesConnectionPage(l10n, _editorState(key, editor)),
       detailSheets: [
@@ -1632,6 +1639,7 @@ class HermesSettingsPages extends SettingsPageModule {
       key: key,
       mode: controller.mode,
       headers: controller.accessHeaders,
+      serverChanged: controller.serverChanged,
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
       tailscaleInBuild: _ref
@@ -1657,13 +1665,17 @@ class HermesSettingsPages extends SettingsPageModule {
 
   /// A change made on the Advanced page or one it opened is the editor's:
   /// the editor page, under them, is drawn again once it turns edited, so
-  /// leaving it -- or closing Settings -- asks first.
+  /// leaving it -- or closing Settings -- asks first. So is one that makes the
+  /// saved secrets another server's, or gives them for it.
   Future<void> _showEdited(
     AppLocalizations l10n,
     String key,
     _Editor editor,
   ) async {
-    if (editor.edited == editor.shownEdited) return;
+    if (editor.edited == editor.shownEdited &&
+        editor.controller?.shownIssue(_saved(editor)) == editor.shownIssue) {
+      return;
+    }
     await _applyEditor(l10n, key, editor, withPages: false);
   }
 
@@ -2003,7 +2015,7 @@ class HermesSettingsPages extends SettingsPageModule {
         controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
         saved.accessHeaders.isEmpty &&
-        controller.accessHeaders.isEmpty &&
+        controller.accessHeaders.rows.isEmpty &&
         HermesConfig.connectionEndpoint(controller.url.text) == offeredFor &&
         HermesConfig.connectionEndpoint(saved.baseUrl) == offeredFor;
   }
@@ -2720,16 +2732,19 @@ class HermesSettingsPages extends SettingsPageModule {
           ..url.text = value
           ..markUrlChanged();
         await _draftChanged(key, editor);
+        await _showEdited(l10n, key, editor);
       case 'api-key' when value is String:
         controller
           ..apiKey.text = value
           ..markApiKeyChanged();
         await _draftChanged(key, editor);
+        await _showEdited(l10n, key, editor);
       case 'legacy-token' when value is String:
         controller
           ..desktopLegacyToken.text = value
           ..markDesktopLegacyTokenChanged();
         await _draftChanged(key, editor);
+        await _showEdited(l10n, key, editor);
       case 'memory-key' when value is String:
         controller
           ..sessionKey.text = value
@@ -2762,11 +2777,13 @@ class HermesSettingsPages extends SettingsPageModule {
         await _applyAdvanced(l10n, key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-remove' when extra != null:
-        controller.setAccessHeaders(
-          {...controller.accessHeaders}..remove(extra),
-        );
+        controller.removeAccessHeader(extra);
         await _draftChanged(key, editor);
         await _applyAdvanced(l10n, key, editor);
+        await _showEdited(l10n, key, editor);
+      case 'header-answer' when extra != null && value is String:
+        controller.answerAccessHeader(extra, value);
+        await _draftChanged(key, editor);
         await _showEdited(l10n, key, editor);
       case 'header-name' when value is String:
         editor.headerName = value;
@@ -2850,10 +2867,7 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       return;
     }
-    final error = controller.setAccessHeaders({
-      ...controller.accessHeaders,
-      name: editor.headerValue,
-    });
+    final error = controller.setAccessHeader(name, editor.headerValue);
     if (error != null) {
       await _surface.applyDetail(
         buildHermesConnectionHeaderPage(

@@ -89,7 +89,6 @@ final class _HermesConnectionState {
     this.apiKeyDirty = false,
     this.sessionKeyDirty = false,
     this.desktopCredentialsDirty = false,
-    this.accessHeadersDirty = false,
     this.nameDirty = false,
     this.showMemoryKey = false,
   });
@@ -102,7 +101,6 @@ final class _HermesConnectionState {
   final bool apiKeyDirty;
   final bool sessionKeyDirty;
   final bool desktopCredentialsDirty;
-  final bool accessHeadersDirty;
   final bool nameDirty;
   final bool showMemoryKey;
 
@@ -113,7 +111,6 @@ final class _HermesConnectionState {
     bool? apiKeyDirty,
     bool? sessionKeyDirty,
     bool? desktopCredentialsDirty,
-    bool? accessHeadersDirty,
     bool? nameDirty,
     bool? showMemoryKey,
   }) => _HermesConnectionState(
@@ -126,7 +123,6 @@ final class _HermesConnectionState {
     sessionKeyDirty: sessionKeyDirty ?? this.sessionKeyDirty,
     desktopCredentialsDirty:
         desktopCredentialsDirty ?? this.desktopCredentialsDirty,
-    accessHeadersDirty: accessHeadersDirty ?? this.accessHeadersDirty,
     nameDirty: nameDirty ?? this.nameDirty,
     showMemoryKey: showMemoryKey ?? this.showMemoryKey,
   );
@@ -159,7 +155,6 @@ abstract class HermesConnectionWorkflow {
   bool get apiKeyDirty => _state.apiKeyDirty;
   bool get sessionKeyDirty => _state.sessionKeyDirty;
   bool get desktopCredentialsDirty => _state.desktopCredentialsDirty;
-  bool get accessHeadersDirty => _state.accessHeadersDirty;
   bool get nameDirty => _state.nameDirty;
   bool get showMemoryKey => _state.showMemoryKey;
 
@@ -175,6 +170,11 @@ abstract class HermesConnectionWorkflow {
   }
 
   bool draftIsUsable(HermesConfig saved) => _validate(saved) == null;
+
+  /// What the editor shows is wrong with the draft: what the last try found,
+  /// or what another server's address needs typed again.
+  HermesConnectionValidationIssue? shownIssue(HermesConfig saved) =>
+      validationIssue ?? hermesSecretsToReenter(saved, form);
 
   bool needsPlainHttpConsent(HermesConfig saved) =>
       !buildDraft(saved).config.mayUsePlainHttp;
@@ -470,7 +470,6 @@ abstract class HermesConnectionWorkflow {
         apiKeyDirty: false,
         sessionKeyDirty: false,
         desktopCredentialsDirty: false,
-        accessHeadersDirty: false,
         nameDirty: false,
       ),
     );
@@ -480,7 +479,6 @@ abstract class HermesConnectionWorkflow {
     bool? apiKeyDirty,
     bool? sessionKeyDirty,
     bool? desktopCredentialsDirty,
-    bool? accessHeadersDirty,
     bool? nameDirty,
   }) {
     if (_state.operation.isBusy) _operationEpoch++;
@@ -492,7 +490,6 @@ abstract class HermesConnectionWorkflow {
         apiKeyDirty: apiKeyDirty,
         sessionKeyDirty: sessionKeyDirty,
         desktopCredentialsDirty: desktopCredentialsDirty,
-        accessHeadersDirty: accessHeadersDirty,
         nameDirty: nameDirty,
       ),
     );

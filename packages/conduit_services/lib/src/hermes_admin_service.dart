@@ -5,6 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
+import 'package:conduit_core/network/edited_headers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
     as core_fallbacks;
@@ -342,11 +343,11 @@ final class HermesAdminService {
     _refuseIfChanged(edit, saved);
     final name = edit.name;
     final headers = edit.accessHeaders == null
-        ? saved.accessHeaders
+        ? EditedHeaders.saved(saved.accessHeaders)
         : _accessHeaders(edit.accessHeaders!, saved.accessHeaders);
     final headersDirty =
         edit.accessHeaders != null &&
-        !_sameHeaders(headers, saved.accessHeaders);
+        !_sameHeaders(headers.toSend(another: false), saved.accessHeaders);
     return HermesConnectionForm(
       connectionId: edit.id,
       name: name ?? '',
@@ -376,16 +377,14 @@ final class HermesAdminService {
       sessionKeyDirty: edit.memoryKey != null,
       legacyToken: edit.legacyToken ?? '',
       desktopCredentialsDirty: edit.legacyToken != null || headersDirty,
-      initialAccessHeaders: saved.accessHeaders,
       accessHeaders: headers,
-      accessHeadersDirty: headersDirty,
     );
   }
 
   /// The headers [rows] make: a row without a value keeps the saved value
   /// of the header it was. A list the core refuses is `invalidParams`
   /// (`reason: accessHeader`, the `issue` and the `header`).
-  static Map<String, String> _accessHeaders(
+  static EditedHeaders _accessHeaders(
     List<HermesAccessHeaderEdit> rows,
     Map<String, String> saved,
   ) {
@@ -393,9 +392,12 @@ final class HermesAdminService {
         .where((entry) => entry.key.toLowerCase() == name.toLowerCase())
         .firstOrNull
         ?.value;
-    final headers = <String, String>{};
+    final headers = <String, EditedHeader>{};
     for (final row in rows) {
-      final value = row.value ?? savedValue(row.savedName ?? row.name);
+      final kept = row.value == null
+          ? savedValue(row.savedName ?? row.name)
+          : null;
+      final value = row.value ?? kept;
       if (value == null) {
         throw RpcError(
           code: ConduitErrorCodes.invalidParams,
@@ -418,9 +420,11 @@ final class HermesAdminService {
           debugMessage: 'header names must be unique',
         );
       }
-      headers[row.name] = value;
+      headers[row.name] = (saved: kept, typed: row.value);
     }
-    final problem = HermesConfig.accessHeadersProblem(headers);
+    final edited = EditedHeaders(headers);
+    final sent = edited.toSend(another: false);
+    final problem = HermesConfig.accessHeadersProblem(sent);
     if (problem != null) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -429,10 +433,10 @@ final class HermesAdminService {
           'issue': problem.issue.name,
           'header': ?problem.name,
         },
-        debugMessage: HermesConfig.validateAccessHeaders(headers) ?? '',
+        debugMessage: HermesConfig.validateAccessHeaders(sent) ?? '',
       );
     }
-    return headers;
+    return edited;
   }
 
   static bool _sameHeaders(Map<String, String> a, Map<String, String> b) {
@@ -467,6 +471,9 @@ final class HermesAdminService {
           args: <String, String>{'reason': 'keyRequired'},
           debugMessage: 'an API server needs its key',
         );
+      // The Mac does not ask for them yet, so they are left out as before
+      // (docs/parity/desktop.md).
+      case HermesConnectionValidationIssue.savedSecretsLeftBehind:
       case null:
         break;
     }

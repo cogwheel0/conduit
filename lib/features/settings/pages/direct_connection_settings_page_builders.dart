@@ -845,7 +845,7 @@ String? _editorProblem(
     ?directDraftValidationMessage(l10n, form.errors.form),
     ?form.errors.profile,
     ?directDraftValidationMessage(l10n, form.errors.name),
-    ?directDraftValidationMessage(l10n, form.errors.url),
+    ?directDraftValidationMessage(l10n, form.urlIssue),
     ?directDraftValidationMessage(l10n, form.errors.apiKey),
     ?directHeaderValidationMessage(l10n, form.headerError),
   };
@@ -1021,7 +1021,9 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
               value: form.apiKey.text,
-              placeholder: (form.savedProfile?.apiKey ?? '').isNotEmpty
+              placeholder:
+                  !form.originChanged &&
+                      (form.savedProfile?.apiKey ?? '').isNotEmpty
                   ? l10n.directConfiguredReplacePlaceholder
                   : l10n.directApiKeyPlaceholder,
               disabled: locked,
@@ -1033,9 +1035,10 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
           NativeSheetItemConfig(
             id: '$directConnectionAdvancedPagePrefix$editorKey',
             title: l10n.advancedSettings,
-            subtitle: form.customHeaders.isEmpty
+            subtitle: form.headers.edited.rows.isEmpty
                 ? null
-                : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+                : '${l10n.directCustomHeaders}: '
+                      '${form.headers.edited.rows.length}',
             sfSymbol: 'gearshape',
             disabled: locked,
           ),

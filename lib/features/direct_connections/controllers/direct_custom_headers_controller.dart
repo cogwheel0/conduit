@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
+import 'package:conduit_core/network/edited_headers.dart';
 
 export 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 
@@ -13,6 +14,7 @@ final class DirectCustomHeadersController {
   DirectCustomHeadersController({
     required this.onChanged,
     required this.apiKeyHeader,
+    required this.serverChanged,
   }) {
     name.addListener(_handleInputChanged);
     value.addListener(_handleInputChanged);
@@ -20,26 +22,30 @@ final class DirectCustomHeadersController {
 
   final ValueChanged<DirectCustomHeadersChange> onChanged;
   final bool Function() apiKeyHeader;
+
+  /// Whether the address typed is another server's than the saved one's.
+  final bool Function() serverChanged;
   final name = TextEditingController();
   final value = TextEditingController();
   final valueFocusNode = FocusNode();
-  final Map<String, String> _headers = {};
+  EditedHeaders _edited = const EditedHeaders();
 
   DirectHeaderValidationError? _error;
-  bool _dirty = false;
   bool _updatingInput = false;
 
-  UnmodifiableMapView<String, String> get headers =>
-      UnmodifiableMapView(_headers);
+  EditedHeaders get edited => _edited;
+
+  /// The headers to send to the address typed.
+  Map<String, String> get headers =>
+      UnmodifiableMapView(_edited.toSend(another: serverChanged()));
+
+  /// The saved headers that ask for a value of their own for it.
+  List<String> get asking => _edited.asking(another: serverChanged());
   DirectHeaderValidationError? get error => _error;
-  bool get isDirty => _dirty;
   bool get canAdd => name.text.trim().isNotEmpty;
 
   void hydrate(Map<String, String> headers) {
-    _headers
-      ..clear()
-      ..addAll(headers);
-    _dirty = false;
+    _edited = EditedHeaders.saved(headers);
     _error = null;
   }
 
@@ -70,8 +76,10 @@ final class DirectCustomHeadersController {
   bool add() {
     if (!canAdd) return false;
     final normalizedName = name.text.trim();
+    // One that asks for its value takes this one.
+    final asked = asking;
     final validationError = validateDirectCustomHeader(
-      _headers.keys,
+      _edited.rows.keys.where((listed) => !asked.contains(listed)),
       name: normalizedName,
       apiKeyHeader: apiKeyHeader(),
       value: value.text,
@@ -81,7 +89,11 @@ final class DirectCustomHeadersController {
       onChanged(DirectCustomHeadersChange.input);
       return false;
     }
-    _headers[normalizedName] = value.text;
+    _edited = _edited.withValue(
+      normalizedName,
+      value.text,
+      another: serverChanged(),
+    );
     _updatingInput = true;
     try {
       name.clear();
@@ -94,12 +106,25 @@ final class DirectCustomHeadersController {
   }
 
   void remove(String name) {
-    if (_headers.remove(name) == null) return;
+    if (_edited.nameOf(name) == null) return;
+    _edited = _edited.without(name);
     _markChanged();
   }
 
+  /// Gives the saved header [name] a value for another server; an empty one
+  /// lets it ask again.
+  void answer(String name, String value) {
+    if (!serverChanged() || _edited.rows[name]?.saved == null) return;
+    _edited = _edited.withValue(name, value, another: serverChanged());
+    _error = value.isEmpty || isValidDirectHeaderValue(value)
+        ? null
+        : const DirectHeaderValidationError(
+            DirectHeaderValidationIssue.invalidValue,
+          );
+    onChanged(DirectCustomHeadersChange.collection);
+  }
+
   void _markChanged() {
-    _dirty = true;
     _error = null;
     onChanged(DirectCustomHeadersChange.collection);
   }
