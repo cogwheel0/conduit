@@ -356,12 +356,13 @@ Future<HermesSessionOpenOutcome> openHermesSessionById(
   String sessionId, {
   bool Function()? stillWanted,
 }) async {
-  final listed = [
-    ...?ref.read(hermesSessionsProvider).value,
-    ...?ref.read(hermesArchivedSessionsProvider).value,
-  ];
   final session =
-      listed.where((session) => session.id == sessionId).firstOrNull ??
+      hermesListedSession(
+        sessionId,
+        ref.read(hermesApiServiceProvider),
+        sessions: ref.read(hermesSessionsProvider),
+        archived: ref.read(hermesArchivedSessionsProvider),
+      ) ??
       HermesSessionSummary(id: sessionId, title: '');
   return openHermesSessionSaying(
     context,
