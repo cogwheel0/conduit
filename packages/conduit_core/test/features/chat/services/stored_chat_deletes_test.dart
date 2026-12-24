@@ -427,7 +427,9 @@ void main() {
   test('a delete that goes past a change held up behind a parked one is work '
       'that waits to be sent', () async {
     for (final (kind, status) in [
-      (OutboxKind.updateChat, OutboxStatus.failed),
+      // Only a Retry moves this one: a newer change has a refused update tried
+      // again, and would go itself.
+      (OutboxKind.createChat, OutboxStatus.failed),
       (OutboxKind.updateChat, OutboxStatus.pending),
       (OutboxKind.deleteMessages, OutboxStatus.pending),
     ]) {

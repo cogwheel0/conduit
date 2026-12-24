@@ -376,6 +376,36 @@ void main() {
     });
   });
 
+  test('a refused change is work that waits only once a newer one stands '
+      'behind it', () async {
+    Future<bool> waits() => db.outboxDao.watchWaitingToBeSent().first;
+    client.terminalWriteIds.add('heron');
+    await change(title: const Value('Nests'));
+    await drainer.drain();
+    await ask();
+    check(await waits()).isFalse();
+
+    await writes('And in spring?');
+    await db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: 'heron');
+    check(await waits()).isTrue();
+
+    // Behind something else that only a Retry moves, neither goes.
+    await db
+        .into(db.outboxOps)
+        .insert(
+          OutboxOpsCompanion.insert(
+            seq: const Value(0),
+            kind: OutboxKind.createChat.name,
+            chatId: const Value('heron'),
+            status: const Value(OutboxStatus.failed),
+          ),
+        );
+    final before = await queued();
+    check(await waits()).isFalse();
+    await drainer.drain();
+    check(await queued()).deepEquals(before);
+  });
+
   test('in the app a refused move is said, and an open folder shows '
       'it', () {
     onFakeTime(() async {

@@ -24,25 +24,31 @@ extension OutboxUpdateEdits on OutboxDao {
     });
   }
 
-  /// The op to run for [op]: itself, or, when the server refused earlier
-  /// updates of its chat, the first of these. It takes the others and [op]
-  /// along and keeps its place, as what waits behind it may need it first. So
-  /// a refused update is tried again once for each newer one, whenever that
-  /// came, and never by itself.
-  Future<OutboxOp> withRefusedUpdates(OutboxOp op) async {
+  /// The updates of a chat the server refused before update [op], oldest first.
+  /// The first of them runs in its stead, at its own place, as what waits
+  /// behind it may need it first, and takes the others and [op] along
+  /// ([takeRefusedAlong]). So a refused update is tried again once for each
+  /// newer one, whenever that came, and never by itself.
+  Future<List<OutboxOp>> refusedUpdatesBefore(OutboxOp op) async {
     final chatId = op.chatId;
-    if (chatId == null || op.kind != OutboxKind.updateChat.name) return op;
-    final refused =
-        await (select(outboxOps)
-              ..where(
-                (t) =>
-                    t.chatId.equals(chatId) &
-                    t.kind.equals(op.kind) &
-                    t.status.equals(OutboxStatus.failed) &
-                    t.seq.isSmallerThanValue(op.seq),
-              )
-              ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-            .get();
+    if (chatId == null || op.kind != OutboxKind.updateChat.name) {
+      return const [];
+    }
+    return (select(outboxOps)
+          ..where(
+            (t) =>
+                t.chatId.equals(chatId) &
+                t.kind.equals(op.kind) &
+                t.status.equals(OutboxStatus.failed) &
+                t.seq.isSmallerThanValue(op.seq),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
+        .get();
+  }
+
+  /// The one op that stands for [refused] and [op] from now on: [op] itself
+  /// when nothing was refused before it.
+  Future<OutboxOp> takeRefusedAlong(List<OutboxOp> refused, OutboxOp op) async {
     if (refused.isEmpty) return op;
     final all = [...refused, op];
     final edits = ChatUpdateEdits.union(all.map((op) => op.payload));
