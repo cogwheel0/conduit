@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
+import 'package:conduit_core/network/form_headers.dart';
 
 export 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 
@@ -13,6 +14,7 @@ final class DirectCustomHeadersController {
   DirectCustomHeadersController({
     required this.onChanged,
     required this.apiKeyHeader,
+    required this.anotherServer,
   }) {
     name.addListener(_handleInputChanged);
     value.addListener(_handleInputChanged);
@@ -20,26 +22,26 @@ final class DirectCustomHeadersController {
 
   final ValueChanged<DirectCustomHeadersChange> onChanged;
   final bool Function() apiKeyHeader;
+  final bool Function() anotherServer;
   final name = TextEditingController();
   final value = TextEditingController();
   final valueFocusNode = FocusNode();
-  final Map<String, String> _headers = {};
+  FormHeaders _headers = FormHeaders();
 
   DirectHeaderValidationError? _error;
-  bool _dirty = false;
   bool _updatingInput = false;
 
+  /// The headers that go to the address typed.
   UnmodifiableMapView<String, String> get headers =>
-      UnmodifiableMapView(_headers);
+      UnmodifiableMapView(_headers.toSend(anotherServer: anotherServer()));
+
+  /// The saved ones that don't.
+  List<String> get notSent => _headers.notSent(anotherServer: anotherServer());
   DirectHeaderValidationError? get error => _error;
-  bool get isDirty => _dirty;
   bool get canAdd => name.text.trim().isNotEmpty;
 
   void hydrate(Map<String, String> headers) {
-    _headers
-      ..clear()
-      ..addAll(headers);
-    _dirty = false;
+    _headers = FormHeaders(headers);
     _error = null;
   }
 
@@ -71,7 +73,7 @@ final class DirectCustomHeadersController {
     if (!canAdd) return false;
     final normalizedName = name.text.trim();
     final validationError = validateDirectCustomHeader(
-      _headers.keys,
+      headers.keys,
       name: normalizedName,
       apiKeyHeader: apiKeyHeader(),
       value: value.text,
@@ -81,7 +83,7 @@ final class DirectCustomHeadersController {
       onChanged(DirectCustomHeadersChange.input);
       return false;
     }
-    _headers[normalizedName] = value.text;
+    _headers.add(normalizedName, value.text, anotherServer: anotherServer());
     _updatingInput = true;
     try {
       name.clear();
@@ -94,12 +96,12 @@ final class DirectCustomHeadersController {
   }
 
   void remove(String name) {
-    if (_headers.remove(name) == null) return;
+    if (!headers.containsKey(name)) return;
+    _headers.remove(name, anotherServer: anotherServer());
     _markChanged();
   }
 
   void _markChanged() {
-    _dirty = true;
     _error = null;
     onChanged(DirectCustomHeadersChange.collection);
   }

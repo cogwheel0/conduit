@@ -70,9 +70,10 @@ final class HermesConnectionForm {
   final bool accessHeadersDirty;
 }
 
-bool _originChanged(HermesConfig saved, String nextUrl) =>
-    HermesConfig.connectionOrigin(saved.baseUrl) !=
-    HermesConfig.connectionOrigin(nextUrl);
+/// Whether [url], as typed, names another server than [savedUrl].
+bool hermesServerChanged(String savedUrl, String url) =>
+    HermesConfig.connectionOrigin(savedUrl) !=
+    HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl));
 
 /// The draft [form] makes of [saved], the connection as stored: what a test
 /// probes and a save persists.
@@ -81,7 +82,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
   HermesConnectionForm form,
 ) {
   final trimmedUrl = networkAddress(form.url.trim(), saved: saved.baseUrl);
-  final originChanged = _originChanged(saved, trimmedUrl);
+  final originChanged = hermesServerChanged(saved.baseUrl, form.url);
   final trimmedApiKey = form.apiKey.trim();
   final trimmedSessionKey = form.sessionKey.trim();
   final trimmedLegacyToken = form.legacyToken.trim();
