@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart';
 import 'package:test/test.dart';
@@ -43,8 +46,31 @@ void main() {
           minute: 0,
           day: 22,
         ),
+        // An interval, which the server writes in minutes.
+        'every 1m': HermesCadence(HermesCadenceKind.everyMinute),
+        'every 45m': HermesCadence(HermesCadenceKind.everyMinutes, every: 45),
+        'every 60m': HermesCadence(HermesCadenceKind.everyHour, minute: 0),
+        'every 90m': HermesCadence(HermesCadenceKind.everyMinutes, every: 90),
+        'every 120m': HermesCadence(
+          HermesCadenceKind.everyHours,
+          every: 2,
+          minute: 0,
+        ),
+        'Every  2 hours': HermesCadence(
+          HermesCadenceKind.everyHours,
+          every: 2,
+          minute: 0,
+        ),
+        'every 1d': HermesCadence(
+          HermesCadenceKind.everyHours,
+          every: 24,
+          minute: 0,
+        ),
         // Shown as written.
-        'every 1h': null,
+        'every 0m': null,
+        'every soon': null,
+        'once in 2h': null,
+        'once at 2026-12-24 18:00': null,
         '0 9 1 JAN *': null,
         '0 9-17 * * *': null,
         '-1 * * * *': null,
@@ -57,14 +83,20 @@ void main() {
     });
 
     test('the raw expression shows beside words only', () {
-      const cases = <String, bool>{
-        '0 9 * * 1-5': true,
-        '': false,
-        '5,35 * * * *': false,
-        '  5,35   * * * *  ': false,
-      };
-      for (final MapEntry(:key, :value) in cases.entries) {
-        check(because: key, hermesScheduleNeedsRawDisplay(key)).equals(value);
+      final file = jsonDecode(
+        File('test/fixtures/hermes_schedule_raw.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final {
+            'name': String name,
+            'schedule': String schedule,
+            'read': bool read,
+            'raw': bool raw,
+          }
+          in (file['cases'] as List).cast<Map<String, dynamic>>()) {
+        check(because: name, parseHermesCronSchedule(schedule) != null)
+            .equals(read);
+        check(because: name, hermesScheduleNeedsRawDisplay(schedule))
+            .equals(raw);
       }
     });
   });

@@ -52,6 +52,7 @@ import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dar
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
 import 'image_gallery_scope.dart';
+import 'spoken_sentence.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
@@ -1045,51 +1046,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   Widget _buildKaraokeBar(TextToSpeechState ttsState) {
-    final theme = context.conduitTheme;
     final idx = ttsState.activeSentenceIndex;
     if (idx < 0 || idx >= ttsState.sentences.length) {
       return const SizedBox.shrink();
     }
-    final sentence = ttsState.sentences[idx];
-    final ws = ttsState.wordStartInSentence;
-    final we = ttsState.wordEndInSentence;
-
-    final baseStyle =
-        Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: theme.textPrimary) ??
-        AppTypography.bodyMediumStyle.copyWith(color: theme.textPrimary);
-    final highlightStyle = baseStyle.copyWith(
-      backgroundColor: theme.buttonPrimary.withValues(alpha: 0.25),
-      color: theme.textPrimary,
-      fontWeight: FontWeight.w600,
-    );
-
-    InlineSpan buildSpans() {
-      if (ws == null ||
-          we == null ||
-          ws < 0 ||
-          we <= ws ||
-          ws >= sentence.length) {
-        return TextSpan(text: sentence, style: baseStyle);
-      }
-      final safeEnd = we.clamp(0, sentence.length);
-      final before = sentence.substring(0, ws);
-      final word = sentence.substring(ws, safeEnd);
-      final after = sentence.substring(safeEnd);
-      return TextSpan(
-        children: [
-          if (before.isNotEmpty) TextSpan(text: before, style: baseStyle),
-          TextSpan(text: word, style: highlightStyle),
-          if (after.isNotEmpty) TextSpan(text: after, style: baseStyle),
-        ],
-      );
-    }
-
     return ConduitCard(
       padding: const EdgeInsets.all(Spacing.sm),
-      child: RichText(
-        text: buildSpans(),
-        textScaler: MediaQuery.textScalerOf(context),
+      child: SpokenSentence(
+        ttsState.sentences[idx],
+        wordStart: ttsState.wordStartInSentence,
+        wordEnd: ttsState.wordEndInSentence,
+        style:
+            Theme.of(context).textTheme.bodyMedium ??
+            AppTypography.bodyMediumStyle,
       ),
     );
   }

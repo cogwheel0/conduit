@@ -462,9 +462,7 @@ Future<void> _regenerateDirectMessage(
       : null;
   try {
     final stored = chatStorageKindOf(active) != null;
-    final temporary =
-        ref.read(temporaryChatEnabledProvider) ||
-        (isTemporaryChat(active.id) && !stored);
+    final temporary = isTemporaryChat(active.id) && !stored;
     if (!temporary) {
       final ChatDatabaseRepository repository = ref.read(
         chatDatabaseRepositoryProvider,
@@ -1338,9 +1336,7 @@ Future<void> regenerateMessage(
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);
     final List<Map<String, dynamic>> conversationMessages =
         <Map<String, dynamic>>[];
-    final isTemporary =
-        isTemporaryChat(activeConversation.id) ||
-        ref.read(temporaryChatEnabledProvider);
+    final isTemporary = isTemporaryChat(activeConversation.id);
     var lastUserIndex = -1;
     for (var index = messages.length - 1; index >= 0; index--) {
       if (messages[index].role == 'user') {
@@ -1543,6 +1539,7 @@ Future<void> regenerateMessage(
       inOpenChat: true,
       admitted: admittedToolServers,
     );
+    final folderId = await _temporaryChatFolderId(ref, activeConversation);
     if (!ownsLiveRegenerationPlaceholder()) {
       _clearOpenWebUiRegenerationAttemptMarker(
         ref,
@@ -1669,6 +1666,7 @@ Future<void> regenerateMessage(
           messages: requestMessages,
           model: serverModelId,
           conversationId: regenerationOwner.chatId,
+          folderId: folderId,
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: selectedFilterIds.isNotEmpty ? selectedFilterIds : null,

@@ -119,9 +119,7 @@ Future<void> runQueuedCompletion(
     ref.read(chatMessagesProvider),
     {assistantMessageId},
   );
-  final isTemporary =
-      isTemporaryChat(activeConversation.id) ||
-      ref.read(temporaryChatEnabledProvider);
+  final isTemporary = isTemporaryChat(activeConversation.id);
   final requestMessages = await _buildCompletionRequestMessages(
     api: api,
     messages: messages,

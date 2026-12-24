@@ -1690,6 +1690,7 @@ abstract class _ApiServiceBase {
     required String messageId,
     String? sessionId,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,
@@ -2036,6 +2037,9 @@ abstract class _ApiServiceBase {
     if (continuedMessageId != null) {
       data['assistant_message_id'] = continuedMessageId;
     }
+
+    // Only a server known to be 0.9 or newer takes the field out again.
+    if (_runsOutletFiltersInline) data.addAll({'folder_id': ?folderId});
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};
 

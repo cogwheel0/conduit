@@ -393,3 +393,198 @@ fn a_refused_microphone_offers_its_settings(cx: &mut gpui_kit::TestAppContext) {
     let second = refused(vcx);
     assert_ne!(first.id, second.id, "the second refusal was not said");
 }
+
+/// What the note says about its microphone: the message and its button.
+fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, Option<String>)> {
+    vcx.run_until_parked();
+    stores.toasts.read_with(vcx, |t, _| {
+        t.toasts
+            .iter()
+            .map(|t| (t.message.clone(), t.action_label.clone()))
+            .collect()
+    })
+}
+
+/// Dictation in a note that stops says why, one message at a time, with
+/// what chat dictation offers; the next start takes the message away.
+#[gpui_kit::test]
+fn dictation_that_stops_says_why(cx: &mut gpui_kit::TestAppContext) {
+    use conduit_protocol::DictationStatus;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let press = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| p.toggle_dictation(window, cx))
+    };
+    let audio = Some(l10n.desktop_audio_settings_button());
+
+    daemon.returns::<methods::DictationStatus>(DictationStatus {
+        engine: "local".into(),
+        ..Default::default()
+    });
+    press(vcx);
+    let whisper = (l10n.desktop_whisper_needs_model(), audio.clone());
+    assert_eq!(said(&stores, vcx), [whisper]);
+
+    daemon.returns::<methods::DictationStatus>(DictationStatus {
+        engine: "server".into(),
+        ..Default::default()
+    });
+    let held = daemon.hold::<methods::DictationStatus>();
+    press(vcx);
+    assert!(said(&stores, vcx).is_empty(), "the last message stayed");
+    drop(held);
+    let server = (l10n.desktop_server_does_not_transcribe(), audio);
+    assert_eq!(said(&stores, vcx), [server]);
+
+    daemon.once::<methods::DictationStatus>(Err(conduit_daemon::protocol::error(
+        "rpc.daemonUnavailable",
+        "busy",
+    )));
+    press(vcx);
+    let failed = (l10n.desktop_transcription_failed(), None);
+    assert_eq!(said(&stores, vcx), [failed]);
+
+    // A recording that could not be kept is one of these messages too.
+    daemon.once::<methods::NotesAddRecording>(Err(conduit_daemon::protocol::error(
+        "rpc.daemonUnavailable",
+        "busy",
+    )));
+    let lose_recording = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+        });
+    };
+    lose_recording(vcx);
+    let not_kept = [(l10n.desktop_recording_save_failed(), None)];
+    assert_eq!(said(&stores, vcx), not_kept);
+    let held = daemon.hold::<methods::DictationStatus>();
+    press(vcx);
+    assert!(said(&stores, vcx).is_empty(), "the failed save stayed");
+
+    // So is that nothing was heard, which hides no failure of this run.
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+    dictation.update(vcx, |d, cx| d.say_nothing_heard(cx));
+    let silence = (l10n.desktop_nothing_heard(), None);
+    assert_eq!(said(&stores, vcx), [silence]);
+    daemon.once::<methods::NotesAddRecording>(Err(conduit_daemon::protocol::error(
+        "rpc.daemonUnavailable",
+        "busy",
+    )));
+    lose_recording(vcx);
+    assert_eq!(said(&stores, vcx), not_kept);
+    dictation.update(vcx, |d, cx| d.say_nothing_heard(cx));
+    assert_eq!(said(&stores, vcx), not_kept);
+    drop(held);
+}
+
+/// The permissions' own notices, which the store takes from the OS or the
+/// voice thread, open the page that turns each on.
+#[gpui_kit::test]
+fn dictation_without_a_permission_opens_its_settings(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::{Notice, open_settings_label};
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+    for (notice, words) in [
+        (
+            Notice::MicrophoneDenied,
+            l10n.desktop_microphone_unavailable(),
+        ),
+        (Notice::SpeechDenied, l10n.desktop_speech_recognition_off()),
+    ] {
+        dictation.update(vcx, |d, cx| {
+            d.notice = Some(notice.clone());
+            cx.emit(DictationEvent::Ended { restore: false });
+        });
+        let label = match (notice.settings_url(), &notice) {
+            (Some(_), _) => Some(open_settings_label(&l10n)),
+            (None, Notice::SpeechDenied) => Some(l10n.desktop_audio_settings_button()),
+            (None, _) => None,
+        };
+        assert_eq!(said(&stores, vcx), [(words, label)]);
+        let Some(url) = notice.settings_url() else {
+            continue;
+        };
+        let open = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts[0].retry.clone().unwrap());
+        vcx.update(|_, cx| (open.0)(cx));
+        assert_eq!(vcx.opened_url().as_deref(), Some(url));
+    }
+}
+
+/// A dictation that ends as it should says nothing, and a message goes with
+/// the note it is about. One that fails after the note was left is said:
+/// its words were lost, and no other note takes that away.
+#[gpui_kit::test]
+fn the_message_is_the_shown_notes(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::Notice;
+    use crate::stores::navigation::AreaItem;
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+    let end = |notice: Option<Notice>, vcx: &mut gpui_kit::VisualTestContext| {
+        dictation.update(vcx, |d, cx| {
+            d.notice = notice;
+            cx.emit(DictationEvent::Ended { restore: false });
+        })
+    };
+    end(None, vcx);
+    assert!(said(&stores, vcx).is_empty());
+
+    end(Some(Notice::MicrophoneDenied), vcx);
+    assert_eq!(said(&stores, vcx).len(), 1);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    assert!(
+        said(&stores, vcx).is_empty(),
+        "the message outlived its note"
+    );
+
+    end(Some(Notice::TranscriptionFailed(None)), vcx);
+    let lost = (l10n.desktop_transcription_failed(), None);
+    assert_eq!(said(&stores, vcx), std::slice::from_ref(&lost));
+
+    // Another note has its own message: neither takes the other's away.
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n2".into()), cx));
+    vcx.run_until_parked();
+    let other = bench::pane(&area, vcx);
+    assert_ne!(other, pane);
+    other.update(vcx, |p, cx| {
+        p.record_input = Some(crate::voice::InputOverride::Denied);
+        p.record_audio(cx);
+    });
+    let refused = (
+        l10n.desktop_microphone_unavailable(),
+        Notice::MicrophoneDenied
+            .settings_url()
+            .map(|_| crate::stores::dictation::open_settings_label(&l10n)),
+    );
+    assert_eq!(said(&stores, vcx), [lost.clone(), refused.clone()]);
+    end(Some(Notice::TranscriptionFailed(None)), vcx);
+    assert_eq!(said(&stores, vcx), [refused.clone(), lost.clone()]);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    assert_eq!(said(&stores, vcx), [lost]);
+
+    // The first note opened again, in a new pane, starts afresh.
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+    vcx.run_until_parked();
+    let again = bench::pane(&area, vcx);
+    assert_ne!(again, pane);
+    again.update(vcx, |p, cx| {
+        p.record_input = Some(crate::voice::InputOverride::Denied);
+        p.record_audio(cx);
+    });
+    assert_eq!(said(&stores, vcx), [refused]);
+}
