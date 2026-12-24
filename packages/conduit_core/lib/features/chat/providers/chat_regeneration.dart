@@ -706,7 +706,7 @@ Future<void> _regenerateDirectMessage(
         assistant;
     final failedSnapshot = failed.copyWith(
       isStreaming: false,
-      error: chatMessageErrorFor(error),
+      error: chatMessageErrorFor(error, AnswerSource.direct(route.profile)),
     );
     if (ownerIsActive) {
       notifier.failLastStreamingAssistant(

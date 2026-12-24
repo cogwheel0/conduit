@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -21,6 +22,8 @@ final class LibreChatApiService {
   LibreChatApiService(this._client);
 
   final LibreChatHttpClient _client;
+
+  LibreChatServer get server => _client.server;
 
   Dio get _dio => _client.dio;
 

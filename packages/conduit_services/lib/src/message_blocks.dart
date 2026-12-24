@@ -317,7 +317,11 @@ final class MessageBlocks {
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
-      errorName: block.failure?.name,
+      errorName: switch (block.failure) {
+        null => null,
+        // Read from a server's copy, its account not at hand.
+        final failure => failure.name ?? 'Open WebUI',
+      },
       serverWords: block.failure?.words,
       type: block.toolsUnsupported
           ? 'directToolsUnsupported'

@@ -31,6 +31,7 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
+import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 const int _sqliteVariableBatchSize = 900;
@@ -88,7 +89,12 @@ class PushSync {
   /// is acquired before releasing it so a pull cannot fast-forward the server
   /// row between POST and remap. The §7.3 transaction commits before the
   /// drainer marks the op done.
-  Future<String?> pushCreateChat(String localId, {String? contentHash}) async {
+  /// One that op [seq] tried before is looked for there first.
+  Future<String?> pushCreateChat(
+    String localId, {
+    String? contentHash,
+    int? seq,
+  }) async {
     // Re-run idempotency (§7.3): the remap repoints this op's chat_id from
     // local:<uuid> to the server id INSIDE the §7.3 transaction, which commits
     // BEFORE the drainer markDone()s the op. A crash (or a pull-side crash-heal)
@@ -117,7 +123,6 @@ class PushSync {
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
-            serverUpdatedAt: chat.serverUpdatedAt ?? chat.updatedAt,
             chatRow: sent && !owed,
           );
         }
@@ -148,9 +153,10 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
+      final found = await findSentChatElseNote(client, _db, seq, rows);
       Map<String, dynamic> resp;
       try {
-        resp = await client.createChat(
+        resp = found ?? await client.createChat(
           blob,
           folderId: folderGone ? null : chat.folderId,
         );
@@ -181,6 +187,7 @@ class PushSync {
           serverId: pushed.serverId,
           serverCreatedAt: pushed.serverCreatedAt,
           serverUpdatedAt: pushed.serverUpdatedAt,
+          isReply: found == null,
         );
         switch (remapResult) {
           case ChatRemapResult.sourceMissing:
@@ -203,12 +210,15 @@ class PushSync {
         // local-id lock span, and remap+clear share this server-id lock span.
         // Clear only the captured message snapshot (now living under serverId)
         // and the chat row.
+        // Joined with what may have changed since it was sent, the chat has
+        // its marks from the remap.
+        final joined = await _db.chatsDao.getChat(pushed.serverId);
+        if (joined?.serverUpdatedAt == null) return;
         _db.chatsDao.notePushLanded(pushed.serverId);
         await _clearDirty(
           chatId: pushed.serverId,
           messageIds: pushed.capturedMessageIds,
           chatRow: !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
-          serverUpdatedAt: pushed.serverUpdatedAt,
         );
       });
 
@@ -1295,20 +1305,15 @@ class PushSync {
   Future<void> _clearDirty({
     required String chatId,
     required List<String> messageIds,
-    required int serverUpdatedAt,
+    int? serverUpdatedAt,
     bool chatRow = true,
   }) {
     return _db.transaction(() async {
-      await _db.customUpdate(
-        chatRow
-            ? 'UPDATE chats SET server_updated_at = ?, dirty = 0 WHERE id = ?'
-            : 'UPDATE chats SET server_updated_at = ? WHERE id = ?',
-        variables: [
-          Variable.withInt(serverUpdatedAt),
-          Variable.withString(chatId),
-        ],
-        updates: {_db.chats},
-        updateKind: UpdateKind.update,
+      await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(
+          serverUpdatedAt: Value.absentIfNull(serverUpdatedAt),
+          dirty: chatRow ? const Value(false) : const Value.absent(),
+        ),
       );
       if (messageIds.isEmpty) return;
       for (
