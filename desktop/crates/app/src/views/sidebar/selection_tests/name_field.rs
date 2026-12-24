@@ -15,7 +15,7 @@ fn return_on_an_unchanged_name_saves_it_and_leaving_the_field_does_not(cx: &mut 
         view.update_in(vcx, |s, window, cx| s.start_rename("chat-a", window, cx));
         vcx.run_until_parked();
         if leaves {
-            vcx.update(|window, _| window.blur());
+            vcx.update(|window, cx| window.blur(cx));
             vcx.run_until_parked();
         } else {
             vcx.simulate_keystrokes("enter");
