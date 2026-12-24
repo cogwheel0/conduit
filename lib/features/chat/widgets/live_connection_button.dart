@@ -1,3 +1,4 @@
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../../shared/utils/locale_display_formatters.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
+import '../../auth/services/proxy_sign_in_again.dart';
 
 /// The existing socket owns reconnection and health checks; this only observes it.
 final liveConnectionDisconnectedProvider = StreamProvider.autoDispose<bool>((
@@ -20,6 +22,8 @@ final liveConnectionDisconnectedProvider = StreamProvider.autoDispose<bool>((
   yield !service.currentHealth.isConnected;
   yield* service.healthStream.map((health) => !health.isConnected).distinct();
 });
+
+enum _DetailsChoice { retry, signInToProxy }
 
 class LiveConnectionButton extends ConsumerStatefulWidget {
   const LiveConnectionButton({super.key});
@@ -37,6 +41,7 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
     if (_showingDetails || _reconnecting) return;
     final service = ref.read(socketServiceProvider);
     if (service == null) return;
+    final proxyAsks = ref.read(proxySignInNeededProvider) != null;
     // The navigator outlives this indicator if the socket reconnects while
     // details are open. Retry still belongs to the same account/service.
     final ownerContext = Navigator.of(context).context;
@@ -59,8 +64,10 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
             LocaleDisplayFormatters.relativeTime(l10n, heartbeat),
           ),
       ].join('\n');
-      final retry = await _showDetailsDialog(message);
-      if (retry &&
+      final choice = await _showDetailsDialog(message, proxyAsks: proxyAsks);
+      if (choice == _DetailsChoice.signInToProxy && ownerContext.mounted) {
+        signInToProxyAgain(ownerContext);
+      } else if (choice == _DetailsChoice.retry &&
           ownerContext.mounted &&
           container.read(socketServiceProvider) == service &&
           !service.currentHealth.isConnected) {
@@ -71,7 +78,10 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
     }
   }
 
-  Future<bool> _showDetailsDialog(String message) async {
+  Future<_DetailsChoice?> _showDetailsDialog(
+    String message, {
+    required bool proxyAsks,
+  }) async {
     final l10n = AppLocalizations.of(context)!;
     if (PlatformUiCapabilities.usesNativeIOS26) {
       try {
@@ -95,6 +105,15 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
               ),
               NativeSheetSectionConfig(
                 items: [
+                  if (proxyAsks)
+                    NativeSheetItemConfig(
+                      id: _DetailsChoice.signInToProxy.name,
+                      title: l10n.proxyAuthSignInAgain,
+                      sfSymbol: 'lock.shield',
+                      showsDisclosure: false,
+                      dismissOnSelect: true,
+                      actionId: _DetailsChoice.signInToProxy.name,
+                    ),
                   NativeSheetItemConfig(
                     id: 'retry',
                     title: l10n.retry,
@@ -108,13 +127,13 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
             ],
           ),
         );
-        return result?.actionId == 'retry';
+        return _DetailsChoice.values.asNameMap()[result?.actionId];
       } catch (_) {
         // Keep details and retry available when native presentation fails.
       }
-      if (!mounted) return false;
+      if (!mounted) return null;
     }
-    var retry = false;
+    _DetailsChoice? choice;
     await AdaptiveAlertDialog.show(
       context: context,
       title: l10n.liveConnectionDetailsTitle,
@@ -123,12 +142,20 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
         AlertAction(title: l10n.close, onPressed: () {}),
         AlertAction(
           title: l10n.retry,
-          style: AlertActionStyle.primary,
-          onPressed: () => retry = true,
+          style: proxyAsks
+              ? AlertActionStyle.defaultAction
+              : AlertActionStyle.primary,
+          onPressed: () => choice = _DetailsChoice.retry,
         ),
+        if (proxyAsks)
+          AlertAction(
+            title: l10n.proxyAuthSignInAgain,
+            style: AlertActionStyle.primary,
+            onPressed: () => choice = _DetailsChoice.signInToProxy,
+          ),
       ],
     );
-    return retry;
+    return choice;
   }
 
   Future<void> _reconnect(BuildContext ownerContext) async {

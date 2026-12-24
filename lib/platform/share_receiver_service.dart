@@ -611,7 +611,12 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             stagedSharePollTimer = null;
           }
           if (didTimeout && status.hasPlaceholders) {
-            final timedOut = currentAppLocalizations().shareImportInterrupted;
+            final l10n = currentAppLocalizations();
+            // On iOS, files that come after this are not taken any more
+            // (NativeShareEnvelopeStore.publish).
+            final timedOut = Platform.isIOS
+                ? l10n.shareImportInterrupted
+                : l10n.shareImportTimedOut;
             final errors = [
               ...status.errors,
               if (!status.errors.contains(timedOut)) timedOut,

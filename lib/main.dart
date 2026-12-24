@@ -145,6 +145,11 @@ import 'features/notifications/services/removed_connection_notifications.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
+import 'features/auth/services/proxy_sign_in_again.dart'
+    show proxySignInNoticeProvider, proxySignInShownByFlutter;
+
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart'
+    show proxySignInShownInPlaceProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt, nativeScreensOfferedProvider;
@@ -421,6 +426,7 @@ void main() {
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
+          proxySignInShownInPlaceProvider.overrideWith(proxySignInShownByFlutter),
           flushSchedulerProvider.overrideWithValue(
             const FlutterFlushScheduler(),
           ),
@@ -780,6 +786,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
+    ref.listenManual(proxySignInNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.

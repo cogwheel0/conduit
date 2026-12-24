@@ -5320,6 +5320,7 @@
   "assistantSummarizePage": "Zhrnúť stránku",
   "assistantAskAboutPage": "Opýtať sa na stránku",
   "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportTimedOut": "Conduit prestal čakať na zdieľané súbory. Môžu ešte doraziť, preto pred ďalším zdieľaním skontrolujte chat.",
   "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5989,6 +5990,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systémové nastavenia upozornení",
   "proxyAuthSignInAgain": "Znova sa prihlásiť cez proxy",
+  "proxySignInEnded": "Vaše prihlásenie k proxy vypršalo.",
   "readOnly": "Iba na čítanie",
   "readOnlySharedChat": "Tento chat bol zdieľaný s vami. Správy môže posielať iba jeho vlastník.",
   "reasoningEffortDeep": "Hlboké",

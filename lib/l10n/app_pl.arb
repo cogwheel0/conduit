@@ -2936,6 +2936,10 @@
     "description": "Loading message while the proxy login page loads."
   },
   "proxyAuthSignInAgain": "Zaloguj się ponownie przez proxy",
+  "proxySignInEnded": "Twoje logowanie do proxy wygasło.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Uwierzytelnianie przez proxy nie powiodło się",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -4909,6 +4913,7 @@
   "assistantSummarizePage": "Podsumuj stronę",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",
   "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {
