@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -445,9 +445,9 @@ final class HermesAdminService {
     return headers;
   }
 
-  /// In the same order too.
+  /// In whichever order: a gateway reads them by name.
   static bool _sameHeaders(Map<String, String> a, Map<String, String> b) =>
-      jsonEncode(a) == jsonEncode(b);
+      const MapEquality<String, String>().equals(a, b);
 
   /// The draft [edit] makes, or the reason it cannot be used: an address
   /// Hermes cannot use (`invalidUrl`), an API server without its key
