@@ -54,6 +54,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
+import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -1545,7 +1546,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     try {
       built = await db.syncMetaDao.getValue(kFtsBuiltKey);
     } catch (error) {
-      if (_isExpectedClosedDbError(error)) {
+      if (isClosedDatabaseError(error)) {
         DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
         return;
       }
@@ -1559,41 +1560,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // out of band keeps large backfills off the cycle completion path.
     unawaited(
       _tracked(() async {
-        try {
-          await db.buildFtsIfNeeded();
-        } catch (error, stackTrace) {
-          // A server switch / logout can dispose this db while the
-          // fire-and-forget build is in flight. That race is expected and
-          // harmless (the flag stays unset -> the next active db rebuilds);
-          // log it at debug, not error, so it isn't mistaken for a real
-          // FTS failure.
-          if (_isExpectedClosedDbError(error)) {
-            DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
-          } else {
-            DebugLogger.error(
-              'fts-build-failed',
-              scope: 'sync/fts',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        } finally {
-          if (cycleEpoch == _sessionEpoch) {
-            _ftsBuildInFlight = false;
-          }
-        }
+        await buildSearchIndex(db);
+        if (cycleEpoch == _sessionEpoch) _ftsBuildInFlight = false;
       }),
     );
-  }
-
-  bool _isExpectedClosedDbError(Object error) {
-    if (error is! StateError) return false;
-    final message = error.message;
-    return message.startsWith(
-          'This database or transaction runner has already been closed',
-        ) ||
-        message == 'This database has already been closed' ||
-        message.startsWith("Can't re-open a database after closing it.");
   }
 
   Future<int?> _readWatermark(int cycleEpoch) async {
