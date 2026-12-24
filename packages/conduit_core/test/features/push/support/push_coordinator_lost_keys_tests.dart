@@ -80,5 +80,63 @@ void _lostKeysTests() {
         check(hermesCreates()).equals(3);
       });
     });
+
+    // The accounts the user keeps are still set up. The one signed out is not,
+    // though its session ends only after its push.
+    for (final over in [true, false]) {
+      test('a key lost before a sign-out is not set up again '
+          '${over ? 'after it' : 'while it runs'}', () {
+        fakeAsync((async) {
+          T run<T>(Future<T> future) {
+            T? result;
+            future.then((value) => result = value);
+            async.elapse(const Duration(seconds: 1));
+            return result as T;
+          }
+
+          final h = run(
+            _Harness.start(
+              targets: [_owui, _owui2, _hermes],
+              clock: () => async.getClock(DateTime(2026, 12, 22)).now(),
+            ),
+          );
+          run(h.coordinator.setEnabled(true));
+          int creates(PushTarget target) =>
+              h.log.where((line) => line == 'create ${target.scope}').length;
+          // Twice within the minute: the second waits for it to end.
+          for (var loss = 0; loss < 2; loss++) {
+            h.platform.subscriptions.clear();
+            run(h.coordinator.retry(_hermes.scope));
+          }
+          final (kept, left) = (creates(_owui), creates(_owui2));
+
+          final gate = Completer<void>();
+          if (!over) {
+            async.elapse(
+              _Harness.timings.resumeRetryInterval -
+                  const Duration(seconds: 4),
+            );
+            h.server(_owui2).unsubscribeGate = gate;
+          }
+          final leaving = h.coordinator.releaseOpenWebUiAccounts([
+            _owui2.accountId,
+          ]);
+          if (over) {
+            run(leaving);
+          } else {
+            async.elapse(const Duration(seconds: 3));
+            check(h.log).any((it) => it.startsWith('unsubscribe-waiting'));
+            h.server(_owui2).unsubscribeGate = null;
+            gate.complete();
+          }
+          async.elapse(_Harness.timings.resumeRetryInterval);
+          async.flushMicrotasks();
+
+          check(creates(_owui)).equals(kept + 1);
+          check(creates(_owui2)).equals(left);
+          check(h.record(_owui2.scope).sid).isNull();
+        });
+      });
+    }
   });
 }
