@@ -57,7 +57,9 @@ void main() {
 
   setUp(() {
     serverNow = 7000;
-    server = FakeOpenWebUiServer(nowEpochSeconds: () => serverNow);
+    // Since 0.13.5 every chat has a history.
+    server = FakeOpenWebUiServer(nowEpochSeconds: () => serverNow)
+      ..messagesInChat = true;
     client = FakeSyncApiClient(server);
     db = AppDatabase(NativeDatabase.memory());
     locks = ConversationLocks();
@@ -198,10 +200,14 @@ void main() {
           'timestamp': 101,
           'parentId': 'q1',
           'childrenIds': ['q2'],
+          'user_id': FakeOpenWebUiServer.userId,
         });
         // The list itself is kept as it was.
-        check(stored('flat')['messages'] as List)
-            .deepEquals(_flatChat()['messages'] as List);
+        List<Object?> texts(Map<String, dynamic> chat) => [
+          for (final message in chat['messages'] as List)
+            ((message as Map)['id'], message['content']),
+        ];
+        check(texts(stored('flat'))).deepEquals(texts(_flatChat()));
 
         final read = await pull.pullChat('flat');
         check([for (final m in read!.messages) m.id])

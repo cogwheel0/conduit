@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
@@ -7,10 +5,9 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
-import '../support/fake_openwebui_sessions.dart';
+import '../support/behind_proxy.dart';
 import '../support/on_fake_time.dart';
 import '../support/sign_out_device.dart';
 
@@ -29,12 +26,12 @@ void main() {
   );
 
   late SignOutDevice device;
-  late _BehindProxy server;
+  late BehindProxy server;
 
   setUp(() async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     device = await SignOutDevice.open(inMemory: true);
-    server = _BehindProxy()
+    server = BehindProxy()
       ..openWebUi.users[email] = (id: 'user-a', password: password);
   });
 
@@ -71,7 +68,7 @@ void main() {
     await device.restart();
   }
 
-  for (final MapEntry(key: what, value: answer) in _answers.entries) {
+  for (final MapEntry(key: what, value: answer) in proxyAnswers.entries) {
     for (final (kept, version, pasted) in [
       ('a saved password', '0.14.1', false),
       ('a pasted token', '0.14.1', true),
@@ -122,83 +119,4 @@ void main() {
       check((await saved()).values).every((it) => it.isNull());
     });
   });
-}
-
-typedef _Answer = ({int status, String? type, String? location, String body});
-
-const _page = '<html><body>Sign in to the proxy</body></html>';
-
-/// What proxies answer an app without a session there.
-const _answers = <String, _Answer>{
-  'a redirect to another host': (
-    status: 302,
-    type: null,
-    location: 'https://idp.example/authorize',
-    body: '',
-  ),
-  'a page that refuses': (
-    status: 403,
-    type: 'text/html',
-    location: null,
-    body: _page,
-  ),
-  'a page in place of the answer': (
-    status: 200,
-    type: 'text/html',
-    location: null,
-    body: _page,
-  ),
-  'a 401 with an empty object': (
-    status: 401,
-    type: 'application/json',
-    location: null,
-    body: '{}',
-  ),
-  'a 403 with its own words in JSON': (
-    status: 403,
-    type: 'application/json',
-    location: null,
-    body: '{"error":"forbidden"}',
-  ),
-  'a 401 in plain text': (
-    status: 401,
-    type: 'text/plain; charset=utf-8',
-    location: null,
-    body: '401 Unauthorized',
-  ),
-  'a 404 of its own': (
-    status: 404,
-    type: 'text/plain',
-    location: null,
-    body: 'no such route',
-  ),
-};
-
-/// Open WebUI, unless [proxy] answers in its place.
-final class _BehindProxy implements HttpClientAdapter {
-  final openWebUi = FakeOpenWebUiSessions();
-  _Answer? proxy;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = proxy;
-    if (answer == null) {
-      return openWebUi.fetch(options, requestStream, cancelFuture);
-    }
-    return ResponseBody.fromString(
-      answer.body,
-      answer.status,
-      headers: {
-        if (answer.type case final type?) Headers.contentTypeHeader: [type],
-        if (answer.location case final location?) 'location': [location],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
 }

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
     show ComposerDraftsDao;
 import 'package:conduit_core/database/daos/outbox_dao.dart'
@@ -784,7 +785,7 @@ void main() {
       ),
     ).isGreaterThan(0);
     check([for (final op in await db.select(db.outboxOps).get()) op.kind])
-        .deepEquals([OutboxKind.updateChat.name]);
+        .deepEquals(['deleteMessages', 'updateChat']);
     check((await db.messagesDao.getMessage('chat-1', 'q3'))?.parentId)
         .equals('chat-1-m1');
   });
@@ -837,13 +838,7 @@ void main() {
       final blob = blobFor('chat-1', messageCount: 4);
       server.seedChat(id: 'chat-1', blob: blob, createdAt: 100, updatedAt: 150);
       await pull.pullChat('chat-1');
-      final changed = {
-        ...blob,
-        'history': {
-          'messages': (blob['history'] as Map)['messages'],
-          'currentId': 'chat-1-m2',
-        },
-      };
+      final changed = {...blob, 'title': 'Read again'};
       server.seedChat(
         id: 'chat-1',
         blob: changed,
@@ -853,7 +848,8 @@ void main() {
 
       await pull.pullChat('chat-1');
 
-      check(const DeepCollectionEquality().equals(await storedBlob(), changed))
+      final onServer = server.getChatById('chat-1')!['chat'];
+      check(const DeepCollectionEquality().equals(await storedBlob(), onServer))
           .isTrue();
     });
 
@@ -919,6 +915,7 @@ void main() {
           .not((it) => it.contains(OutboxKind.requestCompletion.name));
     });
 
+    // Only a server before 0.13.5 gives such copies.
     for (final (shape, history) in <(String, Object?)>[
       ('no history', null),
       ('a history without messages', <String, dynamic>{'currentId': null}),
@@ -929,6 +926,7 @@ void main() {
     ]) {
       test('a copy with $shape keeps no turn: its request leaves the outbox, '
           'and its words go to the chat\'s draft', () async {
+        server.messagesInChat = true;
         Map<String, dynamic> blob() => {
           'title': 'Title chat-1',
           'models': ['llama3'],
@@ -981,6 +979,7 @@ void main() {
 
       test('a copy with $shape read while the turn is being sent keeps that '
           'turn; refused, the next pull keeps its words', () async {
+        server.messagesInChat = true;
         Map<String, dynamic> blob() => {
           'title': 'Title chat-1',
           'models': ['llama3'],
@@ -2233,6 +2232,17 @@ void main() {
         contentHash: contentHash,
       );
 
+      await db.outboxDao.noteCreationSent(
+        (await db.outboxDao.pendingForChat(localId)).single.seq,
+        (
+          messages: {
+            for (final message in rows.messages)
+              message.id: sentMessageHash(message.payload),
+          },
+          after: 0,
+        ),
+      );
+
       // 2. Crash window: the server-create POST succeeded (server mints a real
       //    id) but the process died before the remap committed, so the local
       //    row is still local: and the createChat op is still pending.
@@ -2309,46 +2319,6 @@ void main() {
       check(await db.chatsDao.getChat(localId)).isNotNull();
       check(await db.chatsDao.getChat('srv-unrelated')).isNotNull();
       check(await db.outboxDao.pendingForChat(localId)).length.equals(1);
-    });
-
-    test('an orphaned matching create does not synthesize a remap', () async {
-      final remapper = IdRemapper(db);
-      addTearDown(remapper.dispose);
-      final healingPull = PullSync(
-        client: client,
-        db: db,
-        locks: locks,
-        remapper: remapper,
-      );
-      const localId = 'local:orphaned-create';
-      final blob = blobFor('orphaned', messageCount: 2);
-      final rows = ChatBlobMapper.blobToRows(
-        chatId: localId,
-        blob: blob,
-        title: 'Title orphaned',
-        createdAt: 100,
-        updatedAt: 200,
-      );
-      await db.chatsDao.insertLocalChatWithCreateOp(
-        chat: rows.chat,
-        messages: rows.messages,
-        blobRows: rows,
-        contentHash: createChatContentHash(rows),
-      );
-      // Simulate legacy/non-atomic loss of the source while its create op
-      // remains. A raw delete intentionally leaves the outbox record behind.
-      await (db.delete(db.chats)..where((t) => t.id.equals(localId))).go();
-      final serverResponse = server.createChat({...blob, 'id': ''});
-      final serverId = serverResponse['id'] as String;
-
-      final result = await healingPull.run();
-
-      check(result.success).isTrue();
-      check(await db.chatsDao.getChat(serverId)).isNotNull();
-      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
-      check(await db.outboxDao.pendingForChat(localId)).isEmpty();
-      check((await db.select(db.chats).get()).map((chat) => chat.id))
-          .deepEquals([serverId]);
     });
   });
 

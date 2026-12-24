@@ -142,11 +142,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         stillOwned: () async => _canCommitAuth(canCommit),
       );
     } on DioException catch (error) {
-      // The refresh answered by a sign-in proxy's page: as below. Shown only
-      // while this renewal still owns what the user sees.
-      final response = error.response;
-      if (response == null || !answeredWithWebPage(response.headers)) rethrow;
-      if (_canCommitAuth(canCommit)) _publishAuthIssue();
+      // The refresh answered by a sign-in proxy: as below. Shown only while
+      // this renewal still owns what the user sees.
+      if (!turnedAwayByProxy(error)) rethrow;
+      if (_canCommitAuth(canCommit)) _noteProxyRefusal();
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
       );
@@ -170,7 +169,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } on BrowserSignInException catch (error) {
         if (error.failure == BrowserSignInFailure.proxySignInRequired &&
             _canCommitAuth(canCommit)) {
-          _publishAuthIssue();
+          _noteProxyRefusal();
         }
         rethrow;
       }
@@ -703,7 +702,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         request.sessionId = sessionId;
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
-        if (_turnedAwayByProxy(error)) {
+        if (turnedAwayByProxy(error)) {
           stillOwned();
           throw signOutUnfinished
               ? const OpenWebUiWebSignInException(
@@ -1410,6 +1409,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('session-request-sweep-failed', error);
     }
+  }
+
+  /// A proxy seems to have turned the account in use away: asked about, where
+  /// the host says so without the connection issue.
+  void _noteProxyRefusal() {
+    // Through the container: it follows what this notifier publishes.
+    final needed = _ref.container.read(proxySignInNeededProvider.notifier);
+    if (!needed.ask()) _publishAuthIssue();
   }
 
   void _publishAuthIssue() {
