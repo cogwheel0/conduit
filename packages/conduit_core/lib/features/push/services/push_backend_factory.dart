@@ -86,7 +86,7 @@ final class AppPushBackendFactory implements PushBackendFactory {
   }
 
   Future<ApiService> _openWebUiApi(String accountId) async =>
-      await openWebUiClientForAccount(_ref, accountId, evenIfExpired: true) ??
+      await openWebUiClientForAccount(_ref, accountId) ??
       (throw _signInNeeded);
 
   Future<PushBackend> _openWebUi(OpenWebUiPushTarget target) async {

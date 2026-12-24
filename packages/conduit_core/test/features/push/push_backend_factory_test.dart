@@ -11,7 +11,6 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/features/push/services/openwebui_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -336,26 +335,6 @@ void main() {
     check(server.settings).deepEquals({
       'ui': {'notificationSound': false, 'notificationEnabled': true},
     });
-  });
-
-  test('a token past its time by this device\'s clock is the server\'s to '
-      'refuse: push asks it', () async {
-    final expired =
-        'e30.${base64Url.encode(utf8.encode('{"id":"user-1","exp":1}'))}.c2ln';
-    final app = ProviderContainer(
-      overrides: [
-        apiServiceProvider.overrideWithValue(
-          _liveClient(_SettingsServer())..updateAuthToken(expired),
-        ),
-      ],
-    );
-    addTearDown(app.dispose);
-
-    final backend = await app
-        .read(pushBackendFactoryProvider)
-        .open(const OpenWebUiPushTarget(accountId: 'acct-1', label: 'Home'));
-    addTearDown(backend.close);
-    check(backend).isA<OpenWebUiPushBackend>();
   });
 
   test('a switch its server already holds is kept when asked', () async {
