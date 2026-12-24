@@ -112,17 +112,6 @@ class _DirectConnectionEditorPageState
   DirectEditorMessages _editorMessages() =>
       directEditorMessages(AppLocalizations.of(context)!);
 
-  Future<bool> _confirmOriginSecretTransfer(DirectConnectionProfile draft) {
-    final l10n = AppLocalizations.of(context)!;
-    return ThemedDialogs.confirm(
-      context,
-      title: l10n.directConnectionCredentialTransferTitle,
-      message: l10n.directConnectionCredentialTransferMessage,
-      confirmText: l10n.directConnectionCredentialTransferConfirm,
-      barrierDismissible: false,
-    );
-  }
-
   Future<bool> _confirmDelete(DirectConnectionProfile saved) {
     final l10n = AppLocalizations.of(context)!;
     return ThemedDialogs.confirm(
@@ -138,10 +127,15 @@ class _DirectConnectionEditorPageState
 
   Future<void> _connectAndSave() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final result = await _workflow.connectAndSave(
-      messages: _editorMessages(),
-      confirmCredentialTransfer: _confirmOriginSecretTransfer,
-    );
+    final messages = _editorMessages();
+    if (!await _workflow.mayUsePlainHttp(
+          () => ThemedDialogs.confirmPlainHttp(context),
+          messages: messages,
+        ) ||
+        !mounted) {
+      return;
+    }
+    final result = await _workflow.connectAndSave(messages: messages);
     if (mounted &&
         PlatformInfo.isIOS &&
         result.outcome == DirectEditorActionOutcome.invalidDraft &&

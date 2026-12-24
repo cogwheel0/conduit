@@ -85,8 +85,8 @@ class AccessibleFormField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          // The field below is named by it.
-          ExcludeSemantics(
+          _labelSemantics(
+            context,
             child: Wrap(
               spacing: Spacing.textSpacing,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -318,6 +318,19 @@ class AccessibleFormField extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+
+  /// The label above the field. The field is named by it, so it is no stop of
+  /// its own, but where the system can't be told a field's name.
+  Widget _labelSemantics(BuildContext context, {required Widget child}) {
+    final hidden = ExcludeSemantics(child: child);
+    if (PlatformUiCapabilities.namesTextFields) return hidden;
+    return Semantics(
+      container: true,
+      label: _spokenName(context),
+      hint: _spokenHint,
+      child: hidden,
     );
   }
 

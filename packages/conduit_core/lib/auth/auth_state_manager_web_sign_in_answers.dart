@@ -32,9 +32,8 @@ bool _turnedAwayByProxy(Object error) {
   if (status >= 300 && status < 400) return _redirectsElsewhere(response);
   final page = answeredWithWebPage(response.headers);
   if (status == 200) return page;
-  final data = response.data;
   return (status == 401 || status == 403) &&
-      (page || !(data is Map && data.containsKey('detail')));
+      (page || !isOpenWebUiError(response));
 }
 
 bool _redirectsElsewhere(Response<dynamic> redirect) {

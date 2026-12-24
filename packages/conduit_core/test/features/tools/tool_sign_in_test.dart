@@ -18,6 +18,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -359,6 +360,71 @@ void main() {
       };
       await signIns().begin(_ferry);
       check(await failure(signIns().complete(answer()))).isNull();
+    });
+
+    group('whose outcome could not be read', () {
+      tearDown(ConnectivityService.debugResetTrafficSignals);
+      final address = Uri.parse('https://chat.example');
+      bool needsSignIn() =>
+          container.read(toolsListProvider).requireValue.single.needsSignIn;
+
+      Future<void> loseTheAnswer() async {
+        server
+          ..listFails = true
+          ..callback = () {
+            server.signedIn = true;
+            throw const SocketException('connection lost');
+          };
+        await signIns().begin(_ferry);
+        await check(signIns().complete(answer())).throws<ApiError>();
+        server.requests.clear();
+      }
+
+      test('shows once the server answers anything again, read once', () async {
+        await loseTheAnswer();
+        await pumpEventQueue();
+        check(server.requests).isEmpty();
+        check(needsSignIn()).isTrue();
+
+        server.listFails = false;
+        for (final other in [
+          'https://other.example',
+          'https://chat.example/other',
+        ]) {
+          ConnectivityService.noteSuccessfulTraffic(Uri.parse(other));
+          await pumpEventQueue();
+          check(server.requests).isEmpty();
+        }
+
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(needsSignIn()).isFalse();
+        // Not the callback again, and the list only once.
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(server.requests).length.equals(1);
+        check(server.asked('/callback')).isEmpty();
+      });
+
+      test('is not read again and again when that fails too', () async {
+        await loseTheAnswer();
+        for (var i = 0; i < 3; i++) {
+          ConnectivityService.noteSuccessfulTraffic(address);
+          await pumpEventQueue();
+        }
+        check(server.requests).length.equals(1);
+        check(needsSignIn()).isTrue();
+      });
+
+      test('is no longer read for once another session took over', () async {
+        await loseTheAnswer();
+        container.read(_epoch.notifier).change();
+        await pumpEventQueue();
+        server.requests.clear();
+        ConnectivityService.noteSuccessfulTraffic(address);
+        await pumpEventQueue();
+        check(server.requests).isEmpty();
+      });
     });
 
     for (final (startsFirst, endsFirst, otherFails, ownFails) in [
