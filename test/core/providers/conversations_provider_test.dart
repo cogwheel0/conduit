@@ -25,6 +25,8 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show deleteDirectLocalConversation;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -796,7 +798,12 @@ void main() {
           .deepEquals(['chat-2']);
     });
 
-    for (final (gone, kind) in [('chat-1', ''), ('local:pond', ', unsent')]) {
+    for (final (gone, kind) in [
+      ('chat-1', ''),
+      ('local:pond', ', unsent'),
+      ('shelf', ', on this device only'),
+    ]) {
+      final onDevice = gone == 'shelf';
       test(
         'a chat deleted here$kind stays out of a list read before the delete, '
         'and is listed once it is stored again',
@@ -814,7 +821,9 @@ void main() {
           List<LocatedChatListEntry> listed(List<String> ids) => [
             for (final id in ids)
               LocatedChatListEntry(
-                storage: ChatStorageKind.openWebUi,
+                storage: onDevice && id == gone
+                    ? ChatStorageKind.directLocal
+                    : ChatStorageKind.openWebUi,
                 entry: ChatListEntry(
                   id: id,
                   title: id,
@@ -822,7 +831,9 @@ void main() {
                   updatedAt: 100,
                   pinned: false,
                   archived: false,
-                  readStatesStored: db.chatsDao.readStatesStored,
+                  readStatesStored: (onDevice && id == gone ? directDb : db)
+                      .chatsDao
+                      .readStatesStored,
                 ),
               ),
           ];
@@ -834,19 +845,33 @@ void main() {
           await container.read(conversationsProvider.future);
           check(shown()).deepEquals([gone, 'chat-2']);
 
-          await (kind.isEmpty
-              ? db.chatsDao.hardDelete(gone)
-              : db.chatsDao.dropLocalChat(gone));
-          container
-              .read(conversationsProvider.notifier)
-              .removeConversation(gone, alreadyDeleted: true);
-          // An on-device chat changed: the account's last rows are sent again.
-          lists.add([
-            ...before,
-            ...listed(['chat-3']),
-          ]);
-          await pumpEventQueue();
-          check(shown()).deepEquals(['chat-2', 'chat-3']);
+          if (onDevice) {
+            await deleteDirectLocalConversation(
+              container,
+              ChatStorageIdentity(
+                rawId: gone,
+                storage: ChatStorageKind.directLocal,
+              ).scopedId,
+            );
+          } else {
+            await (kind.isEmpty
+                ? db.chatsDao.hardDelete(gone)
+                : db.chatsDao.dropLocalChat(gone));
+            container
+                .read(conversationsProvider.notifier)
+                .removeConversation(gone, alreadyDeleted: true);
+          }
+          // Another store changed: the last rows are sent again, also after a
+          // page that newer chats had filled.
+          for (final page in [
+            <LocatedChatListEntry>[],
+            listed(['chat-3']),
+            <LocatedChatListEntry>[],
+          ]) {
+            lists.add(page.isEmpty ? before : page);
+            await pumpEventQueue();
+            check(shown()).deepEquals([page.isEmpty ? 'chat-2' : 'chat-3']);
+          }
 
           // Restored on the server, before any list came without it.
           lists.add(listed([gone, 'chat-2']));

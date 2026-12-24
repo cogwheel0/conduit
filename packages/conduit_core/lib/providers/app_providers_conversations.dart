@@ -380,7 +380,9 @@ class Conversations extends _$Conversations {
   }
 
   /// The chats deleted here, by scoped id, with [ChatsDao.readStatesStored]
-  /// once each was gone. Kept until the list holds no row read before that.
+  /// once each was gone. Kept for as long as the account is in charge: the
+  /// list is a page, and a list without an old row can be followed by one that
+  /// has it again.
   final Map<String, int> _deletedHere = <String, int>{};
 
   /// [entries] without rows read before their chat was deleted here: the
@@ -397,7 +399,6 @@ class Conversations extends _$Conversations {
             (_deletedHere[located.scopedId] ?? 0))
           located.scopedId,
     };
-    _deletedHere.removeWhere((id, _) => !old.contains(id));
     return old.isEmpty
         ? entries
         : [
