@@ -1998,25 +1998,25 @@ void main() {
         'sent on the new one still reaches the server after it', () async {
       final before = _MutationApi()..markAllGate = Completer<void>();
       final after = _MutationApi();
-      // The same account (one database), its client rebuilt between the
-      // two presses, as a renewed token rebuilds it.
-      final first = containerWith(
+      // As the app's provider: a renewed token builds another client.
+      final container = containerWith(
         pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(before),
-        extraOverrides: [signedIn],
-      );
-      final second = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(after),
+        apiOverride: apiServiceProvider.overrideWith(
+          (ref) => ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
+              ? after
+              : before,
+        ),
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
-      await listShows(second, (l) => l.any((c) => c.id == 'dated'));
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
 
-      final all = markAllConversationsRead(first);
+      final all = markAllConversationsRead(container);
       await before.markAllArrived.future;
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      check(container.read(apiServiceProvider)).identicalTo(after);
       final unread = markConversationUnread(
-        second,
+        container,
         _openWebUiScoped('dated'),
       );
       await pumpEventQueue();

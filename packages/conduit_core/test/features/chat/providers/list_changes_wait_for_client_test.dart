@@ -250,8 +250,10 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    // The list on screen.
-    container.listen(foldersProvider, (_, _) {});
+    // The list on screen, and the account's id, which the app holds.
+    container
+      ..listen(foldersProvider, (_, _) {})
+      ..listen(settledActiveAccountIdProvider, (_, _) {});
     await container.read(activeServerProvider.future);
     await container.read(foldersProvider.future);
   });
@@ -826,6 +828,28 @@ void main() {
       await unread;
 
       check(rebuilt.sent).deepEquals(['mark all read', 'unread chat']);
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+    });
+
+    test('still out while the account signs in anew keeps its place before a '
+        'Mark as Unread pressed without a connection', () async {
+      final held = asked.markAllHeld = Completer<void>();
+      final marking = markAllConversationsRead(container);
+      await pumpEventQueue();
+      check(asked.sent).deepEquals(['mark all read']);
+
+      loseClient();
+      changeAccount();
+      final unread = markConversationUnread(container, 'chat');
+      setClient(rebuilt);
+      configRead.complete(_server);
+      await pumpEventQueue();
+      check(rebuilt.sent).isEmpty();
+      held.complete();
+      await marking;
+      await unread;
+
+      check(rebuilt.sent).deepEquals(['unread chat']);
       check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
     });
 

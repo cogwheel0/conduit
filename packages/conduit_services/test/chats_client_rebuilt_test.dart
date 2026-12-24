@@ -208,7 +208,6 @@ void main() {
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('delete', (id) => chats.delete(id)),
-    ('unread', (id) => chats.markUnread(MarkUnread(chatId: id, unread: true))),
     ('read tags', (id) => chats.chatTags(id)),
   ]) {
     for (final (label, id) in [
@@ -252,6 +251,23 @@ void main() {
       );
     }
   }
+
+  test('a Mark as Unread asked for while a route change reads the '
+      'configuration goes through the client it brings', () async {
+    loseClient();
+
+    final marking = chats.markUnread(
+      const MarkUnread(chatId: 'srv-chat', unread: true),
+    );
+    await pumpEventQueue();
+    rebuild();
+    configRead.complete(null);
+    await marking;
+
+    expect(asked.toggles, isEmpty);
+    expect(rebuilt.toggles, ['unread srv-chat']);
+    expect(told, ['srv-chat']);
+  });
 
   test('a new folder asked for while a route change reads the configuration '
       'is made through the client it brings', () async {

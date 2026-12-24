@@ -1069,6 +1069,9 @@ Future<void> pinConversation(
 /// the request: pass one that outlives the caller's page.
 Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
+  // The server's own id, which stays: no menu offers this for a chat the
+  // server does not have yet ([chatMenuAvailability]).
+  final rawId = identity.rawId;
   final localConversation = _listedConversationForSelection(
     ref,
     conversationId,
@@ -1081,25 +1084,13 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   await _inReadStateOrder(ref, (account, turn) async {
     final db = account.database;
     if (db == null) throw StateError('No chat database for this account.');
-    var rawId = identity.rawId;
-    var selected = conversationId;
-    if (rawId.startsWith('local:')) {
-      if (await committedChatRemapTarget(db, rawId) case final moved?) {
-        rawId = moved;
-        selected = ChatStorageIdentity(
-          rawId: moved,
-          storage: ChatStorageKind.openWebUi,
-        ).scopedId;
-      }
-      account.require();
-    }
     final previous = await db.chatsDao.markUnread(rawId);
     // Every stored mark reaches finishUnread, or later lists stay blocked
     // from this chat's read state.
     var refused = true;
     Object? shown;
     try {
-      shown = conversations.showConversationUnread(selected);
+      shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
       await turn;
       await account.send((api) => api.markConversationUnread(rawId));
@@ -1139,10 +1130,11 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
 /// Mark as Unread), in the order they were pressed: an unread mark sent after
 /// a bulk read can't land first and be read over.
 ///
-/// Kept by the account's session, which a change pressed without a client has
-/// already, and by its database, which outlives the session when the account
-/// signs in anew.
-final _readStateChanges = Expando<Future<void>>('readStateChanges');
+/// Kept by the account's id: known at the press without a client, and the same
+/// when the account signs in anew. By the session while no id is known.
+final _readStateChangesProvider = Provider<Map<Object, Future<void>>>(
+  (ref) => {},
+);
 
 /// Runs [change] for the account in charge ([OpenWebUiAccountHold]), with its
 /// place taken at once in the account's read-state changes: `turn` ends once
@@ -1152,31 +1144,24 @@ Future<T> _inReadStateOrder<T>(
   dynamic ref,
   Future<T> Function(OpenWebUiAccountHold account, Future<void> turn) change,
 ) async {
-  final keys = <Object>[
-    _readProvider(ref, openWebUiAuthSessionEpochProvider),
-    ?_readProvider(ref, appDatabaseProvider),
-  ];
-  final turn = Future.wait<void>([
-    for (final key in keys) ?_readStateChanges[key],
-  ]);
+  final changes = _readProvider(ref, _readStateChangesProvider);
+  final Object id =
+      _readProvider(ref, settledActiveAccountIdProvider) ??
+      _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final turn = changes[id] ?? Future<void>.value();
   final done = Completer<void>();
   // Behind the earlier ones too: this one can fail before its turn.
-  final settled = turn.then((_) => done.future);
-  for (final key in keys) {
-    _readStateChanges[key] = settled;
-  }
+  final settled = changes[id] = turn.then((_) => done.future);
+  unawaited(
+    settled.then((_) {
+      if (identical(changes[id], settled)) changes.remove(id);
+    }),
+  );
   try {
-    return await OpenWebUiAccountHold.during(ref, (account) {
-      // Pressed without a client, it learns its database only now.
-      final database = account.database;
-      if (database != null && !keys.contains(database)) {
-        _readStateChanges[database] = Future.wait<void>([
-          ?_readStateChanges[database],
-          settled,
-        ]);
-      }
-      return change(account, turn);
-    });
+    return await OpenWebUiAccountHold.during(
+      ref,
+      (account) => change(account, turn),
+    );
   } finally {
     done.complete();
   }
