@@ -17,7 +17,8 @@ enum PreviewName {
   /// The model chose the name and the terminal says the type, and either may
   /// be wrong. A name or a type that says HTML, SVG or XML makes it text: a
   /// page a model wrote is never drawn. Else the type decides, and the name
-  /// where the type says nothing; the ending is always of a kind shown here.
+  /// where the type says nothing; the ending is always the type's, or one of a
+  /// kind shown here where the type isn't known.
   static func shown(_ name: String, contentType: String) -> Shown {
     let name = clean(name)
     let type = contentType.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
@@ -28,8 +29,9 @@ enum PreviewName {
     if (unsaid ? ending : says)?.conforms(to: .text) == true { return .words }
     let isMedia = ["image/", "audio/", "video/"].contains { type.hasPrefix($0) } || isMedia(says)
     guard unsaid || isMedia else { return .not }
-    if Self.isMedia(ending) { return .file(name) }
-    guard let says, Self.isMedia(says), let ext = says.preferredFilenameExtension else { return .not }
+    guard let says, Self.isMedia(says) else { return Self.isMedia(ending) ? .file(name) : .not }
+    if let ending, ending.conforms(to: says) || says.conforms(to: ending) { return .file(name) }
+    guard let ext = says.preferredFilenameExtension else { return .not }
     return .file("\(name).\(ext)")
   }
 

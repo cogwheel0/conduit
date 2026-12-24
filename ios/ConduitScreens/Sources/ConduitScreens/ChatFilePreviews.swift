@@ -39,7 +39,7 @@
     /// shows it.
     func isOpening(_ file: ChatFileDto) -> Bool {
       if let preview, preview.isStarting, previewFiles.current == preview.source?.file,
-        ChatFileWay(preview.shows) == ChatFileWay(file), preview.shows.dataUrl == file.dataUrl
+        ChatFileWay(preview.shows) == ChatFileWay(file)
       {
         return true
       }

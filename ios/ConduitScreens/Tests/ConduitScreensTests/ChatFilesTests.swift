@@ -70,6 +70,14 @@ final class ChatFilesTests: XCTestCase {
       ("ferry.pdf", "application/pdf", .file("ferry.pdf")),
       ("ferry", "application/pdf", .file("ferry.pdf")),
       ("ferry.docx", "application/pdf", .file("ferry.docx.pdf")),
+      ("chart.png", "application/pdf", .file("chart.png.pdf")),
+      ("chart.jpg", "image/png", .file("chart.jpg.png")),
+      ("shanty.mp3", "image/png", .file("shanty.mp3.png")),
+      ("photo.jpeg", "image/jpeg", .file("photo.jpeg")),
+      ("shanty.m4a", "audio/mp4", .file("shanty.m4a")),
+      ("shanty.wav", "audio/x-wav", .file("shanty.wav")),
+      ("heron.heic", "image/heic", .file("heron.heic")),
+      ("ferry.mp4", "video/mp4", .file("ferry.mp4")),
       ("ferry.webarchive", "image/png", .file("ferry.webarchive.png")),
       ("ferry.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", .not),
       ("harbour.zip", "application/zip", .not),
@@ -219,7 +227,8 @@ final class ChatFilesTests: XCTestCase {
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
-      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
+      [.server(id: "file-tides"), .server(id: "file-heron"),
+       .inline(dataUrl: "data:image/png;base64,iVBORw0KGgo="), .standardPage, .nameOnly, .nameOnly,
        .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png", modelId: nil)])
   }
 
@@ -387,6 +396,8 @@ final class ChatFilesTests: XCTestCase {
     let files = files()
     let none = await files.open(report)
     XCTAssertEqual(none, .failed)
+    let gone = await files.open(report, drawn: { false })
+    XCTAssertEqual(gone, .ignored, "nothing is said of a file no longer in sight")
     XCTAssertTrue(host.fetches.isEmpty)
 
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
