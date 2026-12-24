@@ -1015,8 +1015,9 @@ Future<void> selectReasoningEffortForModel(
   final key = localReasoningEffortKeyForModel(ref.read, model);
   final picks =
       ref.read(localReasoningEffortsProvider.notifier) as LocalReasoningEfforts;
+  final made = picks.picked();
   await persistOpenWebUiReasoningPick(ref, model, pick, target: pickTarget);
-  if (key != null) await picks.set(key, pick);
+  if (key != null) await picks.setPicked(made, key, pick);
 }
 
 /// What the chat or draft of [target] sends its turns with: the stored params,

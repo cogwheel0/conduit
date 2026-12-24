@@ -695,6 +695,9 @@ final class ModelsService {
     // so nothing is written once another one, or another server, is.
     final account = AccountScope.capture(_container);
     void sameAccount() => account.require('the reasoning pick is made');
+    final made = _container
+        .read(localReasoningEffortsProvider.notifier)
+        .picked();
 
     final model = await _model(request.modelId);
     sameAccount();
@@ -745,6 +748,7 @@ final class ModelsService {
       } else {
         // A temporary chat is held open for this; any other is stored.
         final kept = await _temporary?.read(chatId) != null;
+        sameAccount();
         final ref = kept ? _scopeOf?.call(chatId) ?? _container : _container;
         final to = captureOpenWebUiReasoningPickTargetFor(ref, conversation);
         acceptedReasoningEffort(_container.read, model, effort);
@@ -752,7 +756,8 @@ final class ModelsService {
         // Deleted meanwhile, it leaves the model's pick alone.
         if (kept) await _temporary!.read(chatId);
         sameAccount();
-        await setReasoningEffortForModel(_container.read, model, effort);
+        final read = _container.read;
+        await setReasoningEffortForModel(read, model, effort, pick: made);
       }
     } on OpenWebUiChatSettingsException catch (error) {
       throw chatSettingsFailure(error.reason);
@@ -1127,13 +1132,7 @@ final class ModelsService {
                         // connection's, picked by hand.
                         (chatId != null || directBindingOf(gonePick) != null) ||
                     savedAgent == null && (savedId ?? '').isNotEmpty)
-            ? await _ownModel(
-                chatId,
-                read,
-                gonePick,
-                account,
-                waitForLibreChat,
-              )
+            ? await _ownModel(chatId, read, gonePick, account, waitForLibreChat)
             : null;
         // The account's selection, else its default. A new chat shows the
         // model a turn there would run on; a chat with none selected shows

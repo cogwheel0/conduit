@@ -688,6 +688,25 @@ void main() {
       check(localReasoningEffortForModel(c.read, reasoner)).equals('medium');
     });
 
+    test('a pick that waited longer to be saved leaves a later one', () async {
+      const plain = Model(id: 'plain-chat-model', name: 'Plain');
+      await _seed(db, 'c1');
+      final gate = Completer<OpenWebUiChatSettingsAccess>();
+      final c = container(
+        active: _conversation('c1'),
+        accessLoader: () => gate.future,
+      );
+      final earlier = selectReasoningEffortForModel(c, plain, 'high');
+      await setReasoningEffortForModel(c.read, plain, 'low');
+      gate.complete(OpenWebUiChatSettingsAccess.all);
+      await earlier;
+
+      check(await stored('c1')).deepEquals({'reasoning_effort': 'high'});
+      check(localReasoningEffortForModel(c.read, plain)).equals('low');
+      await selectReasoningEffortForModel(c, plain, 'medium');
+      check(localReasoningEffortForModel(c.read, plain)).equals('medium');
+    });
+
     test('shows the effort the open chat, or the next new one, sends', () async {
       const reasoner = Model(id: 'gpt-5', name: 'GPT-5');
       final c = container(

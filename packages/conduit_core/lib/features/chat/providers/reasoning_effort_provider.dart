@@ -184,9 +184,24 @@ class LocalReasoningEfforts extends _$LocalReasoningEfforts {
     }
   }
 
+  int _picks = 0;
+  final _latest = <String, int>{};
+
+  /// Numbers a pick as it is made, for [setPicked] once it may be recorded.
+  int picked() => ++_picks;
+
+  /// [set], unless a pick made after [pick] is recorded already.
+  Future<void> setPicked(int pick, String key, String? effort) {
+    if (pick < (_latest[key] ?? 0)) return Future<void>.value();
+    final done = set(key, effort);
+    _latest[key] = pick;
+    return done;
+  }
+
   Future<void> set(String key, String? effort) async {
     final normalizedKey = key.trim();
     if (normalizedKey.isEmpty) return;
+    _latest[normalizedKey] = picked();
     final updated = Map<String, String>.of(state);
     if (effort == null) {
       updated.remove(normalizedKey);
@@ -532,11 +547,14 @@ String acceptedReasoningEffort(
   );
 }
 
+/// [pick] is [LocalReasoningEfforts.picked] of when it was made, where it had
+/// to wait since.
 Future<void> setReasoningEffortForModel(
   ReasoningEffortReader read,
   Model model,
-  String effort,
-) async {
+  String effort, {
+  int? pick,
+}) async {
   final normalized = acceptedReasoningEffort(read, model, effort);
   final configured = normalized == kAutomaticReasoningEffort
       ? null
@@ -582,8 +600,8 @@ Future<void> setReasoningEffortForModel(
   // to "let the server decide".
   final serverKey = _openWebUiEffortKey(read, model);
   if (serverKey != null) {
-    await read(localReasoningEffortsProvider.notifier)
-        .set(serverKey, normalized);
+    final picks = read(localReasoningEffortsProvider.notifier);
+    await picks.setPicked(pick ?? picks.picked(), serverKey, normalized);
   }
 }
 
