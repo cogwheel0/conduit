@@ -4342,6 +4342,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
   }
 
+  /// The answers that ended here and whose end waits to be stored. Until it
+  /// is, the stored copy still has them running, as their request left them.
+  final Set<String> _endsBeingStored = <String>{};
+
   Future<void> _writeTurnEcho({
     required AppDatabase db,
     required ChatLocks locks,
@@ -4349,6 +4353,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required ChatMessage? trailingUser,
     required ChatMessage assistant,
   }) async {
+    final ended = !assistant.isStreaming;
+    if (ended) _endsBeingStored.add(assistant.id);
     try {
       await locks.runExclusive(chatId, () async {
         await db.messagesDao.upsertLocalEchoTurn(
@@ -4367,6 +4373,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         stackTrace: stackTrace,
         data: {'chatId': chatId},
       );
+    } finally {
+      if (ended) _endsBeingStored.remove(assistant.id);
     }
   }
 

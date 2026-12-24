@@ -6,6 +6,7 @@
 /// real completion — including the temporary-chat and absent-row no-ops.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -15,7 +16,11 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -27,6 +32,22 @@ import 'package:conduit_core/testing.dart';
 class _TestActiveConversationNotifier extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
+}
+
+/// A server that runs no task for any chat.
+class _NoTasks extends ApiService {
+  _NoTasks()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'd07',
+          name: 'Test',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  @override
+  Future<List<String>> getTaskIdsByChat(String chatId) async => const [];
 }
 
 ChatMessage _user(String id, String content) => ChatMessage(
@@ -312,6 +333,93 @@ void main() {
           .isA<Map<Object?, Object?>>()
           .deepEquals({'status': true, 'content': 'Merged answer'});
     });
+
+    for (final recovered in [false, true]) {
+      test('an answer that ended while its request was still being noted stays '
+          'ended${recovered ? ', the recovery after done included' : ''}', () async {
+        const id = 'd07-ended';
+        await db.chatsDao.upsertServerChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: id,
+            blob: {
+              'history': {
+                'currentId': 'a-1',
+                'messages': {
+                  'u-1': {
+                    'id': 'u-1',
+                    'parentId': null,
+                    'childrenIds': ['a-1'],
+                    'role': 'user',
+                    'content': 'Question',
+                    'timestamp': 1704067200,
+                  },
+                  'a-1': {
+                    'id': 'a-1',
+                    'parentId': 'u-1',
+                    'childrenIds': <String>[],
+                    'role': 'assistant',
+                    'content': '',
+                    'timestamp': 1704067201,
+                  },
+                },
+              },
+            },
+            title: 'Test chat',
+            createdAt: 1704067200,
+            updatedAt: 1704067200,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            apiServiceProvider.overrideWithValue(_NoTasks()),
+            socketServiceProvider.overrideWithValue(null),
+          ],
+        );
+        addTearDown(container.dispose);
+        bool streaming() => container.read(isChatStreamingProvider);
+        final shown = [
+          _user('u-1', 'Question'),
+          _streamingAssistant('a-1', 'Streamed answer'),
+        ];
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_conversation(id).copyWith(messages: shown));
+        final notifier = container.read(chatMessagesProvider.notifier);
+        await pumpEventQueue();
+        notifier.setMessages(shown);
+
+        // A pull holds the chat's lock when the answer ends.
+        final pull = Completer<void>();
+        final locks = container.read(chatLocksProvider);
+        final pulling = locks.runExclusive(id, () => pull.future);
+        // The request is noted as taken, and the whole answer is there already.
+        await db.chatsDao.recordCompletionSubmitted(
+          chatId: id,
+          messageId: 'a-1',
+        );
+        notifier.finishStreaming();
+        check(streaming()).isFalse();
+        await pumpEventQueue();
+        final whileWaiting = streaming();
+        if (recovered) notifier.replaceLastMessageContent('Streamed answer');
+        await pumpEventQueue();
+
+        pull.complete();
+        await pulling;
+        await locks.runExclusive(id, () async {});
+        await pumpEventQueue();
+        final row = (await db.messagesDao.getMessage(id, 'a-1'))!;
+        check(jsonDecode(row.payload) as Map<String, dynamic>)
+            .has((it) => it['done'], 'done')
+            .equals(true);
+        check(because: 'the tail once its end is stored', streaming()).isFalse();
+        check(because: 'the tail before that', whileWaiting).isFalse();
+      });
+    }
 
     test('temporary (local:) chats persist nothing', () async {
       await seedChatRow('local:draft');

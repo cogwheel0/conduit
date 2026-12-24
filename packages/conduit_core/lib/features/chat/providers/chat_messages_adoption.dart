@@ -428,6 +428,12 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     List<ChatMessage> storedMessages, {
     required String source,
   }) {
+    // Older than the end shown here, whose write brings the chat again.
+    if (storedMessages.any(
+      (m) => m.isStreaming && _endsBeingStored.contains(m.id),
+    )) {
+      return;
+    }
     final serverMessages = _keepRunningComparisonAnswers(
       _withOthersRunningReply(_withoutAnswersFinishedHere(storedMessages)),
     );
