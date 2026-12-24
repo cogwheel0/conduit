@@ -73,6 +73,9 @@ class _Client extends FakeSyncApiClient {
   final pinReadRefused = <String>{};
   final _pinTaken = <String>{};
 
+  /// A pin is answered with a 404: nothing was pinned.
+  bool pinMissing = false;
+
   @override
   Future<bool> getChatPinned(String id) =>
       _pinTaken.contains(id) ? throw _refusal : super.getChatPinned(id);
@@ -109,7 +112,7 @@ class _Client extends FakeSyncApiClient {
   Future<Map<String, dynamic>?> togglePin(String id) {
     if (pinRefused.contains(id)) throw _refusal;
     if (pinReadRefused.contains(id)) _pinTaken.add(id);
-    return super.togglePin(id);
+    return pinMissing ? Future.value() : super.togglePin(id);
   }
 
   @override
@@ -484,6 +487,42 @@ void main() {
     check(server.getChatById('heron')!['pinned']).equals(true);
     check((await chat())!.pinned).isTrue();
     check(told).isEmpty();
+    check(await queued()).isEmpty();
+  });
+
+  test('a pin the server answers with a 404 is not taken for one it '
+      'took', () async {
+    client
+      ..pinMissing = true
+      ..pinReadRefused.add('heron');
+    await change(pinned: const Value(true));
+
+    await drainer.drain();
+
+    check((await chat())!.pinned).isFalse();
+    check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+  });
+
+  test('a chat goes into a folder made while the server is asked for the '
+      'chat', () async {
+    final hold = client.holdRead = Completer<void>();
+    await db.foldersDao.upsertFolderWithOutbox(
+      id: 'local:reeds',
+      name: 'Reeds',
+      createIfAbsent: true,
+    );
+    await change(folderId: const Value('local:reeds'));
+    final drained = drainer.drain();
+    await client.reading.future;
+    while (await db.foldersDao.getFolder('local:reeds') != null) {
+      await pumpEventQueue();
+    }
+    client.holdRead = null;
+    hold.complete();
+    await drained;
+
+    final reeds = server.getFolders().singleWhere((f) => f['name'] == 'Reeds');
+    check(server.getChatById('heron')!['folder_id']).equals(reeds['id']);
     check(await queued()).isEmpty();
   });
 

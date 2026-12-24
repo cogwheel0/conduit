@@ -264,7 +264,20 @@ class PushSync {
     final client = _ownedClient(chatId);
     final tellMoveRefused = onMoveRefused?.call();
     await _chatLocks.runExclusive(chatId, () async {
-      final (:chat, :folderGone) = await _chatAndFolder(chatId);
+      var found = await _chatAndFolder(chatId);
+      bool waitsForFolder() =>
+          !found.folderGone &&
+          (found.chat?.folderId?.startsWith('local:') ?? false);
+      final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
+      if (found.chat case ChatRow(deleted: false, bodySynced: true)
+          when edit.folder && waitsForFolder()) {
+        // The server may never take the folder. A chat that is gone waits for
+        // none: this read says so ([saysChatIsGone]). The folder can be there
+        // once it has.
+        await client.getChatRaw(chatId);
+        found = await _chatAndFolder(chatId);
+      }
+      final (:chat, :folderGone) = found;
       if (chat == null || chat.deleted) {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
@@ -274,21 +287,14 @@ class PushSync {
           'updateChat deferred until body sync completes: $chatId',
         );
       }
-      final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
       // Also when it joined an update queued before edits were named.
       final renamed = edit.flags.contains('titleEdit');
-      if (edit.folder &&
-          !folderGone &&
-          chat.folderId != null &&
-          chat.folderId!.startsWith('local:')) {
+      if (edit.folder && waitsForFolder()) {
         DebugLogger.log(
           'update-defer-local-folder',
           scope: 'sync/push',
           data: {'chatId': chatId, 'folderId': chat.folderId},
         );
-        // The server may never take the folder. A chat that is gone waits for
-        // none: this read says so ([saysChatIsGone]).
-        await client.getChatRaw(chatId);
         throw _OutboxDeferred(
           'updateChat deferred until folder remap completes: $chatId',
         );
@@ -621,11 +627,12 @@ class PushSync {
   }) async {
     var livePinned = await client.getChatPinned(chatId);
     if (livePinned != desired) {
-      await client.togglePin(chatId);
+      final taken = await client.togglePin(chatId) != null;
       try {
         livePinned = await client.getChatPinned(chatId);
       } on SyncTerminalException {
-        // The server took the pin: only this look at it is refused.
+        // Only the look at a pin the server took is refused.
+        if (!taken) rethrow;
         return;
       }
     }
