@@ -7519,10 +7519,14 @@ pub struct ToolSummary {
     /// the answer that it could not reach it.
     #[serde(default)]
     pub needs_sign_in: bool,
+    /// The user is signed in to it themselves: `composer.signOutTool` ends
+    /// that.
+    #[serde(default)]
+    pub signed_in: bool,
 }
 
-/// Params for `composer.beginToolSignIn`: the tool (`ToolSummary.id`) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool (`ToolSummary.id`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolSignInStart {
@@ -23364,6 +23368,19 @@ pub mod methods {
         type Result = super::CancelledResult;
     }
 
+    /// Signs the user out of a tool with `signedIn`, on the server. Answers
+    /// once `composer.options` says so.
+    ///
+    /// `composer.signOutTool`: ToolSignInStart -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerSignOutTool;
+
+    impl RpcMethod for ComposerSignOutTool {
+        const NAME: &'static str = "composer.signOutTool";
+        type Params = super::ToolSignInStart;
+        type Result = super::OkResult;
+    }
+
     /// The composer's draft for a chat (or a new chat), as the account's
     /// database keeps it.
     ///
@@ -28473,6 +28490,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "composer.cancelToolSignIn",
         params: Some("ToolSignInCancel"),
         result: Some("CancelledResult"),
+    },
+    MethodSpec {
+        name: "composer.signOutTool",
+        params: Some("ToolSignInStart"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "drafts.get",
@@ -33697,7 +33719,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7e6b8544d87c, // dto ToolSignInCancel
     0x120b0c1d078f, // dto ToolSignInStart
     0x9dd41ef34a3d, // dto ToolSignInStarted
-    0xe846faa59b9a, // dto ToolSummary
+    0x61487160ed1b, // dto ToolSummary
     0x68bcdf1b1951, // dto TurnBlocks
     0x88c41af1414d, // dto TurnCompleted
     0xc27d3b12cefc, // dto TurnDelta
@@ -34158,6 +34180,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
     0x4c0ff9bea147, // method composer.setTemporary
+    0x50c641b2c03f, // method composer.signOutTool
     0xedb2f88c5d2b, // method computer.close
     0x242ec516c45c, // method computer.closeTab
     0xbce48e883e92, // method computer.open
@@ -34805,6 +34828,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5b0b36606b5, // name ConduitMethods.composerOptions
     0x070c935fd415, // name ConduitMethods.composerPrefix
     0x6c1d972f5d2d, // name ConduitMethods.composerSetTemporary
+    0xa36a56e0506e, // name ConduitMethods.composerSignOutTool
     0xc6c8c7dda83a, // name ConduitMethods.computerClose
     0x6b9c80bd36dd, // name ConduitMethods.computerCloseTab
     0x746191535cd1, // name ConduitMethods.computerOpen

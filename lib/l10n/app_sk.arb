@@ -8013,5 +8013,10 @@
   "savedServersUnread": "Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.",
   "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec.",
   "toolSignInNotSetUp": "Prihlásenie k tomuto nástroju nie je na serveri správne nastavené. Obráťte sa na správcu.",
-  "toolSignInMessageSentWithout": "{tool} vyžaduje prihlásenie, preto bola vaša správa odoslaná bez tohto nástroja."
+  "toolSignInMessageSentWithout": "{tool} vyžaduje prihlásenie, preto bola vaša správa odoslaná bez tohto nástroja.",
+  "toolSignInsTitle": "Prihlásenia k nástrojom",
+  "toolSignInsDescription": "Nástroje na tomto serveri, ku ktorým ste sa sami prihlásili",
+  "toolSignInsNone": "Nie ste prihlásení k žiadnemu nástroju.",
+  "toolSignOutConfirm": "Odhlásiť sa od nástroja {tool}? Ak ho budete chcieť znova používať, budete sa musieť prihlásiť.",
+  "toolSignOutFailed": "Odhlásenie sa nepodarilo. Skúste to znova."
 }
