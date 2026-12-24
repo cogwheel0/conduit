@@ -450,6 +450,7 @@ fn run_sign_in_window(
 
 #[cfg(target_os = "macos")]
 mod first_page;
+pub mod tool_sign_in;
 pub mod web_sign_in;
 
 /// The daemon's Tailscale web view rule, for every web view that loads from

@@ -2537,7 +2537,7 @@ impl ChatComposer {
             store.image_generation,
             store.code_interpreter,
         );
-        let tool_ids = store.tool_ids.clone();
+        let tool_ids = store.tools_on();
         let filter_ids = store.filter_ids.clone();
         // Save as Note is the main window's (not Quick Ask's).
         let notes_button = self.follow_ups && store.prefs.show_notes_button;
@@ -2741,7 +2741,7 @@ impl ChatComposer {
             for tool in tools {
                 item(
                     &mut rows,
-                    tool.name.clone(),
+                    crate::stores::composer::tool_sign_in::row_label(&l10n, tool),
                     false,
                     Some(tool_ids.contains(&tool.id)),
                     ComposerMenu::Tool(tool.id.clone()),
@@ -4634,7 +4634,7 @@ impl Render for ChatComposer {
         let options = store.answered_options().cloned().unwrap_or_default();
         let (web_search, image_generation) = (store.web_search, store.image_generation);
         let code_interpreter = store.code_interpreter;
-        let tool_ids = store.tool_ids.clone();
+        let tool_ids = store.tools_on();
         let filter_ids = store.filter_ids.clone();
         let busy = self.busy_action(cx);
         let model_name = store

@@ -657,7 +657,10 @@ impl ChatPane {
                 // One notice per file, and per kind: the newest replaces the
                 // last, and a file's goes with its chip.
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
-                if let ComposerEvent::FileGone { .. } | ComposerEvent::ContextBack = event {
+                if let ComposerEvent::FileGone { .. }
+                | ComposerEvent::ContextBack
+                | ComposerEvent::ToolSignInBegun = event
+                {
                     this.stores
                         .toasts
                         .update(cx, |t, cx| t.dismiss_about(&about, cx));
