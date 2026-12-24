@@ -46,13 +46,17 @@ pub(crate) struct ToolSignedOut(pub(crate) String);
 
 impl Global for ToolSignedOut {}
 
-/// Has `composer` drop each tool as it is signed out of.
+/// Has `composer` drop each tool as it is signed out of, and ask for a
+/// sign-in when it is picked again, also before the tools are read anew.
 pub(crate) fn follow_sign_outs(composer: &Entity<ComposerStore>, cx: &mut App) -> Subscription {
     let composer = composer.downgrade();
     cx.observe_global::<ToolSignedOut>(move |cx| {
         let id = cx.global::<ToolSignedOut>().0.clone();
         let _ = composer.update(cx, |s, cx| {
             s.tool_ids.remove(&id);
+            if let Some(tool) = s.options.tools.iter_mut().find(|t| t.id == id) {
+                (tool.signed_in, tool.needs_sign_in) = (false, true);
+            }
             cx.notify();
         });
     })
@@ -78,7 +82,7 @@ fn daemon_process(cx: &App) -> Option<u32> {
 
 /// Whether another account, or another session of it, took over: nothing is
 /// said. The account's own session ran out without that reason.
-fn replaced(error: &RpcError) -> bool {
+pub(crate) fn replaced(error: &RpcError) -> bool {
     error.code == ErrorCode::SessionExpired
         && error.args.get("reason").is_some_and(|r| r == "superseded")
 }
@@ -610,8 +614,18 @@ mod tests {
             }
         };
         pick(cx);
+        for store in &stores {
+            list(vec![ferry(false)], store, cx);
+        }
         cx.update(|cx| cx.set_global(ToolSignedOut(FERRY.into())));
         assert!(stores.iter().all(|s| !picked(s, cx)));
+        // Picked again before the tools are read anew, it asks.
+        for store in &stores {
+            assert_eq!(
+                cx.update(|cx| store.read(cx).options.tools.clone()),
+                [ferry(true)]
+            );
+        }
         // Signed in again in the web app, and run out since.
         pick(cx);
     }

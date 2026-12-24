@@ -15,7 +15,7 @@ use gpui_kit::{AsyncApp, Context, ElementId, SharedString, Task, WeakEntity, Win
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::composer::tool_sign_in::ToolSignedOut;
+use crate::stores::composer::tool_sign_in::{ToolSignedOut, replaced};
 use crate::stores::connection::ConnectionEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +122,8 @@ impl ToolSignInsSection {
                 return;
             };
             let answer = call.await;
-            let current = cx.update(|cx| accounts.read(cx).scope_key() == account);
+            let current = cx.update(|cx| accounts.read(cx).scope_key() == account)
+                && !answer.as_ref().is_err_and(replaced);
             match &answer {
                 Ok(_) if current => cx.update(|cx| cx.set_global(ToolSignedOut(id.clone()))),
                 Ok(_) => {}
@@ -286,6 +287,13 @@ mod tests {
             assert_eq!(rows(vcx), [row("ferry", None)]);
             assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
         }
+
+        // Another session of the same account took over meanwhile.
+        let mut superseded = RpcError::new(ErrorCode::SessionExpired);
+        superseded.args.insert("reason".into(), "superseded".into());
+        daemon.once::<methods::ComposerSignOutTool>(Err(superseded));
+        sign_out("ferry", true, vcx);
+        assert_eq!(rows(vcx), [row("ferry", None)]);
 
         // Another account by the time the user says so: nothing is asked.
         let calls = daemon.calls::<methods::ComposerSignOutTool>().len();
