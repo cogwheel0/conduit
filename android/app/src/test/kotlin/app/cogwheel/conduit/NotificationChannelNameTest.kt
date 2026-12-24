@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], manifest = Config.NONE)
@@ -42,5 +43,33 @@ class NotificationChannelNameTest {
     fun aChannelThatIsNotThereIsNotMade() {
         manager.renameChannel("work", "Hintergrunddienst", "Neu")
         assertNull(manager.getNotificationChannel("work"))
+    }
+
+    /** Android refuses to delete a channel its service is using. */
+    @Test
+    fun theChannelOfARunningServiceIsRenamedAndNotMadeAgain() {
+        manager.createNotificationChannel(
+            NotificationChannel(
+                BackgroundStreamingService.CHANNEL_ID,
+                "Old",
+                NotificationManager.IMPORTANCE_MIN,
+            )
+        )
+        val app = ConduitApplication()
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            app,
+            "attachBaseContext",
+            ReflectionHelpers.ClassParameter.from(Context::class.java, context),
+        )
+        BackgroundStreamingService.isForegroundActive = true
+        try {
+            ReflectionHelpers.callInstanceMethod<Unit>(app, "createNotificationChannels")
+        } finally {
+            BackgroundStreamingService.isForegroundActive = false
+        }
+
+        val channel = manager.getNotificationChannel(BackgroundStreamingService.CHANNEL_ID)
+        assertEquals(context.getString(R.string.background_channel_name), channel.name)
+        assertEquals(NotificationManager.IMPORTANCE_MIN, channel.importance)
     }
 }
