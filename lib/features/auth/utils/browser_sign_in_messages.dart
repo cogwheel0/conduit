@@ -63,6 +63,7 @@ String? browserSignInFailureMessage(
   BrowserSignInFailure.timeout => l10n.requestTimedOut,
   BrowserSignInFailure.tls => l10n.browserSignInErrorTls,
   BrowserSignInFailure.serverError => l10n.browserSignInErrorServerError,
+  BrowserSignInFailure.signOutUnfinished => l10n.earlierSignInNotCleared,
   BrowserSignInFailure.failed => l10n.genericSignInFailed,
 };
 
