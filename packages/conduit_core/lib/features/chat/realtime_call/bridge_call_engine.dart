@@ -109,6 +109,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   final _spokenWhileChatOwes = <String>{};
   var _spoken = 0;
 
+  /// When the latest words the voice answered by itself began, likewise.
+  var _answeredAt = 0;
+
+  /// When the latest speech began whose words stay unknown, likewise.
+  var _unheardAt = -1;
+
   final _calls = <String, _Turn>{};
   _Turn? _pending;
 
@@ -418,16 +424,16 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       case 'response.output_audio_transcript.delta':
         final response = _responses[event['response_id']];
         if (response == null) return;
-        final itemId = _string(event['item_id']);
-        final text = (response.speech[itemId] ?? '') + _string(event['delta']);
-        response.speech[itemId] = text;
-        _show(response.id, text);
+        final part = _speechPart(event);
+        final text = (response.parts[part] ?? '') + _string(event['delta']);
+        response.parts[part] = text;
+        _show(response);
       case 'response.output_audio_transcript.done':
         final response = _responses[event['response_id']];
         final transcript = event['transcript'];
         if (response == null || transcript is! String) return;
-        response.speech[_string(event['item_id'])] = transcript;
-        _show(response.id, transcript);
+        response.parts[_speechPart(event)] = transcript;
+        _show(response);
       case 'response.output_item.done':
         final item = _map(event['item']);
         if (item['type'] == 'function_call' && item['status'] == 'completed') {
@@ -439,11 +445,18 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     }
   }
 
-  void _show(String responseId, String words) {
-    if (_interrupted.contains(responseId)) return;
-    // A part without words says nothing in place of those before it.
-    if (words.trim().isEmpty) return;
-    _words = words.trim();
+  /// Which part of a reply a transcript is of: an item may have several.
+  static (String, int) _speechPart(Map<String, Object?> event) => (
+    _string(event['item_id']),
+    event['content_index'] is int ? event['content_index']! as int : 0,
+  );
+
+  /// Shows the latest part of [response] that has words.
+  void _show(_Response response) {
+    if (_interrupted.contains(response.id)) return;
+    _words = response.parts.values
+        .map((words) => words.trim())
+        .lastWhere((words) => words.isNotEmpty, orElse: () => '');
     _update(_state);
   }
 
@@ -474,7 +487,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (text.isEmpty) {
       // Silence or a cough is not a request, and must not get a reply.
       if (failed) {
-        _update(_state.copyWith(ownReply: false));
+        // Speech nobody noted the start of was muted: the call ignored it.
+        if (began != null) _unheard(began);
         _host.notice(ChatVoiceModeNotice.transcriptionFailed);
       }
       _flush();
@@ -506,8 +520,16 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   /// all the same.
   void _dropSpeech() {
     if (_receivingSpeech.isEmpty) return;
+    final spokenAt = _spokenAt[_receivingSpeech] ?? _spoken;
     _receivingSpeech = '';
-    _update(_state.copyWith(ownReply: false));
+    _unheard(spokenAt);
+  }
+
+  /// An answer to what was said before no longer counts as the latest one,
+  /// whether it was given already or is still being said.
+  void _unheard(int spokenAt) {
+    if (spokenAt > _unheardAt) _unheardAt = spokenAt;
+    _update(_state.copyWith(ownReply: spokenAt < _answeredAt ? null : false));
   }
 
   void _onFunctionCall(
@@ -709,8 +731,10 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           input != null &&
           !input.whileChatOwes &&
           !response.delegated &&
-          response.speech.values.any((words) => words.trim().isNotEmpty) &&
+          response.speech.isNotEmpty &&
+          input.spokenAt >= _unheardAt &&
           !_interrupted.contains(id)) {
+        _answeredAt = input.spokenAt;
         _update(_state.copyWith(ownReply: true));
       }
       // A gesture that could not play leaves the reply to be given in words.
@@ -734,14 +758,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final speech = [
       for (final MapEntry(key: itemId, value: transcript)
           in response.speech.entries)
-        if (transcript.trim().isNotEmpty)
-          <String, Object?>{
-            'item_id': itemId,
-            'transcript': transcript,
-            'response_id': response.id,
-            'model': _voiceModel,
-            'interrupted': _interrupted.contains(response.id),
-          },
+        <String, Object?>{
+          'item_id': itemId,
+          'transcript': transcript,
+          'response_id': response.id,
+          'model': _voiceModel,
+          'interrupted': _interrupted.contains(response.id),
+        },
     ];
     final turn = response.status != null
         ? _calls[response.statusCallId]
@@ -1070,8 +1093,19 @@ final class _Response {
   /// For a status line, the delegated turn it was about.
   final String? statusCallId;
 
-  /// What each spoken item said, in order.
-  final speech = <String, String>{};
+  /// What each part of each spoken item said, in order.
+  final parts = <(String, int), String>{};
+
+  /// What each spoken item said, in order, without the ones that said nothing.
+  Map<String, String> get speech {
+    final speech = <String, String>{};
+    for (final MapEntry(key: (itemId, _), value: words) in parts.entries) {
+      if (words.trim().isEmpty) continue;
+      speech.update(itemId, (said) => '$said $words', ifAbsent: () => words);
+    }
+    return speech;
+  }
+
   final audio = <(String, int)>{};
   var delegated = false;
   var done = false;
@@ -1102,6 +1136,9 @@ final class _Input {
   /// those of earlier inputs the reply to this one also answers. They stay
   /// apart so that segments taken on later still fall into place.
   final List<({int spokenAt, String text})> _segments;
+
+  /// When the latest of its words began.
+  int get spokenAt => _segments.last.spokenAt;
 
   /// What was said, in the order it was said.
   String get text => [for (final segment in _segments) segment.text].join(' ');
