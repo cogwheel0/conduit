@@ -520,6 +520,18 @@ final class _LandingWaits {
   }
 }
 
+/// Puts off the operation of answer [answerId] while it is written live where
+/// its chat is open ([openIn]), with a stream of its own. The chat is not read
+/// meanwhile: that copy is behind the stream, and one read before a Stop would
+/// show the answer running again after it.
+void deferWhileWrittenLive(dynamic openIn, String answerId) {
+  if (openIn == null) return;
+  final notifier =
+      openIn.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  if (!notifier.hasSlotTransport(answerId)) return;
+  throw const _AnswerStillWritten(Duration(seconds: 3));
+}
+
 class _AnswerStillWritten implements TimedOutboxDeferral {
   const _AnswerStillWritten(this.retryAfter);
 

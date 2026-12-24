@@ -2377,6 +2377,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// is neither settled nor stored here. This account's answers among the
   /// turn's versions stop with the chat's tasks and are finished here.
   Future<bool> settleAnswers(Set<String> stopped) {
+    final live = _slotTransports.keys.toSet();
     releaseAllSlotTransports();
     final userId = ref.read(currentUserProvider2)?.id;
     final ids = <String>[];
@@ -2388,7 +2389,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
       versions.addAll(_answersThisAccountRuns(inMessage: message.id));
     }
-    final settled = settleStoppedSlotMessages(ids, stopAccepted: false);
+    final settled = settleStoppedSlotMessages(ids, stopAccepted: false, live: live);
     // Only once the answers shown are settled: those are stored only while
     // they still show running.
     if (versions.isNotEmpty) _finishAnswersWithoutTask(versions);
@@ -2519,6 +2520,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Future<bool> settleStoppedSlotMessages(
     Iterable<String> messageIds, {
     bool stopAccepted = true,
+    Set<String> live = const {},
   }) {
     final running = <String>{
       for (final message in state)
@@ -2528,13 +2530,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     for (final id in ids) {
       finishSlotMessage(id);
     }
-    // Only the answers of a comparison carry a model slot.
+    // A comparison's answers carry a model slot; [live] had their own stream.
     final owed = _endedAnswersTarget([
       for (final message in state)
         if (ids.contains(message.id) &&
             message.role == 'assistant' &&
             !message.isStreaming &&
-            message.metadata?[kMessageModelIdxMetadataKey] is int)
+            (live.contains(message.id) ||
+                message.metadata?[kMessageModelIdxMetadataKey] is int))
           message,
     ], stopAccepted: stopAccepted);
     if (owed == null) return Future<bool>.value(true);

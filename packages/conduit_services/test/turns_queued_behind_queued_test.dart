@@ -13,6 +13,8 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart'
+    show openWebUiLivePromptProvider;
 import 'package:conduit_core/models/chat_comparison.dart'
     show ComparisonGroupSnapshot, ComparisonSlotSnapshot;
 import 'package:conduit_core/models/chat_message.dart';
@@ -140,6 +142,7 @@ void main() {
       ..listen(chatMessagesProvider, (_, _) => changed())
       ..listen(isChatStreamingProvider, (_, _) => changed())
       ..listen(isOnlineProvider, (_, _) => changed())
+      ..listen(openWebUiLivePromptProvider, (_, _) => changed())
       ..listen(appDatabaseProvider, (_, _) => changed())
       ..listen(activeConversationProvider, (_, chat) {
         if (chat != null) {
@@ -227,13 +230,85 @@ void main() {
     );
   });
 
+  // #2289. The server's chat can't be read meanwhile: what shows came over the
+  // socket.
+  test('the first of two queued answers is written live, a form it asks for '
+      'is shown, and the second waits for its end', () async {
+    final reads = owui.chats.holdChatReads = Completer<void>();
+    final rest = owui.chats.holdStream = Completer<void>();
+    backOnline();
+    await until('the first word shows', () => shown(first).content == 'The');
+    expect(turns.isRunning(chatId), isTrue);
+    owui.chats.askForm(chatId, first);
+    await until(
+      'the form shows',
+      () => app.read(openWebUiLivePromptProvider)?.conversationId == chatId,
+    );
+    expect(owui.chats.formAnswers, isEmpty);
+
+    rest.complete();
+    await until(
+      'the first is written to its end',
+      () => !shown(first).isStreaming && shown(first).content.isNotEmpty,
+    );
+    expect(shown(first).content, owui.chats.answer);
+    expect(asked(second), isFalse, reason: 'it waits for the outbox');
+
+    owui.chats.holdChatReads = null;
+    reads.complete();
+    await until('both answered', () => answeredOnServer(second) && ops.isEmpty);
+    await until('the page shows both', () => !turns.isRunning(chatId));
+    expect(shown(first).content, owui.chats.answer);
+    expect(shown(second).content, owui.chats.answer);
+  });
+
+  for (final (name, lose) in [
+    (
+      'another chat is opened',
+      () => app.read(activeConversationProvider.notifier).clear(),
+    ),
+    ('the socket goes', () => owui.chats.refuseSockets()),
+  ]) {
+    test('the first of two queued answers still ends, and the second goes, '
+        'when $name while it is written', () async {
+      final rest = owui.chats.holdStream = Completer<void>();
+      backOnline();
+      await until('the first word shows', () => shown(first).content == 'The');
+      lose();
+      await pumpEventQueue();
+      rest.complete();
+      await until(
+        'both answered',
+        () =>
+            answeredOnServer(first) && answeredOnServer(second) && ops.isEmpty,
+      );
+      if (page().isEmpty) {
+        final read = (await chats.get(chatId))!.messages;
+        for (final id in [first, second]) {
+          final answer = read.singleWhere((message) => message.id == id);
+          expect(
+            (answer.content, answer.streaming),
+            (owui.chats.answer, false),
+          );
+        }
+        return;
+      }
+      await until(
+        'the page shows both',
+        () => [first, second].every(
+          (id) =>
+              !shown(id).isStreaming && shown(id).content == owui.chats.answer,
+        ),
+      );
+    });
+  }
+
   test('an earlier answer stored as running, with no request behind it, is not '
       'told as being written', () async {
     app.read(activeConversationProvider.notifier).clear();
     final db = app.read(appDatabaseProvider)!;
-    final stored = (await db.messagesDao.getForChat(chatId)).firstWhere(
-      (row) => row.role == 'assistant',
-    );
+    final stored = (await db.messagesDao.getForChat(chatId))
+        .firstWhere((row) => row.role == 'assistant');
     await (db.update(db.messages)..where((t) => t.id.equals(stored.id))).write(
       MessagesCompanion(
         payload: Value(
@@ -257,26 +332,29 @@ void main() {
       await turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: id));
     }
     const columns = ['column-1', 'column-2'];
-    await app.read(appDatabaseProvider)!.outboxDao.enqueue(
-      kind: OutboxKind.requestCompletion,
-      chatId: chatId,
-      payload: RequestCompletionPayload(
-        assistantMessageId: columns.first,
-        model: 'gpt-5',
-        submitted: true,
-        comparison: ComparisonGroupSnapshot(
-          userMessageId: 'question',
-          slots: [
-            for (final (index, id) in columns.indexed)
-              ComparisonSlotSnapshot(
-                assistantMessageId: id,
-                model: 'gpt-5',
-                modelIdx: index,
-              ),
-          ],
-        ),
-      ).toJson(),
-    );
+    await app
+        .read(appDatabaseProvider)!
+        .outboxDao
+        .enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: chatId,
+          payload: RequestCompletionPayload(
+            assistantMessageId: columns.first,
+            model: 'gpt-5',
+            submitted: true,
+            comparison: ComparisonGroupSnapshot(
+              userMessageId: 'question',
+              slots: [
+                for (final (index, id) in columns.indexed)
+                  ComparisonSlotSnapshot(
+                    assistantMessageId: id,
+                    model: 'gpt-5',
+                    modelIdx: index,
+                  ),
+              ],
+            ),
+          ).toJson(),
+        );
     app.read(chatMessagesProvider.notifier).setMessages([
       for (final id in columns)
         ChatMessage(

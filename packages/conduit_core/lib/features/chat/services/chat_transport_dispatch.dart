@@ -623,9 +623,10 @@ Future<bool> dispatchChatTransport({
           messageNotifier?.messagesSnapshot ?? ref.read(chatMessagesProvider);
       if (slot == null) return all;
       // This stream sees the transcript as if its own answer ended it, so the
-      // helper's "which assistant is current" checks name this answer.
+      // helper's "which assistant is current" checks name this answer, also
+      // with a message waiting behind it.
       return [
-        for (final message in all)
+        for (final message in messagesThroughAnswers(all, {slot}))
           if (message.id == slot || !siblings.contains(message.id)) message,
       ];
     },

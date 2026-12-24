@@ -453,6 +453,11 @@ Future<void> runHeadlessCompletion(
   OpenWebUiCompletionOwner? completionOwner,
   OpenWebUiChatSettingsSnapshot? chatSettings,
   bool askToQueue = false,
+
+  /// Where the chat is open, when it is: the answer is written live into its
+  /// own message there, whatever follows it. The operation still ends as any
+  /// headless one does, once the server says the answer is done.
+  dynamic openIn,
 }) async {
   final api = ref.read(apiServiceProvider);
   if (api == null) {
@@ -629,78 +634,131 @@ Future<void> runHeadlessCompletion(
     socketSessionId,
   );
   titleGiven = await _named(owner, assistantMessageId);
-  final ChatCompletionSession session;
-  try {
-    session = await api.sendMessageSession(
-      messages: requestMessages,
-      model: effectiveModelId,
-      conversationId: owner.chatId,
-      terminalId: terminalId,
-      toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
-      filterIds: filterIds.isNotEmpty ? filterIds : null,
-      enableWebSearch: enableWebSearch,
-      enableImageGeneration: enableImageGeneration,
-      enableCodeInterpreter: enableCodeInterpreter,
-      isVoiceMode: isVoiceMode,
-      modelItem: modelItem,
-      sessionIdOverride: socketSessionId,
-      toolServers: toolServers,
-      backgroundTasks: bgTasks,
-      responseMessageId: assistantMessageId,
-      userSettings: userSettingsData,
-      globalParams: turnSettings.baseline?.globalParams,
-      chatParams: turnSettings.chatParams,
-      reasoningEffort: turnSettings.reasoningEffort,
-      parentId: parentMsgMap?['parentId']?.toString(),
-      userMessage: parentMsgMap,
-      variables: promptVars,
-      files: _extractTopLevelRequestFiles(parentMsgMap),
-      viaTether: viaTether,
-      queueIfRunning: queue,
-      authSnapshot: owner.authSnapshot,
-    );
-  } on ChatCompletionStopped {
-    await settleStoppedOpenWebUiCompletion(
-      ref,
-      api: api,
-      owner: owner,
-      assistantMessageIds: [assistantMessageId],
-    );
-    return;
-  } on ChatCompletionHeld {
-    await settleHeldOpenWebUiCompletion(
-      ref,
-      api: api,
-      owner: owner,
-      questionId: parentMsgMap?['id']?.toString() ?? lastUserMessageId,
-      assistantMessageIds: [assistantMessageId],
-    );
-    return;
-  } on ChatCompletionHttpException catch (refusal) {
-    if (refusal.mayPassLater) rethrow;
-    await _settleRefusedOpenWebUiCompletion(
-      ref,
-      owner: owner,
-      assistantMessageId: assistantMessageId,
-      refusal: refusal,
-      live: false,
+  final bufferedChatId = owner.chatId;
+  if (openIn != null) {
+    socketService?.startBuffering(
+      bufferedChatId,
+      sessionId: socketSessionId,
+      messageId: assistantMessageId,
     );
   }
-  await _markAcceptedOpenWebUiCompletionOrAbort(
-    ref,
-    session: session,
-    owner: owner,
-    assistantMessageId: assistantMessageId,
-  );
+  final toolsEnabled =
+      toolIdsForApi.isNotEmpty ||
+      terminalId != null ||
+      (toolServers != null && toolServers.isNotEmpty) ||
+      enableImageGeneration ||
+      enableCodeInterpreter;
+  try {
+    final ChatCompletionSession session;
+    try {
+      session = await api.sendMessageSession(
+        messages: requestMessages,
+        model: effectiveModelId,
+        conversationId: owner.chatId,
+        terminalId: terminalId,
+        toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
+        filterIds: filterIds.isNotEmpty ? filterIds : null,
+        enableWebSearch: enableWebSearch,
+        enableImageGeneration: enableImageGeneration,
+        enableCodeInterpreter: enableCodeInterpreter,
+        isVoiceMode: isVoiceMode,
+        modelItem: modelItem,
+        sessionIdOverride: socketSessionId,
+        toolServers: toolServers,
+        backgroundTasks: bgTasks,
+        responseMessageId: assistantMessageId,
+        userSettings: userSettingsData,
+        globalParams: turnSettings.baseline?.globalParams,
+        chatParams: turnSettings.chatParams,
+        reasoningEffort: turnSettings.reasoningEffort,
+        parentId: parentMsgMap?['parentId']?.toString(),
+        userMessage: parentMsgMap,
+        variables: promptVars,
+        files: _extractTopLevelRequestFiles(parentMsgMap),
+        viaTether: viaTether,
+        queueIfRunning: queue,
+        authSnapshot: owner.authSnapshot,
+      );
+    } on ChatCompletionStopped {
+      await settleStoppedOpenWebUiCompletion(
+        ref,
+        api: api,
+        owner: owner,
+        assistantMessageIds: [assistantMessageId],
+      );
+      return;
+    } on ChatCompletionHeld {
+      await settleHeldOpenWebUiCompletion(
+        ref,
+        api: api,
+        owner: owner,
+        questionId: parentMsgMap?['id']?.toString() ?? lastUserMessageId,
+        assistantMessageIds: [assistantMessageId],
+      );
+      return;
+    } on ChatCompletionHttpException catch (refusal) {
+      if (refusal.mayPassLater) rethrow;
+      await _settleRefusedOpenWebUiCompletion(
+        ref,
+        owner: owner,
+        assistantMessageId: assistantMessageId,
+        refusal: refusal,
+        live: false,
+      );
+    }
+    await _markAcceptedOpenWebUiCompletionOrAbort(
+      ref,
+      session: session,
+      owner: owner,
+      assistantMessageId: assistantMessageId,
+    );
 
-  await _finishSubmittedOpenWebUiCompletionHeadlessly(
-    ref,
-    session: session,
-    owner: owner,
-    assistantMessageId: assistantMessageId,
-    submissionAlreadyMarked: true,
-    viaTether: viaTether,
-  );
+    // Written live, the operation still stays until the server says the answer
+    // is done: the message waiting behind it goes then.
+    if (openIn != null &&
+        session.transport == ChatCompletionTransport.taskSocket) {
+      await dispatchChatTransport(
+        ref: openIn,
+        session: session,
+        assistantMessageId: assistantMessageId,
+        slotMessageId: assistantMessageId,
+        modelId: effectiveModelId,
+        modelItem: modelItem,
+        activeConversationId: owner.chatId,
+        api: api,
+        socketService: socketService,
+        workerManager: ref.read(workerManagerProvider),
+        webSearchEnabled: enableWebSearch,
+        imageGenerationEnabled: enableImageGeneration,
+        isBackgroundFlow:
+            toolsEnabled || enableWebSearch || turnUserSettings.asksForTasks,
+        modelUsesReasoning: _modelUsesReasoning(effectiveModelId),
+        toolsEnabled: toolsEnabled,
+        isTemporary: false,
+        filterIds: filterIds.isNotEmpty ? filterIds : null,
+        ownsActiveConversation: () =>
+            activeOpenWebUiChatIdForMutation(openIn, owner) != null,
+        viaTether: viaTether,
+      );
+      deferWhileWrittenLive(openIn, assistantMessageId);
+    }
+    await _finishSubmittedOpenWebUiCompletionHeadlessly(
+      ref,
+      session: session,
+      owner: owner,
+      assistantMessageId: assistantMessageId,
+      submissionAlreadyMarked: true,
+      viaTether: viaTether,
+    );
+  } finally {
+    if (openIn != null) {
+      socketService?.stopBuffering(
+        bufferedChatId,
+        sessionId: socketSessionId,
+        messageId: assistantMessageId,
+      );
+    }
+  }
 }
 
 /// Whether this attempt of the turn writing [assistantMessageId] asks the

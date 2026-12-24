@@ -314,6 +314,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       // The POST already crossed the server boundary before a prior run lost
       // foreground ownership or its byte stream failed. Recover by pull only;
       // replaying the request here would duplicate the assistant generation.
+      deferWhileWrittenLive(_liveOwnerOf(owner), assistantMessageId);
       owner.chatId = await resolveOpenWebUiCompletionChatId(
         _ref,
         owner: owner,
@@ -365,8 +366,9 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       return;
     }
 
-    // Headless drive — no active-conversation switch, no chatMessagesProvider
-    // mutation. Builds the request from this chat's DB rows.
+    // Headless drive — no active-conversation switch. Builds the request from
+    // this chat's DB rows, and touches the open chat only to write the answer
+    // live into its own message there.
     final rows = await db.messagesDao.getForChat(chatId);
     requireCurrentConversationOwner();
     // The turn's own branch, whatever the chat shows: its answer is its leaf.
@@ -401,6 +403,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       completionOwner: owner,
       chatSettings: decoded.chatSettings,
       askToQueue: decoded.queue,
+      openIn: _liveOwnerOf(owner),
     );
   }
 
@@ -684,8 +687,8 @@ Future<List<String>> _unfinished(
 ];
 
 /// Whether answers [ids] are all in [messages], with no message after them. The
-/// open chat streams only into its last answers: one that a message follows
-/// runs headless, and its text comes with the pulls.
+/// open chat's own stream writes only into its last answers: one that a message
+/// follows runs headless, with a stream of its own while the chat is open.
 bool _endsWithAnswers(List<ChatMessage> messages, List<String> ids) =>
     answersOfTurn(messages, null).map((m) => m.id).toSet().containsAll(ids);
 
