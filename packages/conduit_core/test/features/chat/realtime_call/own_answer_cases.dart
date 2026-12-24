@@ -30,6 +30,9 @@ enum CallStep {
 
   /// The user pauses the call.
   pauses,
+
+  /// The system takes the call's audio, as for a phone call.
+  holds,
 }
 
 /// Whether the call says, after these events, that its voice answered by
@@ -47,6 +50,8 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
   ([.asks, .beginsAnswer, .pauses], false),
   ([.asks, .beginsAnswer, .pauses, .endsAnswer], false),
   ([.asks, .answers, .pauses], true),
+  ([.asks, .beginsAnswer, .holds], false),
+  ([.asks, .answers, .holds], true),
   ([.asks, .passesOn, .finishes, .tells], false),
   // Asked while the chat works, however late the voice's reply ends.
   ([.asks, .passesOn, .asks, .answers], false),
@@ -123,6 +128,9 @@ const shownWordsCases = <(List<CallStep>, bool)>[
   ([.asks, .answersNothing], false),
   ([.asks, .beginsAnswer, .pauses], false),
   ([.asks, .answers, .pauses], true),
+  ([.asks, .beginsAnswer, .holds], false),
+  ([.asks, .answers, .holds], true),
+  ([.asks, .answers, .beginsAsking, .holds], false),
   // From the first sound, not once the words are known.
   ([.asks, .beginsAnswer, .beginsAsking], false),
   ([.asks, .answers, .beginsAsking], false),

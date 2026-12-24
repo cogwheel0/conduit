@@ -746,6 +746,9 @@ void main() {
           case CallStep.pauses:
             engine.setPaused(true);
             async.elapse(quiet);
+          case CallStep.holds:
+            engine.setHeld(true);
+            async.elapse(quiet);
           case CallStep.finishes:
             host.turns.last.move(
               DelegatedTurnState.completed,

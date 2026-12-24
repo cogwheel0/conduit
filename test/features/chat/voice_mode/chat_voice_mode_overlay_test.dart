@@ -590,6 +590,12 @@ void main() {
         nothingMoved();
         expect(at(line).bottom, lessThanOrEqualTo(at(end).top));
 
+        // A phone call holds this one: words and line stay together.
+        controller.update(own.copyWith(phase: ChatVoiceModePhase.paused));
+        await tester.pumpAndSettle();
+        expect(find.text(reply), findsOneWidget);
+        expect(line, findsOneWidget);
+
         controller.update(
           const ChatVoiceModeSnapshot(
             phase: ChatVoiceModePhase.listening,

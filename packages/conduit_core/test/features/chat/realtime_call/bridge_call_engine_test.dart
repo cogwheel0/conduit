@@ -660,6 +660,8 @@ void main() {
           await replyEnds('resp-$item');
         case CallStep.pauses:
           engine.setPaused(true);
+        case CallStep.holds:
+          engine.setHeld(true);
         case CallStep.finishes:
           host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
         case CallStep.tells || CallStep.isAboutToTell:
