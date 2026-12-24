@@ -899,17 +899,6 @@ abstract class _ApiServiceBase {
     );
   }
 
-  Future<Response<dynamic>> _postUserSettings(
-    Map<String, dynamic> settings, {
-    ApiAuthSnapshot? authSnapshot,
-  }) {
-    return _dio.post(
-      '/api/v1/users/user/settings/update',
-      data: settings,
-      options: _withAuthSnapshot(Options(), authSnapshot),
-    );
-  }
-
   Future<Map<String, dynamic>?> _loadPromptSuggestionConfig() async {
     try {
       final response = await _dio.get('/api/config');

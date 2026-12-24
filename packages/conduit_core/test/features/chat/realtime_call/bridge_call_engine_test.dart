@@ -284,11 +284,12 @@ void main() {
     check(transport.refused).isEmpty();
   });
 
-  void say(String itemId, String text) {
-    transport.receive({
-      'type': 'input_audio_buffer.speech_started',
-      'item_id': itemId,
-    });
+  void begins(String itemId) => transport.receive({
+    'type': 'input_audio_buffer.speech_started',
+    'item_id': itemId,
+  });
+
+  void ends(String itemId, String text) {
     transport.receive({
       'type': 'input_audio_buffer.speech_stopped',
       'item_id': itemId,
@@ -298,6 +299,11 @@ void main() {
       'item_id': itemId,
       'transcript': text,
     });
+  }
+
+  void say(String itemId, String text) {
+    begins(itemId);
+    ends(itemId, text);
   }
 
   void replyStarts(String responseId, Map<String, Object?> metadata) =>
@@ -322,11 +328,13 @@ void main() {
     });
   }
 
+  void replyIs(String status, String responseId) => transport.receive({
+    'type': 'response.done',
+    'response': {'id': responseId, 'status': status},
+  });
+
   Future<void> replyEnds(String responseId) async {
-    transport.receive({
-      'type': 'response.done',
-      'response': {'id': responseId, 'status': 'completed'},
-    });
+    replyIs('completed', responseId);
     await _settle();
     audio.idle();
     await _settle();
@@ -393,10 +401,7 @@ void main() {
 
     for (final status in ['incomplete', 'failed', 'cancelled']) {
       replies(status);
-      transport.receive({
-        'type': 'response.done',
-        'response': {'id': 'resp-$status', 'status': status},
-      });
+      replyIs(status, 'resp-$status');
       await _settle();
       audio.idle();
       await _settle();
@@ -414,10 +419,7 @@ void main() {
 
     // Finished, and cut off while it still plays.
     replies('played');
-    transport.receive({
-      'type': 'response.done',
-      'response': {'id': 'resp-played', 'status': 'completed'},
-    });
+    replyIs('completed', 'resp-played');
     await _settle();
     check(engine.state.assistantSpeaking).isTrue();
     engine.interrupt();
@@ -607,55 +609,166 @@ void main() {
     check(host.exchanges.single.userText).equals('Thanks');
   });
 
+  Future<void> plays(List<CallStep> steps) async {
+    var item = 0;
+    var begun = 0;
+    for (final (i, step) in steps.indexed) {
+      switch (step) {
+        case CallStep.asks:
+          say('item-$i', 'Create note $i');
+          if (i > 0 && steps[i - 1] == CallStep.isAboutToTell) {
+            replyIs('cancelled', 'tells-${i - 1}');
+          }
+          // The voice was already asked for a reply to the words before.
+          if (i > 0 && steps[i - 1] == CallStep.asks) {
+            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+            replyIs('cancelled', 'resp-$item');
+          }
+          item = i;
+        case CallStep.beginsAsking:
+          begins('item-${begun = i}');
+        case CallStep.endsAsking:
+          ends('item-${item = begun}', 'Create note $item');
+        case CallStep.answers || CallStep.beginsAnswer:
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          speaks(
+            'resp-$item',
+            'speech-$item',
+            step == CallStep.answers ? 'Done.' : 'Still on it.',
+          );
+          if (step == CallStep.answers) await replyEnds('resp-$item');
+        case CallStep.answersNothing:
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          speaks('resp-$item', 'speech-$item', ' ');
+          await replyEnds('resp-$item');
+        case CallStep.endsAnswer:
+          await replyEnds('resp-$item');
+        case CallStep.passesOn:
+          host.turn = _Turn();
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          delegates('resp-$item', 'fn-$item');
+          await replyEnds('resp-$item');
+        case CallStep.pauses:
+          engine.setPaused(true);
+        case CallStep.holds:
+          engine.setHeld(true);
+        case CallStep.finishes:
+          host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+        case CallStep.tells || CallStep.isAboutToTell:
+          final result = transport.sent.lastWhere(
+            (command) => command['type'] == 'bridge.result',
+          );
+          replyStarts('tells-$i', {'call_id': result['call_id']});
+          if (step == CallStep.tells) {
+            speaks('tells-$i', 'speech-$i', 'Done.');
+            await replyEnds('tells-$i');
+          }
+      }
+      await _settle();
+    }
+  }
+
   for (final (steps, own) in ownAnswerCases) {
     test('an answer of its own is ${own ? 'told' : 'not told'} after '
         '${steps.map((step) => step.name).join(', ')}', () async {
-      var item = 0;
-      for (final (i, step) in steps.indexed) {
-        switch (step) {
-          case CallStep.asks:
-            say('item-$i', 'Create note $i');
-            // The voice was already asked for a reply to the words before.
-            if (i > 0 && steps[i - 1] == CallStep.asks) {
-              replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-              transport.receive({
-                'type': 'response.done',
-                'response': {'id': 'resp-$item', 'status': 'cancelled'},
-              });
-            }
-            item = i;
-          case CallStep.answers || CallStep.beginsAnswer:
-            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-            speaks(
-              'resp-$item',
-              'speech-$item',
-              step == CallStep.answers ? 'Done.' : 'Still on it.',
-            );
-            if (step == CallStep.answers) await replyEnds('resp-$item');
-          case CallStep.endsAnswer:
-            await replyEnds('resp-$item');
-          case CallStep.passesOn:
-            host.turn = _Turn();
-            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-            delegates('resp-$item', 'fn-$item');
-            await replyEnds('resp-$item');
-          case CallStep.pauses:
-            engine.setPaused(true);
-          case CallStep.finishes:
-            host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
-          case CallStep.tells:
-            final result = transport.sent.lastWhere(
-              (command) => command['type'] == 'bridge.result',
-            );
-            replyStarts('tells-$i', {'call_id': result['call_id']});
-            speaks('tells-$i', 'speech-$i', 'Done.');
-            await replyEnds('tells-$i');
-        }
-        await _settle();
-      }
+      await plays(steps);
       check(engine.state.answeredByVoice).equals(own);
     });
   }
+
+  for (final (steps, shown) in shownWordsCases) {
+    test('${shown ? 'some' : 'no'} words of the voice show after '
+        '${steps.map((step) => step.name).join(', ')}', () async {
+      await plays(steps);
+      check(engine.state.assistantCaption.isNotEmpty).equals(shown);
+    });
+  }
+
+  for (final (ending, stays) in [
+    ('speech that could not be made out', false),
+    ('speech cut off by muting', false),
+    ('muting with nobody speaking', true),
+  ]) {
+    test('an answer of its own ${stays ? 'outlasts' : 'goes with'} $ending',
+        () async {
+      await plays([CallStep.asks, CallStep.answers]);
+      if (!stays) begins('unheard');
+      await _settle();
+      if (ending == 'speech that could not be made out') {
+        transport.receive({
+          'type': 'conversation.item.input_audio_transcription.failed',
+          'item_id': 'unheard',
+        });
+      } else {
+        engine.setMuted(true);
+      }
+      await _settle();
+      check(engine.state.answeredByVoice).equals(stays);
+      check(engine.state.assistantCaption).equals(stays ? 'Done.' : '');
+    });
+  }
+
+  test('a second part without words leaves those of the reply', () async {
+    say('item-1', 'Create a note');
+    replyStarts('resp-1', {'input_item_id': 'item-1'});
+    speaks('resp-1', 'speech-1', 'Done.');
+    speaks('resp-1', 'speech-2', ' ');
+    await replyEnds('resp-1');
+    check(engine.state.answeredByVoice).isTrue();
+    check(engine.state.assistantCaption).equals('Done.');
+  });
+
+  test('words answered together count as said while the chat owed an answer '
+      'when some were', () async {
+    await plays([CallStep.asks, CallStep.passesOn, CallStep.finishes]);
+    final result = transport.sent.lastWhere(
+      (command) => command['type'] == 'bridge.result',
+    );
+    replyStarts('tells', {'call_id': result['call_id']});
+    begins('before');
+    // Heard now, so that nothing is owed any more.
+    speaks('tells', 'speech-tells', 'Done.');
+    begins('after');
+    ends('before', 'And the shelf');
+    // Still under way, whatever became of the one before.
+    begins('after');
+    ends('after', 'on the balcony');
+    replyIs('cancelled', 'tells');
+    await _settle();
+    replyStarts('resp-after', {'input_item_id': 'after'});
+    speaks('resp-after', 'speech-after', 'Sure.');
+    await replyEnds('resp-after');
+    check(engine.state.answeredByVoice).isFalse();
+  });
+
+  test('words of the voice hide behind a cough, and never show over the next '
+      'reply', () async {
+    await plays([CallStep.asks, CallStep.answers]);
+    begins('cough');
+    transport.receive({
+      'type': 'input_audio_buffer.speech_stopped',
+      'item_id': 'cough',
+    });
+    await _settle();
+    check(engine.state.userSpeaking).isFalse();
+    check(engine.state.assistantCaption).isEmpty();
+    check(engine.state.answeredByVoice).isFalse();
+    transport.receive({
+      'type': 'conversation.item.input_audio_transcription.completed',
+      'item_id': 'cough',
+      'transcript': '',
+    });
+    await _settle();
+    check(engine.state.assistantCaption).equals('Done.');
+    check(engine.state.answeredByVoice).isTrue();
+
+    // Heard before its words are known.
+    replyStarts('resp-next', {});
+    speaks('resp-next', 'speech-next', '');
+    await _settle();
+    check(engine.state.assistantSpeaking).isTrue();
+    check(engine.state.assistantCaption).isEmpty();
+  });
 
   test('small talk held behind an answer is saved after it at the end',
       () async {
@@ -869,10 +982,7 @@ void main() {
       'type': 'input_audio_buffer.speech_started',
       'item_id': 'noise-1',
     });
-    transport.receive({
-      'type': 'response.done',
-      'response': {'id': 'resp-1', 'status': 'cancelled'},
-    });
+    replyIs('cancelled', 'resp-1');
     await _settle();
     transport.receive({
       'type': 'conversation.item.input_audio_transcription.completed',
@@ -989,10 +1099,7 @@ void main() {
         'content_index': 0,
         'audio_end_ms': 50,
       });
-      transport.receive({
-        'type': 'response.done',
-        'response': {'id': 'resp-1', 'status': 'cancelled'},
-      });
+      replyIs('cancelled', 'resp-1');
       await _settle();
       check(engine.state.phase).equals(RealtimeCallPhase.live);
 
@@ -1313,9 +1420,10 @@ void main() {
     check(slow.stops).equals(2);
   });
 
-  test('a transcript that never comes does not keep the voice held', () {
+  test('a transcript that never comes does not keep the voice held, nor '
+      'brings back what it answered before', () {
     fakeAsync((async) {
-      final transport = _Transport();
+      transport = _Transport();
       final audio = _Audio();
       final engine = BridgeCallEngine(
         transport: transport,
@@ -1324,6 +1432,17 @@ void main() {
       );
       unawaited(engine.connect(engine.openAudio()));
       async.flushMicrotasks();
+
+      say('item-0', 'Create a note');
+      async.flushMicrotasks();
+      replyStarts('resp-0', {'input_item_id': 'item-0'});
+      speaks('resp-0', 'speech-0', 'Done.');
+      replyIs('completed', 'resp-0');
+      async.flushMicrotasks();
+      audio.idle();
+      async.flushMicrotasks();
+      check(engine.state.answeredByVoice).isTrue();
+      audio.pauses.clear();
 
       transport
         ..receive({
@@ -1340,6 +1459,8 @@ void main() {
 
       async.elapse(const Duration(seconds: 1));
       check(audio.pauses).deepEquals([true, false]);
+      check(engine.state.answeredByVoice).isFalse();
+      check(engine.state.assistantCaption).isEmpty();
       check(engine.state.phase).equals(RealtimeCallPhase.live);
     });
   });

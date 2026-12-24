@@ -1827,16 +1827,15 @@ void main() {
       await tester.pumpAndSettle();
       check(await failed).equals(HermesSessionOpenOutcome.overtaken);
 
-      roster = Completer<List<HermesBot>>();
-      container.invalidate(hermesBotsProvider);
+      roster = Completer<List<HermesBot>>()..complete([bot]);
       final missing = openHermesBot(
         actionContext,
         widgetRef,
         'nobody',
         stillWanted: () => false,
       );
-      roster.complete([bot]);
       await tester.pumpAndSettle();
+      check(container.read(hermesBotsProvider).value!.single).equals(bot);
       check(await missing).equals(HermesSessionOpenOutcome.overtaken);
     });
 
