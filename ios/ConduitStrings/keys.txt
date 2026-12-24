@@ -284,6 +284,7 @@ settingsUnread
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute
+savedServersUnread
 tetherRelayInterrupted
 tetherRelayUnavailable
 tetherRelayBusy

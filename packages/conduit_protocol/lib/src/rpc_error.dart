@@ -134,7 +134,8 @@ abstract final class ConduitErrorCodes {
   /// tailnet address while inbuilt Tailscale is on) and the node is not
   /// ready, or has no route to a server set to Always, so the request was not
   /// sent. `args.reason` says why: starting, needsLogin, error, off,
-  /// notInBuild or noRoute.
+  /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+  /// servers that may hold a server set to Always could not be read.
   static const String tailscaleNotConnected = 'net.tailscaleNotConnected';
 
   // Auth.

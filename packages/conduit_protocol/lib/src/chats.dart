@@ -686,8 +686,9 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     @Default(false) bool parentGone,
 
     /// Why it waits, when that is its server being set to always use
-    /// Tailscale while Tailscale can't reach it: the refusal's `reason`
-    /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
+    /// Tailscale while Tailscale can't reach it, or a list of saved servers
+    /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
+    /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
     /// `net.tailscaleNotConnected` names it. A screen then says that instead
     /// of waiting for the server to be reachable. Null otherwise, and while
     /// the refusal is still pending (the node starting).

@@ -43,20 +43,22 @@ pub fn apple_error_text(kind: &str, l10n: &L10n) -> Option<String> {
 }
 
 /// A reply refused because its server is set to Always and Tailscale
-/// could not reach it (the daemon's `tailscaleAlways*` block types).
+/// could not reach it (the daemon's `tailscaleAlways*` block types), or
+/// because the saved servers could not be read.
 pub fn refused_block(kind: &str, l10n: &L10n) -> Option<String> {
     match kind {
         "tailscaleAlwaysNotConnected" => Some(l10n.tailscale_always_not_connected()),
         "tailscaleAlwaysNotInBuild" => Some(l10n.tailscale_always_not_in_build()),
         "tailscaleAlwaysNoRoute" => Some(l10n.tailscale_always_no_route()),
+        "savedServersUnread" => Some(l10n.saved_servers_unread()),
         _ => None,
     }
 }
 
 /// The words for a request refused because its server is set to Always
 /// use Tailscale and Tailscale isn't connected (#1860), when the daemon says
-/// so (`routing: always`). A tailnet address set to Automatic, or the saved
-/// servers unread, read as a server not reached instead.
+/// so (`routing: always`), or because the saved servers could not be read. A
+/// tailnet address set to Automatic reads as a server not reached instead.
 pub fn tailscale_always_refusal(error: &RpcError, l10n: &L10n) -> Option<String> {
     if !matches!(error.code, ErrorCode::TailscaleNotConnected) {
         return None;
@@ -79,19 +81,21 @@ pub fn tailscale_always_coded(
 
 fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
     let arg = |key: &str| args.get(key).map(String::as_str);
-    if arg("routing") != Some("always") {
-        return None;
-    }
-    Some(tailscale_always_said(AlwaysReason::of(arg("reason")), l10n))
+    let reason = AlwaysReason::of(arg("reason"));
+    (arg("routing") == Some("always") || reason == AlwaysReason::ListUnread)
+        .then(|| tailscale_always_said(reason, l10n))
 }
 
-/// Why a server set to Always use Tailscale was not asked.
+/// Why a server set to Always use Tailscale, or one that may be, was not
+/// asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AlwaysReason {
     NotConnected,
     NotInBuild,
     /// Tailscale is connected and has no route to the server's address.
     NoRoute,
+    /// A list of saved servers could not be read (#1864).
+    ListUnread,
 }
 
 impl AlwaysReason {
@@ -100,6 +104,7 @@ impl AlwaysReason {
         match reason {
             Some("notInBuild") => Self::NotInBuild,
             Some("noRoute") => Self::NoRoute,
+            Some("savedServersUnread") => Self::ListUnread,
             _ => Self::NotConnected,
         }
     }
@@ -133,6 +138,7 @@ pub fn tailscale_always_said(reason: AlwaysReason, l10n: &L10n) -> String {
         AlwaysReason::NotConnected => l10n.tailscale_always_not_connected(),
         AlwaysReason::NotInBuild => l10n.tailscale_always_not_in_build(),
         AlwaysReason::NoRoute => l10n.tailscale_always_no_route(),
+        AlwaysReason::ListUnread => l10n.saved_servers_unread(),
     }
 }
 
@@ -320,6 +326,7 @@ pub fn server_address_problem(
         P::TailscaleAlwaysNotConnected => l10n.tailscale_always_not_connected(),
         P::TailscaleAlwaysNotInBuild => l10n.tailscale_always_not_in_build(),
         P::TailscaleAlwaysNoRoute => l10n.tailscale_always_no_route(),
+        P::SavedServersUnread => l10n.saved_servers_unread(),
         P::NotOpenWebUi => l10n.server_not_open_web_ui(),
         P::ServerUnavailable => l10n.server_error_unavailable(),
         P::ServerError => l10n.server_error_generic(),
@@ -399,7 +406,7 @@ mod tests {
     #[test]
     fn a_tailscale_refusal_reads_as_an_unreached_server() {
         let l10n = L10n::new("en");
-        // A tailnet address set to Automatic, or the saved servers unread.
+        // A tailnet address set to Automatic.
         let refused = error("net.tailscaleNotConnected", "x");
         assert_eq!(
             connect_error(&refused, &l10n),
@@ -442,6 +449,33 @@ mod tests {
         assert_eq!(
             sign_in_rpc_error(&automatic, &l10n),
             l10n.desktop_couldnt_reach_server()
+        );
+    }
+
+    /// #1864: refused because a saved-server list could not be read: that
+    /// is the reason said, whatever the server's own routing.
+    #[test]
+    fn a_refusal_for_an_unread_server_list_names_the_list() {
+        let l10n = L10n::new("en");
+        let mut refused = error("net.tailscaleNotConnected", "x");
+        refused
+            .args
+            .insert("reason".into(), "savedServersUnread".into());
+        let words = l10n.saved_servers_unread();
+        assert_eq!(connect_error(&refused, &l10n), words);
+        assert_eq!(sign_in_rpc_error(&refused, &l10n), words);
+        assert_eq!(
+            refused_block("savedServersUnread", &l10n),
+            Some(words.clone())
+        );
+        let waiting = conduit_protocol::QueuedCompletionDto {
+            always_refused: Some("savedServersUnread".into()),
+            ..Default::default()
+        };
+        let state = crate::stores::chat::QueuedState::of(&waiting);
+        assert_eq!(
+            crate::views::chat::rows::queued_words(state, &l10n).1,
+            words
         );
     }
 
@@ -500,6 +534,7 @@ mod tests {
             P::TailscaleAlwaysNotConnected,
             P::TailscaleAlwaysNotInBuild,
             P::TailscaleAlwaysNoRoute,
+            P::SavedServersUnread,
             P::NotOpenWebUi,
             P::ServerUnavailable,
             P::ServerError,

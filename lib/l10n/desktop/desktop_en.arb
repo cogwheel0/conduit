@@ -1630,6 +1630,10 @@
   "@desktopEmbedNeedsTailscale": {
     "description": "Shown in place of a web page embedded in an answer: its address is reached only through Tailscale (its server is set to always use it, or it is on the tailnet), which is not connected. Retry is beside it."
   },
+  "desktopEmbedServersUnread": "This page can’t be shown because Conduit couldn’t read your list of saved servers. Restart Conduit.",
+  "@desktopEmbedServersUnread": {
+    "description": "Shown in place of a web page embedded in an answer: a list of saved servers could not be read, so no page may load (one of them may be set to always use Tailscale). Names the only way out; use the words of savedServersUnread for the list. Retry is beside it."
+  },
   "desktopImageViewerZoomIn": "Zoom In",
   "@desktopImageViewerZoomIn": {
     "description": "Toolbar button and menu item of the image viewer window. Title Case."

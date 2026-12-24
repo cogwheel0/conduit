@@ -589,6 +589,7 @@
   "desktopEmbedClose": "Fermer l’aperçu",
   "desktopEmbedLoadFailed": "Impossible d’afficher ce contenu.",
   "desktopEmbedNeedsTailscale": "Cette page a besoin de Tailscale, et Tailscale n’est pas connecté.",
+  "desktopEmbedServersUnread": "Impossible d’afficher cette page, car Conduit n’a pas pu lire votre liste de serveurs enregistrés. Redémarrez Conduit.",
   "desktopImageViewerZoomIn": "Zoom avant",
   "desktopImageViewerZoomOut": "Zoom arrière",
   "desktopImageViewerActualSize": "Taille réelle",
