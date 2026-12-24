@@ -17,6 +17,29 @@ final class TranscriptWaitingTests: XCTestCase {
     return model
   }
 
+  /// The core's cases (`answer_owed.json`), on the page's copy of the chat.
+  func testTheSharedCasesOfAnAnswerStillToCome() throws {
+    struct Column: Decodable { var id: String, streaming: Bool? }
+    struct Answer: Decodable { var id: String, streaming: Bool?, waits: Bool?, columns: [Column]? }
+    struct Case: Decodable { var name: String, answers: [Answer], ended: [String]?, owed: Bool }
+    struct File: Decodable { var cases: [Case] }
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().appendingPathComponent("answer_owed.json")
+    let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
+    XCTAssertGreaterThanOrEqual(cases.count, 10)
+    for one in cases {
+      let stored = one.answers.flatMap { answer in
+        var message = TranscriptModelTests.answer(answer.id, "", streaming: answer.streaming ?? false)
+        message.queued = answer.waits == true ? QueuedCompletionDto() : nil
+        message.versions = (answer.columns ?? []).map {
+          ChatMessageVersionDto(id: $0.id, content: "", timestampMs: 0, streaming: $0.streaming ?? false)
+        }
+        return [TranscriptModelTests.question("q-\(answer.id)", "Low?"), message]
+      }
+      let live = Dictionary(uniqueKeysWithValues: (one.ended ?? []).map { ($0, TranscriptModel.Live(ended: true)) })
+      XCTAssertEqual(TranscriptModel.owed(stored, live: live), one.owed, one.name)
+    }
+  }
+
   func testAnAnswerWaitingBehindOneBeingWrittenDoesNotHideIt() async {
     var waiting = TranscriptModelTests.answer("a2", "")
     waiting.queued = QueuedCompletionDto(failed: false, offline: false)
