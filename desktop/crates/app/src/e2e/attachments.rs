@@ -526,6 +526,7 @@ pub(super) async fn save_direct(rpc: &crate::stores::rpc::Rpc, openai: String) -
         private_key_pem: None,
         private_key_label: None,
         private_key_password: None,
+        filled_with: None,
     })
     .await
     .is_ok_and(|l| l.connections.iter().any(|c| c.name == PROVIDER))

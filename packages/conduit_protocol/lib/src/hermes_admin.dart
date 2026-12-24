@@ -177,6 +177,9 @@ abstract class HermesConnectionEdit with _$HermesConnectionEdit {
     /// An API server's memory key (`X-Hermes-Session-Key`): null keeps the
     /// saved one, empty clears it (the daemon makes one).
     String? memoryKey,
+
+    /// As `DirectConnectionEdit.filledWith`.
+    HermesConnectionDto? filledWith,
   }) = _HermesConnectionEdit;
 
   factory HermesConnectionEdit.fromJson(Map<String, dynamic> json) =>

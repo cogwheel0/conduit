@@ -384,6 +384,9 @@ impl McpServerSheet {
                             });
                         }
                         Err(e) => {
+                            if e.code == ErrorCode::Conflict {
+                                (s.on_change)(cx);
+                            }
                             s.error = Some(match e.code {
                                 ErrorCode::Conflict => cx.l10n().direct_connection_save_conflict(),
                                 _ => words::connect_error(&e, &cx.l10n().clone()),
