@@ -32,8 +32,12 @@ String serverReasonText(String reason) {
       .replaceAll(RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
       .replaceAll(RegExp(r'[\s\x00-\x1f\x7f-\x9f]+'), ' ')
       .trim();
-  final characters = line.characters;
-  return characters.length <= 200 ? line : '${characters.take(199)}…';
+  // One character can be a letter under any number of accents.
+  final bounded = String.fromCharCodes(line.runes.take(1000));
+  final characters = bounded.characters;
+  return bounded.length == line.length && characters.length <= 200
+      ? line
+      : '${characters.take(199)}…';
 }
 
 /// Exhaustive, so a new failure does not compile until it has a message.

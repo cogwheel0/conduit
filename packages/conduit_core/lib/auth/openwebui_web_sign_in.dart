@@ -346,7 +346,9 @@ ServerConfig withFreshProxyCookies(
 
 Map<String, String> _proxyCookiesIn(Map<String, String> cookies) {
   final name = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-  final value = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
+  // RFC 6265's cookie-value: these characters, all of them in quotes or none.
+  const octets = r'[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*';
+  final value = RegExp('^(?:$octets|"$octets")\$');
   return {
     for (final MapEntry(key: n, value: v) in cookies.entries)
       if (!openWebUiOwnCookieNames.contains(n) &&
