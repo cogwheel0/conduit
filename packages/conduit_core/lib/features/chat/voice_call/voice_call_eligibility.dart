@@ -89,8 +89,15 @@ List<Override> chatSessionScopedVoiceCallEligibilityOverrides() => <Override>[
   voiceCallEligibilityProvider.overrideWith(_voiceCallEligibility),
 ];
 
-VoiceCallEligibility _voiceCallEligibility(Ref ref) {
-  final model = ref.watch(selectedModelProvider);
+VoiceCallEligibility _voiceCallEligibility(Ref ref) =>
+    voiceCallEligibilityFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [voiceCallEligibilityProvider] for a given [model]: a window has one of its
+/// own, which need not be the app's selection.
+VoiceCallEligibility voiceCallEligibilityFor(
+  FeatureAvailabilityReader read,
+  Model? model,
+) {
   if (model == null) {
     return const VoiceCallEligibility.blocked(
       reason: VoiceCallEligibilityReason.modelRequired,
@@ -98,19 +105,19 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(reviewerModeProvider)) {
+  if (read(reviewerModeProvider)) {
     return VoiceCallEligibility.eligible(model);
   }
 
   if (isHermesModel(model)) {
-    if (ref.watch(hermesSecretsLoadingProvider)) {
+    if (read(hermesSecretsLoadingProvider)) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendInitializing,
         model: model,
         refusal: VoiceCallRefusal.hermesLoading,
       );
     }
-    if (ref.watch(hermesConfigProvider).isUsable) {
+    if (read(hermesConfigProvider).isUsable) {
       return VoiceCallEligibility.eligible(model);
     }
     return VoiceCallEligibility.blocked(
@@ -123,8 +130,8 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
   if (isLocallyMintedDirectModel(model)) {
     // The registry mutates in place. Discovery is its reactive invalidation
     // signal when a profile is replaced, disabled, or removed.
-    ref.watch(directModelDiscoveryProvider);
-    final binding = ref.watch(directModelRegistryProvider).resolve(model);
+    read(directModelDiscoveryProvider);
+    final binding = read(directModelRegistryProvider).resolve(model);
     if (binding == null) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendUnavailable,
@@ -148,9 +155,9 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(authNavigationStateProvider) ==
+  if (read(authNavigationStateProvider) ==
       AuthNavigationState.authenticated) {
-    return ref.watch(voiceCallAllowedProvider)
+    return voiceCallAllowedFor(read, model)
         ? VoiceCallEligibility.eligible(model)
         : VoiceCallEligibility.blocked(
             reason: VoiceCallEligibilityReason.notAllowed,
@@ -362,7 +369,7 @@ Future<void> _resolvePermissionsIfNeeded(
       !voiceCallUsesOpenWebUiTransport(ref, model) ||
       ref.read(authNavigationStateProvider) !=
           AuthNavigationState.authenticated ||
-      ref.read(userPermissionsProvider).hasValue) {
+      currentServerAnswer(ref.read(userPermissionsProvider)) != null) {
     return;
   }
   final remaining = _remainingReadinessTime(deadline);

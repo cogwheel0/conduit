@@ -60,6 +60,7 @@ SettingsPage buildChatsPage(
   List<Model> models = const <Model>[],
   List<Tool> tools = const <Tool>[],
   List<ToggleFilter> filters = const <ToggleFilter>[],
+  bool imageGeneration = true,
 }) {
   final messageActions = SettingsRow(
     id: settingsMessageActionsPageId,
@@ -210,7 +211,11 @@ SettingsPage buildChatsPage(
 
   final chosenPills = availableQuickPills(
     settings.quickPills,
-    quickPillCandidates(tools: tools, filters: filters),
+    quickPillCandidates(
+      tools: tools,
+      filters: filters,
+      imageGeneration: imageGeneration,
+    ),
   );
   return SettingsPage(
     id: settingsChatsPageId,
@@ -413,7 +418,11 @@ SettingsPage buildQuickPillsPage(
     case SettingsLoad.ready:
       final selected = availableQuickPills(
         settings.quickPills,
-        quickPillCandidates(tools: tools, filters: filters),
+        quickPillCandidates(
+          tools: tools,
+          filters: filters,
+          imageGeneration: imageGeneration,
+        ),
       ).toSet();
       rows = [
         settingsToggle(
@@ -491,6 +500,7 @@ SettingsPage? chatsSettingsPage(
         models: models.value ?? const <Model>[],
         tools: tools.value ?? const <Tool>[],
         filters: _filtersOf(ref.watch(selectedModelProvider)),
+        imageGeneration: ref.watch(openWebUiImageGenerationSwitchedOnProvider),
       );
     case settingsMessageActionsPageId:
       return buildMessageActionsPage(strings, ref.watch(appSettingsProvider));
@@ -564,7 +574,11 @@ Future<bool> actOnChatsSettingsPage(
       return true;
     case settingsQuickPillsPageId:
       if (rowId == 'quick-pills-clear') {
-        await settings.setQuickPills(const <String>[]);
+        // A chosen Image Generation the server hides now is not cleared unseen.
+        final keepsImage =
+            !ref.read(openWebUiImageGenerationSwitchedOnProvider) &&
+            ref.read(appSettingsProvider).quickPills.contains(quickPillImageId);
+        await settings.setQuickPills([if (keepsImage) quickPillImageId]);
       } else if (rowId.startsWith(_quickPillPrefix) && on != null) {
         final pillId = rowId.substring(_quickPillPrefix.length);
         // Only a pill still on offer: a tool gone from the server since the

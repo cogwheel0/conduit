@@ -7,6 +7,8 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
     show RealtimeCallBlock;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider, selectedModelProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -356,12 +358,17 @@ final class CallsService {
         startedAtMs:
             snapshot.startedAt?.millisecondsSinceEpoch ?? _state.startedAtMs,
         errorKind: _errorKindOf(snapshot.errorKind),
-        error: snapshot.refusal == null ? snapshot.errorMessage : null,
+        error: switch (snapshot.refusal) {
+          null => snapshot.errorMessage,
+          // It has no [CallRefusal], so its words are sent, in the app's
+          // language.
+          VoiceCallRefusal.notAllowed =>
+            _container.read(coreStringsProvider).voiceCallNotAllowed,
+          _ => null,
+        },
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
-          // The windows don't know this one (docs/parity/desktop.md): the
-          // composer offers no call then, so it hardly gets here.
           null || VoiceCallRefusal.notAllowed => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,

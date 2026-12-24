@@ -247,16 +247,18 @@ void main() {
     });
 
     test('the model rows say what is chosen', () {
-      SettingsPage page(AppSettings settings) => buildChatsPage(
-        _s,
-        platform: SettingsPlatform.ios,
-        settings: settings,
-        load: SettingsLoad.ready,
-        openWebUiAccount: true,
-        models: const [_plain, _openRouterImages],
-        tools: _tools,
-        filters: _filters,
-      );
+      SettingsPage page(AppSettings settings, {bool imageGeneration = true}) =>
+          buildChatsPage(
+            _s,
+            platform: SettingsPlatform.ios,
+            settings: settings,
+            load: SettingsLoad.ready,
+            openWebUiAccount: true,
+            models: const [_plain, _openRouterImages],
+            tools: _tools,
+            filters: _filters,
+            imageGeneration: imageGeneration,
+          );
       String? subtitle(AppSettings settings, String row) =>
           _row(page(settings), row).subtitle;
 
@@ -292,6 +294,12 @@ void main() {
           'quick-pills',
         ),
       ).equals(_s.quickActionsSelectedCount(3));
+      // Nor is Image Generation while the server has it off.
+      const chosen = AppSettings(quickPills: ['web', 'image']);
+      check(subtitle(chosen, 'quick-pills'))
+          .equals(_s.quickActionsSelectedCount(2));
+      check(_row(page(chosen, imageGeneration: false), 'quick-pills').subtitle)
+          .equals(_s.quickActionsSelectedCount(1));
 
       // Every row that leads somewhere names the page.
       check({
@@ -432,9 +440,17 @@ void main() {
     );
 
     test('leaves image generation out while the server has it off', () {
+      // Chosen before, it is nothing to clear.
       check(
-        _ids(page(SettingsLoad.ready, imageGeneration: false)).first,
-      ).not((it) => it.contains('quick-pill:image'));
+        _ids(
+          page(SettingsLoad.ready, chosen: ['image'], imageGeneration: false),
+        ).single,
+      ).deepEquals([
+        'quick-pill:web',
+        'quick-pill:weather',
+        'quick-pill:tides',
+        'quick-pill:filter:polite',
+      ]);
     });
 
     test('waits for the tools, and says when they cannot be read', () {

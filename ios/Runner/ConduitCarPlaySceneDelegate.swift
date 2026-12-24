@@ -15,6 +15,8 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
 
   private weak var interfaceController: CPInterfaceController?
   private var voiceTemplate: CPVoiceControlTemplate?
+  private var voiceState = VoiceState.ready
+  private var showsCallNotAllowed = false
   private var hasRequestedLaunchStart = false
   private var didNotifyBridgeConnected = false
 
@@ -47,10 +49,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
 
   @available(iOS 26.4, *)
   private func setVoiceRootTemplate(on interfaceController: CPInterfaceController) {
-    let template = makeVoiceTemplate(unavailable: [
-      appLocalized("carplay.openOnPhone", "Open Conduit on iPhone"),
-      appLocalized("carplay.unavailable", "Conduit unavailable"),
-    ])
+    let template = makeVoiceTemplate(unavailable: unavailableTitles)
     voiceTemplate = template
     interfaceController.setRootTemplate(template, animated: false) { success, error in
       if let error {
@@ -80,6 +79,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
     }
     self.interfaceController = nil
     voiceTemplate = nil
+    showsCallNotAllowed = false
     hasRequestedLaunchStart = false
   }
 
@@ -100,6 +100,13 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
         print("ConduitCarPlaySceneDelegate: unsupported root template was not accepted")
       }
     }
+  }
+
+  private var unavailableTitles: [String] {
+    [
+      appLocalized("carplay.openOnPhone", "Open Conduit on iPhone"),
+      appLocalized("carplay.unavailable", "Conduit unavailable"),
+    ]
   }
 
   @available(iOS 26.4, *)
@@ -174,13 +181,32 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
   /// one that says so takes its place.
   @available(iOS 26.4, *)
   private func showCallNotAllowed() {
-    guard let interfaceController else { return }
-    let template = makeVoiceTemplate(unavailable: [
+    showsCallNotAllowed = true
+    voiceState = VoiceState.unavailable
+    replaceVoiceTemplate(unavailable: [
       appLocalized("carplay.callNotAllowed", "Your account can't make voice calls on this server.")
     ])
-    voiceTemplate = template
-    interfaceController.setRootTemplate(template, animated: false) { [weak self] _, _ in
-      Task { @MainActor in self?.activate(VoiceState.unavailable) }
+  }
+
+  /// The next call may fail for another reason.
+  private func forgetCallNotAllowed() {
+    guard #available(iOS 26.4, *), showsCallNotAllowed else { return }
+    showsCallNotAllowed = false
+    replaceVoiceTemplate(unavailable: unavailableTitles)
+  }
+
+  /// The template in place stays the one in use when CarPlay does not take
+  /// the new one.
+  @available(iOS 26.4, *)
+  private func replaceVoiceTemplate(unavailable: [String]) {
+    guard let interfaceController else { return }
+    let template = makeVoiceTemplate(unavailable: unavailable)
+    interfaceController.setRootTemplate(template, animated: false) { [weak self] success, _ in
+      Task { @MainActor in
+        guard let self, self.interfaceController === interfaceController else { return }
+        if success { self.voiceTemplate = template }
+        self.activate(self.voiceState)
+      }
     }
   }
 
@@ -242,6 +268,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
   }
 
   private func startVoiceConversation() {
+    forgetCallNotAllowed()
     activate(VoiceState.working)
     ConduitCarPlayBridge.shared.startVoiceConversation { [weak self] result in
       Task { @MainActor in
@@ -321,6 +348,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
   }
 
   private func apply(_ snapshot: ConduitCarPlayVoiceSnapshot) {
+    if snapshot.isActive { forgetCallNotAllowed() }
     switch snapshot.phase {
     case "listening":
       activate(VoiceState.listening)
@@ -336,6 +364,7 @@ final class ConduitCarPlaySceneDelegate: UIResponder,
   }
 
   private func activate(_ identifier: String) {
+    voiceState = identifier
     voiceTemplate?.activateVoiceControlState(withIdentifier: identifier)
   }
 }

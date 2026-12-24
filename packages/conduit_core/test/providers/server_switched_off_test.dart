@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/voice/voice_session.dart';
@@ -70,6 +71,13 @@ void main() {
         currentUserProvider2.overrideWithValue(user ?? _member),
         selectedModelProvider.overrideWithValue(model),
         directModelRegistryProvider.overrideWithValue(registry),
+        activeServerProvider.overrideWith(
+          (ref) async => const ServerConfig(
+            id: 'harbour',
+            name: 'Harbour',
+            url: 'https://harbour.example.test',
+          ),
+        ),
         backendConfigProvider.overrideWith(() => _Config(config)),
         reviewerModeProvider.overrideWithValue(false),
         authNavigationStateProvider.overrideWithValue(
@@ -81,6 +89,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
     await container.read(backendConfigProvider.future);
     try {
       await container.read(userPermissionsProvider.future);
@@ -90,8 +99,8 @@ void main() {
     return container;
   }
 
-  const off = BackendConfig(enableImageGeneration: false);
-  const on = BackendConfig(enableImageGeneration: true);
+  const off = BackendConfig(serverId: 'harbour', enableImageGeneration: false);
+  const on = BackendConfig(serverId: 'harbour', enableImageGeneration: true);
   final incapable = _model.copyWith(
     metadata: {
       'info': {
@@ -127,6 +136,14 @@ void main() {
         true,
       ),
       ('a server not read yet', _member, _model, null, null, true),
+      (
+        'another server\'s configuration, kept on the device',
+        _member,
+        _model,
+        off.copyWith(serverId: 'inland'),
+        null,
+        true,
+      ),
     ]) {
       test(what, () async {
         final c = await account(
@@ -140,6 +157,17 @@ void main() {
         check(c.read(imageGenerationAvailableProvider)).equals(shown);
       });
     }
+
+    test('is asked of a window\'s own model', () async {
+      for (final (selected, shown) in [
+        (_model, incapable),
+        (incapable, _model),
+      ]) {
+        final c = await account(model: selected, config: on);
+        check(imageGenerationAvailableFor(c.read, shown))
+            .equals(shown == _model);
+      }
+    });
 
     test('has its row in Settings whatever the model can do', () async {
       final c = await account(model: incapable, config: on);

@@ -1073,6 +1073,11 @@ abstract base class CoreStrings {
   ///
   /// Button/title for signing out of the app.
   String get signOut;
+
+  /// Your account can't make voice calls on this server.
+  ///
+  /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
+  String get voiceCallNotAllowed;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1704,6 +1709,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get signOut => 'Sign Out';
+
+  @override
+  String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2335,6 +2343,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get signOut => 'Odhlásit se';
+
+  @override
+  String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -2966,6 +2977,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get signOut => 'Abmelden';
+
+  @override
+  String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -3597,6 +3611,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get signOut => 'Cerrar sesión';
+
+  @override
+  String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4228,6 +4245,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get signOut => 'Se déconnecter';
+
+  @override
+  String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -4859,6 +4879,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get signOut => 'Esci';
+
+  @override
+  String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -5490,6 +5513,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get signOut => 'サインアウト';
+
+  @override
+  String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -6121,6 +6147,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get signOut => '로그아웃';
+
+  @override
+  String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -6752,6 +6781,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get signOut => 'Uitloggen';
+
+  @override
+  String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -7383,6 +7415,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get signOut => 'Wyloguj się';
+
+  @override
+  String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -8014,6 +8049,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get signOut => 'Выйти';
+
+  @override
+  String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -8645,6 +8683,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get signOut => 'Odhlásiť sa';
+
+  @override
+  String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -9276,6 +9317,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get signOut => '退出登录';
+
+  @override
+  String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -9907,4 +9951,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get signOut => '退出登錄';
+
+  @override
+  String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
 }

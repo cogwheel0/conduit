@@ -75,6 +75,9 @@ final class CarPlayCoordinator {
   bool _voiceListenerAttached = false;
   int _sceneGeneration = 0;
   Completer<void>? _sceneDisconnectSignal;
+
+  /// Completed by End, for the starts still waiting then.
+  Completer<void>? _endSignal;
   String? _lastSentStateKey;
 
   void initialize() {
@@ -146,22 +149,24 @@ final class CarPlayCoordinator {
     }
 
     final disconnectSignal = _sceneDisconnectSignal!;
+    final ended = _endSignal ??= Completer<void>();
+    bool isWanted() => _isCurrentScene(sceneGeneration) && !ended.isCompleted;
+    // End is no failure: the scene shows it is ready for the next call.
+    Map<String, Object?> unwanted() => _isCurrentScene(sceneGeneration)
+        ? _success()
+        : _failure('CarPlay disconnected.');
     late final VoiceCallEligibility eligibility;
     try {
       eligibility = await resolveVoiceCallEligibility(
         _ref,
-        cancellationSignal: disconnectSignal.future,
-        cancellationRequested: () => !_isCurrentScene(sceneGeneration),
+        cancellationSignal: Future.any([disconnectSignal.future, ended.future]),
+        cancellationRequested: () => !isWanted(),
       );
     } on VoiceCallEligibilityResolutionCancelled {
-      if (!_isCurrentScene(sceneGeneration)) {
-        return _failure('CarPlay disconnected.');
-      }
+      if (!isWanted()) return unwanted();
       rethrow;
     }
-    if (!_isCurrentScene(sceneGeneration)) {
-      return _failure('CarPlay disconnected.');
-    }
+    if (!isWanted()) return unwanted();
 
     if (!eligibility.canStart) {
       return _failure(eligibility.refusal!.name);
@@ -171,10 +176,10 @@ final class CarPlayCoordinator {
         .read(chatVoiceModeControllerProvider.notifier)
         .start(
           startNewConversation: true,
-          shouldStart: () => _isCurrentScene(sceneGeneration),
+          shouldStart: isWanted,
           admittedModel: eligibility.model!,
         );
-    if (!_isCurrentScene(sceneGeneration)) {
+    if (!isWanted()) {
       final snapshot = _ref.read(chatVoiceModeControllerProvider);
       final claimedOwnership = startResult == ChatVoiceModeStartResult.started;
       if (claimedOwnership &&
@@ -184,7 +189,7 @@ final class CarPlayCoordinator {
       if (claimedOwnership) {
         _startedByCarPlay = false;
       }
-      return _failure('CarPlay disconnected.');
+      return unwanted();
     }
 
     final next = _ref.read(chatVoiceModeControllerProvider);
@@ -211,6 +216,8 @@ final class CarPlayCoordinator {
   }
 
   Future<Map<String, Object?>> _endVoiceConversation() async {
+    _endSignal?.complete();
+    _endSignal = null;
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (snapshot.isActive || snapshot.phase == ChatVoiceModePhase.error) {
       await _ref.read(chatVoiceModeControllerProvider.notifier).stop();
