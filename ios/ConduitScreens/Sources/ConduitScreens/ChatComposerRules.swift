@@ -97,6 +97,15 @@ public enum ComposerRules {
     }
   }
 
+  /// Whether `words`, which a dictation left to be sent, go out now, never,
+  /// or (nil) wait for the app to say that the dictation is over. Never in a
+  /// field that holds anything else, such as another chat's draft or an edit.
+  public static func sendsDictated(
+    _ words: String, dictation: ChatPageFacts.Dictation, field: String, editing: Bool
+  ) -> Bool? {
+    dictation == .idle ? !editing && field == words : nil
+  }
+
   static func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
   }

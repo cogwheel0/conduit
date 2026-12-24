@@ -426,6 +426,17 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
+  /// Has the page send [text], what a dictation left in the draft, as Return
+  /// would, while it is up.
+  void sendDictation(String text) {
+    if (_phase != _Phase.showing) return;
+    unawaited(
+      api.sendDictation(text).catchError((Object error, StackTrace stack) {
+        _logFailure('send-dictation', error, stack);
+      }),
+    );
+  }
+
   /// How loud the dictation hears the person, 0 to 10: to the page while it
   /// is up, a changed level at most every [_levelInterval].
   void dictationLevel(int level) {

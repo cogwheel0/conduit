@@ -279,6 +279,7 @@ void main() {
       expect(sends, isEmpty, reason: what);
       expect(posts, isEmpty, reason: what);
       expect(composerText(tester), kept, reason: what);
+      expect(page?.sent ?? [kept], [kept], reason: 'the page sends it');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     }
@@ -299,9 +300,15 @@ void main() {
   });
 
   testWidgets('with Auto-Send, a message whose file is still uploading waits in '
-      'the box, also while an answer runs', (tester) async {
-    for (final busy in [_idle, _answering]) {
-      await pump(tester, autoSend: true);
+      'the box, also while an answer runs and under the native page', (
+    tester,
+  ) async {
+    for (final (busy, page) in [
+      (_idle, null),
+      (_answering, null),
+      (_answering, _CoveringPage()),
+    ]) {
+      await pump(tester, autoSend: true, nativePage: page);
       container.read(_busy.notifier).become(busy);
       await startDictation(tester);
       container.read(attachedFilesProvider.notifier).state = [
@@ -320,6 +327,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(sends, isEmpty);
+      expect(page?.sent ?? const [], isEmpty);
       expect(composerText(tester), 'Blue pots');
       expect(container.read(attachedFilesProvider), hasLength(1));
       container.read(chatDraftQueueProvider);
@@ -1332,6 +1340,9 @@ class _CoveringPage extends Fake implements NativeChatPageLink {
   NativeComposerPort? composer;
   @override
   bool get covered => true;
+  final sent = <String>[];
+  @override
+  void sendDictation(String text) => sent.add(text);
   @override
   bool composerNotice(
     String message, {

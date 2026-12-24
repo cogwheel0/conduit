@@ -849,6 +849,21 @@ void main() {
       });
     });
 
+    test('a dictation to be sent goes to the page only while it is up', () {
+      fakeAsync((async) {
+        when(() => api.sendDictation(any())).thenAnswer((_) async {});
+        page.sendDictation('Low tide?');
+        async.flushMicrotasks();
+        verifyNever(() => api.sendDictation(any()));
+
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+        page.sendDictation('Low tide?');
+        async.flushMicrotasks();
+        verify(() => api.sendDictation('Low tide?')).called(1);
+      });
+    });
+
     test('a panel action runs in place', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
