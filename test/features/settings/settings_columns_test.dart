@@ -376,6 +376,15 @@ void main() {
     await tester.pump();
     check(rig.controller.appeared).isEmpty();
     await tester.pumpAndSettle(settingsSearchDebounce);
+
+    // Gone with its field.
+    pages.register([
+      NativeSheetDetailConfig(id: 'test-list', title: 'Test List'),
+    ]);
+    await tester.pumpAndSettle();
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).deepEquals(['test-list']);
   });
 
   testWidgets('a page keeps its rows when the window narrows as the '

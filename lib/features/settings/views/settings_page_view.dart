@@ -436,6 +436,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   @override
   void didUpdateWidget(covariant SettingsPageView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.detail.search == null) _searchText = '';
     final announcement = widget.detail.announcement;
     if (announcement != null &&
         announcement.isNotEmpty &&

@@ -185,6 +185,8 @@ void main() {
         await session.settle(work);
         await session.idle();
         expect(session.page(_list).title, german.scheduledTasksTitle);
+        // Read again meanwhile, the list takes no late page.
+        expect(session.row(_list, scheduledTaskPageId('b')), isNull);
       });
     }
 
