@@ -549,7 +549,7 @@ final class ChatComposerRulesTests: XCTestCase {
     let file = try sharedCases("footer_actions.json")
     let base = file["base"] as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 28)
+    XCTAssertEqual(cases.count, 27)
     for testCase in cases {
       let name = testCase["name"] as! String
       let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
@@ -557,7 +557,7 @@ final class ChatComposerRulesTests: XCTestCase {
       let chosen = FooterActions.choose(
         FooterFacts(
           responseCompleted: fact("responseCompleted"), uiStreaming: fact("uiStreaming"),
-          rowStreaming: fact("rowStreaming"), chatStreaming: fact("chatStreaming"),
+          chatStreaming: fact("chatStreaming"),
           readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
           allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
           copyAvailable: fact("copyAvailable"), deleteAvailable: fact("deleteAvailable"),
