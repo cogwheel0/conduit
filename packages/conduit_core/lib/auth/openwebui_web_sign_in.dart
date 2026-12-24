@@ -308,13 +308,15 @@ const Set<String> openWebUiOwnCookieNames = {
 Map<String, String> webSignInProxyCookies(ServerConfig server) =>
     _proxyCookiesIn(cookiesFromHeaders(server.customHeaders));
 
-/// What a new sign-in at the proxy that turned [server]'s request away left
-/// in the browser: [server] is the refusal's own
-/// ([OpenWebUiWebSignInException.server]), so the cookies go nowhere else.
-typedef OpenWebUiProxySignIn = ({
-  ServerConfig server,
-  Map<String, String> cookies,
-});
+/// The [cookies] a new sign-in left in the browser, at the proxy that turned
+/// a web sign-in away with [refusal]. They go to that refusal's address
+/// only, and only that sign-in goes on with them: a sign-out since ended it.
+final class OpenWebUiProxySignIn {
+  const OpenWebUiProxySignIn(this.refusal, this.cookies);
+
+  final OpenWebUiWebSignInException refusal;
+  final Map<String, String> cookies;
+}
 
 /// [server] with [captured], what a new sign-in at its proxy left in the
 /// browser, in place of the whole session it kept: the window's store was
@@ -387,17 +389,23 @@ enum OpenWebUiWebSignInFailure {
 
 final class OpenWebUiWebSignInException implements Exception {
   const OpenWebUiWebSignInException(this.failure)
-    : server = null;
+    : server = null,
+      turn = null;
 
   /// The proxy in front of [server] turned the request away.
-  const OpenWebUiWebSignInException.atProxy(ServerConfig this.server)
-    : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
+  const OpenWebUiWebSignInException.atProxy(
+    ServerConfig this.server, {
+    required int this.turn,
+  }) : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
 
   final OpenWebUiWebSignInFailure failure;
 
   /// The account at the address whose proxy turned it away, with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired] only.
   final ServerConfig? server;
+
+  /// Which of the app's web sign-ins was turned away, with [server].
+  final int? turn;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';

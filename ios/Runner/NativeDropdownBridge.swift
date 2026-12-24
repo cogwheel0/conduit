@@ -1,10 +1,6 @@
 import Flutter
 import UIKit
 
-private func dropdownLocalized(_ key: String, _ fallback: String) -> String {
-    NSLocalizedString(key, tableName: nil, bundle: .main, value: fallback, comment: "")
-}
-
 /// Symbol the Dart layer sends for the currently selected option.
 private let nativeDropdownSelectionSymbol = "checkmark"
 
@@ -93,7 +89,7 @@ private struct NativeDropdownConfiguration {
         title = request.title
         message = request.message
         cancelLabel = request.cancelLabel
-            ?? dropdownLocalized("native.cancel", "Cancel")
+            ?? nativeLocalized("native.cancel", "Cancel")
         if let rect = request.sourceRect {
             sourceRect = CGRect(
                 x: rect.x,
@@ -119,7 +115,7 @@ private struct NativeDropdownConfiguration {
 
         title = payload["title"] as? String
         message = payload["message"] as? String
-        cancelLabel = (payload["cancelLabel"] as? String) ?? dropdownLocalized("native.cancel", "Cancel")
+        cancelLabel = (payload["cancelLabel"] as? String) ?? nativeLocalized("native.cancel", "Cancel")
 
         if let rect = payload["sourceRect"] as? [String: Any],
            let x = rect["x"] as? NSNumber,
@@ -172,7 +168,7 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
               let image = UIImage(data: previewPng.data) else {
             completion(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
-                message: dropdownLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
+                message: nativeLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
                 details: nil
             )))
             return
@@ -197,7 +193,7 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
             else {
                 completion(.failure(PigeonError(
                     code: "INVALID_ARGS",
-                    message: dropdownLocalized("native.missingDropdownOptions", "Missing dropdown options"),
+                    message: nativeLocalized("native.missingDropdownOptions", "Missing dropdown options"),
                     details: nil
                 )))
                 return
@@ -213,7 +209,7 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
         guard let presenter = topViewController() else {
             completion(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
-                message: dropdownLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
+                message: nativeLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
                 details: nil
             )))
             return
@@ -273,7 +269,7 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
         if controller.presentingViewController == nil {
             result.finish(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
-                message: dropdownLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
+                message: nativeLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
                 details: nil
             )))
             return
@@ -350,7 +346,7 @@ private final class NativeMessageContextMenuPresenter: UIControl {
               let rect = configuration.sourceRect, !rect.isEmpty else {
             completion(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
-                message: dropdownLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
+                message: nativeLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
                 details: nil
             )))
             return
