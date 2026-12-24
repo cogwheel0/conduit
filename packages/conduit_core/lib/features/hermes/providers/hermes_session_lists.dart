@@ -58,3 +58,15 @@ List<HermesSessionSummary> hermesSessionRowsOf(
       if (now != null && !now.hidden && now.archived == archived) now,
   ]);
 }
+
+/// Session [id] as either list still has it for [service], with the changes
+/// confirmed since ([hermesSessionRowsOf]); null while neither lists it.
+HermesSessionSummary? hermesListedSession(
+  String id,
+  HermesBackendService? service, {
+  required AsyncValue<List<HermesSessionSummary>> sessions,
+  required AsyncValue<List<HermesSessionSummary>> archived,
+}) => [
+  ...hermesSessionRowsOf(service, sessions),
+  ...hermesSessionRowsOf(service, archived, archived: true),
+].where((session) => session.id == id).firstOrNull;

@@ -144,19 +144,24 @@ final class _Server extends HermesApiService {
 
   final Map<String, Map<String, dynamic>> rows;
 
+  /// While set, no list can be read.
+  bool gone = false;
+
+  List<Map<String, dynamic>> _list({required bool archived}) => gone
+      ? throw StateError('gone')
+      : [
+          for (final row in rows.values)
+            if ((row['archived'] == true) == archived) row,
+        ];
+
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => [
-    for (final row in rows.values)
-      if (row['archived'] != true) row,
-  ];
+  }) async => _list(archived: false);
 
   @override
-  Future<List<Map<String, dynamic>>?> listArchivedSessions() async => [
-    for (final row in rows.values)
-      if (row['archived'] == true) row,
-  ];
+  Future<List<Map<String, dynamic>>?> listArchivedSessions() async =>
+      _list(archived: true);
 
   @override
   Future<Map<String, dynamic>?> getSession(String id) async => rows[id];
@@ -449,6 +454,28 @@ void main() {
       await openOverflow(tester);
       expect(find.text(_en.markAsUnread), findsOneWidget);
       expect(find.text(_en.markAsRead), findsNothing);
+    });
+
+    testWidgets('More follows a change Hermes confirmed though no list can be '
+        'read since', (tester) async {
+      final server = _Server({
+        'stored-1': {'id': 'stored-1', 'title': 'Synthetic chat'},
+      });
+      final (container, _) = await mountPage(tester, _session(), server: server);
+      server.gone = true;
+      container
+        ..invalidate(hermesSessionsProvider)
+        ..invalidate(hermesArchivedSessionsProvider);
+      await tester.pumpAndSettle();
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .setArchived(_session(), true);
+      await tester.pumpAndSettle();
+      expect(container.read(hermesSessionsProvider).hasError, isTrue);
+      expect(container.read(hermesArchivedSessionsProvider).hasError, isTrue);
+      await openOverflow(tester);
+      expect(find.text(_en.unarchive), findsOneWidget);
+      expect(find.text(_en.archive), findsNothing);
     });
 
     testWidgets('Rename, then Rename offers the new name', (tester) async {
