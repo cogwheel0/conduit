@@ -231,6 +231,9 @@ final class FakeOwuiAuthServer {
   bool webSignIn = false;
   final webSignInsAccepted = <String?>[];
 
+  /// The folders `GET /api/v1/folders/` lists.
+  List<Map<String, dynamic>> folders = const <Map<String, dynamic>>[];
+
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
 
@@ -560,6 +563,7 @@ final class FakeOwuiAuthServer {
       _tokens.remove(token);
       return json(<String, dynamic>{'status': true});
     }
+    if (path == '/api/v1/folders/') return json(folders);
     if (path == '/api/v1/tools/' || path == '/api/v1/tools') {
       return json(tools);
     }
