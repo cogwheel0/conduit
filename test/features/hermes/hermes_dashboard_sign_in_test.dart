@@ -212,6 +212,57 @@ void main() {
     });
   }
 
+  test('over the sheet, only a page that may load can end the sign-in, and '
+      'the first that does says why', () async {
+    const saved = [
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ];
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides(saved);
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: router,
+      sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+      takesRules: Future.value(true),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    final bridge = NativeSheetBridge.instance;
+    bool? link = true;
+    var together = const <bool?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+          message,
+        ) async {
+          final request = (message! as List).single as PlatformWebSignInRequest;
+          Future<bool?> ask(String url) =>
+              bridge.webSignInAllowsNavigation(request.sessionId, url);
+          router.setServerOverrides(saved, heldBack: true);
+          // The dashboard's rule refuses the link; the sign-in goes on.
+          link = await ask('http://idp.example.org/help');
+          // Asked at the same time; the second would need Tailscale anyway.
+          together = await Future.wait([
+            ask('https://idp.example.org/authorize'),
+            ask('https://ai.internal.lan/authorize'),
+          ]);
+          return <Object?>[false];
+        });
+
+    final outcome = await const HermesDashboardSignIn().signIn(
+      const HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+      ),
+    );
+    check(link).equals(false);
+    // The sheet closes on the first; whatever the second is told is nothing.
+    check(together.first).isNull();
+    check(outcome).equals(HermesDashboardSignInOutcome.serversUnread);
+  });
+
   test('a page asked about while the sheet closes is not loaded', () async {
     final asked = Completer<void>();
     final judged = Completer<bool>();
