@@ -148,8 +148,9 @@ extension _ChannelThreadTarget on _ChannelPageState {
   }
 
   /// Opens the thread under message [parentId], read from the server, as a
-  /// tap on its "Thread" row would; nothing when it can't be read, or when
-  /// the page moved to another channel, account or target meanwhile.
+  /// tap on its "Thread" row would, or says that it is gone or not open to
+  /// the account; nothing when the server can't say, or when the page moved to
+  /// another channel, account or target meanwhile.
   Future<void> _openThreadOnArrival(String parentId) async {
     final generation = ++_threadTargetGeneration;
     _threadTarget = parentId;
@@ -157,26 +158,41 @@ extension _ChannelThreadTarget on _ChannelPageState {
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
+    bool wanted() =>
+        generation == _threadTargetGeneration &&
+        _ownsChannelRequest(api, authSessionEpoch, channelId);
     try {
       final root = await readThreadRoot(api, channelId, parentId);
-      if (generation != _threadTargetGeneration ||
-          !_ownsChannelRequest(api, authSessionEpoch, channelId)) {
-        return;
-      }
-      _threadTarget = null;
-      if (root != null) _openThread(root);
+      if (!wanted()) return;
+      if (root != null) return _openThread(root);
     } catch (error) {
-      // Any other one is read again once the connection is back.
-      if (mounted &&
-          generation == _threadTargetGeneration &&
-          channelRefused(ref.read, error)) {
-        _threadTarget = null;
-      }
       DebugLogger.warning(
         'thread-open-failed',
         scope: 'channels/page',
         data: {'error': error.runtimeType.toString()},
       );
+      // Any other one is read again once the connection is back.
+      if (!wanted() || !channelRefused(ref.read, error)) return;
     }
+    // The thread alone, or the whole channel? The page says the latter.
+    Object? refusal;
+    try {
+      await api.getChannel(channelId);
+    } catch (error) {
+      refusal = error;
+    }
+    if (!mounted || !wanted()) return;
+    ref.read(refusedChannelsProvider.notifier).readEnded(channelId, refusal);
+    // A server that can't say is asked again once the connection is back.
+    if (refusal != null && !channelRefused(ref.read, refusal)) return;
+    _threadTarget = null;
+    // Left for a page over this one, or another tab.
+    if (refusal != null || !TickerMode.valuesOf(context).enabled) return;
+    _dropThreadSheet();
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.channelLinkUnavailable,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 }
