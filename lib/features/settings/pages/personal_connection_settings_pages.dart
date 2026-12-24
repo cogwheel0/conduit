@@ -13,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
-import '../../../core/utils/account_display.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../integrations/views/personal_connection_messages.dart';
 import '../settings_page_module.dart';

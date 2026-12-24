@@ -299,7 +299,7 @@ final pushTargetsProvider = FutureProvider<List<PushTarget>>((ref) async {
         label: _accountLabel(
           entry.summary.email,
           entry.summary.name,
-          entry.server.name,
+          entry.serverName,
         ),
         hasSession: entry.hasSession,
       ),
