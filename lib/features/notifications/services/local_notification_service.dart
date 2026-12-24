@@ -29,10 +29,9 @@ export 'package:conduit_core/features/notifications/models/notification_tap.dart
 part 'local_notification_service.g.dart';
 
 /// Wraps a single [FlutterLocalNotificationsPlugin] instance for OS-level
-/// message notifications. Deliberately separate from
-/// `VoiceCallNotificationService` for now (that refactor is a follow-up); this
-/// owns its own `conduit_messages` channel and never requests permission at
-/// init — permission is requested only when the user opts in.
+/// message notifications. This owns its own `conduit_messages` channel and never
+/// requests permission at init — permission is requested only when the user opts
+/// in.
 class LocalNotificationService
     implements CalendarReminderPort, NotificationDeliveryPort {
   LocalNotificationService({DateTime Function() now = DateTime.now})
