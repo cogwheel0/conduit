@@ -35,12 +35,12 @@ final class _ActiveConversation extends ActiveConversationNotifier {
 }
 
 final class _CountingApi extends ApiService {
-  _CountingApi()
+  _CountingApi({String account = 'server', String host = 'example.test'})
     : super(
-        serverConfig: const ServerConfig(
-          id: 'server',
+        serverConfig: ServerConfig(
+          id: account,
           name: 'Server',
-          url: 'https://example.test',
+          url: 'https://$host',
         ),
         workerManager: WorkerManager(),
       );
@@ -428,10 +428,13 @@ void main() {
   );
 
   // As a sign-in proxy signed in to again brings a new client.
-  for (final (what, id, user, stays) in [
-    ('a chat the server has', 'sky-map', 'user', true),
-    ('a chat not at the server yet', 'local:sky-map', 'user', true),
-    ('a chat of somebody else', 'local:sky-map', 'other', false),
+  for (final (what, id, user, account, stays) in [
+    ('a chat the server has', 'sky-map', 'user', 'server', true),
+    ('a chat not at the server yet', 'local:sky-map', 'user', 'server', true),
+    ('a chat of somebody else', 'local:sky-map', 'other', 'server', false),
+    // As on a server restored from the other's backup.
+    ('a chat of an account with the same user id', 'local:sky-map', 'user',
+        'restored', false),
   ]) {
     test('$what ${stays ? 'stays on the page' : 'leaves it'} as the client is '
         'replaced', () async {
@@ -467,7 +470,12 @@ void main() {
       // None while the account's server is read again.
       container.read(context.notifier).use(null, _user('user'));
       await _settle();
-      container.read(context.notifier).use(_CountingApi(), _user(user));
+      container
+          .read(context.notifier)
+          .use(
+            _CountingApi(account: account, host: 'moved.example.test'),
+            _user(user),
+          );
       await _settle();
 
       final shown = container.read(chatMessagesProvider);

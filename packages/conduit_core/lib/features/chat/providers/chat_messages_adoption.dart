@@ -7,13 +7,17 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   /// What stays of [conversation] as the client, the socket or the session is
   /// replaced. The store brings back a chat the server has; one without a
   /// server's id is not followed there, and a temporary one is kept nowhere
-  /// else, so its messages stay for as long as the same user is signed in.
-  /// The replaced client's answers have ended.
+  /// else, so its messages stay for as long as the client sends to the same
+  /// account, on whatever address, with the same user signed in. The user
+  /// alone is not enough: a server restored from another's backup has its
+  /// ids. The replaced client's answers have ended.
   List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
-    final user = _readOpenWebUiUser(_ref);
-    final same = user != null && user == _activeOpenWebUiUser;
-    _activeOpenWebUiUser = user;
-    if (!same || !isTemporaryChat(conversation?.id)) return const [];
+    final before = _activeOpenWebUiOwner;
+    final read = _readOpenWebUiOwner(_ref);
+    // Between two clients there is none: the account is the last one's still.
+    final now = (user: read.user, account: read.account ?? before.account);
+    _activeOpenWebUiOwner = now;
+    if (now.user == null || now != before || !isTemporaryChat(conversation?.id)) return const [];
     return [
       for (final message in _messages)
         message.isStreaming ? message.copyWith(isStreaming: false) : message,

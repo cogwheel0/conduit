@@ -42,12 +42,17 @@ Object? _readOpenWebUiAuthSessionEpoch(dynamic ref) {
   }
 }
 
-String? _readOpenWebUiUser(dynamic ref) {
+/// Whose Open WebUI chats are on the page: the user, and the account the
+/// client in use sends to, null while there is none.
+typedef _OpenWebUiOwner = ({String? user, String? account});
+
+_OpenWebUiOwner _readOpenWebUiOwner(dynamic ref) {
+  String? user;
   try {
-    return (ref.read(currentUserProvider2) as User?)?.id;
-  } catch (_) {
-    return null;
-  }
+    user = (ref.read(currentUserProvider2) as User?)?.id;
+  } catch (_) {}
+  final api = _readApiServiceOrNull(ref);
+  return (user: user, account: api is ApiService ? api.serverConfig.id : null);
 }
 
 SocketService? _readSocketServiceOrNull(dynamic ref) {
