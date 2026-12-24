@@ -932,8 +932,7 @@ final class ChatsService {
         : conversation.systemPrompt?.trim();
     final opened = _summarize(conversation);
     final shareId = conversation.shareId;
-    final queued =
-        await _queued?.forChat(id) ?? const <String, QueuedCompletionDto>{};
+    final outbox = await _queued?.forChat(id);
     var abilities = await _abilities(conversation, temporary: appTemporary);
     final parsedMessages = await _messages(
       conversation.messages,
@@ -944,7 +943,8 @@ final class ChatsService {
       temporary: appTemporary,
       abilities: abilities,
       conversation: conversation,
-      queued: queued,
+      queued: outbox?.queued ?? const <String, QueuedCompletionDto>{},
+      states: outbox?.states ?? const <String, AnswerState>{},
     );
     if (abilities.branch && !opened.readOnly && account.isCurrent) {
       await includeRootQuestions(
@@ -3277,6 +3277,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
+    Map<String, AnswerState> states = const <String, AnswerState>{},
     List<core.ChatMessage>? within,
   }) async {
     final byId = <String, core.ChatMessage>{
@@ -3330,8 +3331,6 @@ final class ChatsService {
       versionEntryIndices.add(vIndices);
     }
 
-    final states =
-        _queued?.answersOf(chatId) ?? const <String, AnswerState>{};
     final written = {
       for (final answer in storedAnswersBeingWritten(messages, states))
         answer.id,

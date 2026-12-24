@@ -292,6 +292,37 @@ void main() {
     expect(page().where((message) => message.isStreaming), isEmpty);
   });
 
+  // Its request leaves the queue at a different moment of the Cancel each time.
+  for (final turnsLater in [0, 2, 6]) {
+    test('Cancel as the request leaves the queue $turnsLater turns later takes '
+        'the answer back or stops it', () async {
+      final db = app.read(appDatabaseProvider)!;
+      final cancelling = turns.removeQueued(
+        QueuedTurnRef(chatId: chatId, messageId: first),
+      );
+      for (var i = 0; i < turnsLater; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final claimed = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: 1 << 40,
+        busyChatIds: {},
+      );
+      expect((await cancelling).ok, isTrue, reason: 'claimed: ${claimed != null}');
+      expect(
+        [
+          for (final op in await db.outboxDao.chatQueueWithCompletions(chatId))
+            if (op.kind == OutboxKind.requestCompletion.name)
+              if (jsonDecode(op.payload) case {
+                'assistantMessageId': final String id,
+              } && final Map<String, dynamic> payload
+              when id == first && payload['stopped'] != true)
+                id,
+        ],
+        isEmpty,
+      );
+    });
+  }
+
   test('Cancel on the last of two queued answers in a chat that is not open '
       'leaves the first to go', () async {
     // The app shows another page: the services open the chat for the request.

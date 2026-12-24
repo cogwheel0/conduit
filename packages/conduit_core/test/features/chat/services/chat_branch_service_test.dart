@@ -561,10 +561,21 @@ void main() {
           .selectBranch(chatId: 'c1', messageId: 'a1');
     });
 
-    for (final (name, submitted, claimed, reason) in [
-      ('waits to be sent', false, false, ChatBranchFailure.responseWaiting),
-      ('is being sent', false, true, ChatBranchFailure.responseRunning),
-      ('was accepted', true, false, ChatBranchFailure.responseRunning),
+    for (final (name, submitted, status, reason) in [
+      ('waits to be sent', false, null, ChatBranchFailure.responseWaiting),
+      (
+        'was given up on, and can be sent again',
+        false,
+        OutboxStatus.failed,
+        ChatBranchFailure.responseWaiting,
+      ),
+      (
+        'is being sent',
+        false,
+        OutboxStatus.inFlight,
+        ChatBranchFailure.responseRunning,
+      ),
+      ('was accepted', true, null, ChatBranchFailure.responseRunning),
     ]) {
       test('is refused while a request of the chat $name', () async {
         await seed(_branchedBlob());
@@ -578,11 +589,15 @@ void main() {
             if (submitted) 'submitted': true,
           },
         );
-        if (claimed) {
+        if (status == OutboxStatus.inFlight) {
           await db.outboxDao.claimNextRunnable(
             nowEpochSeconds: 100,
             busyChatIds: {},
           );
+        }
+        if (status == OutboxStatus.failed) {
+          final op = (await db.outboxDao.pendingForChat('c1')).single;
+          await db.outboxDao.markParked(op.seq, error: 'refused');
         }
 
         await expectLater(

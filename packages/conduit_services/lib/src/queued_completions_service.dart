@@ -108,15 +108,22 @@ final class QueuedCompletionsService {
     if (seen != null && seen.isEmpty) _seen.remove(chatId);
   }
 
-  /// What each queued answer of [chatId] shows, by its message id.
-  Future<Map<String, QueuedCompletionDto>> forChat(String chatId) async {
+  /// What each queued answer of [chatId] shows, by its message id, and the
+  /// [answerStates] of the chat, from one read of the outbox: what one says of
+  /// an answer, Cancel or Stop, the other does too.
+  Future<
+    ({Map<String, QueuedCompletionDto> queued, Map<String, AnswerState> states})
+  >
+  forChat(String chatId) async {
+    const none = (
+      queued: <String, QueuedCompletionDto>{},
+      states: <String, AnswerState>{},
+    );
     final db = _container.read(appDatabaseProvider);
-    if (db == null) return const <String, QueuedCompletionDto>{};
+    if (db == null) return none;
     final List<OutboxOp> ops;
     try {
-      ops = await db.outboxDao
-          .watchChatQueuesWithCompletions(chatId: chatId)
-          .first;
+      ops = await db.outboxDao.chatQueueWithCompletions(chatId);
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
         'queued-completions-read-failed',
@@ -124,10 +131,11 @@ final class QueuedCompletionsService {
         error: error,
         stackTrace: stackTrace,
       );
-      return const <String, QueuedCompletionDto>{};
+      return none;
     }
     final online = _container.read(isOnlineProvider);
-    return <String, QueuedCompletionDto>{
+    final states = answerStates(ops, isOnline: online)[chatId] ?? const {};
+    final queued = <String, QueuedCompletionDto>{
       for (final MapEntry(:key, :value) in queuedCompletionDisplaysOf(
         ops,
         isOnline: online,
@@ -138,6 +146,7 @@ final class QueuedCompletionsService {
           alwaysRefused: _container.read(queuedAlwaysRefusalProvider)?.name,
         ),
     };
+    return (queued: queued, states: states);
   }
 
   /// [queuedCompletionRejectsReasoningEffort] for [shown], through the model

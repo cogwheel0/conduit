@@ -636,6 +636,10 @@ final class ChatBranchService {
             : ChatBranchFailure.responseWaiting,
       );
     }
+    // One given up on can still be sent again.
+    if ((await database.outboxDao.answersOwed(chatId)).waits) {
+      throw const ChatBranchException(ChatBranchFailure.responseWaiting);
+    }
   }
 
   Future<bool> _needsBody(String chatId) async {

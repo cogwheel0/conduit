@@ -4385,7 +4385,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final info = await _queuedInfoOrNull(session, ref.messageId);
       account.require('the queued answer was removed');
       if (info == null) {
-        if (!_isBeingWritten(session, ref.messageId)) _throwNotQueued();
+        if (!await _isBeingWritten(session, ref.messageId)) _throwNotQueued();
+        account.require('the queued answer was removed');
         await _stopAsItWent(session, ref);
         return const OkResult(ok: true);
       }

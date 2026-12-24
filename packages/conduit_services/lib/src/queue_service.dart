@@ -591,12 +591,20 @@ extension TurnsQueue on TurnsService {
 
 extension _QueuedAnswers on TurnsService {
   /// Whether answer [messageId] is being written in [session]'s chat, alone or
-  /// as a column of a comparison.
-  bool _isBeingWritten(_ChatSession session, String messageId) =>
-      answersBeingWritten(
-        session.scope.messages,
-        session.scope.container.read(openChatAnswersProvider) ?? const {},
-      ).any((answer) => answer.id == messageId);
+  /// as a column of a comparison, by the outbox read now: its request may just
+  /// have left the queue.
+  Future<bool> _isBeingWritten(_ChatSession session, String messageId) async {
+    final chatId = session.chatId;
+    final outbox = chatId == null
+        ? null
+        : await _queuedCompletions?.forChat(chatId);
+    return storedAnswersBeingWritten(
+      session.scope.messages,
+      outbox?.states ??
+          session.scope.container.read(openChatAnswersProvider) ??
+          const {},
+    ).any((answer) => answer.id == messageId);
+  }
 
   Future<QueuedCompletionInfo?> _queuedInfoOrNull(
     _ChatSession session,
