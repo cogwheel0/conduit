@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Dat was moeilijk te verstaan. Zeg het nog eens.",
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
+  "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesproken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3162,6 +3170,51 @@
   "noteConflictCopySuffix": " (conflictkopie)",
   "notificationChannelDescription": "Melden wanneer iemand een bericht stuurt in een kanaal of DM.",
   "notificationChannelMessagesDescription": "Antwoorden, kanaalberichten en voltooide reacties",
+  "homeWidgetDescription": "Snelle toegang tot de Conduit-chat, met snelkoppelingen voor camera, foto's en klembord",
+  "homeWidgetClipboard": "Klembord",
+  "voiceShortcut": "Spraak",
+  "backgroundServiceActive": "Achtergrondservice actief",
+  "backgroundServiceChannelName": "Achtergrondservice",
+  "backgroundServiceChannelDescription": "Achtergrondservice voor Conduit",
+  "assistantSummarizePage": "Pagina samenvatten",
+  "assistantAskAboutPage": "Vraag stellen over pagina",
+  "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "De opslag voor gedeelde inhoud kon niet worden gecontroleerd. Probeer het opnieuw.",
+  "shareImportFailed": "Importeren mislukt: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Afbeelding is groter dan de limiet van 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Bestand is groter dan de limiet van 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Er wacht al te veel gedeelde inhoud. Rond het importeren van oudere inhoud af en probeer het opnieuw.",
+  "shareImportNotFinished": "Het importeren van de gedeelde inhoud kon niet worden voltooid en opgeslagen.",
+  "shareImportUnnamedFile": "gedeeld bestand",
   "notificationChannelMessagesName": "Berichten",
   "notificationChannelTitle": "Kanaalberichten",
   "notificationChatDescription": "Melden wanneer een reactie is voltooid in een chat die je niet bekijkt.",
@@ -3883,6 +3936,7 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",
   "notePagesDescription": "Kies een pagina om te lezen of te bewerken. Pagina's toevoegen, hernoemen of verplaatsen doe je in Open WebUI op het web.",
   "notePageChipLabel": "Pagina {page}. Toont de pagina's van de notitie.",
@@ -5192,8 +5246,6 @@
   "iosProfileUpload": "Uploaden",
   "iosPushFallbackBody": "Nieuwe melding",
   "iosWidgetDescription": "Snelle toegang tot chat, camera, foto’s en spraak.",
-  "voiceShortcut": "Spraak",
-  "homeWidgetClipboard": "Klembord",
   "iosRecordingAudio": "Audio wordt opgenomen",
   "iosRecordingInterrupted": "Opname onderbroken",
   "iosRecordingSecondsSaved": "Opgeslagen: {seconds} s",
@@ -5218,14 +5270,6 @@
   "carPlayStart": "Start",
   "carPlayEnd": "Stop",
   "shareExtensionTimedOut": "De import duurde te lang; niet alle bijlagen zijn geladen.",
-  "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Alleen de eerste {count} gedeelde items zijn verwerkt.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5252,14 +5296,6 @@
   "shareExtensionTotalOverLimit": "De gedeelde bijlagen zijn samen groter dan de limiet.",
   "shareExtensionFileOverLimit": "Bestand is groter dan de limiet: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Importeren mislukt: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
