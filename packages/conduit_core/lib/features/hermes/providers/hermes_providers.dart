@@ -1311,10 +1311,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   /// Makes [connectionId] the active connection.
   ///
-  /// Its secrets are read before anything changes, so a keychain failure
-  /// leaves the current connection intact. Live runs of the previous
-  /// connection are cancelled and its session is released. Nothing happens
-  /// once it is no longer [wanted], asked after every wait before that.
+  /// Its secrets are read first: a keychain failure, or being no longer
+  /// [wanted] by then, changes nothing. Live runs of the previous connection
+  /// are cancelled and its session is released.
   Future<void> setActiveConnection(
     String connectionId, {
     bool Function()? wanted,
