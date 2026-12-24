@@ -27,11 +27,15 @@ data class PushPayload(
     val json: String,
 ) {
     /**
-     * When the server built the push for a finished or failed reply, in Unix
-     * seconds; null for any other kind, or without a time.
+     * When the server built the push for a finished or failed reply, or for a
+     * channel's message outside its threads, in Unix seconds; null for any
+     * other, or without a time.
      */
     val replyTime: Long?
-        get() = timestamp.takeIf { it > 0 && (kind == KIND_REPLY || kind == KIND_REPLY_FAILED) }
+        get() {
+            val isMessage = kind == KIND_CHANNEL && "thread" !in ids
+            return timestamp.takeIf { it > 0 && (kind == KIND_REPLY || kind == KIND_REPLY_FAILED || isMessage) }
+        }
 
     /** The app-wide dedup key: the subscription's scope, `|`, then `dk`. */
     fun appDedupKey(scope: String): String = "$scope|$dedupKey"
