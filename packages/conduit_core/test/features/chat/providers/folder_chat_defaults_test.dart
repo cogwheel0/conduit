@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -7,6 +8,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -88,6 +90,19 @@ class _Storage extends Fake implements OptimizedStorageService {
   Future<void> saveLocalDefaultModel(Model? model) async {}
 }
 
+/// No request of a test leaves the machine: one the fake does not answer fails.
+class _NoNetwork implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => throw StateError('not answered here: ${options.path}');
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// The server's folder-by-id answers. A folder it has no answer for is a
 /// failed request (offline), and [hold] keeps every answer back until
 /// [release].
@@ -100,15 +115,29 @@ class _ServerApi extends ApiService {
           url: 'https://server-a.example.test',
         ),
         workerManager: WorkerManager(),
-      );
+      ) {
+    dio.httpClientAdapter = _NoNetwork();
+  }
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _offered;
 
   final defaultAsked = Completer<void>();
   final defaultAnswer = Completer<String?>();
+  int defaultAsks = 0;
+
+  /// Whether only the first question is ever answered.
+  bool answersOnce = false;
 
   @override
   Future<String?> getDefaultModel() {
     if (!defaultAsked.isCompleted) defaultAsked.complete();
-    return defaultAnswer.future;
+    return ++defaultAsks > 1 && answersOnce
+        ? Completer<String?>().future
+        : defaultAnswer.future;
   }
 
   final answers = <String, Map<String, dynamic>>{};
@@ -197,6 +226,7 @@ void main() {
     Conversation? active,
     String pendingFolder = 'f-1',
     bool lean = false,
+    Future<Model?>? defaultModel,
   }) async {
     await db.foldersDao.replaceServerFolders([
       _folder('f-1', modelIds: saved, lean: lean),
@@ -227,6 +257,8 @@ void main() {
         appSettingsProvider.overrideWithValue(const AppSettings()),
         isAuthLoadingProvider2.overrideWithValue(false),
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        if (defaultModel != null)
+          defaultModelProvider.overrideWith((ref) => defaultModel),
       ],
     );
     addTearDown(c.dispose);
@@ -380,6 +412,33 @@ void main() {
 
       check(c.read(selectedModelProvider)).identicalTo(_previous);
       check(c.read(folderDraftModelNoticeProvider)).isNull();
+    });
+
+    test("a send that does not wait for the default takes the folder's saved "
+        'model, else has the default asked for', () async {
+      for (final (saved, takes) in [
+        (['retired', 'm-b'], _modelB),
+        (['retired'], _fallback),
+        (null, _fallback),
+      ]) {
+        modelsGate = Completer<List<Model>>();
+        final c = await draftIn(saved: saved);
+        final started = restoreFolderDraftModel(c, 'f-1', awaitDefault: false);
+        modelsGate.complete(_offered);
+        await started;
+        if (takes == _fallback) {
+          check(because: '$saved', c.read(defaultModelProvider)).has(
+            (answer) => answer.isLoading,
+            'is asked for',
+          ).isTrue();
+          await c.read(defaultModelProvider.future);
+        }
+
+        check(because: '$saved', c.read(selectedModelProvider))
+            .identicalTo(takes);
+        check(because: '$saved', c.read(folderDraftModelNoticeProvider))
+            .equals(saved != null && takes == _fallback ? 'f-1' : null);
+      }
     });
 
     test(
@@ -582,6 +641,180 @@ void main() {
         check(c.read(folderDraftComparisonNoticeProvider)).isNull();
       });
     }
+  });
+
+  group('a message with no model picked', () {
+    Future<ProviderContainer> waiting(Future<Model?> defaultModel) async {
+      modelsGate.complete(_offered);
+      final c = await draftIn(defaultModel: defaultModel);
+      await c.read(modelsProvider.future);
+      c.read(selectedModelProvider.notifier).clear();
+      return c;
+    }
+
+    for (final (what, answer, meanwhile, stands, says, selected) in [
+      (
+        'takes the default, which becomes the selection',
+        _fallback,
+        (ProviderContainer _) {},
+        true,
+        ModelForSend.taken,
+        _fallback,
+      ),
+      (
+        'takes the model picked while it waits for the default',
+        _fallback,
+        (ProviderContainer c) {
+          c.read(isManualModelSelectionProvider.notifier).set(true);
+          c.read(selectedModelProvider.notifier).set(_modelA);
+        },
+        true,
+        ModelForSend.taken,
+        _modelA,
+      ),
+      (
+        'finds none without a default',
+        null,
+        (ProviderContainer _) {},
+        true,
+        ModelForSend.none,
+        null,
+      ),
+      (
+        'is overtaken by another account',
+        _fallback,
+        (ProviderContainer c) => c.read(_epochProvider.notifier).rotate(),
+        true,
+        ModelForSend.overtaken,
+        null,
+      ),
+      (
+        'is overtaken by another draft',
+        _fallback,
+        clearSelectedFiltersForConversationBoundary,
+        true,
+        ModelForSend.overtaken,
+        null,
+      ),
+      (
+        'selects nothing itself once its page takes it back',
+        _fallback,
+        (ProviderContainer _) {},
+        false,
+        ModelForSend.overtaken,
+        null,
+      ),
+    ]) {
+      test(what, () async {
+        final answers = Completer<Model?>();
+        final c = await waiting(answers.future);
+        final taking = takeModelForSend(
+          c,
+          captureChatSendOwner(c),
+          stillSends: () => stands,
+        );
+        await settle();
+        meanwhile(c);
+        answers.complete(answer);
+
+        check(await taking).equals(says);
+        check(c.read(selectedModelProvider)).equals(selected);
+      });
+    }
+  });
+
+  // The default is the real [defaultModelProvider], which selects its answer
+  // itself.
+  group('Send in a folder whose default is slow to come', () {
+    /// What the folder page does on Send: the folder's own models, then the
+    /// message's.
+    Future<ModelForSend> send(
+      ProviderContainer c,
+      String folderId, {
+      bool stands = true,
+    }) async {
+      final owner = captureChatSendOwner(c);
+      await restoreFolderDraftModel(c, folderId, awaitDefault: false);
+      return takeModelForSend(c, owner, stillSends: () => stands);
+    }
+
+    Future<ProviderContainer> draft() async {
+      await SettingsService.setDefaultModel(null);
+      modelsGate.complete(_offered);
+      final c = await draftIn();
+      await c.read(modelsProvider.future);
+      c.read(selectedModelProvider.notifier).clear();
+      return c;
+    }
+
+    test('pressed again, it waits for the answer already asked for', () async {
+      api.answersOnce = true;
+      final c = await draft();
+      unawaited(restoreFolderDraftModel(c, 'f-1'));
+      await api.defaultAsked.future;
+      unawaited(send(c, 'f-1'));
+      await settle();
+      final again = send(c, 'f-1');
+      await settle();
+      api.defaultAnswer.complete(_modelB.id);
+
+      check(await again).equals(ModelForSend.taken);
+      check(c.read(selectedModelProvider)?.id).equals(_modelB.id);
+      check(api.defaultAsks).equals(1);
+    });
+
+    for (final (what, folderBefore, ended) in [
+      ("the last folder's lookup is still out", 'f-1', false),
+      ("the last folder's lookup came to nothing", 'f-1', true),
+      ("a deleted chat's lookup is still out", null, false),
+    ]) {
+      test('it asks anew where $what', () async {
+        final c = await draft();
+        // Deleting the open chat asks for the default of any new one.
+        final before = folderBefore == null
+            ? restoreDefaultModel(
+                c,
+                isCurrent: () => c.read(activeConversationProvider) == null,
+              )
+            : restoreFolderDraftModel(c, folderBefore);
+        await api.defaultAsked.future;
+        c.read(pendingFolderIdProvider.notifier).set('f-3');
+        if (ended) {
+          api.defaultAnswer.complete(_modelB.id);
+          await before;
+          check(c.read(selectedModelProvider)).isNull();
+        }
+        final sent = send(c, 'f-3');
+        await settle();
+        check(api.defaultAsks).equals(2);
+        if (!ended) api.defaultAnswer.complete(_modelB.id);
+
+        check(await sent).equals(ModelForSend.taken);
+        check(c.read(selectedModelProvider)?.id).equals(_modelB.id);
+      });
+    }
+
+    test('taken back, it leaves the draft on the default that opening the '
+        'folder gives it', () async {
+      final shown = <String?>[];
+      for (final sends in [false, true]) {
+        api = _ServerApi();
+        modelsGate = Completer<List<Model>>();
+        final c = await draft();
+        final opening = restoreFolderDraftModel(c, 'f-1');
+        await api.defaultAsked.future;
+        final sent = sends ? send(c, 'f-1', stands: false) : null;
+        await settle();
+        api.defaultAnswer.complete(_modelB.id);
+        await opening;
+        if (sent != null) {
+          check(await sent).equals(ModelForSend.overtaken);
+        }
+        shown.add(c.read(selectedModelProvider)?.id);
+        check(c.read(isManualModelSelectionProvider)).isFalse();
+      }
+      check(shown).deepEquals([_modelB.id, _modelB.id]);
+    });
   });
 
   // Each wait is an await of the restore where the draft can move on: reading

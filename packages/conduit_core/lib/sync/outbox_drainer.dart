@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart' show Provider;
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -14,9 +15,11 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
+import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
+import 'package:dio/dio.dart' show DioException;
 
 /// Completion seam (Wiring D). The concrete `RequestCompletionRunner` (in
 /// features/chat, touching the streaming providers) implements this. Rebuilds
@@ -38,6 +41,13 @@ abstract interface class OutboxDeferralException implements Exception {}
 /// left, and shown, as one that was offline to begin with.
 abstract interface class OfflineOutboxDeferral
     implements OutboxDeferralException {}
+
+/// The op was refused, and the server itself has not answered since
+/// ([ProxySignInNeeded.serverAnswers]): a sign-in proxy may have done it in its
+/// place. It is sent again.
+final class RefusalUnconfirmed implements OfflineOutboxDeferral {
+  const RefusalUnconfirmed();
+}
 
 /// A deferral that says how long to leave the op, rather than a second, and
 /// has the outbox drained again as it comes due.
@@ -81,6 +91,7 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
+    Future<bool> Function()? serverAnswers,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -91,7 +102,8 @@ class OutboxDrainer {
        _isOnline = isOnline,
        _completion = completion,
        _adapters = adapters,
-       _isTerminal = terminalClassifier ?? _defaultTerminal;
+       _isTerminal = terminalClassifier ?? _defaultTerminal,
+       _serverAnswers = serverAnswers;
 
   /// §7.2 pool of 2, matching legacy parallelism.
   static const int kPoolSize = 2;
@@ -126,6 +138,10 @@ class OutboxDrainer {
   final bool Function() _isOnline;
   final RequestCompletionRunner _completion;
   final TerminalErrorClassifier _isTerminal;
+
+  /// Whether the server itself answers now: until then no refusal is its own
+  /// ([RefusalUnconfirmed]).
+  final Future<bool> Function()? _serverAnswers;
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -420,6 +436,11 @@ class OutboxDrainer {
   /// again on a later drain after a backoff, at most [kParkedRecheckLimit]
   /// times.
   Future<void> _rearmRecoverableParked() async {
+    if (!_isOnline()) {
+      // Nothing is asked either: on the next drain.
+      _parkedRecheckAt ??= _clock.nowEpochSeconds();
+      return;
+    }
     _parkedWhileRearming = false;
     var undecided = false;
     for (final adapter in _adapters) {
@@ -698,6 +719,7 @@ class OutboxDrainer {
       );
       return;
     }
+    if (error is RefusalUnconfirmed) return _waitForServer(op);
     if (error is OfflineOutboxDeferral) {
       await _db.outboxDao.markOfflineDeferred(
         op.seq,
@@ -742,6 +764,28 @@ class OutboxDrainer {
       return;
     }
 
+    final terminalStatus = _isTerminal(error);
+    final completion = kind == OutboxKind.requestCompletion;
+    final status =
+        terminalStatus ??
+        (error is DioException ? error.response?.statusCode : null);
+    final refused = mayBeProxyAnswer(status);
+    // A terminal error of these was asked about where it was settled, but for
+    // what the read before a completion finds.
+    final settled =
+        terminalStatus != null &&
+        (completion
+            ? !identical(error, chatIsGone)
+            : kind == OutboxKind.updateChat);
+    if ((completion || refused) &&
+        !settled &&
+        !await (_serverAnswers?.call() ?? Future.value(true)) &&
+        // What is no refusal waits only for a proxy known to ask.
+        (refused || !_isOnline())) {
+      return _waitForServer(op);
+    }
+    if (completion && await _handledAsStopped(op)) return;
+
     final newAttempts = op.attempts + 1;
 
     DebugLogger.error(
@@ -759,7 +803,6 @@ class OutboxDrainer {
       return;
     }
 
-    final terminalStatus = _isTerminal(error);
     if (terminalStatus != null) {
       await _handleTerminal(op, kind, terminalStatus, message);
       if (error is SyncTerminalException && error.mayRecover) {
@@ -787,6 +830,14 @@ class OutboxDrainer {
       nextAttemptAt: nextAttemptAt,
     );
     _retries[op.seq] = nextAttemptAt;
+    await _tellWait();
+  }
+
+  /// No failed try, and come back to: nothing says when the server answers.
+  Future<void> _waitForServer(OutboxOp op) async {
+    final at = _retryAt(op, _clock.nowEpochSeconds() + kCompletionRetrySeconds);
+    await _db.outboxDao.markOfflineDeferred(op.seq, nextAttemptAt: at);
+    _retries[op.seq] = at;
     await _tellWait();
   }
 
