@@ -1230,9 +1230,20 @@ void main() {
       check((await db.outboxDao.opBySeq(op.seq))!.status)
           .equals(OutboxStatus.failed);
       check(app.runner.asked).isEmpty();
-      // Here it still says why.
-      final here = (await db.messagesDao.getMessage(chatId, answerId))!;
-      check(here.payload.contains('No such model.')).equals(refused);
+      // Here it still says why, also once the server's copy was read: as it
+      // is, and changed by another device.
+      Future<bool> saysWhy() async =>
+          (await db.messagesDao.getMessage(chatId, answerId))!
+              .payload
+              .contains('No such model.');
+      check(await saysWhy()).equals(refused);
+      await app.engine.pullChatNow(chatId);
+      check(await saysWhy()).equals(refused);
+      server
+        ..tick(60)
+        ..togglePin(chatId);
+      await app.pull();
+      check(await saysWhy()).equals(refused);
 
       await db.outboxDao.requeueParked(op.seq, nowEpochSeconds: 0);
       await app.engine.drainNow();
