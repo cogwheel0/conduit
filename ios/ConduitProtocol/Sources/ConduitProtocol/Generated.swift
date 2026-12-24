@@ -20619,6 +20619,10 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var privateKeyPem: String?
   public var privateKeyLabel: String?
   public var privateKeyPassword: String?
+  /// The connection as the window was given it when its form was filled.
+  /// The edit is refused (`resource.conflict`) once anything the form can
+  /// edit is saved otherwise by now. Null asks nothing.
+  public var filledWith: DirectConnectionSummary?
 
   public init(
     id: String? = nil,
@@ -20641,7 +20645,8 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     certificateLabel: String? = nil,
     privateKeyPem: String? = nil,
     privateKeyLabel: String? = nil,
-    privateKeyPassword: String? = nil
+    privateKeyPassword: String? = nil,
+    filledWith: DirectConnectionSummary? = nil
   ) {
     self.id = id
     self.name = name
@@ -20664,6 +20669,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = privateKeyPem
     self.privateKeyLabel = privateKeyLabel
     self.privateKeyPassword = privateKeyPassword
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20688,6 +20694,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     case privateKeyPem
     case privateKeyLabel
     case privateKeyPassword
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -20713,6 +20720,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = try container.decodeIfPresent(String.self, forKey: .privateKeyPem)
     self.privateKeyLabel = try container.decodeIfPresent(String.self, forKey: .privateKeyLabel)
     self.privateKeyPassword = try container.decodeIfPresent(String.self, forKey: .privateKeyPassword)
+    self.filledWith = try container.decodeIfPresent(DirectConnectionSummary.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20738,6 +20746,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.privateKeyPem, forKey: .privateKeyPem)
     try container.encodeIfPresent(self.privateKeyLabel, forKey: .privateKeyLabel)
     try container.encodeIfPresent(self.privateKeyPassword, forKey: .privateKeyPassword)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -24302,6 +24311,8 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
   /// An API server's memory key (`X-Hermes-Session-Key`): null keeps the
   /// saved one, empty clears it (the daemon makes one).
   public var memoryKey: String?
+  /// As `DirectConnectionEdit.filledWith`.
+  public var filledWith: HermesConnectionDto?
 
   public init(
     id: String? = nil,
@@ -24316,7 +24327,8 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     tailscaleRouting: String = "auto",
     allowPlainHttp: Bool = false,
     accessHeaders: [HermesAccessHeaderEdit]? = nil,
-    memoryKey: String? = nil
+    memoryKey: String? = nil,
+    filledWith: HermesConnectionDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -24331,6 +24343,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.allowPlainHttp = allowPlainHttp
     self.accessHeaders = accessHeaders
     self.memoryKey = memoryKey
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -24347,6 +24360,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     case allowPlainHttp
     case accessHeaders
     case memoryKey
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -24364,6 +24378,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
     self.accessHeaders = try container.decodeIfPresent([HermesAccessHeaderEdit].self, forKey: .accessHeaders)
     self.memoryKey = try container.decodeIfPresent(String.self, forKey: .memoryKey)
+    self.filledWith = try container.decodeIfPresent(HermesConnectionDto.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -24381,6 +24396,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
     try container.encodeIfPresent(self.accessHeaders, forKey: .accessHeaders)
     try container.encodeIfPresent(self.memoryKey, forKey: .memoryKey)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -44626,8 +44642,8 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with [serverId], the open chat's id and the answer's
-/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// `terminal.attach` with [serverId], the open chat's id and [modelId],
+/// then `terminal.read` with [path]. The first and last are a tool's word: a
 /// [serverId] the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
@@ -44635,21 +44651,27 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
   public var path: String
   /// For a document, the 1-based page to open at; null for the first.
   public var page: Int?
+  /// The model of the answer that shows it, for a terminal made per model:
+  /// a window needs to look for none, also while the answer is made again.
+  public var modelId: String?
 
   public init(
     serverId: String,
     path: String,
-    page: Int? = nil
+    page: Int? = nil,
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.path = path
     self.page = page
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case path
     case page
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44657,6 +44679,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.path = try container.decode(String.self, forKey: .path)
     self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44664,6 +44687,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.page, forKey: .page)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -58065,7 +58089,7 @@ let wireEntries: [UInt64] = [
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
   0x57c733a6d73b, // dto ChatFileDto
-  0x865b85f29ce2, // dto ChatFileTerminalDto
+  0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
@@ -58143,7 +58167,7 @@ let wireEntries: [UInt64] = [
   0x94c74b64d5e5, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
-  0x728888795415, // dto DirectConnectionEdit
+  0xe0e259967dce, // dto DirectConnectionEdit
   0xa376b6dcb3ba, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
@@ -58221,7 +58245,7 @@ let wireEntries: [UInt64] = [
   0x004dceb26e22, // dto HermesCompletionDto
   0x5bf5a5ea5f63, // dto HermesCompletions
   0x3ea234366203, // dto HermesConnectionDto
-  0x8e46b4e9b728, // dto HermesConnectionEdit
+  0x616d1120dbe6, // dto HermesConnectionEdit
   0x10ac77edcd7d, // dto HermesConnectionRef
   0x9a850cb0a605, // dto HermesConnectionTestResult
   0x19c6a4528f38, // dto HermesConnections

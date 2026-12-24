@@ -3615,6 +3615,10 @@
   "@channelDeleted": {
     "description": "Snackbar message when a viewed channel is deleted"
   },
+  "channelLinkUnavailable": "Ten kanał lub ta wiadomość nie są dla Ciebie dostępne.",
+  "@channelLinkUnavailable": {
+    "description": "Notice after tapping a link to a channel or a message on the user's own server that was deleted or that their account may not see."
+  },
   "searchChannels": "Szukaj kanałów…",
   "@searchChannels": {
     "description": "Hint text for the channel search field"
