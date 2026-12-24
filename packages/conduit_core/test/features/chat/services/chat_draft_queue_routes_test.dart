@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show DirectChatInputException, kDirectTransport;
@@ -33,6 +34,8 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
@@ -200,6 +203,13 @@ void main() {
         const ChatContextNotTakenException(),
         const ChatContextNotTakenException().message,
         ChatDraftRefusalReason.contextNotTaken,
+      ),
+      (
+        const ChatBackendNotReadyException(
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+        kDirectChatOtherModelMessage,
+        null,
       ),
     ]) {
       test('a refusal before the commit keeps the drafts, in its own words '

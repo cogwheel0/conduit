@@ -665,17 +665,19 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   static bool _readHere(ChatMessageError error) =>
       error.relay != null || error.failure != null;
 
-  /// [ofShownChat] is false for the messages of another chat than the one on
-  /// screen, a branch of it perhaps, with the same message ids.
+  /// [incomingMessages] with what the messages on screen have and they lack.
+  /// As they are when not [ofShownChat]: another chat, a branch of the one on
+  /// screen perhaps, can have the same message ids.
   List<ChatMessage> _preserveFreshLocalMessageState(
     List<ChatMessage> incomingMessages, {
     bool ofShownChat = true,
   }) {
-    if (_messages.isEmpty || incomingMessages.isEmpty) {
+    if (!ofShownChat || _messages.isEmpty || incomingMessages.isEmpty) {
       return incomingMessages;
     }
-    final recorded = _withLocalTetherRecords(incomingMessages);
-    final serverMessages = ofShownChat ? _withDeviceText(recorded) : recorded;
+    final serverMessages = _withDeviceText(
+      _withLocalTetherRecords(incomingMessages),
+    );
 
     final localTrailingUserId = _messages
         .where((message) => message.role == 'user')

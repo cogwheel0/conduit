@@ -14,6 +14,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -290,7 +291,13 @@ void main() {
 
     await expectLater(
       regenerateMessage(container, 'retry', null),
-      throwsA(isA<StateError>()),
+      throwsA(
+        isA<ChatBackendNotReadyException>().having(
+          (error) => error.reason,
+          'reason',
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+      ),
     );
   });
 

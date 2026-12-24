@@ -585,8 +585,8 @@ Future<void> durableSend(
     conversation: activeAtSendStart,
     hasTrustedDirectBinding: hasDeviceDirectBinding,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
 

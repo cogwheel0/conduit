@@ -224,7 +224,8 @@ bool isSendBlocked({
       !hasTrustedDirectBinding;
 }
 
-@visibleForTesting
+/// Whether a turn on a model may go on in [conversation]: a chat kept on the
+/// device takes only a Direct connection that runs from it.
 bool isModelCompatibleWithConversation({
   required Conversation? conversation,
   required bool hasTrustedDirectBinding,
