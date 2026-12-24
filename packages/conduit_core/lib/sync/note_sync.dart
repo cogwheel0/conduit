@@ -119,6 +119,8 @@ class NotePullSync {
   }) async {
     final remapper = _remapper;
     if (remapper == null) return false;
+    // A create only makes notes of one's own.
+    if (noteOwnerId(serverRaw) != _readerAccountId?.call()) return false;
 
     final hasPendingCreate =
         hasPendingCreateHashes ?? await hasPendingCreateContentHashes();
@@ -592,20 +594,25 @@ class NotePushSync {
   /// refusal, unless a newer delete is on its way: they come back as above.
   Future<void> dropRefusedDeletes() async {
     var dropped = false;
-    for (final op in await _db.outboxDao.parkedOfKind(OutboxKind.noteDelete)) {
-      final noteId = op.chatId;
-      if (noteId == null || !(op.lastError ?? '').contains('(403)')) continue;
-      await _noteLocks.runExclusive(noteId, () async {
-        final newer = await _db.outboxDao.activeForChat(
-          noteId,
-          domainKind: OutboxKind.noteDelete,
-        );
-        if (newer.isNotEmpty) return;
-        await _db.notesDao.dropRefusedDelete(noteId);
-        dropped = true;
-      });
+    try {
+      for (final op in await _db.outboxDao.parkedOfKind(
+        OutboxKind.noteDelete,
+      )) {
+        final noteId = op.chatId;
+        if (noteId == null || !(op.lastError ?? '').contains('(403)')) continue;
+        await _noteLocks.runExclusive(noteId, () async {
+          final newer = await _db.outboxDao.activeForChat(
+            noteId,
+            domainKind: OutboxKind.noteDelete,
+          );
+          if (newer.isNotEmpty) return;
+          await _db.notesDao.dropRefusedDelete(noteId);
+          dropped = true;
+        });
+      }
+    } finally {
+      if (dropped) _onDeleteRefused?.call(null);
     }
-    if (dropped) _onDeleteRefused?.call(null);
   }
 
   // ---- notePin (dedicated axis) ----

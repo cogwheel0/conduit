@@ -22,6 +22,8 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
 
+import '../support/interrupted_send.dart';
+
 const int kT1 = 1718000000000000000; // ns
 const int kT2 = kT1 + 60 * 1000 * 1000 * 1000;
 
@@ -439,6 +441,7 @@ void main() {
       );
     });
     // The create reached the server, which answers in its paged shape.
+    await interruptNextSend(db.outboxDao);
     server.seedNote(
       id: serverId,
       title: 'Draft',
@@ -484,6 +487,7 @@ void main() {
           ),
         ),
       );
+      await interruptNextSend(db.outboxDao);
       server.seedNote(
         id: serverId,
         title: 'Draft',
