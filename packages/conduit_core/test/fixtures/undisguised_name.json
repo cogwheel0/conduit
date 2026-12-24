@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "name": "a direction override",
+      "text": "report\u202egnp.exe",
+      "shown": "report_gnp.exe",
+      "spelled": "report[U+202E]gnp.exe"
+    },
+    {
+      "name": "the same name without one",
+      "text": "report_gnp.exe",
+      "shown": "report_gnp.exe",
+      "spelled": "report_gnp.exe"
+    },
+    {
+      "name": "isolates, a mark and a line break",
+      "text": "\u2066a\u2069\u200fb\n.txt",
+      "shown": "_a__b_.txt",
+      "spelled": "[U+2066]a[U+2069][U+200F]b[U+000A].txt"
+    },
+    {
+      "name": "other control characters",
+      "text": "tab\tor\u007fdel\u061c",
+      "shown": "tab_or_del_",
+      "spelled": "tab[U+0009]or[U+007F]del[U+061C]"
+    },
+    {
+      "name": "a name in Hebrew stays",
+      "text": "\u05d2\u05d0\u05d5\u05ea.txt",
+      "shown": "\u05d2\u05d0\u05d5\u05ea.txt",
+      "spelled": "\u05d2\u05d0\u05d5\u05ea.txt"
+    }
+  ]
+}

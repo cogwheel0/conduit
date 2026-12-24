@@ -10,6 +10,7 @@ pub mod menu;
 pub mod message;
 pub mod model;
 pub mod model_picker;
+pub mod named_sentence;
 pub mod onboarding;
 pub mod overlays;
 pub mod palette;
