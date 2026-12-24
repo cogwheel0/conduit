@@ -16,12 +16,14 @@ final class RealtimeCallAudio {
     required Future<void> Function() prepare,
     required void Function() opened,
     required bool Function() withdraw,
+    required bool Function() systemHolds,
     required void Function() failed,
   }) : _engine = engine,
        _wanted = wanted,
        _prepare = prepare,
        _opened = opened,
        _withdraw = withdraw,
+       _systemHolds = systemHolds,
        _failed = failed;
 
   final RealtimeCallEngine _engine;
@@ -33,6 +35,7 @@ final class RealtimeCallAudio {
 
   /// Asked when the audio did not open: whether the call goes without it.
   final bool Function() _withdraw;
+  final bool Function() _systemHolds;
   final void Function() _failed;
 
   var _wants = true;
@@ -87,10 +90,13 @@ final class RealtimeCallAudio {
     while (!_over && _wants && !_has) {
       final changes = _changes;
       final changed = _changed.future;
+      final held = _systemHolds();
       try {
         await Future.any([_open(changes), changed]);
       } on Object {
         if (changes != _changes) continue;
+        // What had the microphone then is gone since: once more, without it.
+        if (held && !_systemHolds()) continue;
         if (!_withdraw()) rethrow;
         _read();
       }
