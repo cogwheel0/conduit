@@ -6150,6 +6150,7 @@
     }
   },
   "chatBranchWaitForResponse": "Počkajte, kým sa táto odpoveď dokončí.",
+  "chatBranchWaitForSend": "Správa v tomto chate ešte nebola odoslaná. Počkajte, kým sa odošle, alebo ju zrušte a skúste to znova.",
   "chatBranchUnavailable": "Vetvy tohto chatu tu nemožno meniť.",
   "chatBranchOwnerChanged": "Prihlásený účet sa zmenil, takže sa nič nezmenilo.",
   "chatBranchMessageMissing": "Táto verzia už nie je dostupná.",

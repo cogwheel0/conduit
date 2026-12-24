@@ -4013,6 +4013,7 @@
     }
   },
   "chatBranchWaitForResponse": "Attendez la fin de cette réponse.",
+  "chatBranchWaitForSend": "Un message de cette discussion n'a pas encore été envoyé. Attendez son envoi ou annulez-le, puis réessayez.",
   "chatBranchUnavailable": "Les branches de ce chat ne peuvent pas être modifiées ici.",
   "chatBranchOwnerChanged": "Le compte connecté a changé, rien n'a donc été modifié.",
   "chatBranchMessageMissing": "Cette version n'est plus disponible.",

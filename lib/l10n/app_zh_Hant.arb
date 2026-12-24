@@ -4013,6 +4013,7 @@
     }
   },
   "chatBranchWaitForResponse": "請等待此回覆完成。",
+  "chatBranchWaitForSend": "此聊天中有一則訊息尚未傳送。請等待傳送完成或取消該訊息，然後再試一次。",
   "chatBranchUnavailable": "無法在此處變更此聊天的分支。",
   "chatBranchOwnerChanged": "已登入的帳號已變更，因此未做任何變更。",
   "chatBranchMessageMissing": "該版本已無法使用。",

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -42,7 +43,6 @@ void main() {
   /// Builds the real [ChatRequestCompletionRunner] with a genuine [Ref] via a
   /// throwaway provider, under the given overrides.
   ({ProviderContainer container, RequestCompletionRunner runner}) makeRunner({
-    required bool isStreaming,
     Conversation? active,
     bool attachDatabase = true,
     int recoveryAttempts = 6,
@@ -59,7 +59,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => attachDatabase ? db : null),
-        isChatStreamingProvider.overrideWithValue(isStreaming),
+        isOnlineProvider.overrideWith((ref) => true),
         chatMessagesProvider.overrideWith(() => _TestMessagesNotifier()),
         activeConversationProvider.overrideWith(() => _SeededActive(active)),
         // No api/socket stack here: the headless/live drive both short-circuit
@@ -125,17 +125,53 @@ void main() {
     model: 'model-1',
   ).toJson();
 
+  ChatMessage message(String id, String role) => ChatMessage(
+    id: id,
+    role: role,
+    content: '',
+    timestamp: DateTime.utc(2026, 12, 20),
+    isStreaming: role == 'assistant',
+  );
+
+  test('an answer with another waiting behind it is not held up by it, and '
+      'runs headless', () async {
+    const chatId = 'chat-two';
+    await seedChat(chatId);
+    for (final id in ['asst-1', 'asst-2']) {
+      await seedMessage(chatId, id, '');
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: chatId,
+        payload: payload(id),
+      );
+    }
+    final (:container, :runner) = makeRunner(active: conv(chatId));
+    container.read(chatMessagesProvider.notifier).setMessages([
+      message('user-1', 'user'),
+      message('asst-1', 'assistant'),
+      message('user-2', 'user'),
+      message('asst-2', 'assistant'),
+    ]);
+
+    // Past the busy check, the headless run stops at the missing transport.
+    await check(runner.run(chatId: chatId, payload: payload('asst-1')))
+        .throws<StateError>(
+          (it) => it
+              .has((error) => error.message, 'message')
+              .contains('runHeadlessCompletion'),
+        );
+  });
+
   test('defers (throws CompletionBusyException) when a live stream owns the '
       'chat', () async {
     const chatId = 'chat-busy';
     await seedChat(chatId);
     await seedMessage(chatId, 'asst-1', '');
 
-    final (:container, :runner) = makeRunner(
-      isStreaming: true,
-      active: conv(chatId),
-    );
-    container; // silence unused.
+    final (:container, :runner) = makeRunner(active: conv(chatId));
+    container.read(chatMessagesProvider.notifier).setMessages([
+      message('asst-other', 'assistant'),
+    ]);
 
     await check(runner.run(chatId: chatId, payload: payload('asst-1')))
         .throws<CompletionBusyException>();
@@ -159,7 +195,6 @@ void main() {
       );
 
       final (:container, :runner) = makeRunner(
-        isStreaming: true,
         active: conv(chatId),
         recoveryAttempts: 1,
         recoveryDelay: Duration.zero,
@@ -188,10 +223,7 @@ void main() {
     await seedChat(chatId);
     await seedMessage(chatId, 'asst-own', '');
 
-    final (:container, :runner) = makeRunner(
-      isStreaming: true,
-      active: conv(chatId),
-    );
+    final (:container, :runner) = makeRunner(active: conv(chatId));
     container.read(chatMessagesProvider.notifier).setMessages([
       ChatMessage(
         id: 'user-own',
@@ -214,7 +246,6 @@ void main() {
 
   test('defers when no active database is attached', () async {
     final (:container, :runner) = makeRunner(
-      isStreaming: false,
       active: null,
       attachDatabase: false,
     );
@@ -241,10 +272,7 @@ void main() {
       },
     );
 
-    final (:container, :runner) = makeRunner(
-      isStreaming: false,
-      active: conv(chatId),
-    );
+    final (:container, :runner) = makeRunner(active: conv(chatId));
     container;
 
     // Completes without throwing and without touching the api (none provided).
@@ -274,7 +302,6 @@ void main() {
       );
 
       final (:container, :runner) = makeRunner(
-        isStreaming: false,
         active: conv('a-different-chat'),
       );
 
@@ -301,10 +328,7 @@ void main() {
       },
     );
 
-    final (:container, :runner) = makeRunner(
-      isStreaming: false,
-      active: conv(chatId),
-    );
+    final (:container, :runner) = makeRunner(active: conv(chatId));
     container;
 
     await check(runner.run(chatId: chatId, payload: payload('asst-partial')))
@@ -316,7 +340,7 @@ void main() {
     // No active conversation, so the runner takes the activate branch, finds no
     // row, and returns. (A DIFFERENT active chat would now defer first — see the
     // Option B test below.)
-    final (:container, :runner) = makeRunner(isStreaming: false, active: null);
+    final (:container, :runner) = makeRunner(active: null);
     container;
 
     // No chat seeded: must return without throwing.
@@ -329,10 +353,7 @@ void main() {
   test('returns early when the assistant placeholder row vanished', () async {
     const chatId = 'chat-missing-placeholder';
     await seedChat(chatId);
-    final (:container, :runner) = makeRunner(
-      isStreaming: false,
-      active: conv('a-different-chat'),
-    );
+    final (:container, :runner) = makeRunner(active: conv('a-different-chat'));
     container;
 
     await runner.run(chatId: chatId, payload: payload('missing-asst'));
@@ -348,7 +369,6 @@ void main() {
     const chatId = 'chat-missing-placeholder-warning';
     await seedChat(chatId);
     final (container: _, :runner) = makeRunner(
-      isStreaming: false,
       active: conv('a-different-chat'),
     );
     final records = <(LogLevel, String)>[];
@@ -375,7 +395,6 @@ void main() {
       await seedMessage(chatId, assistantId, '');
       var authSessionEpoch = Object();
       final (:container, :runner) = makeRunner(
-        isStreaming: false,
         active: conv(chatId),
         authSessionEpoch: () => authSessionEpoch,
       );
@@ -412,10 +431,7 @@ void main() {
     // active conversation to chat-bg — it runs headless. With no api stack the
     // headless drive fails downstream, but it is NOT a deferral and NOT a
     // switch (proving the headless, non-disruptive path).
-    final (:container, :runner) = makeRunner(
-      isStreaming: false,
-      active: conv('a-different-chat'),
-    );
+    final (:container, :runner) = makeRunner(active: conv('a-different-chat'));
 
     await check(
       runner.run(chatId: chatId, payload: payload('asst-4')),
@@ -432,10 +448,7 @@ void main() {
       const chatId = 'chat-idle';
       await seedChat(chatId);
       await seedMessage(chatId, 'asst-5', '');
-      final (:container, :runner) = makeRunner(
-        isStreaming: false,
-        active: null,
-      );
+      final (:container, :runner) = makeRunner(active: null);
 
       await check(runner.run(chatId: chatId, payload: payload('asst-5')))
           .throws<StateError>();
@@ -450,10 +463,7 @@ void main() {
     await seedChat(chatId);
     await seedMessage(chatId, assistantId, '');
 
-    final (:container, :runner) = makeRunner(
-      isStreaming: true,
-      active: conv(chatId),
-    );
+    final (:container, :runner) = makeRunner(active: conv(chatId));
     final aMessages = <ChatMessage>[
       ChatMessage(
         id: 'user-a',
@@ -549,6 +559,7 @@ void main() {
           ...openWebUiStorageOpenOverrides(database: db),
           apiServiceProvider.overrideWithValue(null),
           socketServiceProvider.overrideWithValue(null),
+          isOnlineProvider.overrideWithValue(true),
         ],
       );
       addTearDown(root.dispose);
@@ -564,7 +575,12 @@ void main() {
     test('drives the scope live instead of running headless', () async {
       const chatId = 'chat-in-scope';
       await seedChat(chatId);
-      await seedMessage(chatId, 'asst-scope', '');
+      await seedMessage(
+        chatId,
+        'asst-scope',
+        '',
+        payload: {'role': 'assistant', 'isStreaming': true},
+      );
       final (:scope, :runner) = scoped(chatId);
       scope.container.read(chatMessagesProvider.notifier).setMessages([
         ChatMessage(
