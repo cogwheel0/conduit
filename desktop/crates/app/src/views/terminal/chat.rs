@@ -88,6 +88,7 @@ async fn attach(rpc: &Rpc, server: &str, chat: &str) -> Option<String> {
         .call::<methods::TerminalAttach>(&TerminalAttach {
             server_id: server.to_string(),
             scope_id: chat.to_string(),
+            model_id: None,
         })
         .await
     {
