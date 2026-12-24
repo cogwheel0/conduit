@@ -78,6 +78,43 @@ void main() {
       }
     });
 
+    testWidgets('Download takes the file that was previewed', (tester) async {
+      final service = _FakeTerminalService(
+        servers: [
+          TerminalServerInfo(
+            kind: TerminalServerKind.direct,
+            selectionId: 'https://terminal.example',
+            baseUrl: Uri.parse('https://terminal.example'),
+          ),
+        ],
+        entries: const [],
+        ports: const [],
+      )..readResult = const TerminalFileReadResult(
+        fileName: 'report.txt',
+        contentType: 'text/plain',
+        path: '/srv/report.txt',
+        text: 'High water',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          terminalServiceProvider.overrideWithValue(service),
+          terminalAutoConnectProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_buildHarnessWithContainer(container));
+      await tester.pumpAndSettle();
+      container.read(terminalDisplayFileProvider.notifier).handleEvent(
+        'terminal:display_file',
+        {'path': 'report.txt'},
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download'));
+      await tester.pumpAndSettle();
+      expect(service.readPaths, ['report.txt']);
+      expect(service.downloadPaths, ['/srv/report.txt']);
+    });
+
     testWidgets('preview survives removal of its terminal tab', (tester) async {
       final service = _FakeTerminalService(
         servers: [
@@ -1389,6 +1426,19 @@ class _FakeTerminalService extends TerminalService {
     String path, {
     required String sessionScopeId,
   }) async {}
+
+  final downloadPaths = <String>[];
+
+  /// Refused: saving a file asks the platform.
+  @override
+  Future<TerminalDownloadedFile> downloadFile(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+  }) async {
+    downloadPaths.add(path);
+    throw StateError('refused');
+  }
 
   @override
   Future<TerminalFileReadResult> readFile(

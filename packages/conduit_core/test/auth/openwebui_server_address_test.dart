@@ -47,6 +47,14 @@ void main() {
         ServerAddressProblem.portOutOfRange,
       ),
       ('http://10.0.0.256', ServerAddressProblem.invalidIpAddress),
+      // The host is judged before the port.
+      ('http://[::0', ServerAddressProblem.invalidAddress),
+      ('http://chat:example:0', ServerAddressProblem.invalidAddress),
+      ('http://::1', ServerAddressProblem.invalidAddress),
+      ('http://:0', ServerAddressProblem.missingHost),
+      ('http://:${'9' * 30}', ServerAddressProblem.missingHost),
+      ('http://10.0.0.256:0', ServerAddressProblem.invalidIpAddress),
+      ('http://[::1]:0', ServerAddressProblem.portOutOfRange),
     ]) {
       test('"$input" is refused as ${problem.name}', () {
         check(() => formatServerAddressInput(input))
