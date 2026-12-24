@@ -740,8 +740,9 @@ final class DirectMcpToolSession {
           final schema = Map<String, dynamic>.from(tool.inputSchema.toJson());
           final schemaBytes = utf8.encode(jsonEncode(schema)).length;
           if (schemaBytes > kDirectMcpMaxInputSchemaBytes) {
-            throw DirectProviderException.tooManyTools(
+            throw DirectProviderException.toolServer(
               'An MCP tool from "${_safeName(server.name)}" has an input schema that is too large.',
+              server.name,
             );
           }
           var modelName = _baseModelName(server.id, tool.name);

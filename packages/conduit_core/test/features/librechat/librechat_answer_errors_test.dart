@@ -64,6 +64,7 @@ void main() {
       'Could not finish. Down for repairs.',
     ),
     ('The tide is out.', AnswerErrorCode.refused, 'The tide is out.'),
+    ('{"text":"The tide is out."}', AnswerErrorCode.refused, 'The tide is out.'),
     (null, AnswerErrorCode.serverProblem, null),
   ]) {
     test('reads $text', () {
