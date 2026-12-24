@@ -4859,6 +4859,8 @@
   "hermesUndoLastTurnDone": "Последний обмен отменён.",
   "hermesUndoLastTurnFailed": "Не удалось отменить последний обмен. Повторите попытку.",
   "hermesArchivedLoadError": "Не удалось загрузить архивные чаты.",
+  "hermesBotsLoadError": "Не удалось загрузить ботов.",
+  "hermesRoomsLoadError": "Не удалось загрузить комнаты.",
   "hermesClarifyProgress": "Готово: {answered} из {total}",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "Не удалось отправить ответы. Попробуйте ещё раз.",
