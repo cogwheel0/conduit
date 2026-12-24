@@ -9,12 +9,18 @@
 //! proxy reports instead of following them; a page's link to the port
 //! (`http://localhost:5173/x`) stays in the preview, any other web address
 //! opens in the default browser, and anything else is refused.
+//!
+//! What the page loads may come from anywhere, so it loads only once the
+//! daemon's Tailscale web view rule is attached to its data store, as an
+//! embed in a chat does, and the rule follows Tailscale while it is open.
+//! When the rule can't be refreshed the page goes, and the window offers
+//! Retry.
 
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
-use conduit_components::views::kit::IconButton;
+use conduit_components::views::kit::{Button, IconButton};
 use conduit_components::window::{
     TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region, open_window_clear_root,
 };
@@ -116,14 +122,25 @@ enum PageEvent {
 }
 
 pub struct PortPreview {
-    webview: Entity<WebView>,
+    /// None when it had to go: the window then offers Retry.
+    page: Option<Page>,
+    /// Retry's lookup of the Tailscale rule.
+    asking: Option<Task<()>>,
+    scripts: Vec<String>,
     origin: String,
     entry: String,
     port: u16,
     url: String,
     can_back: bool,
     can_forward: bool,
+}
+
+struct Page {
+    webview: Entity<WebView>,
     _events: Task<()>,
+    /// Keeps the page's Tailscale rule current.
+    #[cfg(target_os = "macos")]
+    _follow: Option<crate::shell::sso::tailscale_proxy::Following>,
     /// The app's rules for a page it did not write: no file picker,
     /// capture or new window, and a link out only right after a click or
     /// key press in the page ([`crate::views::chat::web_guard`]).
@@ -139,17 +156,25 @@ impl PortPreview {
 
     /// Runs `js` in the page (the E2E's clicks).
     pub fn eval(&self, js: &str, cx: &App) {
-        let _ = self.webview.read(cx).raw().evaluate_script(js);
+        if let Some(page) = &self.page {
+            let _ = page.webview.read(cx).raw().evaluate_script(js);
+        }
     }
 
-    fn back(&mut self, cx: &mut Context<Self>) {
-        self.webview.update(cx, |w, _| {
+    fn in_page(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut WebView)) {
+        if let Some(page) = &self.page {
+            page.webview.update(cx, |w, _| f(w));
+        }
+    }
+
+    fn back(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.in_page(cx, |w| {
             let _ = w.back();
         });
     }
 
-    fn forward(&mut self, cx: &mut Context<Self>) {
-        self.webview.update(cx, |w, _| {
+    fn forward(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.in_page(cx, |w| {
             let _ = w.forward();
         });
     }
@@ -159,7 +184,9 @@ impl PortPreview {
     fn user_activated(&self, cx: &App) -> bool {
         #[cfg(target_os = "macos")]
         {
-            crate::views::chat::web_guard::take_activation(self.webview.read(cx).raw())
+            self.page.as_ref().is_some_and(|page| {
+                crate::views::chat::web_guard::take_activation(page.webview.read(cx).raw())
+            })
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -168,12 +195,136 @@ impl PortPreview {
         }
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        let _ = self.webview.read(cx).raw().reload();
+    fn reload(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.in_page(cx, |w| {
+            let _ = w.raw().reload();
+        });
     }
 
-    fn open_in_browser(&mut self, cx: &mut Context<Self>) {
+    fn open_in_browser(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         cx.open_url(&entry_to(&self.entry, &self.url, &self.origin));
+    }
+
+    /// Loads `start` in a web view that has the Tailscale `rule`. One that
+    /// can't be given it loads nothing.
+    fn show(
+        &mut self,
+        start: &str,
+        rule: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (tx, mut rx) = mpsc::unbounded::<PageEvent>();
+        let (nav, loads) = (tx.clone(), tx);
+        let (nav_origin, port) = (self.origin.clone(), self.port);
+        let mut builder = wry::WebViewBuilder::new()
+            .with_incognito(true)
+            .with_devtools(false)
+            .with_navigation_handler(move |url: String| match route(&url, &nav_origin, port) {
+                Route::Allow => true,
+                Route::Load(to) => {
+                    let _ = nav.unbounded_send(PageEvent::Load(to));
+                    false
+                }
+                Route::External(to) => {
+                    let _ = nav.unbounded_send(PageEvent::External(to));
+                    false
+                }
+                Route::Block => false,
+            })
+            .with_on_page_load_handler(move |event, url| {
+                if matches!(event, wry::PageLoadEvent::Finished) {
+                    let _ = loads.unbounded_send(PageEvent::Loaded(url));
+                }
+            })
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+        for script in &self.scripts {
+            builder = builder.with_initialization_script(script.clone());
+        }
+        let webview = cx.new(|cx| {
+            let webview =
+                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
+            crate::shell::web_media::guard(webview.raw());
+            webview
+        });
+        #[cfg(target_os = "macos")]
+        if !crate::shell::sso::tailscale_proxy::attach(webview.read(cx).raw(), rule.as_ref()) {
+            return self.end(cx);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = rule;
+        self.page = Some(Page {
+            _events: cx.spawn(async move |this, cx| {
+                while let Some(event) = rx.next().await {
+                    if this
+                        .update(cx, |p: &mut Self, cx| p.on_page(event, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }),
+            #[cfg(target_os = "macos")]
+            _follow: crate::shell::sso::tailscale_proxy::follow_page(
+                String::new(),
+                Self::take_rule,
+                cx,
+            ),
+            #[cfg(target_os = "macos")]
+            _guard: crate::views::chat::web_guard::guard(webview.read(cx).raw(), |_| {}),
+            webview,
+        });
+        self.in_page(cx, |w| w.load_url(start));
+        cx.notify();
+    }
+
+    /// Tailscale changed while the page is open: it takes the rule as it is
+    /// now, or goes when there is none to be had.
+    #[cfg(target_os = "macos")]
+    fn take_rule(
+        &mut self,
+        rule: Result<Option<conduit_protocol::TailscaleWebViewProxyDto>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::shell::sso::tailscale_proxy;
+        let kept = rule.is_ok_and(|rule| {
+            self.page.as_ref().is_some_and(|page| {
+                tailscale_proxy::attach(page.webview.read(cx).raw(), rule.as_ref())
+            })
+        });
+        if !kept {
+            log::warn!("port preview: no current Tailscale rule, closed");
+            self.end(cx);
+        }
+    }
+
+    /// The page goes; the window stays, with Retry.
+    #[cfg(target_os = "macos")]
+    fn end(&mut self, cx: &mut Context<Self>) {
+        self.page = None;
+        self.can_back = false;
+        self.can_forward = false;
+        cx.notify();
+    }
+
+    /// Shows the page it was on again, once there is a rule for it.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let start = entry_to(&self.entry, &self.url, &self.origin);
+        let this = cx.entity().downgrade();
+        let handle = window.window_handle();
+        let asking = with_rule(cx, move |rule, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                this.update(cx, |p, cx| p.show(&start, rule, window, cx))
+            });
+        });
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            asking.await;
+            let _ = this.update(cx, |p, cx| {
+                p.asking = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn on_page(&mut self, event: PageEvent, cx: &mut Context<Self>) {
@@ -181,9 +332,9 @@ impl PortPreview {
             PageEvent::Loaded(url) => {
                 self.url = url;
                 #[cfg(target_os = "macos")]
-                {
+                if let Some(page) = &self.page {
                     use wry::WebViewExtMacOS as _;
-                    let view = self.webview.read(cx).raw().webview();
+                    let view = page.webview.read(cx).raw().webview();
                     // SAFETY: plain property reads on the main thread.
                     unsafe {
                         self.can_back = view.canGoBack();
@@ -193,7 +344,7 @@ impl PortPreview {
                 cx.notify();
             }
             PageEvent::Load(url) => {
-                self.webview.update(cx, |w, _| w.load_url(&url));
+                self.in_page(cx, |w| w.load_url(&url));
             }
             // A link the page opens elsewhere: http(s) or mailto only, and
             // only right after a click or key press in the page (a page
@@ -217,10 +368,10 @@ impl Render for PortPreview {
         let l = cx.l10n().clone();
         let title = address(&self.url, &self.origin, self.port);
         let this = cx.entity().downgrade();
-        let act = |f: fn(&mut PortPreview, &mut Context<PortPreview>)| {
+        let act = |f: fn(&mut PortPreview, &mut Window, &mut Context<PortPreview>)| {
             let this = this.clone();
-            Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                this.update(cx, f).ok();
+            Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                this.update(cx, |p, cx| f(p, window, cx)).ok();
             }) as conduit_components::views::kit::ClickHandler
         };
         let toolbar = div()
@@ -255,6 +406,7 @@ impl Render for PortPreview {
                 )
                 .size(30., 16.)
                 .round()
+                .disabled(self.page.is_none())
                 .on_click(act(Self::reload)),
             );
         let open = IconButton::new(
@@ -265,6 +417,24 @@ impl Render for PortPreview {
         .size(30., 16.)
         .round()
         .on_click(act(Self::open_in_browser));
+        let content = match &self.page {
+            Some(page) => div().flex_1().min_h_0().child(page.webview.clone()),
+            None => div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(12.))
+                .text_size(px(m.control))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(l.terminal_port_preview_load_failed()))
+                .child(
+                    Button::new("port-preview-retry", l.retry())
+                        .disabled(self.asking.is_some())
+                        .on_click(act(Self::retry)),
+                ),
+        };
         div()
             .size_full()
             .flex()
@@ -296,7 +466,7 @@ impl Render for PortPreview {
                     )
                     .child(open),
             )
-            .child(div().flex_1().min_h_0().child(self.webview.clone()))
+            .child(content)
     }
 }
 
@@ -314,21 +484,23 @@ pub fn open(stores: Stores, handle: String, port: u16, cx: &mut App) {
                 // Another account signed in meanwhile: the preview was the
                 // last account's, and its windows are closed.
                 if cx.default_global::<super::AccountWindows>().0 == asked_under {
-                    open_window(preview.url, preview.scripts, port, cx);
+                    open_window(stores, asked_under, preview, port, cx);
                 }
             });
         }
         Err(e) => {
             log::warn!("terminal.previewPort: {e}");
-            cx.update(|cx| {
-                let text = cx.l10n().terminal_port_preview_load_failed();
-                stores.toasts.update(cx, |t, cx| {
-                    t.show(conduit_protocol::NoticeLevel::Error, text, cx)
-                });
-            });
+            cx.update(|cx| not_opened(&stores, cx));
         }
     })
     .detach();
+}
+
+fn not_opened(stores: &Stores, cx: &mut App) {
+    let text = cx.l10n().terminal_port_preview_load_failed();
+    stores.toasts.update(cx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Error, text, cx)
+    });
 }
 
 /// The preview windows open now, for the E2E.
@@ -344,7 +516,67 @@ pub struct OpenPreviews(
 
 impl gpui_kit::Global for OpenPreviews {}
 
-fn open_window(entry: String, scripts: Vec<String>, port: u16, cx: &mut App) {
+/// Runs `open` with the daemon's Tailscale rule for a page that may load
+/// from anywhere; false when it can't be had, and `open` doesn't run.
+fn with_rule(
+    cx: &mut App,
+    open: impl FnOnce(Option<conduit_protocol::TailscaleWebViewProxyDto>, &mut App) + 'static,
+) -> Task<bool> {
+    #[cfg(target_os = "macos")]
+    return crate::shell::sso::tailscale_proxy::with_current_rule(
+        String::new(),
+        None,
+        cx,
+        move |rule, cx| {
+            open(rule, cx);
+            Task::ready(true)
+        },
+        |e| {
+            log::warn!("port preview: no Tailscale rule, not loaded: {e}");
+            false
+        },
+    );
+    #[cfg(not(target_os = "macos"))]
+    {
+        open(None, cx);
+        Task::ready(true)
+    }
+}
+
+/// Opens the preview's window once its Tailscale rule is known, unless
+/// another account signed in since `asked_under`.
+fn open_window(
+    stores: Stores,
+    asked_under: u64,
+    preview: conduit_protocol::TerminalPreview,
+    port: u16,
+    cx: &mut App,
+) {
+    let current = move |cx: &mut App| cx.default_global::<super::AccountWindows>().0 == asked_under;
+    let opening = with_rule(cx, move |rule, cx| {
+        if current(cx) {
+            open_with_rule(preview, port, rule, cx);
+        }
+    });
+    cx.spawn(async move |cx| {
+        if !opening.await {
+            cx.update(|cx| {
+                if current(cx) {
+                    not_opened(&stores, cx);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+fn open_with_rule(
+    preview: conduit_protocol::TerminalPreview,
+    port: u16,
+    rule: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+    cx: &mut App,
+) {
+    let entry = preview.url;
     let Ok(parsed) = url::Url::parse(&entry) else {
         return;
     };
@@ -360,65 +592,20 @@ fn open_window(entry: String, scripts: Vec<String>, port: u16, cx: &mut App) {
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.window_min_size = Some(size(px(420.), px(320.)));
     let opened = open_window_clear_root(options, cx, move |window, cx| {
-        let (tx, mut rx) = mpsc::unbounded::<PageEvent>();
-        let (nav, loads) = (tx.clone(), tx);
-        let nav_origin = origin.clone();
-        let mut builder = wry::WebViewBuilder::new()
-            .with_incognito(true)
-            .with_devtools(false)
-            .with_url(entry.clone())
-            .with_navigation_handler(move |url: String| match route(&url, &nav_origin, port) {
-                Route::Allow => true,
-                Route::Load(to) => {
-                    let _ = nav.unbounded_send(PageEvent::Load(to));
-                    false
-                }
-                Route::External(to) => {
-                    let _ = nav.unbounded_send(PageEvent::External(to));
-                    false
-                }
-                Route::Block => false,
-            })
-            .with_on_page_load_handler(move |event, url| {
-                if matches!(event, wry::PageLoadEvent::Finished) {
-                    let _ = loads.unbounded_send(PageEvent::Loaded(url));
-                }
-            })
-            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
-        for script in scripts {
-            builder = builder.with_initialization_script(script);
-        }
-        let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            webview
-        });
         cx.new(|cx| {
-            let events = cx.spawn(async move |this, cx| {
-                while let Some(event) = rx.next().await {
-                    if this
-                        .update(cx, |p: &mut PortPreview, cx| p.on_page(event, cx))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            });
-            #[cfg(target_os = "macos")]
-            let guard = crate::views::chat::web_guard::guard(webview.read(cx).raw(), |_| {});
-            PortPreview {
-                #[cfg(target_os = "macos")]
-                _guard: guard,
-                webview,
-                origin: origin.clone(),
+            let mut view = PortPreview {
+                page: None,
+                asking: None,
+                scripts: preview.scripts,
+                url: format!("{origin}/"),
+                origin,
                 entry: entry.clone(),
                 port,
-                url: format!("{origin}/"),
                 can_back: false,
                 can_forward: false,
-                _events: events,
-            }
+            };
+            view.show(&entry, rule, window, cx);
+            view
         })
     });
     match opened {
@@ -464,6 +651,44 @@ mod tests {
                 cx.default_global::<OpenPreviews>().0.is_empty(),
                 "the last account's preview opened after the change"
             )
+        });
+    }
+
+    /// #1863: a preview asks for its Tailscale rule and opens nothing until
+    /// it has it; without one it never opens, and a notice says so. The Mac's
+    /// only: elsewhere there is no rule.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn a_preview_waits_for_its_tailscale_rule(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalPreviewPort>(conduit_protocol::TerminalPreview {
+            url: "http://127.0.0.1:50123/?key=k".into(),
+            scripts: vec![],
+        });
+        daemon.once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::DISCONNECTED,
+            "lost",
+        )));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        cx.update(|cx| crate::install_state_for_test(stores.clone(), cx));
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        cx.update(|cx| open(stores.clone(), "handle-avery".into(), 5173, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 1);
+        assert_eq!(cx.windows().len(), 0, "opened before it had its rule");
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 0, "opened without a rule");
+        let said = cx.update(|cx| cx.l10n().terminal_port_preview_load_failed());
+        cx.update(|cx| {
+            let toasts = &stores.toasts.read(cx).toasts;
+            assert!(toasts.iter().any(|t| t.message == said));
         });
     }
 
