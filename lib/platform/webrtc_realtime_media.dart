@@ -11,8 +11,17 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
 
   RTCPeerConnection? _peer;
   MediaStream? _microphone;
+
+  /// The one an offer under way is made with. Released meanwhile, it is let go
+  /// once the offer is made, so that none has to be opened during a hold.
+  MediaStream? _offerMicrophone;
   RTCDataChannel? _channel;
+  RTCRtpSender? _sender;
   var _closed = false;
+  var _enabled = true;
+
+  /// The opening under way, until it is through or released.
+  Object? _opening;
   final _messages = StreamController<String>.broadcast();
   final _states = StreamController<RealtimeMediaState>.broadcast();
 
@@ -26,25 +35,30 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
   @override
   Stream<RealtimeMediaLevels> get levels => const Stream.empty();
 
+  static Future<MediaStream> _getMicrophone() =>
+      navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+
   @override
   Future<String> createOffer({String dataChannel = 'oai-events'}) async {
-    final microphone = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
-      'video': false,
-    });
-    // Closed while the microphone opened: [close] could not stop it.
-    if (_closed) {
-      await _release(microphone: microphone);
-      throw StateError('The voice call ended.');
+    try {
+      return await _createOffer(dataChannel);
+    } finally {
+      await _dropOfferMicrophone();
     }
-    _microphone = microphone;
+  }
+
+  Future<String> _createOffer(String dataChannel) async {
+    var microphone = _offerMicrophone = _microphone;
     final peer = await createPeerConnection({'sdpSemantics': 'unified-plan'});
     if (_closed) {
-      await _release(peer: peer, microphone: microphone);
+      await _release(peer: peer);
       throw StateError('The voice call ended.');
     }
     _peer = peer;
@@ -61,9 +75,20 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
       if (!_states.isClosed) _states.add(mapped);
     };
     // The voice is the call's remote audio, which plays on its own.
-    for (final track in microphone.getAudioTracks()) {
-      await peer.addTrack(track, microphone);
+    // One given back since then will do.
+    microphone ??= _offerMicrophone = _microphone;
+    if (microphone == null) {
+      microphone = await _getMicrophone();
+      if (_closed) {
+        await _release(microphone: microphone);
+        throw StateError('The voice call ended.');
+      }
+      _offerMicrophone = microphone;
     }
+    final track = microphone.getAudioTracks().first;
+    _sender = await peer.addTrack(track, microphone);
+    // From here on a release takes it from the call itself.
+    if (identical(microphone, _microphone)) _offerMicrophone = null;
     // Made before the offer, so the offer carries it.
     final channel = _channel = await peer.createDataChannel(
       dataChannel,
@@ -90,6 +115,9 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
     if (sdp == null || sdp.isEmpty) {
       throw StateError('Could not prepare the voice call.');
     }
+    // Held, or given back, while the offer was made: before the answer
+    // starts recording.
+    if (!identical(microphone, _microphone)) await _sendMicrophone();
     return sdp;
   }
 
@@ -98,6 +126,7 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
     final peer = _peer;
     if (peer == null) throw StateError('The voice call was not prepared.');
     await peer.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+    if (_microphone == null) await _playVoice();
   }
 
   @override
@@ -110,9 +139,70 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
 
   @override
   void setMicrophoneEnabled(bool enabled) {
+    _enabled = enabled;
     for (final track
         in _microphone?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
       track.enabled = enabled;
+    }
+  }
+
+  @override
+  Future<void> openMicrophone() async {
+    final opening = _opening = Object();
+    final microphone = await _getMicrophone();
+    // [close] and [releaseMicrophone] could not stop it.
+    if (_closed || !identical(opening, _opening)) {
+      return _release(microphone: microphone);
+    }
+    _opening = null;
+    _microphone = microphone;
+    if (!_enabled) setMicrophoneEnabled(false);
+    if (_sender == null) return;
+    await _sendMicrophone();
+    await _playVoice();
+  }
+
+  @override
+  Future<void> releaseMicrophone() async {
+    if (_closed) return;
+    _opening = null;
+    final microphone = _microphone;
+    _microphone = null;
+    for (final track
+        in microphone?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      track.enabled = false;
+    }
+    // Neither waits for the other, nor for its success.
+    await Future.wait([_playVoice(), _letGo(microphone)]);
+  }
+
+  Future<void> _letGo(MediaStream? microphone) async {
+    try {
+      // Without a track to send, WebRTC stops recording.
+      await _sendMicrophone();
+    } finally {
+      if (!identical(microphone, _offerMicrophone)) {
+        await _release(microphone: microphone);
+      }
+    }
+  }
+
+  Future<void> _sendMicrophone() async =>
+      _sender?.replaceTrack(_microphone?.getAudioTracks().first);
+
+  Future<void> _dropOfferMicrophone() async {
+    final microphone = _offerMicrophone;
+    _offerMicrophone = null;
+    if (identical(microphone, _microphone)) return;
+    await _release(microphone: microphone);
+  }
+
+  /// Plays the voice while the call has its microphone.
+  Future<void> _playVoice() async {
+    final peer = _peer;
+    if (_closed || peer == null) return;
+    for (final receiver in await peer.getReceivers()) {
+      receiver.track?.enabled = _microphone != null;
     }
   }
 
@@ -123,11 +213,13 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
     final channel = _channel;
     final peer = _peer;
     final microphone = _microphone;
+    if (identical(microphone, _offerMicrophone)) _offerMicrophone = null;
     _channel = null;
     _peer = null;
     _microphone = null;
     try {
       await _release(channel: channel, peer: peer, microphone: microphone);
+      await _dropOfferMicrophone();
     } finally {
       await _messages.close();
       await _states.close();
