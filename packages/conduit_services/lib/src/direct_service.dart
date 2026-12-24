@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
@@ -604,7 +605,7 @@ final class DirectService {
         id: const Uuid().v4(),
         name: edit.name.trim(),
         adapterKey: adapterKey,
-        baseUrl: edit.baseUrl.trim(),
+        baseUrl: networkAddress(edit.baseUrl.trim()),
         openAiApiMode: apiMode,
         apiKeyAuthMode: authMode,
         apiVersion: edit.apiVersion,
@@ -636,7 +637,7 @@ final class DirectService {
     return previous.copyWith(
       name: edit.name.trim(),
       adapterKey: adapterKey,
-      baseUrl: edit.baseUrl.trim(),
+      baseUrl: networkAddress(edit.baseUrl.trim(), saved: previous.baseUrl),
       openAiApiMode: apiMode,
       apiKeyAuthMode: authMode,
       apiVersion: edit.apiVersion,

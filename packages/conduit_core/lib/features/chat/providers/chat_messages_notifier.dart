@@ -3122,6 +3122,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     retireObsoleteStreamingTransport(target.id);
   }
 
+  /// Nothing here stores [send]'s turn before the chat has it for good.
+  void storeOnlyOnceAccepted(ChatSendPlaceholderHandle send) =>
+      _storedOnceAccepted = send;
+  ChatSendPlaceholderHandle? _storedOnceAccepted;
+
   void setMessages(List<ChatMessage> messages) {
     final kept = {for (final message in messages) message.id};
     state = _restoreLiveTransportRunState(
@@ -4358,6 +4363,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }) async {
     try {
       await locks.runExclusive(chatId, () async {
+        final held = _storedOnceAccepted;
+        if (held?.assistantMessageId == assistant.id && !held!._storesFailure) {
+          return;
+        }
         await db.messagesDao.upsertLocalEchoTurn(
           chatId: chatId,
           user: trailingUser == null

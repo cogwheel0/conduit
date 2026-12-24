@@ -19,6 +19,7 @@ class ServerVadRecorderSession {
   StreamController<Uint8List>? _audioController;
   StreamSubscription<Uint8List>? _recorderSubscription;
   bool _stopping = false;
+  bool _recorderStarting = false;
   bool _recorderStarted = false;
   bool _forwarding = false;
   bool _holdingForResponse = false;
@@ -52,7 +53,13 @@ class ServerVadRecorderSession {
       // beginning of the microphone stream cannot be dropped during setup.
       await connectVad(controller.stream);
       _throwIfStopping();
-      final recorderStream = await _recorder.startStream(config);
+      final Stream<Uint8List> recorderStream;
+      _recorderStarting = true;
+      try {
+        recorderStream = await _recorder.startStream(config);
+      } finally {
+        _recorderStarting = false;
+      }
       _recorderStarted = true;
       _throwIfStopping();
       _recorderSubscription = recorderStream.listen(
@@ -137,7 +144,9 @@ class ServerVadRecorderSession {
   Future<void> stopRecorder() async {
     _holdingForResponse = false;
     try {
-      if (_recorderStarted) {
+      // One still starting has to be told as well: it may be waiting for a
+      // headset, and would record once somebody else has the microphone.
+      if (_recorderStarted || _recorderStarting) {
         _recorderStarted = false;
         await _recorder.stop();
       }

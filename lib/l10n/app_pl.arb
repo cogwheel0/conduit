@@ -4876,6 +4876,51 @@
   "@notificationChannelMessagesDescription": {
     "description": "Android notification channel description for messages."
   },
+  "homeWidgetDescription": "Szybki dostęp do czatu Conduit ze skrótami do aparatu, zdjęć i schowka",
+  "homeWidgetClipboard": "Schowek",
+  "voiceShortcut": "Głos",
+  "backgroundServiceActive": "Usługa w tle jest aktywna",
+  "backgroundServiceChannelName": "Usługa w tle",
+  "backgroundServiceChannelDescription": "Usługa Conduit działająca w tle",
+  "assistantSummarizePage": "Podsumuj stronę",
+  "assistantAskAboutPage": "Zapytaj o stronę",
+  "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Nie udało się sprawdzić miejsca na udostępnioną zawartość. Spróbuj ponownie.",
+  "shareImportFailed": "Nie udało się zaimportować: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obraz przekracza limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Plik przekracza limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Zbyt wiele udostępnionej zawartości już czeka. Dokończ importowanie starszej i spróbuj ponownie.",
+  "shareImportNotFinished": "Nie udało się dokończyć i zapisać importu udostępnionej zawartości.",
+  "shareImportUnnamedFile": "udostępniony plik",
   "notificationDefaultTitle": "Nowa wiadomość",
   "@notificationDefaultTitle": {
     "description": "Fallback notification title when the source provides none."
@@ -4895,6 +4940,8 @@
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
   },
+  "notificationDeviceChatGone": "Tego czatu nie ma już na tym urządzeniu.",
+  "notificationTemporaryChatGone": "Ten czat był tymczasowy i nie jest już dostępny.",
   "notificationsPermissionDenied": "Powiadomienia są wyłączone w ustawieniach systemowych.",
   "@notificationsPermissionDenied": {
     "description": "Shown when the user enables notifications but the OS permission was denied."
@@ -7653,6 +7700,13 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Strony",
   "notePagesDescription": "Wybierz stronę do czytania lub edycji. Strony dodasz, zmienisz ich nazwę lub przeniesiesz w Open WebUI w przeglądarce.",
   "notePageChipLabel": "Strona {page}. Pokazuje strony notatki.",
@@ -8612,6 +8666,14 @@
   "voiceCallNoticeTranscriptionFailed": "Nie udało się tego zrozumieć. Powtórz, proszę.",
   "voiceCallNoticeReplyIncomplete": "Odpowiedź głosu została przerwana.",
   "voiceCallNoticeTranscriptNotSaved": "Części rozmowy nie udało się zapisać w czacie.",
+  "voiceCallAnsweredByVoice": "Odpowiedź głosu. Pytanie nie trafiło do {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · powiedziane",
   "@voiceReplySpokenLabel": {
     "placeholders": {
@@ -9799,6 +9861,114 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nowe powiadomienie",
+  "appIntentStartVoiceCallTitle": "Rozpocznij połączenie głosowe",
+  "appIntentSendTextTitle": "Wyślij do Conduit",
+  "appIntentSendLinkTitle": "Wyślij link do Conduit",
+  "appIntentSendImageTitle": "Wyślij obraz do Conduit",
+  "appIntentAskDescription": "Rozpocznij czat z Conduit z opcjonalnym promptem.",
+  "appIntentStartVoiceCallDescription": "Rozpocznij połączenie głosowe na żywo z Conduit.",
+  "appIntentSendTextDescription": "Rozpocznij czat z Conduit z podanym tekstem.",
+  "appIntentSendLinkDescription": "Wyślij adres URL do Conduit w celu podsumowania lub analizy.",
+  "appIntentSendImageDescription": "Wyślij obraz do Conduit w celu analizy.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Tekst",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Obraz",
+  "appIntentAskPrompt": "Na co powinien odpowiedzieć Conduit?",
+  "appIntentSendTextPrompt": "Co powinien przetworzyć Conduit?",
+  "appIntentSendLinkPrompt": "Który link powinien przeanalizować Conduit?",
+  "appIntentSendImagePrompt": "Wybierz obraz dla Conduit.",
+  "appIntentAppNotReady": "Aplikacja nie jest gotowa",
+  "appIntentOnlyImagesSupported": "Obsługiwane są tylko pliki obrazów.",
+  "appIntentImageTooLarge": "Obraz jest za duży (maksymalnie 20 MB).",
+  "appIntentOpeningChat": "Otwieranie czatu",
+  "appIntentStartingVoiceCall": "Rozpoczynanie połączenia głosowego",
+  "appIntentSentText": "Wysłano do Conduit",
+  "appIntentSentLink": "Wysłano link do Conduit",
+  "appIntentSentImage": "Wysłano obraz do Conduit",
+  "appIntentUnableOpenChat": "Nie można otworzyć czatu Conduit",
+  "appIntentUnableStartVoiceCall": "Nie można rozpocząć połączenia głosowego",
+  "appIntentUnableSendText": "Nie można wysłać tekstu",
+  "appIntentUnableSendLink": "Nie można wysłać linku",
+  "appIntentUnableSendImage": "Nie można wysłać obrazu",
+  "iosProfileAvatar": "Awatar",
+  "iosChooseModel": "Wybierz model",
+  "iosClear": "Wyczyść",
+  "iosProfileCustomGender": "Inna płeć",
+  "iosProfileDateOfBirth": "Data urodzenia",
+  "iosDone": "Gotowe",
+  "iosProfileEdit": "Edytuj profil",
+  "iosProfileGenderPreferNotToSay": "Wolę nie podawać",
+  "iosKeepServerDetails": "Zachowaj dane serwera",
+  "iosMessage": "Wiadomość",
+  "iosDropdownNoOptions": "Brak opcji listy rozwijanej",
+  "iosProfileNoEmail": "Brak e-maila",
+  "iosOk": "OK",
+  "iosProfileSave": "Zapisz profil",
+  "iosSelect": "Wybierz",
+  "iosSelectDateTitle": "Wybierz datę",
+  "iosStatusSearches": "Wyszukiwania",
+  "iosStatusSources": "Źródła",
+  "iosDropdownUnavailable": "Nie można wyświetlić natywnej listy rozwijanej",
+  "iosProfileUpload": "Prześlij",
+  "iosPushFallbackBody": "Nowe powiadomienie",
+  "iosWidgetDescription": "Szybki dostęp do czatu, aparatu, zdjęć i głosu.",
+  "iosRecordingAudio": "Nagrywanie dźwięku",
+  "iosRecordingInterrupted": "Nagrywanie przerwane",
+  "iosRecordingSecondsSaved": "Zapisano: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Zatrzymaj nagrywanie",
+  "iosRecordingInterruptedDetail": "Nagrywanie przerwane. Otwórz Conduit, aby odzyskać zapisany dźwięk.",
+  "carPlayUpdateIos": "Zaktualizuj iOS, aby używać Conduit w CarPlay",
+  "carPlayRequiresIos": "CarPlay wymaga iOS 26.4",
+  "carPlayStarting": "Conduit się uruchamia",
+  "carPlayStartingShort": "Uruchamianie",
+  "carPlayListening": "Conduit słucha",
+  "carPlayListeningShort": "Słucham",
+  "carPlayPaused": "Rozmowa wstrzymana",
+  "carPlayOpenOnPhone": "Otwórz Conduit na iPhonie",
+  "carPlayUnavailable": "Conduit niedostępny",
+  "carPlayStart": "Start",
+  "carPlayEnd": "Zakończ",
+  "shareExtensionTimedOut": "Przekroczono czas importu, zanim wczytano wszystkie załączniki.",
+  "shareExtensionOnlyFirstItems": "Przetworzono tylko pierwsze udostępnione elementy (limit: {count}).",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Nie udało się zarezerwować miejsca na udostępnioną zawartość.",
+  "shareExtensionImageOverLimit": "Udostępniony obraz przekracza limit rozmiaru.",
+  "shareExtensionImageTooLarge": "Udostępniony obraz jest za duży, aby go zaimportować.",
+  "shareExtensionAttachmentFailedReason": "Nie udało się zaimportować udostępnionego załącznika: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Nie udało się zaimportować udostępnionego pliku.",
+  "shareExtensionTextTooLarge": "Udostępniony tekst jest za długi, aby go zaimportować.",
+  "shareExtensionTextUnreadable": "Nie udało się odczytać udostępnionego tekstu.",
+  "shareExtensionUrlTooLarge": "Udostępniony adres URL jest za długi, aby go zaimportować.",
+  "shareExtensionTotalOverLimit": "Udostępnione załączniki przekraczają łączny limit rozmiaru.",
+  "shareExtensionFileOverLimit": "Plik przekracza limit rozmiaru: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nowa odpowiedź",
   "pushReplyFailedTitle": "Odpowiedź nie powiodła się",
   "pushReplyFailedBody": "Nie udało się dokończyć odpowiedzi.",

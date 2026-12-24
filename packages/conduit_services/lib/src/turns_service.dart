@@ -3807,6 +3807,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           error: error,
           stackTrace: stackTrace,
         );
+        // An edit the chat has all the same: its turn starts, and ends failed.
+        if (pending.taken) _project(session);
         // Only the turn this send started: one handed off to the outbox
         // has ended already, and the chat's turn may be a later one now.
         final turn = session.turn;
@@ -5691,6 +5693,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final now = DateTime.now();
       return Conversation(
         id: chatId,
+        // Without it the core takes the chat for the account's, and closes
+        // it when none is signed in: the next message would start another.
+        metadata: <String, dynamic>{
+          if (_temporaryOwner(messages) == ChatOwner.device)
+            'backend': kDirectTransport,
+        },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
         createdAt: now,
         updatedAt: now,

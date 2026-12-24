@@ -20,7 +20,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show modelsProvider, selectedModelProvider;
+    show activeConversationProvider, modelsProvider, selectedModelProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -670,10 +670,12 @@ void main() {
       text: 'rook',
     );
     await expectLater(turns.edit(edit), throwsA(isA<RpcError>()));
-    expect(
-      scope.read(chatMessagesProvider).map((m) => m.content),
-      <String>['wren', 'Answer to: wren'],
-    );
+    for (final shown in [
+      scope.read(chatMessagesProvider),
+      scope.read(activeConversationProvider)!.messages,
+    ]) {
+      expect(shown.map((m) => m.content), <String>['wren', 'Answer to: wren']);
+    }
     expect(of('full', ConduitEvents.turnStarted), hasLength(started));
     // Behind any write the refusal left waiting for the chat.
     final stored = await runtime.container
@@ -693,6 +695,44 @@ void main() {
     );
   });
   }
+
+  test('an edit that is stored and fails before it is asked counts as taken',
+      () async {
+    open('unread-file');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'unread-file', <String>[first.chatId]);
+    await heard(
+      'unread-file',
+      (envelope) => envelope.event == ConduitEvents.turnCompleted,
+    );
+    await turns.settled(first.chatId);
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    // A file nobody can read any more: found out once the edit is stored.
+    scope
+        .read(chatMessagesProvider.notifier)
+        .updateMessageById(
+          first.userMessageId,
+          (m) => m.copyWith(attachmentIds: ['gone']),
+        );
+    final taken = await turns.edit(
+      EditTurn(
+        chatId: first.chatId,
+        messageId: first.userMessageId,
+        text: 'rook',
+      ),
+    );
+    await heard(
+      'unread-file',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnFailed &&
+          envelope.payload['messageId'] == taken.assistantMessageId,
+    );
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', ''],
+    );
+  });
 
   test('Stop ends an edit whose answer shows before the chat has taken it',
       () async {

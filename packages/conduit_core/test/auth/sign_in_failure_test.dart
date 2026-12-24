@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
@@ -21,6 +22,20 @@ void main() {
         .equals(SignInFailure.unreachable);
     check(classifySignInFailure('DioException [connection timeout]: timeout'))
         .equals(SignInFailure.timedOut);
+  });
+
+  test('a sign-out unfinished on the device reads as that, worded or as '
+      'thrown', () {
+    const thrown = OpenWebUiWebSignInException(
+      OpenWebUiWebSignInFailure.signOutUnfinished,
+    );
+    for (final text in [
+      'Exception: ${safeLoginFailureMessage(thrown)}',
+      '$thrown',
+    ]) {
+      check(classifySignInFailure(text))
+          .equals(SignInFailure.signOutUnfinished);
+    }
   });
 
   test('a raw exception reads as the manager words it, in its order', () {

@@ -135,6 +135,10 @@ enum BrowserSignInFailure {
   /// Open WebUI or the identity provider failed (5xx).
   serverError,
 
+  /// An earlier sign-out is unfinished on this device, and what it left
+  /// can't be cleared now.
+  signOutUnfinished,
+
   /// Anything else.
   failed;
 
@@ -152,6 +156,7 @@ enum BrowserSignInFailure {
     timeout ||
     tls ||
     serverError ||
+    signOutUnfinished ||
     failed => true,
     _ => false,
   };

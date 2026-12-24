@@ -1722,6 +1722,14 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebolo dobre rozumieť. Povedzte to, prosím, znova.",
   "voiceCallNoticeReplyIncomplete": "Odpoveď hlasu bola prerušená.",
   "voiceCallNoticeTranscriptNotSaved": "Časť hovoru sa nepodarilo uložiť do chatu.",
+  "voiceCallAnsweredByVoice": "Odpovedal hlas. Otázka nebola odovzdaná modelu {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · hlasom",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -5297,6 +5305,51 @@
   "noteConflictCopySuffix": " (konfliktná kópia)",
   "notificationChannelDescription": "Upozorniť, keď niekto pošle správu v kanáli alebo súkromnej správe.",
   "notificationChannelMessagesDescription": "Odpovede, správy kanála a dokončené odpovede",
+  "homeWidgetDescription": "Rýchly prístup k chatu Conduit so skratkami pre fotoaparát, fotky a schránku",
+  "homeWidgetClipboard": "Schránka",
+  "voiceShortcut": "Hlas",
+  "backgroundServiceActive": "Služba na pozadí je aktívna",
+  "backgroundServiceChannelName": "Služba na pozadí",
+  "backgroundServiceChannelDescription": "Služba aplikácie Conduit na pozadí",
+  "assistantSummarizePage": "Zhrnúť stránku",
+  "assistantAskAboutPage": "Opýtať sa na stránku",
+  "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Úložisko zdieľaného obsahu sa nepodarilo skontrolovať. Skúste to znova.",
+  "shareImportFailed": "Import zlyhal: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obrázok prekračuje limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Súbor prekračuje limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Čaká už príliš veľa zdieľaného obsahu. Dokončite import staršieho obsahu a skúste to znova.",
+  "shareImportNotFinished": "Import zdieľaného obsahu sa nepodarilo dokončiť a uložiť.",
+  "shareImportUnnamedFile": "zdieľaný súbor",
   "notificationChannelMessagesName": "Správy",
   "notificationChannelTitle": "Správy kanála",
   "notificationChatDescription": "Upozorniť, keď sa dokončí odpoveď v chate, ktorý si nepozeráš.",
@@ -5317,6 +5370,8 @@
   "notificationWaitingTitle": "Čaká na vás",
   "notificationWaitingDescription": "Upozorniť, keď chat potrebuje vaše schválenie alebo odpoveď. Hermes môže upozorniť aj pri zatvorenom Conduite; ostatné backendy len kým beží.",
   "notificationTargetUnavailable": "Účet alebo pripojenie tohto oznámenia už v tomto zariadení nie je.",
+  "notificationDeviceChatGone": "Tento chat už v tomto zariadení nie je.",
+  "notificationTemporaryChatGone": "Tento chat bol dočasný a už nie je k dispozícii.",
   "notificationsEnabledDescription": "Dostávať upozornenia, keď je aplikácia na pozadí a v aplikácii.",
   "notificationsEnabledTitle": "Zapnúť upozornenia",
   "notificationsPermissionDenied": "Upozornenia sú vypnuté v systémových nastaveniach.",
@@ -6016,6 +6071,7 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
   "notePagesDescription": "Vyberte stranu na čítanie alebo úpravy. Strany pridáte, premenujete alebo presuniete v Open WebUI na webe.",
   "notePageChipLabel": "Strana {page}. Zobrazí strany poznámky.",
@@ -7273,6 +7329,114 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nové upozornenie",
+  "appIntentStartVoiceCallTitle": "Začať hlasový hovor",
+  "appIntentSendTextTitle": "Odoslať do Conduitu",
+  "appIntentSendLinkTitle": "Odoslať odkaz do Conduitu",
+  "appIntentSendImageTitle": "Odoslať obrázok do Conduitu",
+  "appIntentAskDescription": "Začne chat v Conduite s voliteľným promptom.",
+  "appIntentStartVoiceCallDescription": "Začne živý hlasový hovor s Conduitom.",
+  "appIntentSendTextDescription": "Začne chat v Conduite so zadaným textom.",
+  "appIntentSendLinkDescription": "Odošle URL do Conduitu na zhrnutie alebo analýzu.",
+  "appIntentSendImageDescription": "Odošle obrázok do Conduitu na analýzu.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Text",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Obrázok",
+  "appIntentAskPrompt": "Na čo má Conduit odpovedať?",
+  "appIntentSendTextPrompt": "Čo má Conduit spracovať?",
+  "appIntentSendLinkPrompt": "Ktorý odkaz má Conduit analyzovať?",
+  "appIntentSendImagePrompt": "Vyberte obrázok pre Conduit.",
+  "appIntentAppNotReady": "Aplikácia nie je pripravená",
+  "appIntentOnlyImagesSupported": "Podporované sú iba obrázky.",
+  "appIntentImageTooLarge": "Obrázok je príliš veľký (maximum je 20 MB).",
+  "appIntentOpeningChat": "Otvára sa chat",
+  "appIntentStartingVoiceCall": "Začína sa hlasový hovor",
+  "appIntentSentText": "Odoslané do Conduitu",
+  "appIntentSentLink": "Odkaz odoslaný do Conduitu",
+  "appIntentSentImage": "Obrázok odoslaný do Conduitu",
+  "appIntentUnableOpenChat": "Chat v Conduite sa nedá otvoriť",
+  "appIntentUnableStartVoiceCall": "Hlasový hovor sa nedá začať",
+  "appIntentUnableSendText": "Text sa nedá odoslať",
+  "appIntentUnableSendLink": "Odkaz sa nedá odoslať",
+  "appIntentUnableSendImage": "Obrázok sa nedá odoslať",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Vybrať model",
+  "iosClear": "Vymazať",
+  "iosProfileCustomGender": "Vlastné pohlavie",
+  "iosProfileDateOfBirth": "Dátum narodenia",
+  "iosDone": "Hotovo",
+  "iosProfileEdit": "Upraviť profil",
+  "iosProfileGenderPreferNotToSay": "Nechcem uviesť",
+  "iosKeepServerDetails": "Ponechať údaje o serveri",
+  "iosMessage": "Správa",
+  "iosDropdownNoOptions": "Chýbajú možnosti rozbaľovacej ponuky",
+  "iosProfileNoEmail": "Žiadny e-mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Uložiť profil",
+  "iosSelect": "Vybrať",
+  "iosSelectDateTitle": "Vybrať dátum",
+  "iosStatusSearches": "Vyhľadávania",
+  "iosStatusSources": "Zdroje",
+  "iosDropdownUnavailable": "Natívnu rozbaľovaciu ponuku nemožno zobraziť",
+  "iosProfileUpload": "Nahrať",
+  "iosPushFallbackBody": "Nové upozornenie",
+  "iosWidgetDescription": "Rýchly prístup k chatu, fotoaparátu, fotkám a hlasu.",
+  "iosRecordingAudio": "Nahráva sa zvuk",
+  "iosRecordingInterrupted": "Nahrávanie prerušené",
+  "iosRecordingSecondsSaved": "Uložené: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Zastaviť nahrávanie",
+  "iosRecordingInterruptedDetail": "Nahrávanie bolo prerušené. Otvorte Conduit a obnovte uložený zvuk.",
+  "carPlayUpdateIos": "Ak chcete používať Conduit v CarPlay, aktualizujte iOS",
+  "carPlayRequiresIos": "CarPlay vyžaduje iOS 26.4",
+  "carPlayStarting": "Conduit sa spúšťa",
+  "carPlayStartingShort": "Spúšťanie",
+  "carPlayListening": "Conduit počúva",
+  "carPlayListeningShort": "Počúvam",
+  "carPlayPaused": "Konverzácia je pozastavená",
+  "carPlayOpenOnPhone": "Otvorte Conduit na iPhone",
+  "carPlayUnavailable": "Conduit nie je k dispozícii",
+  "carPlayStart": "Spustiť",
+  "carPlayEnd": "Ukončiť",
+  "shareExtensionTimedOut": "Čas importu vypršal skôr, ako sa načítali všetky prílohy.",
+  "shareExtensionOnlyFirstItems": "Počet spracovaných zdieľaných položiek: {count}. Ďalšie sa do limitu nezmestili.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Pre zdieľaný obsah sa nepodarilo vyhradiť úložisko.",
+  "shareExtensionImageOverLimit": "Zdieľaný obrázok prekračuje limit veľkosti.",
+  "shareExtensionImageTooLarge": "Zdieľaný obrázok je na import príliš veľký.",
+  "shareExtensionAttachmentFailedReason": "Zdieľanú prílohu sa nepodarilo importovať: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Zdieľaný súbor sa nepodarilo importovať.",
+  "shareExtensionTextTooLarge": "Zdieľaný text je na import príliš dlhý.",
+  "shareExtensionTextUnreadable": "Zdieľaný text sa nepodarilo prečítať.",
+  "shareExtensionUrlTooLarge": "Zdieľaná adresa URL je na import príliš dlhá.",
+  "shareExtensionTotalOverLimit": "Zdieľané prílohy prekračujú celkový limit veľkosti.",
+  "shareExtensionFileOverLimit": "Súbor prekračuje limit veľkosti: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nová odpoveď",
   "pushReplyFailedTitle": "Odpoveď zlyhala",
   "pushReplyFailedBody": "Odpoveď sa nepodarilo dokončiť.",

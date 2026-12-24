@@ -1614,6 +1614,10 @@ void main() {
       ),
     ).throws<LibreChatApiException>();
     check(visible()).deepEquals(before);
+    check(
+      container.read(activeConversationProvider)!.messages
+          .map((m) => m.content),
+    ).deepEquals(before.map((m) => m.content));
     check(taken).isFalse();
   });
 

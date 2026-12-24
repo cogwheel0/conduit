@@ -27,6 +27,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/testing.dart' show FakeLibreChatServer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -254,6 +255,58 @@ void main() {
     // Choosing it leaves the other tabs where they were.
     await chooseKind(tester, 'Direct');
     expect(find.byKey(const Key('account-sheet-direct')), findsOne);
+  });
+
+  testWidgets('a screen reader finds each part of the two-step sign-in', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final server = FakeLibreChatServer()..addUser(totpCode: '123456');
+    await pumpSheet(
+      tester,
+      const AddAccountRequest(AccountKind.libreChat),
+      overrides: [libreChatHttpAdapterProvider.overrideWithValue(server)],
+      platform: TargetPlatform.android,
+    );
+    Future<void> type(String key, String text) async {
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(EditableText),
+        ),
+        text,
+      );
+      await tester.pump();
+    }
+
+    Future<void> press(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await type('librechat-server-field', 'chat.example.com');
+    await press('librechat-continue');
+    await type('librechat-email-field', 'dev@example.com');
+    await type('librechat-password-field', 'devpassword');
+    await press('librechat-sign-in');
+    await type('librechat-code-field', '123456');
+
+    final l10n = AppLocalizations.of(
+      tester.element(find.byKey(const Key('librechat-code-field'))),
+    )!;
+    // Whole labels: merged, one element would carry all of them.
+    expect(find.bySemanticsLabel(l10n.twoStepVerifyTitle), findsOne);
+    expect(find.bySemanticsLabel(l10n.twoStepVerifyDescription), findsOne);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(l10n.continueButton)),
+      isSemantics(
+        label: l10n.continueButton,
+        isButton: true,
+        isTextField: false,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
   });
 
   testWidgets('continuing on a saved server adds an account to it', (

@@ -2,6 +2,8 @@ import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../../theme/bold_text.dart';
+
 /// Typeface and syntax colours for code in replies.
 ///
 /// Code reads like Xcode's default themes: regular-weight monospace in the
@@ -43,8 +45,17 @@ abstract final class CodeSyntaxTheme {
   /// highlight.js class name → style. Colours only; the root text colour and
   /// typeface come from the code style, so the map is shared by every
   /// palette of the same brightness.
-  static Map<String, TextStyle> highlightTheme({required bool isDark}) =>
-      isDark ? _dark : _light;
+  ///
+  /// The same map comes back for the same arguments, so it can key a cache.
+  static Map<String, TextStyle> highlightTheme({
+    required bool isDark,
+    required bool boldText,
+  }) => switch ((isDark, boldText)) {
+    (false, false) => _light,
+    (true, false) => _dark,
+    (false, true) => _lightBoldText,
+    (true, true) => _darkBoldText,
+  };
 
   static const FontWeight _keywordWeight = FontWeight.w600;
 
@@ -81,6 +92,18 @@ abstract final class CodeSyntaxTheme {
       deletion: Color(0xFFFF8170),
     ),
   );
+
+  static final Map<String, TextStyle> _lightBoldText = _withBoldText(_light);
+  static final Map<String, TextStyle> _darkBoldText = _withBoldText(_dark);
+
+  /// Only the styles that name a weight: the others take the code's own.
+  static Map<String, TextStyle> _withBoldText(Map<String, TextStyle> theme) =>
+      theme.map(
+        (key, style) => MapEntry(
+          key,
+          style.fontWeight == null ? style : style.withBoldText(true),
+        ),
+      );
 
   static Map<String, TextStyle> _build(_SyntaxPalette p) {
     TextStyle color(Color value) => TextStyle(color: value);

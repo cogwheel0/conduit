@@ -64,7 +64,6 @@ files:
   ios/ConduitScreens/Tests/ConduitScreensTests/TranscriptModelTests.swift: 2072
   ios/Runner/NativePasteBridge.swift: 1587
   ios/Runner/NativeSheetBridge.swift: 10909
-  ios/Runner/NativeSttBridge.swift: 3121
   ios/RunnerTests/RunnerTests.swift: 4932
   lib/core/providers/app_startup_providers.dart: 1582
   lib/core/services/native_sheet_bridge.dart: 2214
@@ -75,7 +74,6 @@ files:
   lib/features/auth/views/server_connection_page.dart: 2298
   lib/features/channels/views/channel_page.dart: 1971
   lib/features/chat/views/chat_page.dart: 7401
-  lib/features/chat/voice_mode/chat_voice_audio_session_coordinator.dart: 1580
   lib/features/chat/widgets/assistant_message_widget.dart: 3372
   lib/features/chat/widgets/chat_timeline_viewport.dart: 3372
   lib/features/chat/widgets/modern_chat_input.dart: 6765
