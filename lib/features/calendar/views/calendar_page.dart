@@ -307,6 +307,8 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
       title: l10n.calendarTitle,
       trailing: AdaptiveTooltip(
         message: l10n.calendarAddEvent,
+        // The button says it.
+        excludeFromSemantics: true,
         child: ConduitAdaptiveAppBarIconButton(
           key: const Key('calendar-add-event'),
           icon: context.usesCupertinoChrome ? CupertinoIcons.add : Icons.add,
