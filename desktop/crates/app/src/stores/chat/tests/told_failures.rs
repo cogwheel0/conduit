@@ -102,3 +102,39 @@ fn a_retry_under_the_same_id_tells_its_own_failure(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(told.borrow().len(), 2, "{:?}", told.borrow());
 }
+
+/// Stop while an edit is prepared: it stays open with its words, and that is
+/// no failure to tell. One the daemon could not take is.
+#[gpui_kit::test]
+fn an_edit_stopped_before_it_went_out_is_no_failure(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let chat = vec![
+        message("u1", "user", "hi"),
+        message("a1", "assistant", "hello"),
+    ];
+    daemon.returns::<methods::ChatsGet>(branchable("c1", chat));
+    let (store, _) = open(&daemon, "c1", cx);
+    let told = Rc::new(std::cell::Cell::new(0));
+    let heard = told.clone();
+    let _watch = cx.update(|cx| {
+        cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+            if matches!(e, ChatStoreEvent::Failed { .. }) {
+                heard.set(heard.get() + 1);
+            }
+        })
+    });
+    for (reason, failures) in [("stopped", 0), ("generating", 1)] {
+        let mut refused = conduit_daemon::protocol::error("rpc.conflict", "not sent");
+        refused.args.insert("reason".into(), reason.into());
+        daemon.once::<methods::TurnsEdit>(Err(refused));
+        store.update(cx, |s, cx| {
+            s.set_question_edit("u1", "hi again".into(), cx);
+            s.edit("u1", "hi again".into(), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(told.get(), failures, "{reason}");
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.question_edit(), Some(("u1", "hi again")));
+        });
+    }
+}

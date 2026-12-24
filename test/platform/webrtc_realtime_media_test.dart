@@ -22,6 +22,8 @@ void main() {
   late Completer<void>? opening;
   late Completer<void>? connecting;
   late Completer<void>? replacing;
+  late Completer<void>? adding;
+  late Completer<void>? gathering;
   late Set<String> live;
   late List<String> disposed;
 
@@ -61,6 +63,7 @@ void main() {
       case 'addTrack':
         calls.add('offer ${arguments['trackId']}, open: '
             '${live.contains(arguments['trackId'])}');
+        await adding?.future;
         return {
           'senderId': 'sender',
           'track': track(arguments['trackId'] as String),
@@ -72,6 +75,7 @@ void main() {
       case 'createOffer' || 'getLocalDescription':
         return {'sdp': 'v=0', 'type': 'offer'};
       case 'setLocalDescription':
+        await gathering?.future;
         await messenger.handlePlatformMessage(
           'FlutterWebRTC/peerConnectionEventpeer',
           const StandardMethodCodec().encodeSuccessEnvelope({
@@ -107,6 +111,8 @@ void main() {
     opening = null;
     connecting = null;
     replacing = null;
+    adding = null;
+    gathering = null;
     live = {};
     disposed = [];
     messenger.setMockMethodCallHandler(methods, plugin);
@@ -205,6 +211,26 @@ void main() {
     check(live).isEmpty();
   });
 
+  test('released while a new microphone opens, the call gets neither it nor '
+      'the voice', () async {
+    final media = WebRtcRealtimeMedia();
+    addTearDown(media.close);
+    await media.openMicrophone();
+    await media.createOffer();
+    await media.releaseMicrophone();
+    final gate = opening = Completer<void>();
+    final starting = media.openMicrophone();
+    await pumpEventQueue();
+    await media.releaseMicrophone();
+    await pumpEventQueue();
+    calls.clear();
+    gate.complete();
+    await starting;
+    await pumpEventQueue();
+    check(calls).isEmpty();
+    check(live).isEmpty();
+  });
+
   test('the offer of a held call lets go of the microphone it needed',
       () async {
     final media = WebRtcRealtimeMedia();
@@ -238,6 +264,31 @@ void main() {
         'send "${given ? 'mic-2' : ''}"',
       ]);
       check(live).deepEquals({if (given) 'mic-2'});
+    });
+  }
+
+  for (final when in ['given back and released again', 'released']) {
+    final again = when != 'released';
+    test('$when ${again ? 'before' : 'as'} the offer takes its microphone, the '
+        'call has none open while the offer is made', () async {
+      final media = WebRtcRealtimeMedia();
+      addTearDown(media.close);
+      again ? await media.releaseMicrophone() : await media.openMicrophone();
+      final gate = Completer<void>();
+      again ? connecting = gate : adding = gate;
+      final gathered = gathering = Completer<void>();
+      final offering = media.createOffer();
+      await pumpEventQueue();
+      if (again) await media.openMicrophone();
+      await media.releaseMicrophone();
+      gate.complete();
+      await pumpEventQueue();
+      check(opened).equals(1);
+      check(live).isEmpty();
+      check(calls.last).equals('send ""');
+      gathered.complete();
+      await offering;
+      check(disposed).deepEquals(['mic-1']);
     });
   }
 
