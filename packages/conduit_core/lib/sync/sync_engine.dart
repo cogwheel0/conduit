@@ -798,7 +798,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         // What the server has now, as an opened note is read.
         ref.invalidate(noteByIdProvider(noteId));
         ref.read(noteByIdProvider(noteId).future).ignore();
-        if (title != null) ref.read(hostNoteDeleteRefusedProvider)(title);
+        ref.read(hostNoteDeleteRefusedProvider)(title);
       },
     );
   }

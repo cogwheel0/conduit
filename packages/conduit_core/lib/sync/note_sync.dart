@@ -236,7 +236,7 @@ class NotePushSync {
     required IdRemapper remapper,
     String? Function()? currentAccountId,
     bool? Function()? notePagesServer,
-    void Function(String noteId, String? title)? onDeleteRefused,
+    void Function(String noteId, String title)? onDeleteRefused,
   }) : _client = client,
        _db = db,
        _noteLocks = noteLocks,
@@ -258,9 +258,9 @@ class NotePushSync {
   /// unknown; read when an op replays, as the server can change meanwhile.
   final bool? Function()? _notePagesServer;
 
-  /// Told a note that is back because the server refused to delete it, with
-  /// its title when the account signed in now is to be told.
-  final void Function(String noteId, String? title)? _onDeleteRefused;
+  /// Told a note that is back because the server refused to delete it, and
+  /// its title, while the account that asked is still signed in there.
+  final void Function(String noteId, String title)? _onDeleteRefused;
 
   SyncApiClient _ownedClient() =>
       _client.ownedBy(_db) ?? (throw const _NoteSessionUnavailable());
@@ -577,16 +577,25 @@ class NotePushSync {
         await client.deleteNote(noteId);
       } on SyncTerminalException catch (error) {
         if (error.statusCode != 403) rethrow;
-        final note = await _db.notesDao.undeleteRefused(noteId);
-        if (note == null) return;
-        // Told to the account that asked, if it has the note in its list: the
-        // op may be another's who signed in here.
-        final shown =
-            accountId != null &&
-            await _db.notesDao.getNoteForUser(noteId, userId: accountId) !=
-                null &&
-            _currentAccountId?.call() == accountId;
-        _onDeleteRefused?.call(noteId, shown ? note.title.trim() : null);
+        final NoteRow? note;
+        try {
+          note = await _db.notesDao.undeleteRefused(noteId);
+        } catch (_) {
+          // Parked as refused, not tried again: [takeBackRefusedDeletes].
+          throw error;
+        }
+        if (note == null || accountId == null) return;
+        // To the account that asked, on its server, if it has the note in its
+        // list: the op may be another's who signed in here.
+        final listed = await _db.notesDao.getNoteForUser(
+          noteId,
+          userId: accountId,
+        );
+        if (listed != null &&
+            _currentAccountId?.call() == accountId &&
+            _client.ownedBy(_db) != null) {
+          _onDeleteRefused?.call(noteId, note.title.trim());
+        }
         return;
       }
       await _db.notesDao.purgeReconciledNote(noteId);

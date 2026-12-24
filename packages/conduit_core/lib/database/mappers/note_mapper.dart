@@ -46,6 +46,14 @@ const Set<String> _typedNoteKeys = <String>{
 /// refuses it with a 403. The key is Conduit's own: the server never sends it.
 const String kNoteReadAccountsKey = 'conduit_read_accounts';
 
+/// `rawExtra` key of a note whose delete was taken back: which of
+/// [kNoteAwaitedFields] still wait for the server's word, as the delete
+/// cleared the marks of changes the server never got. Conduit's own, as
+/// [kNoteReadAccountsKey] is.
+const String kNoteAwaitsServerKey = 'conduit_awaits_server';
+
+const List<String> kNoteAwaitedFields = ['title', 'data', 'is_pinned'];
+
 /// The account ids recorded under [kNoteReadAccountsKey] in [raw] (a decoded
 /// `rawExtra`, or a server-shaped map built from one).
 List<String> noteReadAccounts(Map<String, dynamic> raw) {

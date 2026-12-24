@@ -17,10 +17,6 @@ part 'notes_dao.g.dart';
 /// localization-free; the UI can re-derive/badge from `isConflictCopy`.
 const String kNoteConflictCopySuffix = ' (conflict copy)';
 
-/// The `serverUpdatedAt` of a note whose delete was taken back
-/// ([NotesDao.undeleteRefused]): what the server holds is not known.
-const int kNoteServerStateUnknown = 0;
-
 /// Exactly the fields the notes-list UI uses (REQ §10.2 parity): metadata plus
 /// a bounded markdown preview. The full `data` blob can be large and is not
 /// materialized into Dart for list rows.
@@ -235,7 +231,7 @@ LIMIT 1
     final serverId = serverRaw['id'] as String;
     final serverUpdatedAt = asNs(serverRaw['updated_at']) ?? 0;
     return transaction(() async {
-      final existing = await getNote(serverId);
+      final existing = await _takeAwaited(await getNote(serverId), serverRaw);
       final readAccounts = <String>[
         if (existing != null)
           ...noteReadAccounts(decodeJsonMap(existing.rawExtra)),
@@ -276,18 +272,13 @@ LIMIT 1
           // is reconciled out-of-band, never via this watermark merge). A
           // note seen for the first time has no mirror: it takes the
           // server's pin, or a note pinned elsewhere would arrive unpinned.
-          // Nor has one whose delete was taken back ([undeleteRefused]).
           final serverRow = serverToNoteRow(
             serverRaw,
             readAccounts: readAccounts,
           );
-          final pinUnknown =
-              existing == null ||
-              existing.serverUpdatedAt == kNoteServerStateUnknown &&
-                  !existing.dirtyPinned;
           await into(notes).insertOnConflictUpdate(
             serverRow.copyWith(
-              isPinned: pinUnknown
+              isPinned: existing == null
                   ? serverRow.isPinned
                   : Value(existing.isPinned),
               dirtyPinned: existing == null
@@ -325,6 +316,52 @@ LIMIT 1
         mustPush: decision.mustPush,
       );
     });
+  }
+
+  /// The first answer for a note whose delete was taken back: what was not
+  /// changed here since is as the server has it, and the merge goes on from
+  /// there as for any note. Caller is inside [mergeServerNote]'s transaction.
+  Future<NoteRow?> _takeAwaited(
+    NoteRow? row,
+    Map<String, dynamic> serverRaw,
+  ) async {
+    if (row == null || row.deleted) return row;
+    final extra = decodeJsonMap(row.rawExtra);
+    final awaited = extra.remove(kNoteAwaitsServerKey);
+    if (awaited is! List) return row;
+    final server = serverToNoteRow(serverRaw);
+    await (update(notes)..where((t) => t.id.equals(row.id))).write(
+      NotesCompanion(
+        title: awaited.contains('title') ? server.title : const Value.absent(),
+        data: awaited.contains('data') ? server.data : const Value.absent(),
+        isPinned: awaited.contains('is_pinned')
+            ? server.isPinned
+            : const Value.absent(),
+        // The list's order: an edit the server never got had moved it.
+        updatedAt: awaited.contains('title') && awaited.contains('data')
+            ? server.updatedAt
+            : const Value.absent(),
+        rawExtra: Value(jsonEncode(extra)),
+      ),
+    );
+    return getNote(row.id);
+  }
+
+  /// [fields] of the note were changed here: they wait for no answer any
+  /// more ([kNoteAwaitsServerKey]). Runs in the caller's transaction.
+  Future<void> _awaitNoMore(String id, List<String> fields) async {
+    final row = await getNote(id);
+    if (row == null) return;
+    final extra = decodeJsonMap(row.rawExtra);
+    final awaited = extra[kNoteAwaitsServerKey];
+    if (awaited is! List || !awaited.any(fields.contains)) return;
+    extra[kNoteAwaitsServerKey] = [
+      for (final field in awaited)
+        if (!fields.contains(field)) field,
+    ];
+    await (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(rawExtra: Value(jsonEncode(extra))),
+    );
   }
 
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
@@ -544,6 +581,10 @@ LIMIT 1
             ),
           );
       if (changed == 0) return;
+      await _awaitNoMore(noteId, [
+        if (title.present) 'title',
+        if (data.present) 'data',
+      ]);
       if (enqueue) {
         // Reconstruct the patch from the just-written row so coalescing sees
         // the latest committed state.
@@ -573,6 +614,7 @@ LIMIT 1
             ),
           );
       if (changed == 0) return;
+      await _awaitNoMore(noteId, const ['is_pinned']);
       await _outboxDao.enqueue(
         kind: OutboxKind.notePin,
         chatId: noteId,
@@ -643,14 +685,17 @@ LIMIT 1
 
   /// Server-confirmed pin mirror write: stores the current per-user pin state
   /// without enqueuing an outbox op or touching title/data watermarks.
-  Future<void> storeNotePinMirror(String id, {required bool isPinned}) async {
-    final noteId = await _resolveLocalRemapTarget(id);
-    await (update(notes)..where((t) => t.id.equals(noteId))).write(
-      NotesCompanion(
-        isPinned: Value(isPinned),
-        dirtyPinned: const Value(false),
-      ),
-    );
+  Future<void> storeNotePinMirror(String id, {required bool isPinned}) {
+    return transaction(() async {
+      final noteId = await _resolveLocalRemapTarget(id);
+      await (update(notes)..where((t) => t.id.equals(noteId))).write(
+        NotesCompanion(
+          isPinned: Value(isPinned),
+          dirtyPinned: const Value(false),
+        ),
+      );
+      await _awaitNoMore(noteId, const ['is_pinned']);
+    });
   }
 
   /// Local delete: tombstones the note (`deleted=true`) and enqueues a
@@ -688,15 +733,17 @@ LIMIT 1
   /// when it is not deleted here. Caller holds the note lock.
   ///
   /// The delete cleared the marks of an edit or a pin the server never got,
-  /// so what it holds is unknown: at time 0 every answer is newer, and an
-  /// edit made from now on still counts.
+  /// so the next answer has the word on both ([kNoteAwaitsServerKey]).
   Future<NoteRow?> undeleteRefused(String id) {
     return transaction(() async {
       final row = await getNote(id);
       if (row == null || !row.deleted) return null;
       final back = row.copyWith(
         deleted: false,
-        serverUpdatedAt: const Value(kNoteServerStateUnknown),
+        rawExtra: jsonEncode({
+          ...decodeJsonMap(row.rawExtra),
+          kNoteAwaitsServerKey: kNoteAwaitedFields,
+        }),
       );
       await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
       // Put in again, not updated: that is what search indexes.
