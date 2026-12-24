@@ -124,6 +124,14 @@ void main() {
         messages.add(_question('q-${answer['id']}'));
         for (final column in [answer, ...?answer['columns'] as List?]) {
           final id = column['id'] as String;
+          if (column['leftOver'] == true) {
+            messages.last = messages.last.copyWith(
+              metadata: {
+                kMessageUnfinishedAnswersMetadataKey: [id],
+              },
+            );
+            continue;
+          }
           messages.add(
             _answer(id).copyWith(
               isStreaming: column['streaming'] == true && !ended.contains(id),
@@ -136,6 +144,8 @@ void main() {
       addTearDown(container.dispose);
       container.read(activeConversationProvider.notifier).set(_chat('c1'));
       container.read(chatMessagesProvider.notifier).setMessages(messages);
+      check(container.read(isChatStreamingProvider))
+          .equals(one['writing'] as bool);
       check(container.read(isChatAnswerOwedProvider))
           .equals(one['owed'] as bool);
     });
