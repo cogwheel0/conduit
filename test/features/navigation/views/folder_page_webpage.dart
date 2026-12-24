@@ -28,6 +28,34 @@ void webpageTests() {
   for (final (name, change, attached, closed) in [
     ('the same draft', (_, _) async {}, true, true),
     (
+      'the same draft, left for another page,',
+      (WidgetTester tester, _) async {
+        tester.element(find.byType(FolderPage)).go('/elsewhere');
+        await tester.pump(const Duration(seconds: 1));
+      },
+      true,
+      true,
+    ),
+    (
+      'the next draft of the same folder',
+      (WidgetTester tester, _) async {
+        for (final folder in ['home', 'work']) {
+          tester.element(find.byType(FolderPage)).go('/folder/$folder');
+          await tester.pump(const Duration(seconds: 1));
+        }
+      },
+      false,
+      false,
+    ),
+    (
+      'a Hermes chat',
+      (_, ProviderContainer container) async => container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel()),
+      false,
+      false,
+    ),
+    (
       'another folder',
       (WidgetTester tester, _) async =>
           tester.element(find.byType(FolderPage)).go('/folder/home'),
@@ -65,7 +93,12 @@ void webpageTests() {
       final errorWidgetBuilder = ErrorWidget.builder;
       final onError = FlutterError.onError;
       final api = _WebpageApi();
-      final server = Completer<ServerConfig?>();
+      const account = ServerConfig(
+        id: 'srv',
+        name: 'Server',
+        url: 'https://srv.example.test',
+      );
+      var server = Completer<ServerConfig?>()..complete(account);
       final container = _createContainer(
         folders: const [
           Folder(id: 'work', name: 'Work'),
@@ -78,12 +111,18 @@ void webpageTests() {
         ],
       );
       addTearDown(container.dispose);
-      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pumpWidget(
+        _buildHarnessFromContainer(container, branches: true),
+      );
+      NavigationService.router.go('/folder/work');
       await tester.pumpAndSettle();
       tester
           .widget<ModernChatInput>(find.byType(ModernChatInput))
           .onWebAttachment!();
       await tester.pumpAndSettle();
+      // The connection is made again while the dialog is open.
+      server = Completer<ServerConfig?>();
+      container.invalidate(activeServerProvider);
       final dialog = find.byType(AlertDialog);
       await tester.enterText(
         find.descendant(of: dialog, matching: find.byType(EditableText)),
@@ -92,7 +131,7 @@ void webpageTests() {
       await tester.tap(find.text(l10n.attach));
       await tester.pump();
       expect(api.asked, isEmpty);
-      server.complete(null);
+      server.complete(account);
       await tester.pump();
       expect(api.asked, [address]);
 

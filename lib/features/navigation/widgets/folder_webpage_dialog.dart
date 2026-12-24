@@ -1,7 +1,9 @@
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,15 +15,18 @@ import '../../../shared/widgets/themed_dialogs.dart';
 
 /// Asks for the address of a web page or a YouTube video, and attaches what the
 /// server reads there to the folder's draft. It waits for an account's client
-/// on its way, and is dropped once [draftIsCurrent] says that the draft it was
-/// asked for has gone, or its account's session has ended.
-Future<void> promptFolderWebpage(
-  BuildContext context, {
-  required bool Function() draftIsCurrent,
-}) async {
+/// on its way, and is dropped once another draft is open.
+Future<void> promptFolderWebpage(BuildContext context) async {
   final container = ProviderScope.containerOf(context, listen: false);
   if (openWebUiAccountGone(container)) return;
   final session = container.read(openWebUiAuthSessionEpochProvider);
+  // Whose draft the composer holds, and which one: a folder's next draft is
+  // kept under the same key.
+  Object draft() => (
+    composerDraftKey(container.read(composerDraftContextProvider)),
+    container.read(chatPicksSessionProvider.notifier).conversation,
+  );
+  final asked = draft();
 
   final l10n = AppLocalizations.of(context)!;
   String url = '';
@@ -93,14 +98,7 @@ Future<void> promptFolderWebpage(
                         });
                         final refusal = await attachUrlContext(
                           url,
-                          ownerIsCurrent: () =>
-                              identical(
-                                session,
-                                container.read(
-                                  openWebUiAuthSessionEpochProvider,
-                                ),
-                              ) &&
-                              draftIsCurrent(),
+                          ownerIsCurrent: () => draft() == asked,
                           read: (url) => sendInOpenWebUiSession(
                             container,
                             session,
