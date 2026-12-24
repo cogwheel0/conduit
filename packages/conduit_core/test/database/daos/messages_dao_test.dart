@@ -683,7 +683,7 @@ void main() {
             .equals(true);
         check((payload['metadata'] as Map<String, dynamic>)['checkpoint'])
             .equals(true);
-        check(payload.containsKey('error')).isFalse();
+        check(payload['error']).isNull();
         check(row.content).equals('');
         check(row.dirty).isFalse();
       },
@@ -730,7 +730,7 @@ void main() {
         final metadata = payload['metadata'] as Map<String, dynamic>;
         check(payload['isStreaming']).equals(true);
         check(payload.containsKey('done')).isFalse();
-        check(payload.containsKey('error')).isFalse();
+        check(payload['error']).isNull();
         check(metadata['completionSubmitted']).equals(true);
         check(metadata.containsKey('responseDone')).isFalse();
         check(metadata['checkpoint']).equals(true);

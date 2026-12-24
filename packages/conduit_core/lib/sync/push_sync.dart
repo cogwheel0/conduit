@@ -1025,7 +1025,7 @@ class PushSync {
             local.content,
             storedAnswerShows(server.content, stale),
           )) {
-        payload['output'] = null;
+        payload['output'] = const <Object?>[];
       }
     }
     return _settledMarked(

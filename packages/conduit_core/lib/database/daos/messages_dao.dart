@@ -392,7 +392,9 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         messages,
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
-          payload: Value(jsonEncode(payload)),
+          payload: Value(
+            jsonEncode(withGoneFieldsNamed(payload, existing.payload)),
+          ),
           dirty: keepDirty ? const Value.absent() : const Value(false),
         ),
       );
@@ -724,9 +726,12 @@ LIMIT ?
         createdAt: row.createdAt,
         orderIndex: orderIndex,
         payload: jsonEncode(
-          withStoredContextSummary(
-            withStoredTetherRecord(
-              withStoredMessageMeta(row.payload, existing?.payload),
+          withGoneFieldsNamed(
+            withStoredContextSummary(
+              withStoredTetherRecord(
+                withStoredMessageMeta(row.payload, existing?.payload),
+                existing?.payload,
+              ),
               existing?.payload,
             ),
             existing?.payload,

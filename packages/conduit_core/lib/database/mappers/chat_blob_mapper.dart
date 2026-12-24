@@ -187,6 +187,50 @@ Map<String, dynamic> withStoredContextSummary(
   return <String, dynamic>{...incoming, key: summary};
 }
 
+/// The parts of an answer Open WebUI keeps in columns of their own. Since
+/// 0.13.5 it keeps each one that an update leaves out; any other field goes
+/// when it is left out. `meta` and `contextSummary` are such columns too, but
+/// the server's to write, and kept here ([withStoredMessageMeta],
+/// [withStoredContextSummary]).
+const _keptWhenLeftOut = {
+  'error',
+  'files',
+  'sources',
+  'embeds',
+  'statusHistory',
+  'output',
+  'usage',
+};
+
+/// [incoming] with each part of the message that only its [stored] payload
+/// has named as empty, so that the server drops it too. A list is emptied as a
+/// list: servers up to 0.13.4 go through `files` without asking for null.
+/// Returns [incoming] itself when nothing is gone.
+Map<String, dynamic> withGoneFieldsNamed(
+  Map<String, dynamic> incoming,
+  String? stored,
+) {
+  if (stored == null ||
+      !_keptWhenLeftOut.any(
+        (key) => !incoming.containsKey(key) && stored.contains('"$key"'),
+      )) {
+    return incoming;
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(stored);
+  } on FormatException {
+    return incoming;
+  }
+  if (decoded is! Map) return incoming;
+  return <String, dynamic>{
+    ...incoming,
+    for (final key in _keptWhenLeftOut)
+      if (!incoming.containsKey(key) && decoded.containsKey(key))
+        key: decoded[key] is List ? const <Object?>[] : null,
+  };
+}
+
 /// The compaction summaries Open WebUI stored in a chat blob's
 /// `history.messages`, by message id.
 Map<String, String> contextSummariesOfBlob(Object? blob) {
