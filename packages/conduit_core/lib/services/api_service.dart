@@ -108,7 +108,8 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
-import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
+import 'package:conduit_core/auth/sign_in_failure.dart'
+    show isOpenWebUiError, serverStatusOf;
 
 /// Re-exported so the health prober's move into `conduit_core` is invisible
 /// to callers: these six names were public here before the extraction.

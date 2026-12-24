@@ -1,3 +1,4 @@
+import 'package:conduit_core/auth/sign_in_failure.dart' show serverStatusOf;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
@@ -128,7 +129,7 @@ class ChatAdapter
         } on DioException catch (error) {
           // Not final, as far as anyone can tell, so it is asked again, but not
           // for ever: parked, it no longer holds up what the chat has to send.
-          final status = error.response?.statusCode;
+          final status = serverStatusOf(error);
           if (op.attempts + 1 < 5 || (status != 401 && status != 403)) rethrow;
           throw SyncTerminalException(
             statusCode: status,

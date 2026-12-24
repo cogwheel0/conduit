@@ -81,6 +81,7 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
+    bool Function(Object error)? neverArrived,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -91,7 +92,8 @@ class OutboxDrainer {
        _isOnline = isOnline,
        _completion = completion,
        _adapters = adapters,
-       _isTerminal = terminalClassifier ?? _defaultTerminal;
+       _isTerminal = terminalClassifier ?? _defaultTerminal,
+       _neverArrived = neverArrived ?? ((_) => false);
 
   /// §7.2 pool of 2, matching legacy parallelism.
   static const int kPoolSize = 2;
@@ -126,6 +128,10 @@ class OutboxDrainer {
   final bool Function() _isOnline;
   final RequestCompletionRunner _completion;
   final TerminalErrorClassifier _isTerminal;
+
+  /// Whether an attempt failed before its server: paced as offline, whatever
+  /// the connection.
+  final bool Function(Object error) _neverArrived;
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -698,7 +704,7 @@ class OutboxDrainer {
       );
       return;
     }
-    if (error is OfflineOutboxDeferral) {
+    if (error is OfflineOutboxDeferral || _neverArrived(error)) {
       await _db.outboxDao.markOfflineDeferred(
         op.seq,
         nextAttemptAt: _retryAt(

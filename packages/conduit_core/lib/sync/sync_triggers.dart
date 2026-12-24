@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -38,6 +39,7 @@ class SyncTriggers extends _$SyncTriggers {
   StreamSubscription<AppLifecyclePhase>? _lifecycle;
   bool _isForeground = false;
   bool _startFired = false;
+  bool _proxyLetsThrough = false;
   bool _startCheckQueued = false;
   bool _postCertificationPending = false;
   Object? _startDatabase;
@@ -61,7 +63,10 @@ class SyncTriggers extends _$SyncTriggers {
       _maybeFireStart();
     });
     ref.listen(appDatabaseProvider, (_, _) => _queueMaybeFireStart());
-    ref.listen(syncApiClientProvider, (_, _) => _queueMaybeFireStart());
+    ref.listen(syncApiClientProvider, (_, _) {
+      _queueMaybeFireStart();
+      _drainPastProxy();
+    });
 
     // A LibreChat account that becomes signed in pulls at once, so its Chats
     // tab fills without waiting for another trigger. The pull reaches it
@@ -94,6 +99,14 @@ class SyncTriggers extends _$SyncTriggers {
           run: (sync) => sync.drainNow(),
         );
       }
+    });
+
+    // A sign-in proxy lets the app through again: what waited for that goes,
+    // once there is a client. A renewed sign-in there brings another one.
+    ref.listen(proxySignInNeededProvider, (previous, next) {
+      if (previous == null || next != null) return;
+      _proxyLetsThrough = true;
+      _drainPastProxy();
     });
 
     // A Tailscale refusal lifting (the node ready, or the saved servers read):
@@ -183,6 +196,16 @@ class SyncTriggers extends _$SyncTriggers {
 
     _postCertificationPending = true;
     _queueMaybeFireStart();
+  }
+
+  void _drainPastProxy() {
+    if (!_proxyLetsThrough || ref.read(syncApiClientProvider) == null) return;
+    _proxyLetsThrough = false;
+    _runEngineOperation(
+      'drain-now',
+      reason: 'proxy-sign-in',
+      run: (sync) => sync.drainNow(),
+    );
   }
 
   void _maybeFireStart() {
