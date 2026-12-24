@@ -489,36 +489,54 @@ void main() {
     check(page()).deepEquals(_shown);
   });
 
-  test('a failed edit leaves what changed meanwhile, and no link to it', () async {
-    await db.customStatement(
-      'CREATE TRIGGER full BEFORE INSERT ON messages '
-      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-    );
-    Object? childrenOf(int index) =>
-        container.read(chatMessagesProvider)[index].metadata?['childrenIds'];
-    final children = childrenOf(1);
-    var changed = false;
-    container.listen(chatMessagesProvider, (_, messages) {
-      if (changed || !messages.any((m) => m.content == 'Rook?')) return;
-      changed = true;
-      scheduleMicrotask(() {
-        container.read(chatMessagesProvider.notifier)
-          ..updateMessageById(
-            'm0',
-            (m) => m.copyWith(metadata: {...?m.metadata, 'seen': true}),
-          )
-          ..updateMessageById('m1', (m) => m.copyWith(content: 'robin!'));
+  for (final linked in [true, false]) {
+    test('a failed edit leaves what changed meanwhile, and no link to it'
+        '${linked ? '' : ', where there was none before'}', () async {
+      await db.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON messages '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      Object? childrenOf(int index) =>
+          container.read(chatMessagesProvider)[index].metadata?['childrenIds'];
+      if (!linked) {
+        container
+            .read(chatMessagesProvider.notifier)
+            .updateMessageById(
+              'm1',
+              (m) => m.copyWith(metadata: const {'draft': true}),
+            );
+      }
+      final children = childrenOf(1);
+      var changed = false;
+      container.listen(chatMessagesProvider, (_, messages) {
+        if (changed || !messages.any((m) => m.content == 'Rook?')) return;
+        changed = true;
+        scheduleMicrotask(() {
+          container.read(chatMessagesProvider.notifier)
+            ..updateMessageById(
+              'm0',
+              (m) => m.copyWith(metadata: {...?m.metadata, 'seen': true}),
+            )
+            ..updateMessageById(
+              'm1',
+              (m) => m.copyWith(
+                content: 'robin!',
+                metadata: {...?m.metadata}..remove('draft'),
+              ),
+            );
+        });
       });
+      await check(
+        resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
+      ).throws<SqliteException>();
+      check(page()).deepEquals(['Robin?', 'robin!', 'Wren?', 'wren']);
+      check(container.read(chatMessagesProvider).first.metadata?['seen'])
+          .equals(true);
+      check(childrenOf(1).toString()).equals(children.toString());
+      check(container.read(chatMessagesProvider)[1].metadata?['draft'])
+          .isNull();
     });
-    await check(
-      resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
-    ).throws<SqliteException>();
-    check(page()).deepEquals(['Robin?', 'robin!', 'Wren?', 'wren']);
-    check(
-      container.read(chatMessagesProvider).first.metadata?['seen'],
-    ).equals(true);
-    check(childrenOf(1).toString()).equals(children.toString());
-  });
+  }
 
   for (final unreadable in [false, true]) {
     test('an edit that is stored is taken once, whatever fails after'

@@ -523,9 +523,7 @@ ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {
   final links = before.metadata?[key];
   final metadata = <String, dynamic>{...?message.metadata}..remove(key);
   if (links != null) metadata[key] = links;
-  return message.copyWith(
-    metadata: metadata.isEmpty ? before.metadata : metadata,
-  );
+  return message.copyWith(metadata: metadata.isEmpty ? null : metadata);
 }
 
 bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
