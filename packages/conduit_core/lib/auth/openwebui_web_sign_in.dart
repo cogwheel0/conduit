@@ -310,7 +310,8 @@ Map<String, String> webSignInProxyCookies(ServerConfig server) =>
 
 /// The [cookies] a new sign-in left in the browser, at the proxy that turned
 /// a web sign-in away with [refusal]. They go to that refusal's address
-/// only, and only that sign-in goes on with them: a sign-out since ended it.
+/// only, and only that sign-in goes on with them, once: a sign-out or a newer
+/// sign-in since ended it.
 final class OpenWebUiProxySignIn {
   const OpenWebUiProxySignIn(this.refusal, this.cookies);
 
@@ -319,7 +320,8 @@ final class OpenWebUiProxySignIn {
 }
 
 /// [server] with [captured], what a new sign-in at its proxy left in the
-/// browser, in place of the whole session it kept: the window's store was
+/// browser, in place of the whole session it kept, with none when nothing
+/// there is a proxy's: the window's store was
 /// empty before, and a proxy drops cookies too (oauth2-proxy reads a stale
 /// whole one before the chunks that replaced it). Only for a server whose
 /// proxy just turned a request away: a browser does not say who set a
@@ -330,21 +332,23 @@ ServerConfig withFreshProxyCookies(
   Map<String, String> captured,
 ) {
   final fresh = _proxyCookiesIn(captured);
-  if (fresh.isEmpty) return server;
   return server.copyWith(
     customHeaders: {
       for (final entry in server.customHeaders.entries)
         if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
-      'Cookie': [
-        for (final entry in fresh.entries) '${entry.key}=${entry.value}',
-      ].join('; '),
+      if (fresh.isNotEmpty)
+        'Cookie': [
+          for (final entry in fresh.entries) '${entry.key}=${entry.value}',
+        ].join('; '),
     },
   );
 }
 
 Map<String, String> _proxyCookiesIn(Map<String, String> cookies) {
   final name = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-  final value = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
+  // RFC 6265's cookie-value: these characters, all of them in quotes or none.
+  const octets = r'[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*';
+  final value = RegExp('^(?:$octets|"$octets")\$');
   return {
     for (final MapEntry(key: n, value: v) in cookies.entries)
       if (!openWebUiOwnCookieNames.contains(n) &&
@@ -389,23 +393,30 @@ enum OpenWebUiWebSignInFailure {
 
 final class OpenWebUiWebSignInException implements Exception {
   const OpenWebUiWebSignInException(this.failure)
-    : server = null,
-      turn = null;
+    : request = null,
+      refusal = null;
 
-  /// The proxy in front of [server] turned the request away.
-  const OpenWebUiWebSignInException.atProxy(
-    ServerConfig this.server, {
-    required int this.turn,
-  }) : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
+  const OpenWebUiWebSignInException.expired()
+    : this(OpenWebUiWebSignInFailure.expired);
+
+  const OpenWebUiWebSignInException._atProxy(
+    OpenWebUiWebSignInRequest this.request,
+    String this.refusal,
+  ) : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
 
   final OpenWebUiWebSignInFailure failure;
 
   /// The account at the address whose proxy turned it away, with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired] only.
-  final ServerConfig? server;
+  ServerConfig? get server => request?.server;
 
-  /// Which of the app's web sign-ins was turned away, with [server].
-  final int? turn;
+  /// The sign-in turned away, which waits at the proxy, and the name of this
+  /// one refusal of it, with [server].
+  final OpenWebUiWebSignInRequest? request;
+  final String? refusal;
+
+  /// Whether that sign-in still waits with this refusal.
+  bool get waits => request?.waitingWith(refusal!) != null;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';
@@ -469,8 +480,26 @@ final class OpenWebUiWebSignInRequest {
   /// Ended by another sign-in, a sign-out, the wipe or an account change.
   bool ended = false;
 
-  /// The order its begin started in, among this app's web sign-ins.
+  /// The order its begin started in, among this app's web sign-ins; one that
+  /// goes on from a proxy keeps its own.
   int turn = 0;
+
+  /// The refusal it waits at the proxy with, until the sign-in that goes on
+  /// from it takes its place, which ends it.
+  String? _refusal;
+
+  bool get atProxy => _refusal != null;
+
+  /// The proxy in front of [server] turned it away: it waits there.
+  OpenWebUiWebSignInException turnedAway() =>
+      OpenWebUiWebSignInException._atProxy(this, _refusal = oidcRandomToken());
+
+  /// What it waits at the proxy with, when that is [refusal] and nothing
+  /// ended it.
+  OpenWebUiWebSignInException? waitingWith(String refusal) =>
+      !ended && _refusal == refusal
+      ? OpenWebUiWebSignInException._atProxy(this, refusal)
+      : null;
 
   String get codeChallenge => oidcS256Challenge(verifier);
 

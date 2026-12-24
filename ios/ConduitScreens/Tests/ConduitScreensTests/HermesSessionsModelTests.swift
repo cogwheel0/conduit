@@ -1231,19 +1231,18 @@ final class HermesSessionsModelTests: XCTestCase {
     await model.refresh()
 
     XCTAssertEqual(model.content, .rows)
-    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
-    XCTAssertEqual(model.failure, .refresh)
+    XCTAssertEqual(ids(model), ["sessionsFailed", "header:conversations", "session:a"])
 
     // Refused by Always, it says so instead.
     host.refuse(Methods.HermesSessions.self, reason: "notInBuild")
     await model.refresh()
-    XCTAssertEqual(model.failure, .refused(.notInBuild))
+    XCTAssertEqual(model.row("sessionsFailed"), .sessionsFailed(refusal: .notInBuild))
+    XCTAssertNil(model.failure, "said once, in the list")
 
     // One that works says nothing.
-    model.failure = nil
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
     await model.refresh()
-    XCTAssertNil(model.failure)
+    XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
   }
 
   func testAnAlwaysRefusalIsSaidForTheListAndForAnAction() async {

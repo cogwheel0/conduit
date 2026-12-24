@@ -3477,7 +3477,6 @@ class OptimizedStorageService {
           for (final entry in config.customHeaders.entries)
             if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
         };
-        if (captured.isEmpty) return false;
         // Only while the account it was captured for is the one in charge:
         // a switch since, even between two signed-out accounts, keeps it.
         final activeId = _effectiveActiveServerId(

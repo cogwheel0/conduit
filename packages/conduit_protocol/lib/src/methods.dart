@@ -526,6 +526,10 @@ abstract final class ConduitMethods {
   /// ends nothing.
   static const String composerCancelToolSignIn = 'composer.cancelToolSignIn';
 
+  /// Signs the user out of a tool with `signedIn`, on the server. Answers
+  /// once `composer.options` says so.
+  static const String composerSignOutTool = 'composer.signOutTool';
+
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what
   // the composer holds and draws on.
 
