@@ -768,6 +768,40 @@ void main() {
     check(await device.stored('chat-2')).contains(_text);
   });
 
+  test('a branch that was here first gets the text once the chat it was made '
+      'of is here', () async {
+    final device = _Device(server);
+    void branchAt(int at) => server.seedChat(
+      id: 'chat-2',
+      blob: {
+        ..._blob([
+          _message('u0', 'user', 'Read this', files: [_entry(text: null)]),
+        ]),
+        'title': 'Tides at $at',
+        'originalChatId': 'chat-1',
+      },
+      createdAt: 6000,
+      updatedAt: at,
+    );
+    branchAt(6000);
+    await device.engine.pullChatNow('chat-2');
+    server.seedChat(
+      id: 'chat-1',
+      blob: _blob([
+        _message('u0', 'user', 'Read this', files: [_entry()]),
+      ]),
+      createdAt: 6000,
+      updatedAt: 6000,
+    );
+    await device.engine.pullChatNow('chat-1');
+    check(await device.stored('chat-2')).not((it) => it.contains(_text));
+
+    branchAt(7000);
+    await device.engine.pullChatNow('chat-2');
+
+    check(await device.stored('chat-2')).contains(_text);
+  });
+
   // Regenerate gives an answer a new reading of its PDF, or none, under the
   // same id. The chat it was made of still has the old one.
   test('a branch\'s own reading of a PDF, or none, stays over a pull',
