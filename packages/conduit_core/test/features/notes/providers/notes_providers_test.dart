@@ -286,42 +286,6 @@ void main() {
         });
       });
 
-      test('one back because its delete was refused goes when it is read '
-          'again and may not be', () async {
-        await db.notesDao.mergeServerNote(
-          serverRaw: sharedDetail(),
-          readerId: 'user-1',
-        );
-        await db.notesDao.tombstoneWithOutbox('shared-note');
-        await db.notesDao.undeleteRefused('shared-note');
-        check((await offlineView('user-1'))['list'])
-            .isNotNull()
-            .deepEquals(['shared-note']);
-
-        final refused = open(
-          userId: 'user-1',
-          api: _FakeNotesApiService(
-            fetchError: _noteDioException(
-              type: DioExceptionType.badResponse,
-              statusCode: 403,
-            ),
-          ),
-          online: true,
-        );
-        final read = refused.listen(
-          noteByIdProvider('shared-note'),
-          (_, _) {},
-        );
-        addTearDown(read.close);
-        await _waitFor(() => read.read().hasError);
-
-        check(await offlineView('user-1')).deepEquals({
-          'list': <String>[],
-          'search': <String>[],
-          'detail': <String>[],
-        });
-      });
-
       test('a 403 on the detail retires the account\'s read eligibility and '
           'keeps its draft and refused operation', () async {
         await db.notesDao.mergeServerNote(

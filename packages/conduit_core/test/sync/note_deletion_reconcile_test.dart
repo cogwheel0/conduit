@@ -560,22 +560,6 @@ void main() {
       await edit('my draft', ns + 2);
     }
 
-    test('one back because its delete was refused goes for good when the '
-        'account may not read it either', () async {
-      await seedShared(['reader-1']);
-      await db.notesDao.tombstoneWithOutbox(sharedId);
-      await db.notesDao.undeleteRefused(sharedId);
-      check(await listedFor('reader-1')).deepEquals([sharedId]);
-
-      await reconcileWith(
-        FakeSyncApiClient(server)..forbiddenNoteReadIds.add(sharedId),
-        reader: () => 'reader-1',
-      ).run(ReconcileReason.manualRefresh);
-
-      check(await listedFor('reader-1')).isEmpty();
-      check(await searchedBy('reader-1')).isEmpty();
-    });
-
     test('a 403 retires only the signed-in reader, keeping the note, its '
         'draft and queue, and carries on with the other candidates', () async {
       await seedShared(['reader-1', 'reader-2']);

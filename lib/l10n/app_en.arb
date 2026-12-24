@@ -8192,9 +8192,9 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
-  "noteDeleteRefused": "“{title}” is back in your notes. You can read it, but you can't delete it.",
+  "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
   "@noteDeleteRefused": {
-    "description": "Notice when the server refused to delete a note, because the account may only read it: it is shown in the list again.",
+    "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
     "placeholders": {
       "title": {"type": "String"}
     }

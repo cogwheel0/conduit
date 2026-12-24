@@ -1,7 +1,8 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart' show decodeNotePatch;
 import 'package:conduit_core/database/daos/outbox_dao.dart';
-import 'package:conduit_core/database/mappers/note_mapper.dart' show asNs;
+import 'package:conduit_core/database/mappers/note_mapper.dart'
+    show asNs, kNoteDeleteAskedByKey;
 import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -91,7 +92,7 @@ class NoteAdapter
 
   @override
   Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
-    await _push.takeBackRefusedDeletes();
+    await _push.dropRefusedDeletes();
     return false;
   }
 
@@ -114,7 +115,11 @@ class NoteAdapter
         await _push.pushNoteUpdate(noteId, decodeNotePatch(op.payload));
         break;
       case OutboxKind.noteDelete:
-        await _push.pushNoteDelete(noteId);
+        final askedBy = decodeNotePatch(op.payload)[kNoteDeleteAskedByKey];
+        await _push.pushNoteDelete(
+          noteId,
+          askedBy: askedBy is String ? askedBy : null,
+        );
         break;
       case OutboxKind.notePin:
         final payload = decodeNotePatch(op.payload);

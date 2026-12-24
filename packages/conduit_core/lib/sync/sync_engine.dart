@@ -10,8 +10,6 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
-import 'package:conduit_core/features/notes/providers/notes_providers.dart'
-    show noteByIdProvider;
 import 'package:conduit_core/models/conversation.dart';
 
 import 'package:conduit_core/persistence/persistence_providers.dart';
@@ -793,12 +791,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       currentAccountId: () =>
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
-      onDeleteRefused: (noteId, title) {
+      onDeleteRefused: (title) {
         if (!ref.mounted) return;
-        // What the server has now, as an opened note is read.
-        ref.invalidate(noteByIdProvider(noteId));
-        ref.read(noteByIdProvider(noteId).future).ignore();
-        ref.read(hostNoteDeleteRefusedProvider)(title);
+        requestPull(reason: 'note-delete-refused').ignore();
+        if (title != null) ref.read(hostNoteDeleteRefusedProvider)(title);
       },
     );
   }

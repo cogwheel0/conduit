@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/models/user.dart';
@@ -14,13 +15,18 @@ import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/on_fake_time.dart';
+
 const _t1 = 1718000000000000000;
+const _hour = 3600 * 1000 * 1000 * 1000;
+const _me = FakeOpenWebUiServer.userId;
 
 class _EndedSession extends FakeSyncApiClient {
   _EndedSession(super.server);
@@ -56,7 +62,9 @@ void main() {
   late AppDatabase db;
   late NoteLocks locks;
   late IdRemapper remapper;
-  late List<(String, String)> told;
+
+  /// The refusals told, each with the title when it is to be said.
+  late List<String?> told;
   late String signedInAs;
 
   setUp(() {
@@ -66,7 +74,7 @@ void main() {
     locks = NoteLocks();
     remapper = IdRemapper(db);
     told = [];
-    signedInAs = FakeOpenWebUiServer.userId;
+    signedInAs = _me;
   });
   tearDown(() async {
     await remapper.dispose();
@@ -79,6 +87,7 @@ void main() {
       db: db,
       locks: locks,
       remapper: remapper,
+      readerAccountId: () => signedInAs,
     ),
     push: NotePushSync(
       client: client,
@@ -86,31 +95,39 @@ void main() {
       noteLocks: locks,
       remapper: remapper,
       currentAccountId: () => signedInAs,
-      onDeleteRefused: (id, title) => told.add((id, title)),
+      onDeleteRefused: told.add,
     ),
   );
 
-  /// The server's note, listed here, edited, then deleted before the edit
-  /// was sent.
-  Future<OutboxOp> deletedHere(FakeSyncApiClient client) async {
-    server.seedNote(
-      id: 'n1',
-      title: 'Buoy list',
-      data: {
-        'content': {'md': 'Three buoys'},
-      },
-      createdAt: _t1,
-      updatedAt: _t1,
-    );
-    await adapterFor(client).mergeServer(server.getNoteById('n1')!);
+  Future<void> pull() => runPullFor(adapterFor(client), db: db);
+
+  Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
+
+  /// Three notes of the server's pulled, n1 the middle one; n1 edited here,
+  /// then deleted before the edit was sent.
+  Future<OutboxOp> deletedHere({String? askedBy = _me}) async {
+    for (final (id, at) in [('n0', -_hour), ('n1', 0), ('n2', _hour)]) {
+      server.seedNote(
+        id: id,
+        title: id == 'n1' ? 'Buoy list' : id,
+        data: {
+          'content': {'md': 'Three buoys'},
+        },
+        createdAt: _t1 - _hour,
+        updatedAt: _t1 + at,
+      );
+    }
+    await pull();
     await db.notesDao.updateNoteWithOutbox(
       'n1',
       title: const Value('Buoys, mine'),
       localUpdatedAtNs: _t1 + 1,
       enqueue: true,
     );
-    await db.notesDao.tombstoneWithOutbox('n1');
-    return (await db.select(db.outboxOps).get()).single;
+    await db.notesDao.pinNoteWithOutbox('n1', desiredPinned: true);
+    await db.notesDao.tombstoneWithOutbox('n1', askedBy: askedBy);
+    client.noteFetchStarts.clear();
+    return (await ops()).single;
   }
 
   Future<void> park(OutboxOp op, int status) => db.outboxDao.markParked(
@@ -121,243 +138,79 @@ void main() {
     ).toString(),
   );
 
-  Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
+  Future<void> expectBackAsOnServer() async {
+    final note = (await db.notesDao.getNoteForUser('n1', userId: _me))!;
+    expect(note.title, 'Buoy list');
+    expect((note.dirtyTitle, note.isPinned), (false, false));
+    expect((jsonDecode(note.data) as Map)['content'], {'md': 'Three buoys'});
+    // Not the older one, which has not changed.
+    expect(client.noteFetchStarts, unorderedEquals(['n1', 'n2']));
+  }
 
-  test('is back at once with nothing asked, found by search, and told; the '
-      'next answer has the server\'s text', () async {
-    await db.buildFtsIfNeeded();
-    final op = await deletedHere(client);
+  test('is let go here with the edit and the pin, and the next pull brings it '
+      'as the server has it', () async {
+    final op = await deletedHere();
     client.terminalNoteWriteIds.add('n1');
 
     await adapterFor(client).pushOp(op);
 
-    expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
+    expect(await db.notesDao.getNote('n1'), isNull);
     expect(await ops(), isEmpty);
-    expect(client.noteFetchStarts, isEmpty);
-    expect(told, [('n1', 'Buoys, mine')]);
-    for (final word in ['buoys', 'three']) {
-      expect(await db.searchDao.searchNotes(word), hasLength(1), reason: word);
-    }
+    expect(told, ['Buoys, mine']);
 
-    await adapterFor(client).mergeServer(server.getNoteById('n1')!);
-    final note = (await db.notesDao.getNote('n1'))!;
-    expect((note.title, note.updatedAt), ('Buoy list', _t1));
-    expect(await db.searchDao.searchNotes('mine'), isEmpty);
+    await pull();
+    await expectBackAsOnServer();
   });
 
-  test('the engine reads it again as an opened note is read, and has the host '
-      'say it', () async {
+  test('a pull already running does not keep the next one from looking back '
+      'for it', () async {
+    final op = await deletedHere();
     client.terminalNoteWriteIds.add('n1');
-    await deletedHere(client);
-    final said = <String>[];
-    var reads = 0;
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        reviewerModeProvider.overrideWithValue(false),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: FakeOpenWebUiServer.userId,
-            username: 'ada',
-            email: 'ada@example.com',
-            role: 'user',
-          ),
-        ),
-        socketServiceProvider.overrideWithValue(null),
-        syncApiClientProvider.overrideWithValue(client),
-        isOnlineProvider.overrideWithValue(true),
-        legacyConversationCachePurgerProvider.overrideWith(
-          (ref) => () async {},
-        ),
-        hostNoteDeleteRefusedProvider.overrideWithValue(said.add),
-        // Kept alive: what the editor it was deleted from last showed.
-        noteByIdProvider('n1').overrideWith((ref) async {
-          ref.keepAlive();
-          reads++;
-          return null;
-        }),
-      ],
+    server.seedNote(
+      id: 'n3',
+      title: 'n3',
+      createdAt: _t1,
+      updatedAt: _t1 + 2 * _hour,
     );
-    addTearDown(container.dispose);
-    await container.read(noteByIdProvider('n1').future);
-    container.listen(syncEngineProvider, (_, _) {});
-
-    await container.read(syncEngineProvider.notifier).drainOutbox();
-    await pumpEventQueue();
-
-    expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
-    expect(reads, 2);
-    expect(said, ['Buoys, mine']);
-  });
-
-  /// The note back again, then changed here as [change] does.
-  Future<void> backThen([Future<void> Function()? change]) async {
-    final op = await deletedHere(client);
-    client.terminalNoteWriteIds.add('n1');
+    final listed = Completer<void>();
+    client.noteListGate = listed.future;
+    final running = pull();
     await adapterFor(client).pushOp(op);
-    await change?.call();
-  }
+    listed.complete();
+    await running;
+    expect(await db.notesDao.getNote('n1'), isNull);
 
-  Future<void> edit({String? title, String? text}) =>
-      db.notesDao.updateNoteWithOutbox(
-        'n1',
-        title: Value.absentIfNull(title),
-        data: text == null
-            ? const Value.absent()
-            : Value(
-                jsonEncode({
-                  'content': {'md': text},
-                }),
-              ),
-        localUpdatedAtNs: _t1 + 3,
-        enqueue: true,
-      );
-
-  /// The server's answer, with [pinned], changed there since if [newer].
-  Future<void> answer({bool pinned = false, bool newer = false}) {
-    if (newer) {
-      server.seedNote(
-        id: 'n1',
-        title: 'Buoys of June',
-        data: {
-          'content': {'md': 'Four buoys'},
-        },
-        createdAt: _t1,
-        updatedAt: _t1 + 2,
-      );
-    }
-    return adapterFor(client)
-        .mergeServer({...server.getNoteById('n1')!, 'is_pinned': pinned});
-  }
-
-  String text(NoteRow note) =>
-      ((jsonDecode(note.data) as Map)['content'] as Map)['md'] as String;
-
-  test('its text edited since is kept, without a copy, when the server\'s is '
-      'as before; what was not edited is the server\'s', () async {
-    await backThen(() => edit(text: 'Three buoys and a bell'));
-    await answer(pinned: true);
-
-    final note = (await db.select(db.notes).get()).single;
-    expect((text(note), note.dirtyData), ('Three buoys and a bell', true));
-    expect((note.title, note.dirtyTitle), ('Buoy list', false));
-    expect(note.isPinned, isTrue);
+    client.noteFetchStarts.clear();
+    await pull();
+    expect((await db.notesDao.getNote('n1'))!.title, 'Buoy list');
   });
 
-  test('its text edited since goes to a copy when the server\'s changed '
-      'too', () async {
-    await backThen(() => edit(text: 'Three buoys and a bell'));
-    await answer(newer: true);
-
-    final notes = await db.select(db.notes).get();
-    expect(text(notes.singleWhere((n) => n.id == 'n1')), 'Four buoys');
-    expect(
-      text(notes.singleWhere((n) => n.id != 'n1')),
-      'Three buoys and a bell',
-    );
-  });
-
-  test('its title edited since is kept', () async {
-    await backThen(() => edit(title: 'Buoys, again'));
-    await answer();
-    final note = (await db.notesDao.getNote('n1'))!;
-    expect((note.title, note.dirtyTitle), ('Buoys, again', true));
-  });
-
-  for (final pinned in [false, true]) {
-    test('its pin is the server\'s: ${pinned ? 'pinned' : 'not pinned'}; '
-        'one changed since stays, also when it was sent before that answer '
-        'came', () async {
-      await backThen(
-        () => db.notesDao.storeNotePinMirror('n1', isPinned: true),
-      );
-      await db.notesDao.tombstoneWithOutbox('n1');
-      await db.notesDao.undeleteRefused('n1');
-      await answer(pinned: pinned);
-      expect((await db.notesDao.getNote('n1'))!.isPinned, pinned);
-
-      for (final sent in [false, true]) {
-        await db.notesDao.tombstoneWithOutbox('n1');
-        await db.notesDao.undeleteRefused('n1');
-        await db.notesDao.pinNoteWithOutbox('n1', desiredPinned: !pinned);
-        if (sent) {
-          await (db.update(db.notes)..where((t) => t.id.equals('n1'))).write(
-            const NotesCompanion(dirtyPinned: Value(false)),
-          );
-        }
-        await answer(pinned: pinned);
-        expect(
-          (await db.notesDao.getNote('n1'))!.isPinned,
-          !pinned,
-          reason: 'sent: $sent',
-        );
-      }
-    });
-  }
-
-  test('only the first answer has that word', () async {
-    await backThen();
-    await answer();
-    await db.notesDao.storeNotePinMirror('n1', isPinned: true);
-    await answer();
-    final note = (await db.notesDao.getNote('n1'))!;
-    expect(note.isPinned, isTrue);
-    expect(note.rawExtra, isNot(contains(kNoteAwaitsServerKey)));
-  });
-
-  // Its row belongs to an account that left it, or to one that left since.
-  for (final (what, left) in [
-    ('another account signed in before', 'before'),
-    ('another account signed in while', 'account'),
-    ('another server was chosen while', 'server'),
+  for (final (what, askedBy, signsInAs, leaves) in [
+    ('another account of the server asked for it', 'user-b', _me, false),
+    ('nobody knows who asked for it', null, _me, false),
+    ('another account signs in meanwhile', _me, 'user-b', false),
+    ('another server is chosen meanwhile', _me, _me, true),
   ]) {
-    test('is back, but neither told nor read again, when $what the server '
-        'answered', () async {
+    test('is let go, and not named, when $what', () async {
+      final op = await deletedHere(askedBy: askedBy);
       final moving = _MovesOn(
         server,
-        () => signedInAs = left == 'account' ? 'user-b' : signedInAs,
-        leavesServer: left == 'server',
+        () => signedInAs = signsInAs,
+        leavesServer: leaves,
       )..terminalNoteWriteIds.add('n1');
-      final op = await deletedHere(moving);
-      if (left == 'before') signedInAs = 'user-b';
 
       await adapterFor(moving).pushOp(op);
 
-      expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
-      expect(told, isEmpty);
+      expect(await db.notesDao.getNote('n1'), isNull);
+      expect(told, [null]);
     });
   }
 
-  test('stays refused, not asked again, when it could not be put back here; '
-      'the next look at the queue does it', () async {
-    final op = await deletedHere(client);
-    client.terminalNoteWriteIds.add('n1');
-    await db.customStatement(
-      "CREATE TRIGGER full BEFORE DELETE ON outbox_ops "
-      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-    );
-    await expectLater(
-      adapterFor(client).pushOp(op),
-      throwsA(
-        isA<SyncTerminalException>().having((e) => e.statusCode, 'status', 403),
-      ),
-    );
-    expect((await db.notesDao.getNote('n1'))!.deleted, isTrue);
-    expect(told, isEmpty);
-
-    await db.customStatement('DROP TRIGGER full');
-    await park(op, 403);
-    await adapterFor(client).rearmRecoverable(nowEpochSeconds: 0);
-    expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
-  });
-
   test('an ended session is no refusal', () async {
-    final ended = _EndedSession(server);
-    final op = await deletedHere(ended);
+    final op = await deletedHere();
 
     await expectLater(
-      adapterFor(ended).pushOp(op),
+      adapterFor(_EndedSession(server)).pushOp(op),
       throwsA(
         isA<SyncTerminalException>().having((e) => e.statusCode, 'status', 401),
       ),
@@ -366,36 +219,89 @@ void main() {
     expect(told, isEmpty);
   });
 
-  group('one an earlier version left refused is back', () {
-    test('with nothing asked or told, and is not deleted again though it '
-        'could be now', () async {
-      await park(await deletedHere(client), 403);
+  group('one an earlier version left refused', () {
+    test('is let go and comes with the next pull, not named, and not deleted '
+        'though it could be now', () async {
+      await park(await deletedHere(), 403);
 
-      expect(
-        await adapterFor(client).rearmRecoverable(nowEpochSeconds: 0),
-        isFalse,
-      );
+      await adapterFor(client).rearmRecoverable(nowEpochSeconds: 0);
 
-      expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
       expect(client.deleteNoteCalls, 0);
-      expect(client.noteFetchStarts, isEmpty);
       expect(await ops(), isEmpty);
-      expect(told, isEmpty);
+      expect(told, [null]);
+      await pull();
+      await expectBackAsOnServer();
     });
 
-    test('but not when it was deleted again since, or not refused', () async {
-      await park(await deletedHere(client), 403);
+    test('stays when it was deleted again since, or not refused', () async {
+      await park(await deletedHere(), 403);
       await db.notesDao.tombstoneWithOutbox('n1');
-      expect(await ops(), hasLength(2));
       await adapterFor(client).rearmRecoverable(nowEpochSeconds: 0);
-      expect((await db.notesDao.getNote('n1'))!.deleted, isTrue);
       expect(await ops(), hasLength(2));
 
       for (final op in await ops()) {
         await park(op, 400);
       }
       await adapterFor(client).rearmRecoverable(nowEpochSeconds: 0);
-      expect((await db.notesDao.getNote('n1'))!.deleted, isTrue);
+      expect(await ops(), hasLength(2));
+      expect(told, isEmpty);
+    });
+  });
+
+  test('deleted in the app: the refusal is said, a pull brings the note, and '
+      'opening it asks the server again', () {
+    onFakeTime(() async {
+      await deletedHere();
+      await db.outboxDao.purgeFor(['n1'], OutboxKind.noteDelete);
+      await db.notesDao.purgeReconciledNote('n1');
+      await db.syncMetaDao.setNotesPullWatermark(0);
+      await pull();
+      client.terminalNoteWriteIds.add('n1');
+      final said = <String>[];
+      var opened = 0;
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: _me,
+              username: 'ada',
+              email: 'ada@example.com',
+              role: 'user',
+            ),
+          ),
+          socketServiceProvider.overrideWithValue(null),
+          syncApiClientProvider.overrideWithValue(client),
+          isOnlineProvider.overrideWithValue(true),
+          legacyConversationCachePurgerProvider.overrideWith(
+            (ref) => () async {},
+          ),
+          hostNoteDeleteRefusedProvider.overrideWithValue(said.add),
+          noteByIdProvider('n1').overrideWith((ref) async {
+            ref.keepAlive();
+            opened++;
+            return null;
+          }),
+        ],
+      );
+      try {
+        await container.read(noteByIdProvider('n1').future);
+        container.listen(syncEngineProvider, (_, _) {});
+
+        expect(await durableDeleteNote(container, db, id: 'n1'), isTrue);
+        expect((await db.notesDao.getNote('n1'))?.deleted ?? true, isTrue);
+        await Future<void>.delayed(const Duration(seconds: 5));
+
+        expect(said, ['Buoy list']);
+        expect((await db.notesDao.getNote('n1'))!.deleted, isFalse);
+        await container.read(noteByIdProvider('n1').future);
+        expect(opened, 2);
+      } finally {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+      }
     });
   });
 }
