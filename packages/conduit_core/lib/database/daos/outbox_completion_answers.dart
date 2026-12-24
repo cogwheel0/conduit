@@ -48,6 +48,17 @@ bool requestCompletionSubmitted(String rawPayload, {bool unstopped = false}) {
   }
 }
 
+/// Whether a Stop reached the turn of a stored `requestCompletion` op's
+/// [rawPayload]. False when unreadable.
+bool requestCompletionStopped(String rawPayload) {
+  try {
+    final decoded = jsonDecode(rawPayload);
+    return decoded is Map && decoded['stopped'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// What is known of a request made for an op that has no reply yet. [queued]:
 /// one asked the server to hold its question. [listed]: each had a socket
 /// session, without which the server runs the request and lists no task for it.
@@ -74,6 +85,22 @@ CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
     };
 
 extension OutboxCompletionTries on OutboxDao {
+  /// Whether a message of chat [chatId] still [waits] to be sent, one given up
+  /// on included, and whether one is on its way or the server is [answering]
+  /// it. A stopped one is neither.
+  Future<({bool waits, bool answering})> answersOwed(String chatId) async {
+    var waits = false, answering = false;
+    for (final (op, payload) in await _completionOps(chatId)) {
+      if (payload['stopped'] == true) continue;
+      if (payload['submitted'] != true && op.status != OutboxStatus.inFlight) {
+        waits = true;
+      } else if (op.status != OutboxStatus.failed) {
+        answering = true;
+      }
+    }
+    return (waits: waits, answering: answering);
+  }
+
   /// The request made for answer [assistantMessageId] of chat [chatId] that has
   /// no reply yet, or null when none was.
   Future<CompletionTried?> completionTried(

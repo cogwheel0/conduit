@@ -1,0 +1,177 @@
+part of 'chats_service.dart';
+
+/// One message of a chat as the windows show it: its versions, whether it is
+/// being written or waits to be sent, and what its row offers.
+extension _ChatsServiceMessage on ChatsService {
+  ChatMessageDto _message(
+    core.ChatMessage message, {
+    required int index,
+    required AnswerPresentations answers,
+    core.ChatMessage? parent,
+    Conversation? conversation,
+    Map<String, Model> models = const <String, Model>{},
+    QueuedCompletionDto? queued,
+    List<String>? answerParts,
+    Map<String, AnswerState> states = const <String, AnswerState>{},
+    required Set<String> written,
+    required List<core.ChatSourceReference> carriedHere,
+    required List<List<core.ChatSourceReference>> versionsCarried,
+    required ParsedBlocks? parsedMessage,
+    required List<ParsedBlocks?> parsedVersions,
+  }) {
+    final assistant = message.role == 'assistant';
+    // A question more than one model answered: its answers, by column.
+    final group = assistant && message.versions.isNotEmpty
+        ? ChatComparisonGroup.fromMessage(message)
+        : null;
+    final compared = group != null && group.isComparison;
+    final unfinished = <String>{
+      ...?(message.metadata?[kMessageUnfinishedAnswersMetadataKey] as List?)
+          ?.whereType<String>(),
+    };
+    final merged = message.mergedResponse?.content.trim();
+    final retry = _retryWithoutEffort(message, conversation, models);
+    final mergeableIds = !compared
+        ? const <String>[]
+        : [
+            for (final a in group.mergeableAnswers(shownId: message.id))
+              a.messageId,
+          ];
+    return ChatMessageDto(
+      id: message.id,
+      role: message.role,
+      answerParts: answerParts,
+      content: message.content,
+      timestampMs: message.timestamp.millisecondsSinceEpoch,
+      model: message.model,
+      modelName: answerModelNameOf(message),
+      questionActions: answers.questionActionsAt(index),
+      streaming: written.contains(message.id),
+      errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
+      contextSummary: message.contextSummary,
+      serverRows: serverRowDtos(serverWrittenRows(message)),
+      serverWritten: serverWrittenDto(message),
+      hidden: transcriptRowIsSkipped(message),
+      versions: <ChatMessageVersionDto>[
+        for (final (index, version) in message.versions.indexed)
+          ChatMessageVersionDto(
+            id: version.id,
+            content: version.content,
+            timestampMs: version.timestamp.millisecondsSinceEpoch,
+            model: version.model,
+            modelName: _nonEmpty(version.modelName),
+            sources: chatSourceDtos([
+              ...version.sources,
+              ...versionsCarried[index],
+            ]),
+            usage: answerUsage(
+              version.usage,
+              contextLength: answerContextLength(
+                _container,
+                version.model,
+                models,
+              ),
+            ),
+            blocks: parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
+            artifacts:
+                parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
+            slot: compared ? (version.modelIdx ?? 0) : null,
+            merged: mergedAnswerText(version.merged),
+            streaming:
+                unfinished.contains(version.id) &&
+                states[version.id] != AnswerState.waiting,
+            errorCode: version.error == null
+                ? null
+                : ConduitErrorCodes.serverError,
+            openWebUiLinks: answerLinksAreOpenWebUi(
+              conversation,
+              message,
+              versionIndex: index,
+            ),
+          ),
+      ],
+      sources: chatSourceDtos([...message.sources, ...carriedHere]),
+      usage: answerUsage(
+        message.usage,
+        contextLength: answerContextLength(_container, message.model, models),
+      ),
+      rating: switch (message.metadata?[kMessageRatingMetadataKey]) {
+        final int rating => rating,
+        _ => null,
+      },
+      files: chatFileDtos(message.files),
+      blocks: parsedMessage?.blocks ?? const <MessageBlockDto>[],
+      artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],
+      parentId: message.metadata?['parentId']?.toString(),
+      slot: compared ? message.modelSlot : null,
+      merged: merged == null || merged.isEmpty ? null : merged,
+      retryWithoutEffort: retry,
+      answer: answers.at(
+        index,
+        message,
+        queued: queued != null,
+        retryWithoutEffort: retry,
+        mergeable:
+            group?.parentId != null &&
+            mergeableIds.length >= 2 &&
+            mergeableIds.contains(message.id),
+      ),
+      comparison: !compared
+          ? const <ComparisonSlotDto>[]
+          : <ComparisonSlotDto>[
+              for (final slot in group.slots)
+                ComparisonSlotDto(
+                  index: slot.index,
+                  answerIds: <String>[
+                    for (final answer in slot.answers) answer.messageId,
+                  ],
+                  model: slot.current.model,
+                ),
+            ],
+      mergeableIds: mergeableIds,
+      siblingIds: siblingIdsOf(message, parent),
+      queued: assistant ? queued : null,
+      held: message.isHeldByServer,
+      openWebUiLinks:
+          assistant && answerLinksAreOpenWebUi(conversation, message),
+    );
+  }
+
+  /// Whether [message], a failed answer of [conversation], was refused over
+  /// the reasoning effort the chat or the picker sent (the core's
+  /// [isReasoningEffortRejection], as a phone's footer asks it).
+  bool _retryWithoutEffort(
+    core.ChatMessage message,
+    Conversation? conversation,
+    Map<String, Model> models,
+  ) {
+    if (message.role != 'assistant' || conversation == null) return false;
+    final error = message.error?.content;
+    final content = message.content;
+    if (error == null && !assistantContentLooksLikeError(content)) return false;
+    try {
+      return isReasoningEffortRejection(
+        _ConversationReader(_container, conversation),
+        errorText: '${error ?? ''}\n$content',
+        retryModel: models[message.model],
+      );
+    } on Object {
+      return false;
+    }
+  }
+}
+
+/// A reader that answers [activeConversationProvider] with one chat and
+/// everything else from the account's container: how the daemon asks a
+/// core rule written for the open chat about any chat.
+final class _ConversationReader {
+  _ConversationReader(this._container, this._conversation);
+
+  final ProviderContainer _container;
+  final Conversation _conversation;
+
+  T read<T>(ProviderListenable<T> provider) =>
+      identical(provider, activeConversationProvider)
+      ? _conversation as T
+      : _container.read(provider);
+}

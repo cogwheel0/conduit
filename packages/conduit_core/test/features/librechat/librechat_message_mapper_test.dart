@@ -261,7 +261,11 @@ void main() {
 
   test('a question is no step while it is open, and one once it is answered',
       () {
-    List<Map<String, dynamic>> items({String? output, bool running = true}) =>
+    List<Map<String, dynamic>> items({
+      String? output,
+      int? progress,
+      bool running = true,
+    }) =>
         LibreChatMessageMapper.outputItems([
           {
             'type': 'tool_call',
@@ -271,11 +275,17 @@ void main() {
               'args': '{"questions":[{"id":"city","question":"Which city?"}]}',
               'type': 'tool_call',
               'output': ?output,
+              'progress': ?progress,
             },
           },
         ], inProgress: running);
 
     check(items()).isEmpty();
+    // The server's note that it is done came without the answer.
+    check(parseOpenWebUIStructuredOutput(items(progress: 1))).single
+        .isA<StructuredOutputToolCallBlock>()
+      ..has((it) => it.done, 'done').isTrue()
+      ..has((it) => it.result, 'result').isNull();
     check(
       items(output: '{"answers":{"city":"port"}}').map((it) => it['type']),
     ).deepEquals(['function_call', 'function_call_output']);

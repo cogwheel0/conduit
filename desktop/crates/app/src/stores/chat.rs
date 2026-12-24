@@ -1349,11 +1349,10 @@ impl ChatStore {
 
     // ── Queue ───────────────────────────────────────────────────────────
 
-    /// A message typed now would be queued behind the running answer, or
-    /// behind an answer that waits in the outbox (sent while offline): the
-    /// daemon still writes that one, and a turn sent beside it is refused
-    /// as the chat is busy. Queued, it goes out once that answer has (as
-    /// on the phone).
+    /// A message typed now would be queued behind the running answer. Behind
+    /// one that waits in the outbox (sent while offline) it is sent, and waits
+    /// there too, unless the daemon offers the queue then: to a Direct model it
+    /// would go at once.
     pub fn queue_offered(&self) -> bool {
         self.queue.offer && (self.is_streaming() || self.answer_queued() || self.question_held())
     }
@@ -1367,12 +1366,10 @@ impl ChatStore {
             .is_some_and(|m| m.role == "user" && m.held)
     }
 
-    /// The newest answer waits in the outbox: its stored row shows it
-    /// queued.
+    /// An answer waits in the outbox, the newest or one a message follows: its
+    /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
-        self.messages()
-            .last()
-            .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
+        self.messages().iter().any(|m| m.queued.is_some())
     }
 
     /// Runs a `queue.*` call and shows the queue it answers with; a refusal
@@ -3081,9 +3078,13 @@ impl ChatStore {
     /// An answer is being written, or one is on its way (Stop shows
     /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
-        self.writes()
-            || (self.messages().last())
-                .is_some_and(|m| m.streaming && (m.queued.is_some() || !self.known_over()))
+        self.writes() || (self.stored_reply_runs() && !self.known_over())
+    }
+
+    /// A stored answer is being written, wherever it stands: the core says
+    /// which one is (`answersBeingWritten`).
+    fn stored_reply_runs(&self) -> bool {
+        self.messages().iter().any(|m| m.streaming)
     }
 
     /// A turn followed here is on its way or being written.
@@ -3120,7 +3121,11 @@ impl ChatStore {
     /// Edit, regenerate and rate apply: a stored chat of this account with
     /// nothing streaming (and not a Hermes session another Hermes app owns).
     pub fn can_branch(&self) -> bool {
-        !self.temporary && !self.read_only() && !self.hermes_read_only() && !self.is_streaming()
+        !self.temporary
+            && !self.read_only()
+            && !self.hermes_read_only()
+            && !self.is_streaming()
+            && !self.answer_queued()
     }
 
     /// A Hermes session's chat: its session, and whether this app may
@@ -3341,7 +3346,7 @@ impl ChatStore {
         if target != message_id && local.is_none() {
             return;
         }
-        let branch = self.abilities().branch && !self.is_streaming();
+        let branch = self.abilities().branch && self.can_branch();
         if branch && self.switching {
             self.queued_version = Some(target.to_string());
         }
@@ -3395,7 +3400,7 @@ impl ChatStore {
                 return None;
             }
             let target = m.sibling_ids[next].clone();
-            let branch = self.abilities().branch && !self.is_streaming();
+            let branch = self.abilities().branch && self.can_branch();
             self.choose_version(message_id, &target, cx);
             return Some(VersionStep {
                 index: next + 1,
@@ -9026,42 +9031,46 @@ mod tests {
         });
     }
 
+    /// An answer that waits in the outbox is not one being written: a message
+    /// is sent behind it. The one before it may be.
     #[gpui_kit::test]
-    fn behind_a_queued_answer_a_new_message_is_queued(cx: &mut TestAppContext) {
-        // The answer waits in the outbox and nothing streams here; the
-        // daemon still offers the queue for it (its core writes that
-        // answer, and a turn sent beside it would be refused as busy).
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(queued_answer());
-        let (store, _) = open(&daemon, "c1", cx);
-        cx.run_until_parked();
-        let offered = |offer: bool, cx: &mut TestAppContext| {
-            store.update(cx, |s, cx| {
-                let mut queue = empty_queue("c1".into());
-                queue.offer = offer;
-                s.on_event(&Event::QueueChanged(queue), cx);
-            });
-            cx.run_until_parked();
-            store.read_with(cx, |s, _| s.queue_offered())
-        };
-        store.read_with(cx, |s, _| {
-            assert!(s.answer_queued());
-            assert!(!s.is_streaming());
-        });
-        assert!(offered(true, cx), "queued behind it, as on the phone");
-        // Without the daemon's offer (its request failed for good, say),
-        // Send sends.
-        assert!(!offered(false, cx));
-    }
-
-    /// An answer in the outbox still counts as one being written, but there is
-    /// nothing to stop until the daemon says it goes out (`queue.stop`),
-    /// whether or not the answer shows as queued yet.
-    #[gpui_kit::test]
-    fn an_answer_waits_until_the_daemon_can_stop_it(cx: &mut TestAppContext) {
-        let waits = |stored: ChatResult, told: Option<bool>, cx: &mut TestAppContext| {
+    fn a_waiting_answer_is_not_the_one_being_written(cx: &mut TestAppContext) {
+        // The daemon offers the queue behind one that only waits for a message
+        // that would go at once, to a Direct model.
+        for (written, offer) in [(false, false), (true, true), (false, true)] {
+            let mut stored = queued_answer();
+            let messages = &mut stored.chat.as_mut().unwrap().messages;
+            messages[1].streaming = written;
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ChatsGet>(stored);
+            let (store, _) = open(&daemon, "c1", cx);
+            cx.run_until_parked();
+            store.update(cx, |s, cx| {
+                let mut queue = empty_queue("c1".into());
+                (queue.offer, queue.answering, queue.stop) = (offer, offer, written);
+                s.on_event(&Event::QueueChanged(queue), cx);
+            });
+            store.read_with(cx, |s, _| {
+                assert!(s.answer_queued() && !s.can_branch());
+                assert_eq!(s.is_streaming(), written);
+                assert_eq!(s.queue_offered(), offer);
+                assert!(!s.answer_waits());
+            });
+        }
+    }
+
+    /// A stored reply still running has its Stop until the daemon says it is
+    /// none of this account's (`queue.stop`).
+    #[gpui_kit::test]
+    fn a_reply_is_stopped_unless_the_daemon_says_it_is_not_ours(cx: &mut TestAppContext) {
+        for (told, waits) in [(Some(false), true), (Some(true), false), (None, false)] {
+            let mut answer = message("a1", "assistant", "");
+            answer.streaming = true;
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(chat(
+                "c1",
+                vec![message("u1", "user", "hi"), answer],
+            ));
             let (store, _) = open(&daemon, "c1", cx);
             cx.run_until_parked();
             store.update(cx, |s, cx| {
@@ -9071,33 +9080,11 @@ mod tests {
                 }
                 s.on_event(&Event::QueueChanged(queue), cx);
             });
-            cx.run_until_parked();
             store.read_with(cx, |s, _| {
                 assert!(s.is_streaming());
-                s.answer_waits()
-            })
-        };
-        let answer = |queued: bool| {
-            let mut answer = message("a1", "assistant", "");
-            answer.streaming = true;
-            answer.queued = queued.then(QueuedCompletionDto::default);
-            chat("c1", vec![message("u1", "user", "hi"), answer])
-        };
-        assert!(waits(answer(true), Some(false), cx), "in the outbox");
-        assert!(
-            waits(answer(true), None, cx),
-            "in the outbox, after a restart"
-        );
-        assert!(!waits(answer(true), Some(true), cx), "going out");
-        assert!(!waits(answer(false), Some(true), cx), "being written");
-        assert!(
-            !waits(answer(false), None, cx),
-            "left streaming by a crash: nothing else ends it"
-        );
-        assert!(
-            waits(answer(false), Some(false), cx),
-            "not shown queued, but nothing to stop: another person's"
-        );
+                assert_eq!(s.answer_waits(), waits, "{told:?}");
+            });
+        }
     }
 
     #[gpui_kit::test]

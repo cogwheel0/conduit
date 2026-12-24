@@ -1,6 +1,13 @@
 import ConduitProtocol
 
 extension TranscriptModel {
+  /// The core's `isChatStreamingProvider`: a stored reply is being written,
+  /// wherever it stands (the core says which, `answersBeingWritten`), or an
+  /// answer streams here.
+  static func answering(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
+    live.values.contains { !$0.ended } || stored.contains { $0.streaming }
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

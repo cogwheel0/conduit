@@ -203,14 +203,20 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(*plans.borrow(), said, "the next account's screen is left");
 
-        // A slow answer comes after a later link has opened: one that goes
-        // straight to the browser, or another of these.
-        let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
-        click(vcx);
-        vcx.update(|_, cx| open_web_link("https://example.com/tides", cx));
-        held.release();
-        vcx.run_until_parked();
-        assert_eq!(*plans.borrow(), said, "the browser's link came later");
+        // A slow answer comes after a later link was clicked: one that goes
+        // straight to the browser, a shared chat's, or another of these.
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        daemon.returns::<methods::ChatsOpenShared>(
+            serde_json::from_value(serde_json::json!({"outcome": "unknown"})).unwrap(),
+        );
+        for later in ["https://example.com/tides", "https://garden.example/s/abc"] {
+            let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
+            click(vcx);
+            vcx.update(|_, cx| clicked(later, true, cx));
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(*plans.borrow(), said, "{later} came later");
+        }
         let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
         click(vcx);
         daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {

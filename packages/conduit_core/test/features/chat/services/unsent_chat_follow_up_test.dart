@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -1189,8 +1190,10 @@ void main() {
         ..has((row) => row.pinned, 'pinned').isTrue();
     });
 
-    test('changes of a chat go past an answer given up on, which stays as it '
-        'was there and can be retried', () async {
+    for (final refused in [false, true]) {
+    test('changes of a chat go past an answer ${refused ? 'the app refused to '
+        'ask for' : 'given up on'}, which stays as it was there and can be '
+        'retried', () async {
       server.seedFolder('birds');
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
@@ -1204,6 +1207,13 @@ void main() {
       Object? answer() => (((server.getChatById(chatId)!['chat']
           as Map)['history'] as Map)['messages'] as Map)[answerId];
       final asCreated = jsonEncode(answer());
+      if (refused) {
+        await db.messagesDao.markAssistantCompletionRefused(
+          chatId: chatId,
+          messageId: answerId,
+          error: const ChatMessageError(content: 'No such model.'),
+        );
+      }
 
       await db.chatsDao.updateEnvelopeWithOutbox(
         chatId,
@@ -1220,6 +1230,20 @@ void main() {
       check((await db.outboxDao.opBySeq(op.seq))!.status)
           .equals(OutboxStatus.failed);
       check(app.runner.asked).isEmpty();
+      // Here it still says why, also once the server's copy was read: as it
+      // is, and changed by another device.
+      Future<bool> saysWhy() async =>
+          (await db.messagesDao.getMessage(chatId, answerId))!
+              .payload
+              .contains('No such model.');
+      check(await saysWhy()).equals(refused);
+      await app.engine.pullChatNow(chatId);
+      check(await saysWhy()).equals(refused);
+      server
+        ..tick(60)
+        ..togglePin(chatId);
+      await app.pull();
+      check(await saysWhy()).equals(refused);
 
       await db.outboxDao.requeueParked(op.seq, nowEpochSeconds: 0);
       await app.engine.drainNow();
@@ -1227,6 +1251,7 @@ void main() {
           .deepEquals([(chat: chatId, answer: answerId)]);
       check(await waiting()).isEmpty();
     });
+    }
 
     test('a change past a refused answer the server holds unfinished stops no '
         'reply that runs in the chat', () async {
@@ -1308,6 +1333,7 @@ void main() {
 
     test('they are made on the server when it is making the chat meanwhile',
         () async {
+      server.seedFolder('birds');
       client.holdCreate = Completer<void>();
       final app = start(online: true);
       final sending = durableSend(app.container, 'Any herons?', null);
@@ -1322,7 +1348,14 @@ void main() {
 
       final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
       final made = server.getChatById(chatId)!;
-      check((made['pinned'], made['archived'])).equals((true, true));
+      check(
+        (
+          (made['chat'] as Map)['title'],
+          made['folder_id'],
+          made['pinned'],
+          made['archived'],
+        ),
+      ).equals(('Wading birds', 'birds', true, true));
       final chat = '/api/v1/chats/$chatId';
       check(app.web.asked)..contains(chat)..contains('$chat/folder');
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
