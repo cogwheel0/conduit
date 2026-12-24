@@ -270,7 +270,6 @@ class FloatingAppBarButton extends StatelessWidget {
       button: true,
       enabled: true,
       label: semanticLabel,
-      excludeSemantics: semanticLabel != null,
       child: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -290,7 +289,11 @@ class FloatingAppBarButton extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onTap,
-              child: pill,
+              // Its name stands for what it shows.
+              child: ExcludeSemantics(
+                excluding: semanticLabel != null,
+                child: pill,
+              ),
             ),
           ),
         ),

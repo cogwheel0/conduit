@@ -329,6 +329,39 @@ void main() {
     });
   }
 
+  testWidgets('a floating bar button with a name of its own is one node, which '
+      'tells its keyboard focus', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FloatingAppBarButton(
+            semanticLabel: 'Choose model, Heron',
+            onTap: () => taps++,
+            child: const Text('Heron'),
+          ),
+        ),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final button = find.semantics.byLabel('Choose model, Heron');
+    expect(
+      button,
+      isSemantics(
+        label: 'Choose model, Heron',
+        isButton: true,
+        isEnabled: true,
+        isFocusable: true,
+        isFocused: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(find.semantics.byLabel('Heron'), findsNothing);
+    tester.semantics.tap(button);
+    expect(taps, 1);
+  });
+
   testWidgets('iOS switch is one labelled, toggleable control', (tester) async {
     // Disposed in finally: flutter_test checks for live handles before
     // tear-downs run.
@@ -699,9 +732,7 @@ void main() {
     );
   });
 
-  testWidgets('iOS 26 toolbar actions share one glass capsule', (
-    tester,
-  ) async {
+  testWidgets('iOS 26 toolbar actions share one glass capsule', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
