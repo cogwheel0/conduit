@@ -4,12 +4,16 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/ports/ports.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -135,6 +139,44 @@ void main() {
     });
   });
 
+  // Kept in the Open WebUI account: the server's copy decides.
+  for (final (what, failure, refusal) in <(String, Object, Matcher)>[
+    (
+      'the server\'s copy changed is refused as changed elsewhere',
+      OpenWebUiDirectConnectionConflictException(_account),
+      changedElsewhere,
+    ),
+    (
+      'the account changed is refused, not blamed on another window',
+      StateError('another account by now'),
+      throwsA(conflict.having((e) => e.args, 'args', isEmpty)),
+    ),
+  ]) {
+    test('a save to the account while $what', () async {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => null),
+          openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionsProvider.overrideWith(
+            () => _RefusingAccount(failure),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        DirectService(container).save(
+          const DirectConnectionEdit(
+            id: 'account-1',
+            name: 'Mine',
+            kind: DirectKind.openai,
+            baseUrl: 'https://llm.example.com/v1',
+          ),
+        ),
+        refusal,
+      );
+    });
+  }
+
   group('Hermes', () {
     late HermesAdminService admin;
     late HermesConnectionDto filled;
@@ -250,6 +292,23 @@ void main() {
       );
     });
 
+    test('is told so once another window deleted it', () async {
+      await connect(inUse: false);
+      await admin.deleteConnection(filled.id);
+      final old = untouched(filled).copyWith(apiKey: 'typed');
+      for (final ask in [
+        admin.saveConnection,
+        admin.testConnection,
+        admin.profiles,
+      ]) {
+        await expectLater(ask(old), changedElsewhere);
+        await expectLater(
+          ask(old.copyWith(filledWith: null)),
+          refusedWith(ConduitErrorCodes.notFound),
+        );
+      }
+    });
+
     test('of two saves at once the second is refused', () async {
       await connect(inUse: false);
       final first = admin.saveConnection(
@@ -279,6 +338,46 @@ void main() {
       await saving;
     });
   });
+}
+
+final _account = OpenWebUiDirectConnectionsSnapshot(
+  serverId: 'server',
+  accountId: 'account',
+  records: [
+    OpenWebUiDirectConnectionRecord(
+      index: 0,
+      profile: DirectConnectionProfile(
+        id: 'account-1',
+        name: 'Kept in the account',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://llm.example.com/v1',
+      ),
+      revision: 'r1',
+      contentRevision: 'c1',
+      rawConfig: const <String, dynamic>{},
+      authType: 'bearer',
+      compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+    ),
+  ],
+  ui: const <String, dynamic>{},
+  documentRevision: 'd1',
+);
+
+/// The account's connections, whose every save fails.
+final class _RefusingAccount extends OpenWebUiDirectConnectionsController {
+  _RefusingAccount(this.failure);
+
+  final Object failure;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async => _account;
+
+  @override
+  Future<void> updateConnection(
+    OpenWebUiDirectConnectionRecord record,
+    DirectConnectionProfile profile, {
+    String? authType,
+  }) => Future.error(failure);
 }
 
 /// Secure storage whose next write can be held.

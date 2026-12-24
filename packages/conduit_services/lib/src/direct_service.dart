@@ -298,6 +298,8 @@ final class DirectService {
           authType: openWebUiAuthType(named, record.authType),
         );
       }
+    } on OpenWebUiDirectConnectionConflictException {
+      throw connectionChangedElsewhere;
     } on StateError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.conflict,

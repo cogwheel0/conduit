@@ -811,16 +811,16 @@ impl DirectView {
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update_in(cx, |s, window, cx| {
                     s.busy = false;
-                    // A save that went through is kept whatever follows: a
-                    // new connection is edited from here on (Connect again
-                    // never adds it twice).
+                    // A save that went through is kept whatever follows: the
+                    // form is for the connection as it is saved now, a new
+                    // one too (Connect again never adds it twice).
                     if let Ok(list) = &saved
-                        && edit.id.is_none()
-                        && let Some(before) = &before
-                        && let Some(made) =
-                            list.connections.iter().find(|c| !before.contains(&c.id))
+                        && let Some(now) = list.connections.iter().find(|c| match &edit.id {
+                            Some(id) => c.id == *id,
+                            None => before.as_ref().is_some_and(|b| !b.contains(&c.id)),
+                        })
                     {
-                        s.editing = Some(made.clone());
+                        s.editing = Some(now.clone());
                     }
                     let result = match (saved, preferred) {
                         (Ok(_), Some(Err(e))) | (Err(e), _) => Err(e),

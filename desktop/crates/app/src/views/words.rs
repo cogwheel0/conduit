@@ -192,10 +192,14 @@ pub fn changed_elsewhere(error: &RpcError) -> bool {
         .is_some_and(|r| r == "changedElsewhere")
 }
 
-/// Why a saved connection's Test or Save failed.
+/// Why the Test or Save of a connection's form was refused, for every such
+/// form: the daemon says whether the connection changed elsewhere. A conflict
+/// with another cause (the account was switched) is not that.
 pub fn connection_error(error: &RpcError, l10n: &L10n) -> String {
     if changed_elsewhere(error) {
         l10n.direct_connection_save_conflict()
+    } else if error.code == ErrorCode::Conflict {
+        l10n.direct_connection_save_failed()
     } else {
         connect_error(error, l10n)
     }
