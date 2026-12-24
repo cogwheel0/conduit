@@ -13,6 +13,8 @@ import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3, currentUserProvider2, isAuthenticatedProvider2;
@@ -88,13 +90,18 @@ void main() {
       expect(heard, times);
     }
 
+    // A deleted tool: a window lets go of one it had picked.
+    tools.clear();
+    await pumpEventQueue();
+    expect(heard, 3);
+
     // A window that asked while the list could not be read has no tools.
     tools.lose();
     await pumpEventQueue();
-    expect(heard, 2);
+    expect(heard, 3);
     tools.read(needed: false);
     await pumpEventQueue();
-    expect(heard, 3);
+    expect(heard, 4);
   });
 
   test('windows hear that the tools could be read after all', () async {
@@ -122,6 +129,8 @@ void main() {
 
   test('the tools kept on this computer are offered when the server is out of '
       'reach', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'tide',
@@ -1144,6 +1153,8 @@ final class _Tools extends ToolsList {
   }
 
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
+
+  void clear() => state = const AsyncData([]);
 
   void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
 }
