@@ -2030,8 +2030,12 @@ mod tests {
         let sent = &daemon.calls::<methods::ServersAddressesCheck>()[0];
         assert_eq!(sent["form"]["tailscaleRouting"], "never");
         assert_eq!(sent["filledWith"]["tailscaleRouting"], "always");
-        let rule = &daemon.calls::<methods::TailscaleWebviewProxy>()[0];
-        assert_eq!(rule["routing"], "auto", "not the one the check used");
+        // Only the Mac has a sign-in window, and so a rule for one.
+        #[cfg(target_os = "macos")]
+        {
+            let rule = &daemon.calls::<methods::TailscaleWebviewProxy>()[0];
+            assert_eq!(rule["routing"], "auto", "not the one the check used");
+        }
     }
 
     fn ids(v: &[&str]) -> Vec<String> {
