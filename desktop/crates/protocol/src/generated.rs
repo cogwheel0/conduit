@@ -7113,6 +7113,10 @@ pub enum ChatShareUnavailable {
     /// refuses every change to it.
     #[serde(rename = "readOnly")]
     ReadOnly,
+    /// A chat its Open WebUI server does not have yet: it can be shared once
+    /// the server has made it.
+    #[serde(rename = "unsent")]
+    Unsent,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -33900,7 +33904,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode
     0xac1894118f0c, // enum ChatSettingsEntry
-    0xeb668c799d3d, // enum ChatShareUnavailable
+    0x46e13b07c559, // enum ChatShareUnavailable
     0xa055b7fc8e53, // enum ChatTextDirectionDto
     0xf94fc65da700, // enum ChatView
     0xdfda9a50d2aa, // enum ComputerSurfaceKind

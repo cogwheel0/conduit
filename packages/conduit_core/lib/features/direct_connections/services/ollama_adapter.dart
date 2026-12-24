@@ -224,17 +224,16 @@ final class OllamaAdapter
       rethrow;
     } catch (error) {
       cancellation?.throwIfCancelled();
-      final normalized = normalizeDirectProviderError(error);
-      final safeMessage = sanitizeDirectProviderErrorMessage(
-        normalized.message,
+      final safe = safeDirectProviderError(
+        error,
         sensitiveValues: directProfileSensitiveValues(profile),
       );
       DebugLogger.error(
         'models-failed',
         scope: 'direct-connections/ollama',
-        error: safeMessage,
+        error: safe.message,
       );
-      throw normalized;
+      throw safe;
     } finally {
       client.release();
     }
@@ -267,13 +266,9 @@ final class OllamaAdapter
             id,
       });
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      throw DirectProviderException(
-        sanitizeDirectProviderErrorMessage(
-          normalized.message,
-          sensitiveValues: directProfileSensitiveValues(profile),
-        ),
-        statusCode: normalized.statusCode,
+      throw safeDirectProviderError(
+        error,
+        sensitiveValues: directProfileSensitiveValues(profile),
       );
     } finally {
       client.release();
@@ -333,19 +328,15 @@ final class OllamaAdapter
       }
       final body = await decodeDirectJsonBody(responseBody);
       if (body['error'] != null) {
-        throw DirectProviderException(directErrorMessage(body['error']));
+        throw directReportedError(body['error']);
       }
       if (body['done'] != true) {
         throw const FormatException('Ollama lifecycle response is invalid.');
       }
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      throw DirectProviderException(
-        sanitizeDirectProviderErrorMessage(
-          normalized.message,
-          sensitiveValues: directProfileSensitiveValues(profile),
-        ),
-        statusCode: normalized.statusCode,
+      throw safeDirectProviderError(
+        error,
+        sensitiveValues: directProfileSensitiveValues(profile),
       );
     } finally {
       client.release();
@@ -590,19 +581,19 @@ final class OllamaAdapter
           }
         }
 
-        void emitSafeError(String message, {int? statusCode}) {
+        void emitSafeError(DirectProviderException safe) {
           if (!terminalSent && !controller.isClosed) {
             terminalSent = true;
-            emit(DirectStreamError(message, statusCode: statusCode));
+            emit(DirectStreamError.of(safe));
           }
         }
 
-        void emitProtocolError(Object? payload, {int? statusCode}) {
-          emitSafeError(
-            directErrorMessage(payload, sensitiveValues: sensitiveValues),
-            statusCode: statusCode,
-          );
-        }
+        void emitProtocolError(Object? payload) => emitSafeError(
+          safeDirectProviderError(
+            directReportedError(payload),
+            sensitiveValues: sensitiveValues,
+          ),
+        );
 
         var transportCompletedCleanly = false;
         try {
@@ -759,7 +750,7 @@ final class OllamaAdapter
                   // Rounds are unbounded, so one response must not run an
                   // unbounded batch. The OpenAI adapters apply the same cap.
                   if (roundToolCalls.length > kDirectMaxToolCalls) {
-                    throw const DirectProviderException(
+                    throw const DirectProviderException.unreadable(
                       'The provider requested too many tool calls in one '
                       'response.',
                     );
@@ -770,7 +761,7 @@ final class OllamaAdapter
             }
             if (terminalSent || controller.isClosed) break;
             if (terminalEvent == null) {
-              throw const DirectProviderException(
+              throw const DirectProviderException.cutOff(
                 'The Ollama stream ended before its done marker.',
               );
             }
@@ -783,7 +774,7 @@ final class OllamaAdapter
             }
             if (roundToolCalls.isEmpty || finalAnswer) {
               if (!hasCompletion) {
-                throw const DirectProviderException(
+                throw const DirectProviderException.unreadable(
                   'The Ollama stream has no usable completion content.',
                 );
               }
@@ -813,7 +804,7 @@ final class OllamaAdapter
                   ? null
                   : localTools?.definition(call.name);
               if (localDefinition == null && !isWebTool) {
-                throw const DirectProviderException(
+                throw const DirectProviderException.unreadable(
                   'The model requested an unavailable local tool.',
                 );
               }
@@ -940,7 +931,7 @@ final class OllamaAdapter
             }
           }
           if (!terminalSent && !cancelToken.isCancelled) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.cutOff(
               'The Ollama stream ended before its done marker.',
             );
           }
@@ -952,21 +943,20 @@ final class OllamaAdapter
           if (!expectedDrainFailure &&
               !cancelToken.isCancelled &&
               !controller.isClosed) {
-            final normalized = await normalizeDirectProviderErrorWithBody(
-              error,
-              sensitiveValues: sensitiveValues,
-            );
-            final safeMessage = sanitizeDirectProviderErrorMessage(
-              normalized.message,
+            final safe = safeDirectProviderError(
+              await normalizeDirectProviderErrorWithBody(
+                error,
+                sensitiveValues: sensitiveValues,
+              ),
               sensitiveValues: sensitiveValues,
             );
             // The run may have been cancelled while the error body was read.
             if (!cancelToken.isCancelled && !controller.isClosed) {
-              emitSafeError(safeMessage, statusCode: normalized.statusCode);
+              emitSafeError(safe);
               DebugLogger.error(
                 'completion-failed',
                 scope: 'direct-connections/ollama',
-                error: safeMessage,
+                error: safe.message,
               );
             }
           }
@@ -1187,7 +1177,7 @@ List<_OllamaToolCall> _decodeOllamaToolCalls(
         ? rawArguments
         : jsonEncode(rawArguments);
     if (utf8.encode(encodedArguments).length > kDirectMaxToolArgumentBytes) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'Provider tool arguments are too large.',
       );
     }
