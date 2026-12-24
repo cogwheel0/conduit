@@ -259,6 +259,17 @@ final class TailscaleRouter {
     .._drafts.addAll(_drafts)
     .._directDrafts.addAll(_directDrafts);
 
+  /// This router for checking [uri], which its form leaves at Direct only:
+  /// while it is saved so, that neither waits for a list not read nor is held
+  /// back for one, as when it is named. Now, as [withSaved].
+  TailscaleRouter forDirectOnly(Uri uri) {
+    final saved = savedRoutings(uri);
+    return saved.contains(ServerTailscaleRouting.never) &&
+            !saved.contains(ServerTailscaleRouting.always)
+        ? (withSaved(_saved)..setServerOverrides(_saved))
+        : this;
+  }
+
   /// The saved servers' entries, as [setServerOverrides] last gave them.
   List<({String url, ServerTailscaleRouting routing})> _saved = const [];
 
@@ -503,19 +514,30 @@ final class TailscaleRouter {
 
   /// Why a request to [uri] naming [routing] is refused now, when that is
   /// its server being set to Always while the node is not ready, or had no
-  /// route to it when last asked: what a screen says instead of waiting for
-  /// the server. Null when it is not
-  /// refused, or refused for anything else (a tailnet address set to
-  /// Automatic, a refusal still pending).
+  /// route to it when last asked, or a list of saved servers that failed to
+  /// read: what a screen says instead of waiting for the server. Null when it
+  /// is not refused, or refused for anything else (a tailnet address set to
+  /// Automatic, a refusal still pending, a list still loading).
   TailscaleRefusalReason? alwaysRefusalFor(
     Uri uri, {
     ServerTailscaleRouting? routing,
-  }) =>
-      switch (decideByLastAnswer(uri, explicitOverride: routing, waited: false)) {
-        TailscaleRefusedRoute(:final reason, always: true, pending: false) =>
-          reason,
+  }) => switch (decideByLastAnswer(
+    uri,
+    explicitOverride: routing,
+    waited: false,
+  )) {
+    TailscaleRefusedRoute(:final reason, always: true, pending: false) =>
+      reason,
+    TailscaleRefusedRoute(always: false) when _overridesLoaded =>
+      switch (decide(uri, explicitOverride: routing, waited: true)) {
+        TailscaleRefusedRoute(
+          reason: TailscaleRefusalReason.savedServersUnread,
+        ) =>
+          TailscaleRefusalReason.savedServersUnread,
         _ => null,
-      };
+      },
+    _ => null,
+  };
 
   /// What [decide] says, but a server set to Always the node last had no
   /// route to is refused: for what is told, or waits, without a request that
@@ -609,10 +631,7 @@ final class TailscaleRouter {
     // What would go direct could be a server set to Always in a list not
     // read; what goes through the node already goes as Always would.
     final direct = explicit == null && _heldBack
-        ? TailscaleRefusedRoute(
-            TailscaleRefusalReason.starting,
-            pending: !hasWaited,
-          )
+        ? _heldBackRoute(hasWaited: hasWaited)
         : const TailscaleDirectRoute();
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
@@ -667,6 +686,16 @@ final class TailscaleRouter {
     );
   }
 
+  /// The refusal of a request held back for a list not read: the list may
+  /// still load while it waits, and is the reason once it has.
+  static TailscaleRefusedRoute _heldBackRoute({required bool hasWaited}) =>
+      hasWaited
+      ? const TailscaleRefusedRoute(TailscaleRefusalReason.savedServersUnread)
+      : const TailscaleRefusedRoute(
+          TailscaleRefusalReason.starting,
+          pending: true,
+        );
+
   TailscaleRefusalReason _notReadyReason() {
     if (!_switchKnown) return TailscaleRefusalReason.starting;
     if (_status.state == TailscaleConnectionState.unavailable) {
@@ -696,10 +725,7 @@ final class TailscaleRouter {
     // Held back, a host off the node could be a server set to Always in a
     // list not read, as [decide] refuses what would go direct.
     if (_heldBack) {
-      return TailscaleRefusedRoute(
-        TailscaleRefusalReason.starting,
-        pending: Zone.current[_waitedZoneKey] != true,
-      );
+      return _heldBackRoute(hasWaited: Zone.current[_waitedZoneKey] == true);
     }
     return const TailscaleDirectRoute();
   }

@@ -226,6 +226,7 @@ final class DirectEditorMessages {
     required this.tailscaleAlwaysNotConnected,
     required this.tailscaleAlwaysNotInBuild,
     required this.tailscaleAlwaysNoRoute,
+    required this.savedServersUnread,
     required this.saveConflict,
     required this.saveFailed,
     required this.unavailable,
@@ -242,6 +243,9 @@ final class DirectEditorMessages {
   final String tailscaleAlwaysNotConnected;
   final String tailscaleAlwaysNotInBuild;
   final String tailscaleAlwaysNoRoute;
+
+  /// The same for one refused because the saved servers could not be read.
+  final String savedServersUnread;
   final String saveConflict;
   final String saveFailed;
   final String unavailable;
@@ -254,6 +258,7 @@ final class DirectEditorMessages {
         notConnected: tailscaleAlwaysNotConnected,
         notInBuild: tailscaleAlwaysNotInBuild,
         noRoute: tailscaleAlwaysNoRoute,
+        listUnread: savedServersUnread,
       ) ??
       reachFailed;
 }

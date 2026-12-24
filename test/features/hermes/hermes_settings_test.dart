@@ -17,6 +17,7 @@ const _messages = HermesConnectionMessages(
   tailscaleAlwaysNotConnected: 'Tailscale is not connected',
   tailscaleAlwaysNotInBuild: 'Tailscale is not in this build',
   tailscaleAlwaysNoRoute: 'no route',
+  savedServersUnread: 'the list could not be read',
   persistenceFailed: 'Could not save',
   activationFailed: 'Could not activate',
 );

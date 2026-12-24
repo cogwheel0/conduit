@@ -20,29 +20,10 @@ String? openWebUiLinkedFileId(
   String link, {
   required Iterable<String> serverUrls,
 }) {
-  final text = link.trim();
-  final uri = Uri.tryParse(text);
-  // A browser reads a backslash as a slash, so `/\host` is another site.
-  if (uri == null || text.contains(r'\')) return null;
   for (final address in serverUrls) {
-    final server = Uri.tryParse(address.trim());
-    if (server == null || server.host.isEmpty) continue;
-    final path = _pathOn(server, address, uri, text);
+    final path = pathOnServer(address, link);
     final id = path == null ? null : _filePath.firstMatch(path)?.group(1);
     if (id != null) return id;
   }
   return null;
-}
-
-/// The path of [uri] on [server], below its base path; null when it is not
-/// on it.
-String? _pathOn(Uri server, String address, Uri uri, String text) {
-  if (!uri.hasScheme && !uri.hasAuthority) return uri.path;
-  if (!uri.hasScheme ||
-      uri.userInfo.isNotEmpty ||
-      !imageUrlIsServerOrigin(address, text)) {
-    return null;
-  }
-  final base = server.path.replaceFirst(RegExp(r'/+$'), '');
-  return uri.path.startsWith('$base/') ? uri.path.substring(base.length) : null;
 }
