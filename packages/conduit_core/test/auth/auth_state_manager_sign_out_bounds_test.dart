@@ -247,10 +247,13 @@ void main() {
       'store cannot take its mark', () {
     finishesWithinBound(() async {
       await device.twoAccounts();
-      device.webView.holdMark = Completer<void>();
+      device.webView
+        ..holdMark = Completer<void>()
+        ..holdPurges = Completer<void>();
       final process = await device.start();
       await process.auth.signOutAccount('a', thenActivate: 'b');
       check(device.webView.marks).length.equals(1);
+      check(device.webView.purgeAsked.isCompleted).isTrue();
       await device.checkSignedOut('a', tokenA);
       await device.checkKept('b', tokenB);
     });

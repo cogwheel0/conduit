@@ -2138,7 +2138,7 @@ class AuthStateManager extends _$AuthStateManager {
       // One that cannot be written stops the sign-out here, with the account
       // still there to sign out of again.
       await _accountStorageIsolation.recordAccountPurge(accountId);
-      await _clearWebStoreBeforeNextSignIn();
+      await _leaveWebStoreToNextSignIn();
       Future<bool> isActive() async {
         String? activeId;
         try {
@@ -2252,7 +2252,7 @@ class AuthStateManager extends _$AuthStateManager {
     // As for a sign-out, recorded before the account goes; when it cannot
     // be, the account stays.
     await _accountStorageIsolation.recordAccountPurge(accountId);
-    await _clearWebStoreBeforeNextSignIn();
+    await _leaveWebStoreToNextSignIn();
     final attemptRevision = _enterAccountBoundary();
     final bool? hasSession;
     try {

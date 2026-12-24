@@ -78,6 +78,14 @@ extension _SignOut on AuthStateManager {
     }
   }
 
+  /// [_clearWebStoreBeforeNextSignIn], or the store cleared now, Hermes'
+  /// dashboard sign-in included, when the device does not keep that: nothing
+  /// else would tell the next run. Not waited for: the next page there is.
+  Future<void> _leaveWebStoreToNextSignIn() async {
+    if (await _clearWebStoreBeforeNextSignIn()) return;
+    _ref.read(cookieJarProvider).clearAll().ignore();
+  }
+
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
   ///
