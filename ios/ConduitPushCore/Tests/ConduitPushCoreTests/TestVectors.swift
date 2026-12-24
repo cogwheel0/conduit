@@ -41,6 +41,7 @@ enum TestVectors {
     let body: String
     let bucket: Int
     let app_dedup_key: String
+    let reply_time: Int?
   }
 
   struct Reject: Decodable {
