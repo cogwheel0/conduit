@@ -371,6 +371,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       ref.read(selectedModelProvider.notifier).offer(standalone);
       return standalone;
     }
+    if (standalone == null) _clearOtherServices(ref);
     DebugLogger.warning('no-api', scope: 'models/default');
     return null;
   }
@@ -623,6 +624,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     );
     final selectedModel = automaticModel(ref.read, models);
     if (selectedModel == null) {
+      _clearOtherServices(ref);
       DebugLogger.warning('no-models', scope: 'models/default');
       return null;
     }
@@ -661,6 +663,20 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     DebugLogger.error('set-default-failed', scope: 'models/default', error: e);
     return null;
   }
+}
+
+/// An account without a default shows none: another service's model that
+/// nobody picked does not stay. One of its own server's does, as its list may
+/// only have failed to load.
+void _clearOtherServices(Ref ref) {
+  final selected = ref.read(selectedModelProvider);
+  if (selected == null ||
+      ModelService.of(selected).isOpenWebUi ||
+      ref.read(isManualModelSelectionProvider) ||
+      ref.read(activeConversationProvider) != null) {
+    return;
+  }
+  ref.read(selectedModelProvider.notifier).clear();
 }
 
 Model? _modelForPreferredBackend(

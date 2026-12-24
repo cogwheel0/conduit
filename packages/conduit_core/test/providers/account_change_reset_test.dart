@@ -70,13 +70,26 @@ void main() {
     check(c.read(activeConversationProvider)).isNull();
   });
 
-  test('a Hermes model picked before an account change survives it', () {
-    final c = container();
-    final hermes = hermesSyntheticModel();
-    c.read(selectedModelProvider.notifier).set(hermes);
+  test('a Hermes model survives an account change only when picked by hand, or '
+      'in its open chat', () {
+    for (final (picked, open, stays) in [
+      (true, false, true),
+      (false, false, false),
+      (false, true, true),
+    ]) {
+      final c = container();
+      final hermes = hermesSyntheticModel();
+      if (open) {
+        c
+            .read(activeConversationProvider.notifier)
+            .set(_chat('direct-local:sample', ChatStorageKind.directLocal));
+      }
+      c.read(selectedModelProvider.notifier).set(hermes);
+      c.read(isManualModelSelectionProvider.notifier).set(picked);
 
-    resetOpenWebUiAccountState(c);
+      resetOpenWebUiAccountState(c);
 
-    check(c.read(selectedModelProvider)).equals(hermes);
+      check(c.read(selectedModelProvider)).equals(stays ? hermes : null);
+    }
   });
 }

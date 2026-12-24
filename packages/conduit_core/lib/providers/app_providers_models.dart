@@ -1102,6 +1102,8 @@ final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
 @Riverpod(keepAlive: true)
 class SelectedModel extends _$SelectedModel {
   bool _authenticatedDefaultRestoreScheduled = false;
+  bool _accountChanged = false;
+  String? _lastSessionKey;
   bool _accountlessBackendReconciliationPending = false;
 
   @override
@@ -1168,8 +1170,11 @@ class SelectedModel extends _$SelectedModel {
       if (next != null) _scheduleAuthenticatedDefaultRestore();
     });
     ref.listen<String?>(openWebUiSessionKeyProvider, (previous, next) {
+      // Changing accounts signs out in between, which leaves no key.
+      _lastSessionKey = previous ?? _lastSessionKey;
       if (previous != next &&
           ref.read(_modelAuthReadinessProvider).authenticated) {
+        _accountChanged = _lastSessionKey != null && _lastSessionKey != next;
         _scheduleAuthenticatedDefaultRestore();
       }
     });
@@ -1355,7 +1360,10 @@ class SelectedModel extends _$SelectedModel {
     unawaited(
       Future<void>.microtask(() {
         _authenticatedDefaultRestoreScheduled = false;
+        final accountChanged = _accountChanged;
+        _accountChanged = false;
         if (!ref.mounted) return;
+        _dropUnpickedSelection(accountChanged: accountChanged);
         final current = state;
         final staleLocalTransport =
             current != null &&
@@ -1388,6 +1396,25 @@ class SelectedModel extends _$SelectedModel {
         );
       }),
     );
+  }
+
+  /// A model nobody picked belongs to the account, or the time without one,
+  /// that it was chosen for: once another is signed in it goes, before its
+  /// default is known, unless it would be chosen there too.
+  void _dropUnpickedSelection({required bool accountChanged}) {
+    final current = state;
+    if (current == null ||
+        ref.read(reviewerModeProvider) ||
+        ref.read(isManualModelSelectionProvider) ||
+        ref.read(activeConversationProvider) != null ||
+        !ref.read(_modelAuthReadinessProvider).authenticated) {
+      return;
+    }
+    final stays = ModelService.of(current).isOpenWebUi
+        ? !accountChanged
+        : current.id == ref.read(appSettingsProvider).defaultModel ||
+              automaticModel(ref.read, [current]) != null;
+    if (!stays) clear();
   }
 
   void set(Model? model, {bool allowHidden = false}) {

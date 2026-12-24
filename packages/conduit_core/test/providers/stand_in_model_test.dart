@@ -130,6 +130,15 @@ final class _Settings extends AppSettingsNotifier {
   void choose(String id) => state = state.copyWith(defaultModel: id);
 }
 
+/// The token of the account signed in, null for none.
+final class _Session extends Notifier<String?> {
+  _Session(this.token);
+  final String? token;
+  @override
+  String? build() => token;
+  void use(String? token) => state = token;
+}
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -156,6 +165,7 @@ void main() {
   );
 
   late _Server server;
+  late void Function(String? token) signInAs;
   Future<ProviderContainer> app(
     _List list, {
     bool signedIn = true,
@@ -165,27 +175,37 @@ void main() {
     List<Model>? directModels,
   }) async {
     server = _Server(list);
-    final api = ApiService(
-      serverConfig: _server,
-      workerManager: WorkerManager(),
+    final session = NotifierProvider<_Session, String?>(
+      () => _Session(signedIn ? 'token' : null),
     );
-    api.dio.httpClientAdapter = server;
-    api.dio.interceptors.clear();
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
         preferredBackendProvider.overrideWith(() => _Preferred(preferred)),
-        isAuthenticatedProvider2.overrideWithValue(signedIn),
+        isAuthenticatedProvider2.overrideWith(
+          (ref) => ref.watch(session) != null,
+        ),
         isAuthLoadingProvider2.overrideWithValue(false),
-        authStatusProvider.overrideWithValue(
-          signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
+        authStatusProvider.overrideWith(
+          (ref) => ref.watch(session) != null
+              ? AuthStatus.authenticated
+              : AuthStatus.unauthenticated,
         ),
-        authTokenProvider3.overrideWithValue(signedIn ? 'token' : null),
+        authTokenProvider3.overrideWith((ref) => ref.watch(session)),
         activeServerProvider.overrideWith(
-          (ref) async => signedIn ? _server : null,
+          (ref) async => ref.watch(session) != null ? _server : null,
         ),
-        apiServiceProvider.overrideWithValue(signedIn && client ? api : null),
+        apiServiceProvider.overrideWith((ref) {
+          if (ref.watch(session) == null || !client) return null;
+          final api = ApiService(
+            serverConfig: _server,
+            workerManager: WorkerManager(),
+          );
+          api.dio.httpClientAdapter = server;
+          api.dio.interceptors.clear();
+          return api;
+        }),
         appSettingsProvider.overrideWith(_Settings.new),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         hermesConfigProvider.overrideWith(() => _Hermes(hermesConfig)),
@@ -195,6 +215,7 @@ void main() {
         ),
       ],
     );
+    signInAs = (token) => container.read(session.notifier).use(token);
     addTearDown(container.dispose);
     await container.read(activeServerProvider.future);
     await container.read(directModelDiscoveryProvider.future);
@@ -333,6 +354,100 @@ void main() {
     (c.read(appSettingsProvider.notifier) as _Settings).choose(reef.id);
     await pumpEventQueue();
     check(c.read(selectedModelProvider)?.id).equals(reef.id);
+  });
+
+  group('a model nobody picked goes with the account it was chosen for', () {
+    /// What was chosen without an account, or with another, once the account
+    /// 'next' is signed in, whose models [list] says.
+    Future<ProviderContainer> signedInNext(
+      _List list, {
+      String? before,
+      bool signsOut = false,
+      void Function(ProviderContainer c)? choose,
+    }) async {
+      final c = await app(_List.one, signedIn: before != null);
+      c.listen(defaultModelProvider, (_, _) {});
+      await c.read(defaultModelProvider.future);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id)
+          .equals(before == null ? reef.id : 'tide');
+      choose?.call(c);
+      server
+        ..list = list
+        ..held = Completer<void>();
+      if (signsOut) {
+        signInAs(null);
+        c.read(selectedModelProvider);
+        await Future<void>.value();
+      }
+      signInAs('next');
+      await c.read(activeServerProvider.future);
+      await pumpEventQueue();
+      return c;
+    }
+
+    for (final (before, signsOut) in [
+      (null, false),
+      ('token', false),
+      ('token', true),
+    ]) {
+      test('${before == null ? 'none' : 'another'} before'
+          '${signsOut ? ', signed out in between' : ''}, and the next '
+          "one's models are refused: none", () async {
+        final c = await signedInNext(
+          _List.refused,
+          before: before,
+          signsOut: signsOut,
+        );
+        // Already while they are read: a send waits for the answer.
+        check(c.read(selectedModelProvider)).isNull();
+        final sent = modelForUnpickedSend(c.read);
+        server.held!.complete();
+        check(await sent).isNull();
+        await pumpEventQueue();
+        check(c.read(selectedModelProvider)).isNull();
+      });
+    }
+
+    test('one that may stand in here too is chosen again', () async {
+      final c = await signedInNext(_List.empty);
+      server.held!.complete();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+      check(c.read(selectedModelProvider)?.id).equals(reef.id);
+    });
+
+    test('the Default Model in Settings stays', () async {
+      final c = await signedInNext(
+        _List.refused,
+        choose: (c) =>
+            (c.read(appSettingsProvider.notifier) as _Settings).choose(reef.id),
+      );
+      server.held!.complete();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+      check(c.read(selectedModelProvider)?.id).equals(reef.id);
+    });
+
+    test('one picked by hand stays', () async {
+      final c = await signedInNext(
+        _List.refused,
+        choose: (c) =>
+            c.read(isManualModelSelectionProvider.notifier).set(true),
+      );
+      server.held!.complete();
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(reef.id);
+    });
+
+    test("signed out, the server's model goes", () async {
+      final c = await app(_List.one);
+      c.listen(defaultModelProvider, (_, _) {});
+      await c.read(defaultModelProvider.future);
+      check(c.read(selectedModelProvider)?.id).equals('tide');
+      signInAs(null);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+      check(c.read(selectedModelProvider)?.id).equals(reef.id);
+    });
   });
 
   group('when the model in use is gone', () {
