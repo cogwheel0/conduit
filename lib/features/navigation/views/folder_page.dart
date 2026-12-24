@@ -36,6 +36,7 @@ import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import '../../../l10n/app_localizations.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -1196,10 +1197,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   }
 
   Future<void> _promptAttachWebpage() async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) {
-      return;
-    }
+    if (openWebUiAccountGone(ref)) return;
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
 
     final l10n = AppLocalizations.of(context)!;
     String url = '';
@@ -1278,7 +1277,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                           });
                           try {
                             final trimmedUrl = url.trim();
-                            final page = await readUrlContext(api, trimmedUrl);
+                            final page = await sendInOpenWebUiSession(
+                              ref,
+                              session,
+                              (api) => readUrlContext(api, trimmedUrl),
+                            );
                             if (page.content.isEmpty) {
                               setError(
                                 page.youtube

@@ -28,8 +28,12 @@ class ChannelFormResult {
   final bool isPrivate;
 }
 
-/// Shows the shared channel create dialog.
-Future<ChannelFormResult?> showCreateChannelFormDialog(BuildContext context) {
+/// Shows the shared channel create dialog, open until [onSubmit] has made the
+/// channel (see [showChannelFormDialog]).
+Future<ChannelFormResult?> showCreateChannelFormDialog(
+  BuildContext context, {
+  Future<String?> Function(ChannelFormResult form)? onSubmit,
+}) {
   final l10n = AppLocalizations.of(context)!;
   return showChannelFormDialog(
     context,
@@ -39,6 +43,7 @@ Future<ChannelFormResult?> showCreateChannelFormDialog(BuildContext context) {
     initialDescription: '',
     initialIsPrivate: false,
     includePrivacyToggle: true,
+    onSubmit: onSubmit,
   );
 }
 
@@ -61,6 +66,10 @@ Future<ChannelFormResult?> showEditChannelFormDialog(
 }
 
 /// Shows the shared channel form dialog.
+///
+/// With [onSubmit] it stays open while that runs, and closes once it returns
+/// null. What it returns otherwise says why it failed: the form shows it and
+/// keeps what was typed.
 Future<ChannelFormResult?> showChannelFormDialog(
   BuildContext context, {
   required String title,
@@ -69,11 +78,14 @@ Future<ChannelFormResult?> showChannelFormDialog(
   required String initialDescription,
   required bool initialIsPrivate,
   required bool includePrivacyToggle,
+  Future<String?> Function(ChannelFormResult form)? onSubmit,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final nameController = TextEditingController(text: initialName);
   final descriptionController = TextEditingController(text: initialDescription);
   var isPrivate = initialIsPrivate;
+  var submitting = false;
+  String? failure;
 
   return ThemedDialogs.showCustom<ChannelFormResult>(
     context: context,
@@ -132,31 +144,61 @@ Future<ChannelFormResult?> showChannelFormDialog(
                   ),
                 ),
               ],
+              if (failure case final failure?) ...[
+                const SizedBox(height: Spacing.sm),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    failure,
+                    style: AppTypography.bodySmallStyle.copyWith(
+                      color: theme.error,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           actions: [
             ConduitTextButton(
               text: l10n.cancel,
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
             ),
             ConduitTextButton(
               text: submitText,
-              onPressed: () {
-                final fields = channelEditFields(
-                  nameController.text,
-                  descriptionController.text,
-                );
-                if (fields == null) {
-                  return;
-                }
-                Navigator.of(dialogContext).pop(
-                  ChannelFormResult(
-                    name: fields.name,
-                    description: fields.description!,
-                    isPrivate: isPrivate,
-                  ),
-                );
-              },
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final fields = channelEditFields(
+                        nameController.text,
+                        descriptionController.text,
+                      );
+                      if (fields == null) {
+                        return;
+                      }
+                      final form = ChannelFormResult(
+                        name: fields.name,
+                        description: fields.description!,
+                        isPrivate: isPrivate,
+                      );
+                      if (onSubmit != null) {
+                        setDialogState(() {
+                          submitting = true;
+                          failure = null;
+                        });
+                        final refused = await onSubmit(form);
+                        if (!dialogContext.mounted) return;
+                        if (refused != null) {
+                          setDialogState(() {
+                            submitting = false;
+                            failure = refused;
+                          });
+                          return;
+                        }
+                      }
+                      Navigator.of(dialogContext).pop(form);
+                    },
               isPrimary: true,
             ),
           ],
