@@ -5819,6 +5819,8 @@
   "answerErrorHermesTooOld": "Эта версия Hermes слишком старая для этого. Обновите Hermes и повторите попытку.",
   "answerErrorHermesSavedMessage": "Hermes сохранил ваше сообщение и выполнит его, когда снова заработает. Не отправляйте его повторно.",
   "answerErrorUnknown": "С этим ответом что-то пошло не так. Повторите попытку.",
+  "answerErrorCallCutOff": "Звонок прервался. Чтобы продолжить, начните новый.",
+  "answerErrorCallRefused": "Голосовая служба не приняла звонок. Проверьте её модели и голос в настройках.",
   "answerErrorServerSays": "{name} сообщает: «{words}»",
   "labsTitle": "Лаборатория",
   "labsArchivedChats": "Нативные архивные чаты",

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
+import 'package:conduit_core/voice/voice_events.dart'
+    show VoiceInputUnavailableException;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 /// A WebRTC call to a realtime voice through flutter_webrtc: the microphone
@@ -38,8 +40,9 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
   @override
   Stream<RealtimeMediaLevels> get levels => const Stream.empty();
 
-  static Future<MediaStream> _getMicrophone() =>
-      navigator.mediaDevices.getUserMedia({
+  static Future<MediaStream> _getMicrophone() async {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
         'audio': {
           'echoCancellation': true,
           'noiseSuppression': true,
@@ -47,6 +50,12 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
         },
         'video': false,
       });
+    } on Object {
+      throw const VoiceInputUnavailableException(
+        'Could not start the microphone.',
+      );
+    }
+  }
 
   @override
   Future<String> createOffer({String dataChannel = 'oai-events'}) async {

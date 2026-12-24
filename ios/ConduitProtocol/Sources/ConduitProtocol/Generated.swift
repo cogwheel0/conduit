@@ -8877,6 +8877,10 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
   case inputUnavailable
   case timeout
   case noSpeech
+  /// The call was cut off: its connection was lost or its time was up.
+  case callCutOff
+  /// The voice provider set up in the app did not take the call.
+  case callRefused
   case message
   case other
   /// A value this build does not know, from a newer core, kept as it came.
@@ -8888,6 +8892,8 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
     case "inputUnavailable": self = .inputUnavailable
     case "timeout": self = .timeout
     case "noSpeech": self = .noSpeech
+    case "callCutOff": self = .callCutOff
+    case "callRefused": self = .callRefused
     case "message": self = .message
     case "other": self = .other
     default: self = .unknown(rawValue)
@@ -8901,6 +8907,8 @@ public enum CallErrorKind: Codable, Hashable, Sendable {
     case .inputUnavailable: return "inputUnavailable"
     case .timeout: return "timeout"
     case .noSpeech: return "noSpeech"
+    case .callCutOff: return "callCutOff"
+    case .callRefused: return "callRefused"
     case .message: return "message"
     case .other: return "other"
     case .unknown(let raw): return raw
@@ -58894,7 +58902,7 @@ let wireEntries: [UInt64] = [
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
   0x663c207125f9, // enum CallCommandKind
-  0xe48be7d9b1f1, // enum CallErrorKind
+  0xef9224decb8f, // enum CallErrorKind
   0x062555aec0f6, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
   0xa863fa3520e9, // enum CallNotice

@@ -512,6 +512,8 @@ final class CallsService {
         ChatVoiceModeError.onDeviceSttFailed ||
         ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
+        ChatVoiceModeError.callCutOff => CallErrorKind.callCutOff,
+        ChatVoiceModeError.callRefused => CallErrorKind.callRefused,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,
       };
@@ -1096,7 +1098,9 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
       case 'failure':
         _failed(
           decoded['reason'] == 'microphone'
-              ? StateError('The microphone could not be opened.')
+              ? const VoiceInputUnavailableException(
+                  'The microphone could not be opened.',
+                )
               : _PeerFailed('${decoded['message'] ?? 'the peer failed'}'),
         );
     }
