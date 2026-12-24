@@ -523,6 +523,16 @@ void main() {
       },
     );
 
+    test('an answer that is empty counts while it is read again', () async {
+      adapter.bodies['Bearer token-a'] = const <String, dynamic>{};
+      final c = container();
+      await c.read(userPermissionsProvider.future);
+      expect(c.read(accountPermissionsProvider), isEmpty);
+      adapter.gates['Bearer token-a'] = Completer<void>();
+      c.invalidate(userPermissionsProvider);
+      expect(c.read(accountPermissionsProvider), isEmpty);
+    });
+
     test('a successful answer that omits the flags still allows', () async {
       adapter.bodies['Bearer token-a'] = const <String, dynamic>{};
       final c = container();

@@ -594,7 +594,7 @@ Future<void> durableSend(
       activeAtSendStart == null &&
       !asked.temporary &&
       !(selectedModel != null && isLibreChatModel(selectedModel)) &&
-      _chatsAreKeptTemporary(ref);
+      _chatsAreKeptTemporary(ref, session: asked.authSessionEpoch);
   enforcedLate = becomesTemporary();
   final route = chatSendRoute(
     chatSendRouteFactsFor(
@@ -769,12 +769,9 @@ Future<void> durableSend(
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
     );
-    final rights = accountRightsForNewChat(
-      ref,
-      selectedModel,
-      conversation: activeAtSendStart,
-      temporary: asked.temporary,
-    );
+    final rights = activeAtSendStart == null && !asked.temporary
+        ? accountRightsForNewChat(ref, selectedModel, asked.authSessionEpoch)
+        : null;
     if (rights != null) await rights;
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {

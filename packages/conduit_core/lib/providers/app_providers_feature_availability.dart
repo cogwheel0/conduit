@@ -45,10 +45,13 @@ final class StaleUserPermissionsException implements Exception {
 // rebuilds it.
 Duration? _doNotRetryUserPermissionsRead(int retryCount, Object error) => null;
 
+/// Stands in for the permissions while there is no client to ask.
+final _notAsked = Map<String, dynamic>.unmodifiable(const {});
+
 @Riverpod(keepAlive: true, retry: _doNotRetryUserPermissionsRead)
 Future<Map<String, dynamic>> userPermissions(Ref ref) async {
   final api = ref.watch(apiServiceProvider);
-  if (api == null) return {};
+  if (api == null) return _notAsked;
   final epoch = ref.watch(openWebUiAuthSessionEpochProvider);
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
   final authSnapshot = api.captureAuthSnapshot();
@@ -243,8 +246,7 @@ class AccountPermissions extends Notifier<Map<String, dynamic>?> {
     final answer = settledServerAnswer(ref.watch(userPermissionsProvider));
     if (answer != null) {
       _session = session;
-      // An empty one stands in for a client not there yet.
-      _said = answer.isEmpty ? null : answer;
+      _said = identical(answer, _notAsked) ? null : answer;
       return answer;
     }
     return identical(_session, session) ? _said : null;
@@ -292,8 +294,6 @@ bool _imageGenerationFor(
   // LibreChat turns carry no Open WebUI feature toggles; its own tools are
   // offered by the LibreChat tool selection.
   if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
-  // Hermes' own answer, whatever an Open WebUI server beside it says.
-  if (selectedModel != null && isHermesModel(selectedModel)) return true;
   final directBinding = selectedModel == null
       ? null
       : read(directModelRegistryProvider).resolve(selectedModel);

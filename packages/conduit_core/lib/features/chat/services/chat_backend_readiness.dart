@@ -277,19 +277,20 @@ Future<void>? accountStoreForTurn(
 const Duration kAccountRightsWait = Duration(seconds: 3);
 
 /// Waits, no longer than [kAccountRightsWait], until the account said for the
-/// first time in this session what it may do: a new chat it may only have as a
-/// temporary one must not be stored before that is known. Null when it is
-/// known, could not be read, or is nothing to this turn.
+/// first time in this session what it may do: a new chat that is to be stored,
+/// and which it may only have as a temporary one, must not be before that is
+/// known. Null when it is
+/// known, could not be read, or is nothing to this turn: also once another
+/// account took over from the [session] the turn was asked for in.
 ///
 /// Unanswered in time, the chat is kept, as for an account that may.
 Future<void>? accountRightsForNewChat(
   dynamic ref,
-  Model model, {
-  required Conversation? conversation,
-  required bool temporary,
-}) {
-  if (conversation != null ||
-      temporary ||
+  Model model,
+  Object? session,
+) {
+  if (session != null &&
+          !identical(session, ref.read(openWebUiAuthSessionEpochProvider)) ||
       ref.read(apiServiceProvider) == null ||
       !_belongsToAccount(
         ref,

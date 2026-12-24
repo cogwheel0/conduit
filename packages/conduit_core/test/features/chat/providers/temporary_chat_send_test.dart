@@ -701,10 +701,8 @@ void main() {
         var answer = before == null
             ? Completer<Map<String, dynamic>>()
             : (Completer<Map<String, dynamic>>()..complete(before));
-        final container = signedInTo(
-          _Server(),
-          permissions: () => answer.future,
-        );
+        final server = _Server();
+        final container = signedInTo(server, permissions: () => answer.future);
         container.listen(temporaryChatEnforcedProvider, (_, _) {});
         if (before != null) {
           await container.read(userPermissionsProvider.future);
@@ -713,28 +711,75 @@ void main() {
         }
         change(container);
         container.read(temporaryChatEnabledProvider.notifier).set(false);
-        final sent =
-            (compared
-                    ? durableCompareSend(
-                        container,
-                        'Any egrets?',
-                        null,
-                        models: const [_model, _model],
-                      )
-                    : durableSend(container, 'Any egrets?', null))
-                .then<void>((_) {}, onError: (Object _) {});
+        final sent = compared
+            ? durableCompareSend(
+                container,
+                'Any egrets?',
+                null,
+                models: const [_model, _model],
+              )
+            : durableSend(container, 'Any egrets?', null);
+        final ended = compared && !kept
+            ? check(sent).throws<ComparisonAdmissionException>(
+                (it) => it
+                    .has((e) => e.reason, 'reason')
+                    .equals(ComparisonAdmissionFailure.unavailable),
+              )
+            : sent;
         await pumpEventQueue();
         if (after != null) {
           // Nothing is stored before the account is known.
           check(await store.select(store.messages).get()).isEmpty();
           answer.complete(after);
         }
-        await sent;
+        await ended;
 
         final stored = await store.select(store.messages).get();
         check(stored.isNotEmpty).equals(kept);
+        if (compared || kept) return;
+        // The message went out all the same, in a temporary chat.
+        check(server.completions).length.equals(1);
+        check(server.created).isEmpty();
+        check(container.read(activeConversationProvider)?.id)
+            .isNotNull()
+            .startsWith('local:');
+        check(container.read(chatMessagesProvider).map((m) => m.content))
+            .deepEquals(['Any egrets?', 'Two herons.']);
       });
     }
+  }
+
+  for (final compared in [false, true]) {
+    test('a ${compared ? 'comparison' : 'message'} waiting to hear what its '
+        'account may do does not go by the account that takes over', () async {
+      var answer = Completer<Map<String, dynamic>>();
+      final server = _Server();
+      final container = signedInTo(server, permissions: () => answer.future);
+      container.listen(temporaryChatEnforcedProvider, (_, _) {});
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final sent = compared
+          ? durableCompareSend(
+              container,
+              'Any egrets?',
+              null,
+              models: const [_model, _model],
+            )
+          : durableSend(container, 'Any egrets?', null);
+      await pumpEventQueue();
+      final asked = answer;
+      answer = Completer()..complete(onlyTemporary);
+      changeAccount();
+      check(container.read(temporaryChatEnforcedProvider)).isFalse();
+      await pumpEventQueue();
+      check(container.read(temporaryChatEnforcedProvider)).isTrue();
+      asked.complete(free);
+      await sent;
+
+      // It is the first account's, in its own store and queue.
+      check(await store.select(store.messages).get()).isNotEmpty();
+      check(await store.select(store.outboxOps).get()).isNotEmpty();
+      check(server.completions).isEmpty();
+    });
   }
 
   test('a comparison is refused once the server is found to keep no chat '

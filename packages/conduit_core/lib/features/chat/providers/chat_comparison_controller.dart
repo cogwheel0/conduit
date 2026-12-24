@@ -321,13 +321,18 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
-  await accountRightsForNewChat(
+  if (activeAtSendStart == null) {
+    await accountRightsForNewChat(
+      ref,
+      primaryModel,
+      sendMutationOwner.openWebUiAuthSessionEpoch,
+    );
+  }
+  _refuseComparisonKeptTemporary(
     ref,
-    primaryModel,
-    conversation: activeAtSendStart,
-    temporary: false,
+    activeAtSendStart,
+    session: sendMutationOwner.openWebUiAuthSessionEpoch,
   );
-  _refuseComparisonKeptTemporary(ref, activeAtSendStart);
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,
     ...contextFiles,
@@ -467,7 +472,11 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
     var activeConversation = activeAtSendStart as Conversation?;
     if (activeConversation == null) {
-      _refuseComparisonKeptTemporary(ref, null);
+      _refuseComparisonKeptTemporary(
+        ref,
+        null,
+        session: sendMutationOwner.openWebUiAuthSessionEpoch,
+      );
       final pendingFolderId = draftFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
