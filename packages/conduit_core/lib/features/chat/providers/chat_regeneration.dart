@@ -1301,15 +1301,19 @@ Future<void> regenerateMessage(
 
   // For real API, proceed with regeneration using existing conversation messages
   try {
-    String? terminalIdNow() => terminalIdForModelRequest(
+    // Picked once: the settings are read for these, and one picked during the
+    // waits below could be gone from the server.
+    final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
+    final terminalIdForApi = terminalIdForModelRequest(
       selectedModel,
       selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
     );
     final turnUserSettings = await _TurnUserSettings.read(
       ref,
       first: () => api!.getUserSettings(),
-      toolIds: ref.read(selectedToolIdsProvider) as List<String>,
-      terminalId: terminalIdNow(),
+      toolIds: selectedToolIds,
+      terminalId: terminalIdForApi,
+      refusesLater: true,
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1327,9 +1331,7 @@ Future<void> regenerateMessage(
     requireRegenerationOwner();
 
     // Include selected tool ids so provider-native tool calling is triggered
-    final selectedToolIds = ref.read(selectedToolIdsProvider);
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-    final terminalIdForApi = terminalIdNow();
     // Include selected filter ids (toggle filters enabled by user)
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
@@ -1530,13 +1532,13 @@ Future<void> regenerateMessage(
       return;
     }
 
+    turnUserSettings.require();
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       selectedToolIds: selectedToolIds,
-      terminalId: terminalIdForApi,
       inOpenChat: true,
       admitted: admittedToolServers,
     );
@@ -1595,7 +1597,7 @@ Future<void> regenerateMessage(
       promptVars2 = await _buildOpenWebUiPromptVariablesForRequest(
         ref,
         now: DateTime.now(),
-        userSettings: userSettingsData,
+        turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
           requestMessages,
           models: <Model?>[selectedModel],
