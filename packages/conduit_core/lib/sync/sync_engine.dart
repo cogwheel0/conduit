@@ -37,6 +37,8 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
+import 'package:conduit_core/sync/search_index_build.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
@@ -784,6 +786,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       currentAccountId: () =>
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
+      serverAnswers: _serverAnswers,
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -823,6 +826,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db!,
           locks: locks!,
           pull: pull,
+          serverAnswers: _serverAnswers,
           session: () =>
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
@@ -838,6 +842,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }
+
+  Future<bool> _serverAnswers() async =>
+      ref.mounted &&
+      await ref.read(proxySignInNeededProvider.notifier).serverAnswers();
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
@@ -904,7 +912,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           identical(_remapper, drainerRemapper) &&
           _boundAuthenticated == true &&
           _authEpoch == drainerAuthEpoch &&
+          ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
+      serverAnswers: _serverAnswers,
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {
@@ -1545,7 +1555,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     try {
       built = await db.syncMetaDao.getValue(kFtsBuiltKey);
     } catch (error) {
-      if (_isExpectedClosedDbError(error)) {
+      if (isClosedDatabaseError(error)) {
         DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
         return;
       }
@@ -1559,41 +1569,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // out of band keeps large backfills off the cycle completion path.
     unawaited(
       _tracked(() async {
-        try {
-          await db.buildFtsIfNeeded();
-        } catch (error, stackTrace) {
-          // A server switch / logout can dispose this db while the
-          // fire-and-forget build is in flight. That race is expected and
-          // harmless (the flag stays unset -> the next active db rebuilds);
-          // log it at debug, not error, so it isn't mistaken for a real
-          // FTS failure.
-          if (_isExpectedClosedDbError(error)) {
-            DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
-          } else {
-            DebugLogger.error(
-              'fts-build-failed',
-              scope: 'sync/fts',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        } finally {
-          if (cycleEpoch == _sessionEpoch) {
-            _ftsBuildInFlight = false;
-          }
-        }
+        await buildSearchIndex(db);
+        if (cycleEpoch == _sessionEpoch) _ftsBuildInFlight = false;
       }),
     );
-  }
-
-  bool _isExpectedClosedDbError(Object error) {
-    if (error is! StateError) return false;
-    final message = error.message;
-    return message.startsWith(
-          'This database or transaction runner has already been closed',
-        ) ||
-        message == 'This database has already been closed' ||
-        message.startsWith("Can't re-open a database after closing it.");
   }
 
   Future<int?> _readWatermark(int cycleEpoch) async {
