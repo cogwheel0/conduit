@@ -18,7 +18,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 
-import '../../features/auth/views/authentication_page.dart';
+import '../../features/auth/views/authentication_route.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
 import '../../features/auth/views/connect_signin_page.dart';
 import '../../features/auth/views/connection_issue_page.dart';
@@ -118,7 +118,11 @@ class RouterNotifier extends ChangeNotifier {
     // start the app as usual, without it.
     if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
-    final resolved = resolveRouteRedirect(location, ref.read);
+    final resolved = resolveRouteRedirect(
+      location,
+      ref.read,
+      over: NavigationService.locationUnderPushed,
+    );
     _lastLocation = resolved ?? location;
     return resolved;
   }
@@ -316,7 +320,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         if (extra is AuthFlowConfig) {
           return _buildPlatformPage(
             state: state,
-            child: AuthenticationPage(
+            child: AuthenticationRoute(
               serverConfig: extra.serverConfig,
               backendConfig: extra.backendConfig,
               browserSignIn: extra.browserSignIn,
@@ -325,7 +329,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         }
         return _buildPlatformPage(
           state: state,
-          child: AuthenticationPage(
+          child: AuthenticationRoute(
             serverConfig: extra is ServerConfig ? extra : null,
           ),
         );
