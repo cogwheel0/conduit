@@ -646,20 +646,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final l10n = lookupAppLocalizations(const Locale('en'));
-
-    testWidgets('opens the chat list, then asks to close', (tester) async {
+    testWidgets('opens the chat list, then leaves the app', (tester) async {
       final rig = await mountUnderList(tester, android: true);
 
       await back(tester);
       expect(rig.chatList.currentState!.isOpen, isTrue);
-      expect(find.text(l10n.endYourSession), findsNothing);
+      expect(rig.exits, isEmpty);
 
       await back(tester);
-      expect(find.text(l10n.endYourSession), findsOneWidget);
       expect(rig.chatList.currentState!.isOpen, isTrue);
-      await tester.tap(find.text(l10n.confirm));
-      await tester.pumpAndSettle();
       expect(rig.exits, ['exit']);
     });
 
@@ -679,7 +674,7 @@ void main() {
       await back(tester);
       expect(find.byType(ComposerAttachmentKeyboard), findsNothing);
       expect(rig.chatList.currentState!.isOpen, isFalse);
-      expect(find.text(l10n.endYourSession), findsNothing);
+      expect(rig.exits, isEmpty);
 
       await back(tester);
       expect(rig.chatList.currentState!.isOpen, isTrue);
@@ -710,7 +705,6 @@ void main() {
       await back(tester);
 
       expect(rig.chatList.currentState!.isOpen, isFalse);
-      expect(find.text(l10n.endYourSession), findsNothing);
     });
   });
 
@@ -1588,7 +1582,15 @@ void main() {
   });
 
   group('project settings', () {
-    const modelA = Model(id: 'm-a', name: 'Model A');
+    const modelA = Model(
+      id: 'm-a',
+      name: 'Model A',
+      metadata: {
+        'meta': {
+          'capabilities': {'vision': false},
+        },
+      },
+    );
     const modelB = Model(id: 'm-b', name: 'Model B');
     const readOnlyMessage =
         "This shared folder is read-only, so its project settings can't be changed.";

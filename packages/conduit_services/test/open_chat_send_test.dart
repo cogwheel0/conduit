@@ -147,6 +147,9 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['harbor-model', 'kiln-model'];
+    for (final id in owui.models) {
+      owui.modelCapabilities[id] = const {'vision': false};
+    }
     final accounts = AccountsService(
       runtime.container,
       events: events,

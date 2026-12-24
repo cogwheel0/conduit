@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -181,9 +182,47 @@ void main() {
         ),
         'openai/gpt-5-mini',
       );
+      // An admin's own description is shown all the same, unless it only
+      // repeats the name.
+      const provider = 'Fast and cheap';
+      const id = 'openai/gpt-5-mini';
+      for (final (id, admin, provider, line) in [
+        (id, 'For short questions', provider, 'For short questions'),
+        (id, 'GPT-5 Mini', provider, id),
+        ('helper', 'helper', provider, provider),
+        ('helper', 'helper', null, null),
+      ]) {
+        check(
+          because: '$id, $admin, $provider',
+          modelPickerSubtitle(
+            Model.fromJson({
+              'id': id,
+              'name': id,
+              'description': ?provider,
+              'info': {
+                'meta': {'description': admin},
+              },
+            }),
+            catalog: _catalog,
+          ),
+        ).equals(line);
+      }
     });
 
     test('a named model shows its description, else its id', () {
+      // The provider's, where the admin's only repeats the name.
+      check(
+        modelPickerSubtitle(
+          Model.fromJson(const {
+            'id': 'helper',
+            'name': 'Research Assistant',
+            'description': 'Finds sources',
+            'info': {
+              'meta': {'description': 'Research Assistant'},
+            },
+          }),
+        ),
+      ).equals('Finds sources');
       expect(
         modelPickerSubtitle(
           const Model(
