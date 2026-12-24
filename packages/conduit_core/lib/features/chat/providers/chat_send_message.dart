@@ -1345,6 +1345,19 @@ Future<void> _sendMessageInternal(
       wireModelId: serverModelId,
     );
     final submittedConversation = activeConversation;
+    if (submittedConversation != null &&
+        submittedConversation.metadata['backend'] == kDirectTransport &&
+        chatStorageKindOf(submittedConversation) == null) {
+      // A temporary chat of this device is the account's from this answer on,
+      // not only once it has ended: an account change before then closes it.
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            submittedConversation.copyWith(
+              messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+            ),
+          );
+    }
     final submittedOwner = submittedConversation == null
         ? null
         : captureOpenWebUiCompletionOwner(

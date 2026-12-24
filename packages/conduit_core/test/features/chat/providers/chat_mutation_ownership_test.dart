@@ -39,6 +39,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+part 'chat_mutation_ownership_unmarked.dart';
+
 /// An active-conversation notifier whose state is set directly, so these tests
 /// characterize the ownership primitives rather than `ActiveConversationNotifier.set`.
 class _StaticActive extends ActiveConversationNotifier {
@@ -1094,23 +1096,7 @@ void main() {
       check(activeOpenWebUiChatIdForMutation(container, owner)).isNull();
     });
 
-    test('an unannotated active chat still counts as OpenWebUI-owned', () {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final container = _container(
-        database: db,
-        api: _StubApi('owui'),
-        active: _plain('owui-chat'),
-      );
-      addTearDown(container.dispose);
-      final owner = captureOpenWebUiCompletionOwner(
-        container,
-        chatId: 'owui-chat',
-      );
-
-      check(activeOpenWebUiChatIdForMutation(container, owner))
-          .equals('owui-chat');
-    });
+    chatsWithNoStoreMark();
 
     test('null once the OpenWebUI context is stale', () {
       final db = AppDatabase(NativeDatabase.memory());

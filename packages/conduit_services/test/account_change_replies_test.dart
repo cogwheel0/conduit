@@ -7,8 +7,20 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart' show Model;
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/account_change_chats.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider, durableSend, isChatStreamingProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeConversationProvider,
+        isManualModelSelectionProvider,
+        modelsProvider,
+        selectedModelProvider,
+        temporaryChatEnabledProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -438,5 +450,86 @@ void main() {
     expect(turns.temporary.contains(chatId), isFalse);
     final gone = await chats.get(chatId);
     expect(gone?.messages ?? const <ChatMessageDto>[], isEmpty);
+  });
+
+  test('an account change forgets a temporary chat unless every answer in it, '
+      'kept versions too, is this device\'s', () async {
+    owui.models = const <String>['harbor-model'];
+    await signIn('ada@example.com', 'pw-ada');
+    ChatMessage answer({String? kept}) => ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: 'Two.',
+      timestamp: DateTime.utc(2026),
+      model: directModel,
+      metadata: const {'transport': kDirectTransport},
+      versions: [
+        if (kept != null)
+          ChatMessageVersion(
+            id: 'a0',
+            content: 'One.',
+            timestamp: DateTime.utc(2026),
+            model: kept,
+          ),
+      ],
+    );
+    turns.temporary
+      ..replace('local:device', [answer(kept: directModel)])
+      ..replace('local:account', [answer(kept: 'harbor-model')]);
+
+    await signInAgain('ada@example.com', 'pw-ada');
+    await pumpEventQueue();
+
+    expect(turns.temporary.ids, ['local:device']);
+  });
+
+  test('a temporary chat of this device is the account\'s as soon as its server '
+      'is asked, not only once the answer has ended', () async {
+    owui.models = const <String>['harbor-model'];
+    await signIn('ada@example.com', 'pw-ada');
+    // The app's own open chat, as a phone has it.
+    final app = runtime.container;
+    final watches = [
+      app.listen(chatMessagesProvider, (_, _) {}),
+      app.listen(temporaryChatEnabledProvider, (_, _) {}),
+    ];
+    addTearDown(() {
+      for (final watch in watches) {
+        watch.close();
+      }
+    });
+    final models = await app.read(modelsProvider.future);
+    Future<void> ask(String model, String text) async {
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == model));
+      // As the picker does: else the chat's own model is put back.
+      app.read(isManualModelSelectionProvider.notifier).set(true);
+      await durableSend(app, text, null);
+    }
+
+    app.read(temporaryChatEnabledProvider.notifier).set(true);
+    await ask(directModel, 'Herons?');
+    expect(
+      chatOwnerOf(app.read(activeConversationProvider)),
+      ChatOwner.device,
+    );
+
+    final held = owui.chats.holdStream = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    final asking = ask('harbor-model', 'Egrets?');
+    await owui.chats.taskStarted.future;
+    expect(app.read(isChatStreamingProvider), isTrue);
+    expect(
+      chatOwnerOf(app.read(activeConversationProvider)),
+      ChatOwner.openWebUi,
+    );
+    // Still the same chat, on the model it was asked with.
+    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+    expect(app.read(chatMessagesProvider), hasLength(4));
+    held.complete();
+    await asking;
   });
 }
