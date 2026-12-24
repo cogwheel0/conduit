@@ -171,6 +171,7 @@ void main() {
 
       check(selected).isEmpty();
       check(NavigationService.currentRoute).equals('/chat');
+      check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
     });
 
     test('the choice changes with another chat or New Chat, not with the '

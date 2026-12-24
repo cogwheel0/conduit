@@ -113,7 +113,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         isTemporaryChat(chatId) &&
         chatStorageKindOf(active) == null) {
       // A temporary chat only lives while it is open: nothing to load.
-      await NavigationService.navigateToChat();
+      await _showChat();
       return;
     }
     var result = await _selectOpenWebUiChat(chatId);
