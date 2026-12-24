@@ -105,25 +105,6 @@ final comparisonCommandAvailableProvider = Provider<bool>((ref) {
 });
 
 /// What a comparison turn needs from the composer, captured once.
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  final api = ref.read(apiServiceProvider);
-  if (api == null ||
-      !ref.read(isAuthenticatedProvider2) ||
-      isHermesModel(model) ||
-      isLibreChatModel(model) ||
-      hasReservedDirectIdentity(model)) {
-    return CodeInterpreterBlock.notOpenWebUi;
-  }
-  return _evaluateCodeInterpreterSupport(
-    config: ref.read(backendConfigProvider).asData?.value,
-    serverId: api.serverConfig.id,
-    user: ref.read(currentUserProvider2),
-    permissions: ref.read(userPermissionsProvider).asData?.value,
-    model: model,
-    terminalId: ref.read(selectedTerminalIdProvider),
-  );
-}
-
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
   final policy = reasoningEffortPolicyForModel(ref.read, model);
   final picker = reasoningEffortForModel(ref.read, model);

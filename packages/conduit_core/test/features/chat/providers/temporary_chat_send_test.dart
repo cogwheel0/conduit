@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -586,6 +587,58 @@ void main() {
       check(await store.select(store.messages).get()).isEmpty();
       check(container.read(activeConversationProvider)?.id).equals(chat);
       check(container.read(chatMessagesProvider)).deepEquals(messages);
+    });
+  }
+
+  for (final runsCode in [false, true]) {
+    test('a comparison with the code interpreter on '
+        '${runsCode ? 'is sent with it' : 'says which models cannot run it'}, '
+        'as the server has it', () async {
+      final container = signedInTo(
+        _Server(),
+        overrides: [
+          codeInterpreterEnabledProvider.overrideWithBuild((_, _) => true),
+          backendConfigProvider.overrideWithBuild(
+            (ref, _) => BackendConfig(
+              serverId: ref.read(apiServiceProvider)!.serverConfig.id,
+              enableCodeInterpreter: runsCode,
+              codeInterpreterEngine: 'jupyter',
+            ),
+          ),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const {
+              'features': {'code_interpreter': true},
+            },
+          ),
+        ],
+      );
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      await container.read(backendConfigProvider.future);
+      await container.read(userPermissionsProvider.future);
+      final sent = durableCompareSend(
+        container,
+        'Sum?',
+        null,
+        models: const [_model, _model],
+      );
+
+      if (!runsCode) {
+        await check(sent).throws<ComparisonAdmissionException>(
+          (it) => it
+              .has((e) => e.reason, 'reason')
+              .equals(ComparisonAdmissionFailure.interpreterUnsupported),
+        );
+        return;
+      }
+      check(await sent).length.equals(2);
+      final queued = (await store.select(store.outboxOps).get()).singleWhere(
+        (op) => op.kind == OutboxKind.requestCompletion.name,
+      );
+      check(
+        RequestCompletionPayload.fromJson(
+          jsonDecode(queued.payload) as Map<String, dynamic>,
+        ).enableCodeInterpreter,
+      ).equals(true);
     });
   }
 

@@ -146,6 +146,14 @@ void main() {
       ),
       ('a server not read yet', _member, _model, null, null, true),
       (
+        "switched off on the server, for Hermes, which isn't the server's",
+        _member,
+        hermesSyntheticModel(),
+        off,
+        false,
+        true,
+      ),
+      (
         'another server\'s configuration, kept on the device',
         _member,
         _model,

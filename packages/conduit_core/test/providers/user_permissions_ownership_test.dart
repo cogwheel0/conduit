@@ -314,6 +314,24 @@ void main() {
       expect(offered(c), all);
     });
 
+    // An account change invalidates the permissions, before or after the
+    // account itself changes.
+    for (final first in [true, false]) {
+      test('though they are read again by hand '
+          '${first ? 'before' : 'after'} the change', () async {
+        final c = await accountA();
+        final gate = adapter.gates['Bearer token-b'] = Completer<void>();
+        if (first) c.invalidate(userPermissionsProvider);
+        switchToB(c);
+        if (!first) c.invalidate(userPermissionsProvider);
+        expect(offered(c), all);
+        await adapter.arrival('Bearer token-b');
+        expect(offered(c), all);
+        gate.complete();
+        await c.read(userPermissionsProvider.future);
+      });
+    }
+
     test('and its own answer then counts', () async {
       final c = await accountA();
       adapter.bodies['Bearer token-b'] = _allOff;

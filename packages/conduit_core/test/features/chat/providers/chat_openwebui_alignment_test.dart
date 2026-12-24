@@ -168,15 +168,17 @@ void main() {
       Future<List<Map<String, dynamic>>> resolve(
         List<String> ids, {
         List<FileUploadState> tray = const [],
+        List<FileInfo> account = const [],
         Map<String, Map<String, dynamic>> server = const {},
       }) async {
         final container = ProviderContainer(
           overrides: [
-            userFilesProvider.overrideWith(_NoUserFiles.new),
+            userFilesProvider.overrideWith(() => _UserFiles(account)),
             attachedFilesProvider.overrideWith(() => _Tray(tray)),
           ],
         );
         addTearDown(container.dispose);
+        await container.read(userFilesProvider.future);
         return resolveDurableFilesForTest(
           container,
           ids,
@@ -228,6 +230,27 @@ void main() {
         check(files.single['name']).equals('Packing list.txt');
         check(files.single['size']).equals(512);
         check(files.single['content_type']).equals('text/plain');
+      });
+
+      test('from the files listed for the account, where the server does not '
+          'say', () async {
+        final files = await resolve(
+          const ['doc-3'],
+          account: [
+            FileInfo(
+              id: 'doc-3',
+              filename: 'Tide table.pdf',
+              originalFilename: 'Tide table.pdf',
+              size: 4096,
+              mimeType: 'application/pdf',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+          ],
+        );
+        check(files.single['name']).equals('Tide table.pdf');
+        check(files.single['size']).equals(4096);
+        check(files.single['content_type']).equals('application/pdf');
       });
     });
 
@@ -775,11 +798,14 @@ void main() {
   });
 }
 
-/// The files the user's account lists: none here, so a name has to come
-/// from the composer or the server's record of the file.
-class _NoUserFiles extends UserFiles {
+/// The files the user's account lists.
+class _UserFiles extends UserFiles {
+  _UserFiles(this.files);
+
+  final List<FileInfo> files;
+
   @override
-  Future<List<FileInfo>> build() async => const <FileInfo>[];
+  Future<List<FileInfo>> build() async => files;
 }
 
 /// The composer's attachment tray, holding [files].

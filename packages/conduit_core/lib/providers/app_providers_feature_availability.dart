@@ -212,9 +212,10 @@ typedef FeatureAvailabilityReader = T Function<T>(
 
 /// What the server said to this account and session; null while that is still
 /// loading or could not be read. [AsyncValue.value] keeps the last account's
-/// answer meanwhile, which says nothing of this one.
+/// answer meanwhile, which says nothing of this one: also where an account
+/// change invalidated the provider, which Riverpod calls a refresh.
 T? currentServerAnswer<T>(AsyncValue<T> answer) =>
-    answer.isReloading || answer.hasError ? null : answer.value;
+    answer.isLoading || answer.hasError ? null : answer.value;
 
 final imageGenerationAvailableProvider = Provider<bool>(
   _imageGenerationAvailable,
@@ -257,6 +258,8 @@ bool _imageGenerationFor(
   // LibreChat turns carry no Open WebUI feature toggles; its own tools are
   // offered by the LibreChat tool selection.
   if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
+  // Hermes' own answer, whatever an Open WebUI server beside it says.
+  if (selectedModel != null && isHermesModel(selectedModel)) return true;
   final directBinding = selectedModel == null
       ? null
       : read(directModelRegistryProvider).resolve(selectedModel);
@@ -368,6 +371,12 @@ bool _accountMay(FeatureAvailabilityReader read, String permission) {
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
 
+/// Whether the Open WebUI account may have its server transcribe, whatever
+/// model is selected.
+final openWebUiDictationSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'stt'),
+);
+
 /// Whether the Open WebUI account may make calls, whatever model is selected.
 final openWebUiCallsSwitchedOnProvider = Provider<bool>(
   (ref) => _accountMay(ref.watch, 'call'),
@@ -440,6 +449,11 @@ final openWebUiWebSearchAllowedProvider = Provider<bool>(
       ref.watch(openWebUiAccountAvailableProvider) &&
       _userPermissionsLoaded(ref) &&
       _openWebUiAllowsWebSearch(ref.watch),
+);
+
+/// As [openWebUiWebSearchAllowedProvider], but not hidden while unknown.
+final openWebUiWebSearchSwitchedOnProvider = Provider<bool>(
+  (ref) => _openWebUiAllowsWebSearch(ref.watch),
 );
 
 /// The Open WebUI server's web search switch and the user's permission.

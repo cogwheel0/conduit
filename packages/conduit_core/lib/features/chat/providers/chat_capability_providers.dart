@@ -55,6 +55,29 @@ CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
   );
 }
 
+/// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
+/// one selected.
+CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
+  // Typed: `asData` is an extension's, which a dynamic call does not find.
+  final ChatModelRead read = ref.read;
+  final api = read(apiServiceProvider);
+  if (api == null ||
+      !read(isAuthenticatedProvider2) ||
+      isHermesModel(model) ||
+      isLibreChatModel(model) ||
+      hasReservedDirectIdentity(model)) {
+    return CodeInterpreterBlock.notOpenWebUi;
+  }
+  return _evaluateCodeInterpreterSupport(
+    config: read(backendConfigProvider).asData?.value,
+    serverId: api.serverConfig.id,
+    user: read(currentUserProvider2),
+    permissions: read(userPermissionsProvider).asData?.value,
+    model: model,
+    terminalId: read(selectedTerminalIdProvider),
+  );
+}
+
 /// What the composer shows for the interpreter, or null for nothing.
 ///
 /// The action is offered whenever the interpreter is usable. With Advanced on

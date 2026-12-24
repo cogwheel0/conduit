@@ -1250,7 +1250,8 @@ _AttachmentFactsMap _durableAttachmentFactsFromState(
   } catch (_) {}
 
   try {
-    final cachedFiles = ref.read(userFilesProvider).asData?.value;
+    final cachedFiles =
+        (ref.read(userFilesProvider) as AsyncValue<List<FileInfo>>).asData?.value;
     if (cachedFiles != null) {
       for (final FileInfo file in cachedFiles) {
         if (!ids.contains(file.id)) continue;
