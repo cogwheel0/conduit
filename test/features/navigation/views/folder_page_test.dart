@@ -268,6 +268,8 @@ void main() {
       find.byKey(const ValueKey<String>('folder-page-temp-button')),
       findsOneWidget,
     );
+    expect(find.bySemanticsLabel('New Chat'), findsOneWidget);
+    expect(find.bySemanticsLabel('Temporary Chat'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('folder-page-overflow-button')),
       findsOneWidget,
