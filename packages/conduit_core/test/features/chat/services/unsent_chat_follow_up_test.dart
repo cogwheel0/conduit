@@ -211,6 +211,7 @@ void main() {
     });
 
     test('is asked for in the chat the server made already, its reply lost', () async {
+      client.addsAuthors = true;
       final stores = (db, device);
       // Stores of its own: what waits on the clock below closes on it too.
       onFakeTime(() async {
@@ -572,37 +573,24 @@ void main() {
       return (app, localId);
     }
 
-    for (final wholeChat in [true, false]) {
-      test('a copy the server made in a try that lost its reply comes with the '
-          'next sync, a ${wholeChat ? 'chat' : 'message'} deleted here since',
-          () async {
-        final (app, localId) = await triedAndLost([
-          'Any herons?',
-          'And egrets?',
-        ]);
-        final copy = server.getChatList().single['id'] as String;
-        if (wholeChat) {
-          await deleteConversation(app.container, localId);
-        } else {
-          await deleteQuestion(app, 'Any herons?');
-        }
-        await app.pull();
-        await app.engine.drainNow();
+    test('a copy the server made in a try that lost its reply comes with the '
+        'next sync, the chat deleted here since', () async {
+      final (app, localId) = await triedAndLost(['Any herons?']);
+      final copy = server.getChatList().single['id'] as String;
+      await deleteConversation(app.container, localId);
+      await app.pull();
+      await app.engine.drainNow();
 
-        check(await db.chatsDao.getChat(copy)).isNotNull();
-        check(client.createChatCalls).equals(wholeChat ? 1 : 2);
-        final chatId = await db.syncMetaDao.getChatRemapTarget(localId);
-        if (wholeChat) {
-          check(chatId).isNull();
-        } else {
-          check(chatId).isNotNull().not((it) => it.equals(copy));
-          check(onServer(chatId!)).deepEquals(['And egrets?']);
-        }
-      });
-    }
+      check(await db.chatsDao.getChat(copy)).isNotNull();
+      check(client.createChatCalls).equals(1);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
+    });
 
-    test('a message deleted while a pull waits to take the copy sent before '
-        'does not come back with it', () async {
+    // The server has the chat already, so the delete goes there. A second chat
+    // without the message would leave the first behind with it.
+    test('a message deleted while a pull waits to take the copy sent before is '
+        'deleted in that copy', () async {
+      client.addsAuthors = true;
       final (app, localId) = await triedAndLost(['Any herons?']);
       final copy = server.getChatList().single['id'] as String;
       final turn = Completer<void>();
@@ -620,14 +608,14 @@ void main() {
       turn.complete();
       await Future.wait([before, deleting, pulling]);
 
-      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
-      check(await db.messagesDao.getForChat(localId)).isEmpty();
-      check(await waiting()).deepEquals(['createChat']);
-      check(await asked(copy)).deepEquals(['Any herons?']);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(copy);
+      check(await db.messagesDao.getForChat(copy)).isEmpty();
+      check(await waiting()).deepEquals(['deleteMessages']);
 
       await app.engine.drainNow();
-      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
-      check(onServer(chatId)).isEmpty();
+      check(client.createChatCalls).equals(1);
+      check(onServer(copy)).isEmpty();
+      check(await waiting()).isEmpty();
     });
 
     test('a chat emptied here is not taken for another empty chat', () async {
@@ -1170,6 +1158,7 @@ void main() {
 
     test('a pin set on another device stays when a chat with an old update '
         'waiting gets its id', () async {
+      client.addsAuthors = true;
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
       await oldUpdate(localId);
@@ -1296,6 +1285,7 @@ void main() {
     for (final early in [true, false]) {
       test('they reach the copy the server made in a try whose reply was lost, '
           '${early ? 'made before' : 'made after'} it', () async {
+      client.addsAuthors = true;
         server.seedFolder('birds');
         final app = start(online: false);
         final localId = await written(app, ['Any herons?']);
@@ -1314,6 +1304,7 @@ void main() {
 
     test('they are kept when a pull stores the chat the server just made '
         'before its reply arrives', () async {
+      client.addsAuthors = true;
       server.seedFolder('birds');
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
