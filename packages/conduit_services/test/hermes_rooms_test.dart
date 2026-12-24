@@ -186,7 +186,7 @@ final class _Script {
   /// What the gateway can do cannot be read.
   bool capabilitiesGone = false;
 
-  /// The gateway has no rooms.
+  bool noBots = false;
   bool noRooms = false;
   Map<String, Object?> state = _roomJson();
   List<core.HermesRoomEvent> events = _log;
@@ -410,6 +410,7 @@ void main() {
           final during = script.duringRoster;
           script.duringRoster = null;
           during?.call();
+          if (script.noBots) return const <core.HermesBot>[];
           return const <core.HermesBot>[
             core.HermesBot(name: 'fern', title: 'Fern', chatSessionId: 'bc-1'),
             core.HermesBot(name: 'moss', title: 'Moss'),
@@ -418,13 +419,12 @@ void main() {
         core.hermesRoomCapabilitiesProvider.overrideWith(
           (ref) async => script.capabilitiesGone
               ? throw StateError('gone')
-              : script.noRooms
-              ? null
               : const core.HermesRoomCapabilities(driver: true),
         ),
         core.hermesRoomsProvider.overrideWith(
           (ref) async => <core.HermesRoom>[
-            core.HermesRoom.fromJson(script.state['room'])!,
+            if (!script.noRooms)
+              core.HermesRoom.fromJson(script.state['room'])!,
           ],
         ),
         core.hermesRoomProvider.overrideWith2(
@@ -545,11 +545,18 @@ void main() {
 
   test('rooms stay while what the gateway can do cannot be read, but not for '
       'another connection', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7);
+    expect((await rooms.rooms('w1')).rooms.single.unread, isTrue);
     script.capabilitiesGone = true;
     var list = await rooms.rooms('w1');
     expect(list.failed, isTrue);
-    expect(list.rooms.single.id, 'room-1');
+    expect(list.rooms.single.unread, isTrue);
+    // As they are now, not as they were listed.
+    await rooms.markAllSeen();
+    expect((await rooms.rooms('w1')).rooms.single.unread, isFalse);
 
     container
         .read(_connection.notifier)
@@ -558,13 +565,14 @@ void main() {
     expect(list.failed, isTrue);
     expect(list.rooms, isEmpty);
 
-    // One known to have none misses nothing.
+    // Also where there was nothing to list.
     script
       ..capabilitiesGone = false
-      ..noRooms = true;
+      ..noBots = script.noRooms = true;
+    container.invalidate(hermesBotsProvider);
     expect((await rooms.rooms('w1')).available, isFalse);
     script.capabilitiesGone = true;
-    expect((await rooms.rooms('w1')).failed, isFalse);
+    expect((await rooms.rooms('w1')).failed, isTrue);
   });
 
   test('the list marks news since a room was last shown', () async {

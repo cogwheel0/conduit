@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 
 import 'bridge_call_host.dart';
@@ -122,10 +123,10 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> connect() async {
-    if (_connected || _ended) return;
+  Future<void> connect(Future<void> audio) async {
+    if (_connected || _ended) return audio;
     try {
-      await _audio.start();
+      await audio;
       if (_ended) {
         // Hung up while the audio started: the end could not stop what was
         // not running yet, and no connection opens.
@@ -139,7 +140,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         ..add(_transport.events.listen(_onEvent))
         ..add(_audio.captureFrames.listen(_onCapture))
         ..add(_audio.reports.listen(_onReport))
-        ..add(_audio.failures.listen(_fail));
+        ..add(
+          // Without its audio, the call has none that could fail.
+          _audio.failures.listen((message) {
+            if (!_state.held) _fail(message);
+          }),
+        );
       unawaited(
         _transport.closed.then((message) {
           if (!_ended) _fail(message ?? 'Voice connection closed.');
@@ -154,16 +160,18 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         ),
       );
       _syncContext();
-      _audio.setCaptureEnabled(!_state.muted);
+      _audio.setCaptureEnabled(_captures);
     } on RealtimeBridgeException catch (error) {
       await _fail(error.message);
       rethrow;
     } on Object {
       const message = 'Could not start the microphone.';
       await _fail(message);
-      throw const RealtimeBridgeException(message);
+      throw const VoiceInputUnavailableException(message);
     }
   }
+
+  bool get _captures => _connected && !_state.muted && !_state.held;
 
   void _send(Map<String, Object?> command) {
     if (_connected) _transport.send(command);
@@ -180,7 +188,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   void _onCapture(Uint8List frame) {
-    if (!_connected || _state.muted) return;
+    if (!_captures) return;
     _send(BridgeCommands.appendAudio(base64.encode(frame)));
   }
 
@@ -274,6 +282,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   void _flush() {
     if (!_connected ||
         _paused ||
+        _state.held ||
         _receivingSpeech.isNotEmpty ||
         _activeResponse.isNotEmpty ||
         _responseRequested ||
@@ -333,7 +342,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         _pingsSincePong = 0;
         return;
       case 'input_audio_buffer.speech_started':
-        if (_state.muted) return;
+        if (_state.muted || _state.held) return;
         _receivingSpeech = _string(event['item_id']);
         _spokenAt.putIfAbsent(_receivingSpeech, () => _spoken++);
         _update(_state.copyWith(userSpeaking: true));
@@ -359,11 +368,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           _send(BridgeCommands.cancelResponse(id));
         }
         final metadata = response['metadata'];
-        _responses[id] = _Response(
+        final reply = _responses[id] = _Response(
           id,
           metadata is Map ? Map<String, Object?>.from(metadata) : const {},
           statusCallId: _pending?.callId,
         );
+        if (reply.status == null) _calls[reply.callId]?.told = true;
+        _update(_state.copyWith(ownReply: false));
       case 'response.output_audio.delta':
         final responseId = _string(event['response_id']);
         if (_interrupted.contains(responseId)) return;
@@ -436,8 +447,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _flush();
       return;
     }
-    _inputs[itemId] = _Input(itemId, text, spokenAt);
-    _update(_state.copyWith(userCaption: text));
+    _inputs[itemId] = _Input(
+      itemId,
+      text,
+      spokenAt,
+      whileChatOwes: _calls.values.any((turn) => !turn.told),
+    );
+    _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
 
@@ -495,9 +511,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       );
       return;
     }
+    // A newer delegation replaces any older result still waiting to be said.
+    for (final older in _calls.values) {
+      older.told = true;
+    }
     final turn = _Turn(callId, input.itemId);
     _calls[callId] = turn;
-    // A newer delegation replaces any older result still waiting to be said.
     _commands.removeWhere((command) => command.containsKey('call_id'));
     _delegation = _delegation
         .then((_) => _runTurn(turn, input))
@@ -526,7 +545,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     await _writes;
     if (_ended) return;
     _pending = turn;
-    _update(_state.copyWith(working: true, approval: false));
+    _update(
+      _state.copyWith(working: true, approval: false, ownReply: false),
+    );
     final handle = await _host.delegate(
       input.text,
       userVoice: _userVoice(input),
@@ -558,6 +579,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final approval = state == DelegatedTurnState.approval;
     if (approval && !turn.approval) {
       _enqueue(BridgeCommands.status(BridgeCallStatus.approval));
+    } else if (!approval && turn.approval) {
+      _commands.removeWhere(_isApproval);
     }
     turn.approval = approval;
     if (_pending == turn) _update(_state.copyWith(approval: approval));
@@ -632,6 +655,15 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (response != null) {
       response.done = true;
       _saveSpeech(response);
+      final input = _inputs[response.inputId];
+      if (status == 'completed' &&
+          input != null &&
+          !input.whileChatOwes &&
+          !response.delegated &&
+          response.speech.isNotEmpty &&
+          !_interrupted.contains(id)) {
+        _update(_state.copyWith(ownReply: true));
+      }
       // A gesture that could not play leaves the reply to be given in words.
       if (response.animationFailed &&
           !response.delegated &&
@@ -770,8 +802,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   };
 
   /// Stops the voice: cancels its reply, drops what is queued, and has the
-  /// played length reported for truncation.
-  void _stopSpeaking() {
+  /// played length reported for truncation, by [released] when the audio was
+  /// given up.
+  void _stopSpeaking({Future<List<RealtimeRenderedItem>>? released}) {
     if (_responseRequested) _cancelRequested = true;
     final responses = _speakingResponses
         .where((id) => !_interrupted.contains(id))
@@ -783,27 +816,84 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _interrupted.addAll(responses);
     _speakingResponses.clear();
     _speaking = false;
+    _clear(responses, released);
+    _commands.removeWhere(
+      (command) =>
+          // One that waited as a hold began was not said yet.
+          command['type'] == 'bridge.status' &&
+              !(_state.held && _isApproval(command)) ||
+          command['type'] == 'bridge.animation.respond',
+    );
+    _update(
+      _state.copyWith(
+        assistantSpeaking: false,
+        outputLevel: 0,
+        // A reply cut off is no answer.
+        ownReply: responses.isEmpty && _state.ownReply,
+      ),
+    );
+  }
+
+  static bool _isApproval(Map<String, Object?> command) =>
+      command['status'] == BridgeCallStatus.approval.name;
+
+  /// Clears playback, and has what was played of [responses] reported.
+  void _clear(
+    Set<String> responses, [
+    Future<List<RealtimeRenderedItem>>? released,
+  ]) {
     final id = ++_clearId;
     _clears[id] = responses;
     unawaited(
-      _audio
-          .clear(id)
-          .then(
-            (rendered) => _onCleared(id, rendered),
-            onError: (Object _) => _onCleared(id, const []),
-          ),
+      (released ?? _audio.clear(id)).then(
+        (rendered) => _onCleared(id, rendered),
+        onError: (Object _) => _onCleared(id, const []),
+      ),
     );
-    _commands.removeWhere(
-      (command) =>
-          command['type'] == 'bridge.status' ||
-          command['type'] == 'bridge.animation.respond',
-    );
-    _update(_state.copyWith(assistantSpeaking: false, outputLevel: 0));
   }
 
   @override
   void interrupt() {
     if (_connected) _stopSpeaking();
+  }
+
+  @override
+  Future<void> openAudio() async {
+    if (!_ended) await _audio.start();
+  }
+
+  @override
+  void setHeld(bool held) {
+    if (_ended) return;
+    if (!held) return _takeAudioBack();
+    // First of all: nothing the server or its socket does keeps the
+    // microphone open.
+    final released = _audio.release();
+    final hadAudio = !_state.held;
+    _update(
+      _state.copyWith(
+        held: true,
+        userSpeaking: false,
+        inputLevel: 0,
+        outputLevel: 0,
+      ),
+    );
+    if (_connected && hadAudio) {
+      _stopSpeaking(released: released);
+      _dropInput();
+    } else {
+      released.ignore();
+    }
+  }
+
+  void _takeAudioBack() {
+    if (!_state.held) return;
+    // The audio counts samples and clears anew: it learns the latest clear,
+    // which its reports must follow.
+    _sentSamples = 0;
+    _update(_state.copyWith(held: false));
+    _audio.setCaptureEnabled(_captures);
+    _clear(const {});
   }
 
   @override
@@ -827,16 +917,19 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         userSpeaking: muted ? false : null,
       ),
     );
-    _audio.setCaptureEnabled(_connected && !muted);
-    if (muted) {
-      _send(BridgeCommands.clearInput);
-      // The cleared speech brings no transcript, so a reply waiting for it
-      // would wait until the user spoke again, and a held voice would stay
-      // silent.
-      _receivingSpeech = '';
-      _audio.setPlaybackPaused(false);
-      _flush();
-    }
+    _audio.setCaptureEnabled(_captures);
+    if (muted) _dropInput();
+  }
+
+  /// Drops the speech under way.
+  void _dropInput() {
+    _send(BridgeCommands.clearInput);
+    // The cleared speech brings no transcript, so a reply waiting for it
+    // would wait until the user spoke again, and a held voice would stay
+    // silent.
+    _receivingSpeech = '';
+    _audio.setPlaybackPaused(false);
+    _flush();
   }
 
   Future<void> _fail(String message) {
@@ -939,10 +1032,18 @@ final class _Response {
 
 /// The user's transcribed words.
 final class _Input {
-  _Input(this.itemId, String text, int spokenAt)
-    : _segments = [(spokenAt: spokenAt, text: text)];
+  _Input(
+    this.itemId,
+    String text,
+    int spokenAt, {
+    required this.whileChatOwes,
+  }) : _segments = [(spokenAt: spokenAt, text: text)];
 
   final String itemId;
+
+  /// Whether the chat still owed an answer as these words came. No reply to
+  /// them counts as the voice's own.
+  final bool whileChatOwes;
 
   /// Each segment's words with when it began (see
   /// [BridgeCallEngine._spokenAt]), in that order: this input's own, and
@@ -975,6 +1076,9 @@ final class _Turn {
   StreamSubscription<DelegatedTurnState>? subscription;
   var finished = false;
   var approval = false;
+
+  /// Whether the voice has begun to say its result, or never will.
+  var told = false;
 
   /// What the voice said about this turn, by item.
   final speech = <String, Map<String, Object?>>{};

@@ -201,6 +201,8 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
     }
 
     public fun startCall(data: Data) {
+        // Before the broadcast, so the call can be ended before it.
+        addCall(context, data, true)
         context?.sendBroadcast(
             CallkitIncomingBroadcastReceiver.getIntentStart(
                 requireNotNull(context),
@@ -294,14 +296,7 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
                 }
 
                 "startCall" -> {
-                    val data = Data(call.arguments() ?: HashMap())
-                    context?.sendBroadcast(
-                        CallkitIncomingBroadcastReceiver.getIntentStart(
-                            requireNotNull(context),
-                            data.toBundle()
-                        )
-                    )
-
+                    startCall(Data(call.arguments() ?: HashMap()))
                     reply.success(true)
                 }
 
@@ -338,6 +333,8 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
                     val data = Data(call.arguments() ?: HashMap())
                     val currentCall = calls.firstOrNull { it.id == data.id }
                     if (currentCall != null && context != null) {
+                        // Before the broadcast, so Telecom's end is not a second one.
+                        removeCall(context, currentCall)
                         if(currentCall.isAccepted) {
                             context?.sendBroadcast(
                                 CallkitIncomingBroadcastReceiver.getIntentEnded(

@@ -1,6 +1,7 @@
 import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
 import 'package:conduit/features/auth/views/sso_auth_page.dart';
 import 'package:conduit/features/auth/views/sso_sign_in_route.dart';
+import 'package:conduit/features/auth/utils/sign_in_windows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -62,13 +63,14 @@ void main() {
       final page = serverPage
           ? find.byType(OpenWebUiWebSignInPage)
           : find.byType(SsoAuthPage);
-      final state = tester.state(page);
+      final kept = serverPage ? page : find.byType(SignInWindows);
+      final state = tester.state(kept);
 
       extra.value = null;
       await tester.pump();
 
       expect(page, findsOneWidget);
-      expect(tester.state(page), same(state));
+      expect(tester.state(kept), same(state));
       expect(
         find.byType(serverPage ? SsoAuthPage : OpenWebUiWebSignInPage),
         findsNothing,

@@ -1,7 +1,9 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
+import 'package:conduit/features/settings/views/settings_columns.dart';
 import 'package:conduit/features/settings/views/settings_root_page.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
@@ -154,6 +156,40 @@ void main() {
     check(find.text('page ${NativeSheetRoutes.workspace}').evaluate()).length
         .equals(1);
     check(controller.changes).isEmpty();
+  });
+
+  testWidgets("the root puts its closed pages in the device's new language, "
+      'and leaves an open one to itself', (tester) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    await _pumpRoot(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    );
+    NativeSheetDetailConfig page(String id) =>
+        container.read(settingsPagesProvider)[id]!;
+    final open = page(NativeSheetRoutes.appearance);
+    // What the server said of it, which only asking again could.
+    final refused = buildNativePasswordDetail(
+      lookupAppLocalizations(const Locale('en')),
+      passwordChangeEnabled: false,
+    );
+    container.read(settingsPagesProvider.notifier).register([refused]);
+    container
+        .read(settingsColumnMoveProvider)
+        .routeOpened(
+          open.id,
+          PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()),
+        );
+
+    speak('de');
+    await tester.pumpAndSettle();
+    final german = lookupAppLocalizations(const Locale('de'));
+    check(page(NativeSheetRoutes.calendar).title).equals(german.calendarTitle);
+    check(identical(page(open.id), open)).isTrue();
+    check(identical(page('password'), refused)).isTrue();
   });
 
   testWidgets('the root leaves Workspace out without access to it', (

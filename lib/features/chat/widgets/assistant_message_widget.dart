@@ -115,6 +115,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -123,6 +124,7 @@ import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
+import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
@@ -389,7 +391,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   void initState() {
     super.initState();
     _markdownLinkTapCallback = _handleMarkdownLinkTap;
-    _markdownImageBuilder = _buildMarkdownImage;
+    _markdownImageBuilder = (uri, title, alt) => assistantMarkdownImage(
+      uri,
+      title,
+      alt,
+      disableAnimation: _uiTreatsAsStreaming,
+    );
     WidgetsBinding.instance.addObserver(this);
     _isAppForeground = _isLifecycleForeground(
       WidgetsBinding.instance.lifecycleState,
@@ -1502,6 +1509,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   ],
                 ],
 
+                ShownTerminalFiles(
+                  message: widget.message,
+                  versionIndex: _activeVersionIndex,
+                ),
                 if (activeEmbeds != null && activeEmbeds.isNotEmpty) ...[
                   _buildEmbedsFromArray(activeEmbeds),
                   const SizedBox(height: Spacing.md),
@@ -1953,28 +1964,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           )
           ? openMessageLink(context, ref, url, scope: scope)
           : launchExternalLink(url, scope: scope),
-    );
-  }
-
-  Widget _buildMarkdownImage(Uri uri, String? title, String? alt) {
-    if (inferFileTypeFromUrl(uri.toString()) == 'video') {
-      return RepaintBoundary(
-        child: EnhancedVideoAttachment(
-          key: ValueKey('md_video_$uri'),
-          attachmentId: uri.toString(),
-          constraints: const BoxConstraints(maxWidth: 500),
-          filenameHint: title ?? alt,
-        ),
-      );
-    }
-    return RepaintBoundary(
-      child: EnhancedImageAttachment(
-        attachmentId: uri.toString(),
-        isMarkdownFormat: true,
-        constraints: const BoxConstraints(maxWidth: 500, maxHeight: 400),
-        disableAnimation: _uiTreatsAsStreaming,
-        semanticLabel: alt,
-      ),
     );
   }
 

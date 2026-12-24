@@ -34,6 +34,7 @@ import '../services/local_notification_service.dart';
 import '../services/notification_tap_router.dart';
 
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
+import 'package:conduit_core/features/notifications/services/openable_notification.dart';
 
 import '../../../platform/native_chat_page.dart'
     show NativeChatPage, flutterPageCoveredProvider;
@@ -196,15 +197,9 @@ void _showInAppBanner(Ref ref, AppNotification notification) {
   final context = NavigationService.navigatorKey.currentContext;
   if (context == null) return;
   final l10n = currentAppLocalizations();
-  // A failed reply without a body says that it failed, as the system
-  // notification does.
-  final body = notificationDisplayBody(notification, l10n);
-  final message = notification.title.isNotEmpty
-      ? '${notification.title}: $body'
-      : body;
   AdaptiveSnackBar.show(
     context,
-    message: message,
+    message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
     action: l10n.notificationViewAction,
     onActionPressed: () => unawaited(
@@ -215,7 +210,7 @@ void _showInAppBanner(Ref ref, AppNotification notification) {
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref
     .read(channelsListProvider.notifier)
-    .bumpUnread(notification.sourceId);
+    .bumpUnread(notification.sourceId, postedAt: notification.postedAt);
 
 /// Single global subscriber that turns socket events into notifications.
 ///
@@ -303,13 +298,26 @@ class NotificationSocketListener extends _$NotificationSocketListener {
       scope: scope,
     );
     if (notification != null) {
-      _route(notification);
+      if (isTemporaryChat(notification.sourceId)) {
+        unawaited(_routeUnmadeChat(notification));
+      } else {
+        _route(notification);
+      }
       // A finished reply may have added or changed a calendar event through
       // the calendar tool ("remind me at 8").
       if (notification.kind == NotificationKind.chatCompletion) {
         unawaited(ref.read(calendarReminderSchedulerProvider).sync());
       }
     }
+  }
+
+  /// Routes a reply in a chat with a `local:` id once its chat is looked up.
+  Future<void> _routeUnmadeChat(AppNotification notification) async {
+    final openable = await openableNotification(ref, notification);
+    if (openable == null || !ref.mounted || _scope != notification.scope) {
+      return;
+    }
+    _route(openable);
   }
 
   void _onChannelEvent(Map<String, dynamic> event) {

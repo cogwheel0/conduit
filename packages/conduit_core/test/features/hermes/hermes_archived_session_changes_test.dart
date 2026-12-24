@@ -28,12 +28,13 @@ final class _Server extends HermesApiService {
 
   final Map<String, Map<String, dynamic>> rows;
 
-  /// While set, no list can be read, or not the archived one.
+  /// While set, no list can be read, or not this one.
   bool gone = false;
+  bool activeGone = false;
   bool archivedGone = false;
 
   List<Map<String, dynamic>> _list({required bool archived}) =>
-      gone || archived && archivedGone
+      gone || (archived ? archivedGone : activeGone)
       ? throw StateError('gone')
       : [
           for (final row in rows.values)
@@ -183,18 +184,11 @@ void main() {
     return container;
   }
 
-  test('a read mark confirmed after an archive leaves it archived, also in a '
-      'list that was never read', () async {
-    final server = _Server({
-      'open': {'id': 'open', 'title': 'Tide tables', 'unread': true},
-    })..archivedGone = true;
-    final lists = container(server)
-      ..listen(hermesSessionsProvider, (_, _) {})
-      ..listen(hermesArchivedSessionsProvider, (_, _) {});
-    final open = (await lists.read(hermesSessionsProvider.future)).single;
-    await check(
-      lists.read(hermesArchivedSessionsProvider.future),
-    ).throws<StateError>();
+  group('while the archived list cannot be read,', () {
+    late _Server server;
+    late ProviderContainer lists;
+    late HermesSessionsController chats;
+    late HermesSessionSummary open;
 
     List<HermesSessionSummary> shown({required bool archived}) =>
         hermesSessionRowsOf(
@@ -204,29 +198,123 @@ void main() {
           ),
           archived: archived,
         );
-    Future<void> readsFail() async {
+
+    Future<void> readAgain() async {
+      lists
+        ..invalidate(hermesSessionsProvider)
+        ..invalidate(hermesArchivedSessionsProvider);
       for (final list in [
         hermesSessionsProvider.future,
         hermesArchivedSessionsProvider.future,
       ]) {
-        await check(lists.read(list)).throws<StateError>();
+        await lists.read(list).then<void>((_) {}, onError: (_) {});
       }
     }
 
-    server.gone = true;
-    final chats = lists.read(hermesSessionsProvider.notifier);
-    await chats.setArchived(open, true);
-    await readsFail();
-    check(shown(archived: false)).isEmpty();
-    check(shown(archived: true)).single.has((s) => s.id, 'id').equals('open');
+    /// Both lists read, the archived one only when [archivedRead].
+    Future<void> start({bool archivedRead = true}) async {
+      server = _Server({
+        'open': {'id': 'open', 'title': 'Tide tables', 'unread': true},
+      })..archivedGone = !archivedRead;
+      lists = container(server)
+        ..listen(hermesSessionsProvider, (_, _) {})
+        ..listen(hermesArchivedSessionsProvider, (_, _) {});
+      await readAgain();
+      open = shown(archived: false).single;
+      server.archivedGone = true;
+      chats = lists.read(hermesSessionsProvider.notifier);
+    }
 
-    // Asked with the row from before it was archived.
-    await chats.setUnread(open, false);
-    await readsFail();
-    check(shown(archived: false)).isEmpty();
-    check(shown(archived: true)).single
-      ..has((s) => s.archived, 'archived').isTrue()
-      ..has((s) => s.unread, 'unread').equals(false);
+    test('a chat archived, marked read and renamed is one row, with all of '
+        'it', () async {
+      await start();
+      await chats.setArchived(open, true);
+      await readAgain();
+      // Asked with the row from before it was archived.
+      await chats.setUnread(open, false);
+      await chats.rename('open', 'Harbour tides');
+      await readAgain();
+      check(shown(archived: false)).isEmpty();
+      check(shown(archived: true)).single
+        ..has((s) => s.unread, 'unread').equals(false)
+        ..has((s) => s.title, 'title').equals('Harbour tides');
+    });
+
+    test('what was confirmed ends with the next read of that list', () async {
+      await start();
+      await chats.setArchived(open, true);
+      server
+        ..archivedGone = false
+        ..rows['open'] = {'id': 'open', 'title': 'Tide tables'};
+      await readAgain();
+      server.gone = true;
+      await readAgain();
+      check(shown(archived: false)).single.has((s) => s.id, 'id').equals('open');
+      check(shown(archived: true)).isEmpty();
+    });
+
+    test('a list never read has no rows of its own, but the open chat knows '
+        'what was confirmed of it', () async {
+      await start(archivedRead: false);
+      await chats.setArchived(open, true);
+      await readAgain();
+      await chats.setUnread(open, false);
+      await chats.rename('open', 'Harbour tides');
+      check(shown(archived: false)).isEmpty();
+      check(shown(archived: true)).isEmpty();
+      HermesSessionSummary? ofOpen() => hermesOpenSession(
+        'open',
+        server,
+        sessions: lists.read(hermesSessionsProvider),
+        archived: lists.read(hermesArchivedSessionsProvider),
+      );
+      check(ofOpen()).isNotNull()
+        ..has((s) => s.archived, 'archived').isTrue()
+        ..has((s) => s.unread, 'unread').equals(false)
+        ..has((s) => s.title, 'title').equals('Harbour tides');
+
+      // Both lists read: they say it, also that it is gone.
+      server
+        ..archivedGone = false
+        ..rows.remove('open');
+      await readAgain();
+      check(ofOpen()).isNull();
+    });
+
+    // Another client renamed it in the list it leaves, read since; the list
+    // it goes to could not be, and holds an older row or change.
+    for (final (name, archiving, byUs) in [
+      ('archived', true, false),
+      ('unarchived', false, true),
+      ('unarchived, archived elsewhere,', false, false),
+    ]) {
+      test('a chat $name moves as the list it leaves has it', () async {
+        await start();
+        server.archivedGone = false;
+        await chats.setArchived(open, archiving);
+        await readAgain();
+        if (byUs) await chats.setArchived(open, true);
+        server
+          ..archivedGone = archiving
+          ..activeGone = !archiving
+          ..rows['open'] = {
+            'id': 'open',
+            'title': 'Harbour tides',
+            'archived': !archiving,
+          };
+        await readAgain();
+        await chats.setArchived(
+          shown(archived: !archiving).single,
+          archiving,
+        );
+        server.gone = true;
+        await readAgain();
+        check(shown(archived: !archiving)).isEmpty();
+        check(shown(archived: archiving)).single
+            .has((s) => s.title, 'title')
+            .equals('Harbour tides');
+      });
+    }
   });
 
   _Server archivedUnread() => _Server({

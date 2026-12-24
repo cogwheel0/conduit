@@ -3125,7 +3125,7 @@ class HermesSessionsController
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
-    _confirm(service, session, (row) => row.copyWith(unread: unread));
+    _confirm(service, session.id, (row) => row.copyWith(unread: unread));
     // A list that failed is still to be read.
     if (state.hasError) ref.invalidateSelf();
     final current = state.asData?.value;
@@ -3138,28 +3138,24 @@ class HermesSessionsController
     ]);
   }
 
-  /// Notes on both lists held what the gateway confirmed of [session], for as
-  /// long as no newer read replaces them. [change] says only that, over what
-  /// was confirmed before; it answers null for a deleted one.
+  /// Notes what the gateway confirmed of session [id] on both lists held
+  /// ([_noteConfirmedChange]). [session] is the row to list where it moves.
   void _confirm(
     HermesBackendService service,
-    HermesSessionSummary session,
-    HermesSessionSummary? Function(HermesSessionSummary row) change,
-  ) {
-    final id = session.id;
-    for (final list in <List<HermesSessionSummary>?>[
-      null,
-      hermesStillRead(service, state),
-      if (ref.read(hermesArchivedSessionsProvider.exists))
-        hermesStillRead(service, ref.read(hermesArchivedSessionsProvider)),
-    ]) {
-      final changes = _hermesConfirmedChanges[list ?? service] ??= {};
-      if (changes.containsKey(id) && changes[id] == null) continue;
-      final row =
-          changes[id] ?? list?.where((row) => row.id == id).firstOrNull;
-      changes[id] = change(row ?? session);
-    }
-  }
+    String id,
+    HermesSessionSummary? Function(HermesSessionSummary row) change, {
+    HermesSessionSummary? session,
+  }) => _noteConfirmedChange(
+    service,
+    id,
+    change,
+    session: session,
+    sessions: state,
+    // Without starting its first read.
+    archived: ref.read(hermesArchivedSessionsProvider.exists)
+        ? ref.read(hermesArchivedSessionsProvider)
+        : const AsyncLoading(),
+  );
 
   /// Shows [rows] in the place of [current], with what was confirmed since
   /// that was read.
@@ -3268,7 +3264,7 @@ class HermesSessionsController
       archived: flags.archived,
       hidden: flags.hidden,
     );
-    _confirm(service, session, flagged);
+    _confirm(service, session.id, flagged, session: session);
     final current = state.asData?.value;
     if (current != null) {
       final updated = flagged(session);
@@ -3801,6 +3797,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       adoptHermesSessionTitle(ref, id, title);
+      _confirm(service, id, (row) => row.copyWith(title: title));
       // An archived or hidden session's title is in another list.
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
@@ -3892,7 +3889,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       // The chat may have been set aside: neither list may keep it.
-      _confirm(service, HermesSessionSummary(id: id, title: ''), (_) => null);
+      _confirm(service, id, (_) => null);
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();
