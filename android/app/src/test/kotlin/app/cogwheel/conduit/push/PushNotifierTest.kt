@@ -121,7 +121,7 @@ class PushNotifierTest {
     }
 
     @Test
-    fun onlyAReplysPushHasATime() {
+    fun onlyWhatIsReadHasATime() {
         for (kind in PushPayload.KINDS) {
             notifier.post("owui:a", """{"v":1,"k":"$kind","dk":"$kind","ts":1760000000}""", content("owui:a", kind))
         }
@@ -130,7 +130,7 @@ class PushNotifierTest {
 
         val byKey = manager.activeNotifications.associate { it.key to it.tag }
         assertEquals(
-            mapOf("owui:a|reply" to 1_760_000_000L, "owui:a|reply_failed" to 1_760_000_000L),
+            listOf("reply", "reply_failed", "channel").associate { "owui:a|$it" to 1_760_000_000L },
             notifier.deliveredReplyTimes().mapKeys { byKey[it.key] },
         )
     }

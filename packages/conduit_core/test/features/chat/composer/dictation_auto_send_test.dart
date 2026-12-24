@@ -134,6 +134,48 @@ void main() {
       modelId: modelId,
       service: service ?? spokenFor.service,
     );
+    test('is not sent when the box did not take its last words', () async {
+      var taken = true;
+      final run = ComposerDictation(
+        origin: spokenFor.draft,
+        base: 'Tomorrow:',
+        baseText: 'Tomorrow:',
+        apply: (_, _, _) async => taken,
+        target: spokenFor,
+      );
+      await run.write('any herons', (text) => text);
+      taken = false;
+      await run.write('any herons, or egrets?', (text) => text);
+      check(
+        run.sends(
+          spokenFor,
+          text: 'Tomorrow: any herons',
+          complete: true,
+          autoSend: true,
+        ),
+      ).isFalse();
+    });
+
+    test('is not sent while there is no model to send to', () async {
+      final nobody = (
+        draft: spokenFor.draft,
+        conversation: conversation,
+        modelId: null as String?,
+        service: null as ModelService?,
+      );
+      final run = ComposerDictation(
+        origin: spokenFor.draft,
+        base: '',
+        baseText: '',
+        apply: (_, _, _) async => true,
+        target: nobody,
+      );
+      await run.write('Any herons?', (text) => text);
+      check(
+        run.sends(nobody, text: 'Any herons?', complete: true, autoSend: true),
+      ).isFalse();
+    });
+
     for (final (what, now) in [
       ('chat', elsewhere(to: draft(chatId: 'c2'))),
       ('account or sign-in', elsewhere(to: draft(signIn: Object()))),
@@ -186,12 +228,15 @@ void main() {
         )
         .single;
 
+    final rig = direct(DirectModelSource.device);
+
     // An Open WebUI account is there, unless [configured] is false. The
     // models and connections are still loading unless they are [listed].
     ProviderContainer open({
       Model? model = account,
       Conversation? chat,
       List<Model>? listed,
+      Model? fallback,
       bool configured = true,
       HttpClientAdapter? adapter,
     }) {
@@ -216,7 +261,7 @@ void main() {
           reviewerModeProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => _Models(listed)),
           directModelDiscoveryProvider.overrideWith(() => _Discovery(listed)),
-          defaultModelProvider.overrideWith((ref) async => null),
+          defaultModelProvider.overrideWith((ref) async => fallback),
           activeServerProvider.overrideWith((ref) async {
             ref.watch(_serverReads);
             return configured ? config : null;
@@ -241,6 +286,14 @@ void main() {
       return seen.future;
     }
 
+    Future<void> set(
+      ProviderContainer container,
+      bool on, {
+      required bool account,
+    }) => container
+        .read(dictationAutoSendProvider.notifier)
+        .set(on, account: account);
+
     bool here(ProviderContainer container) =>
         container.read(appSettingsProvider).voiceAutoSendFinal;
 
@@ -251,8 +304,10 @@ void main() {
         check(on(container)).isFalse();
         await turnedOn(container);
 
-        await container.read(dictationAutoSendProvider.notifier).set(false);
+        await set(container, false, account: true);
         check(on(container)).isFalse();
+        check(container.read(dictationAutoSendSwitchProvider))
+            .equals((on: false, account: true));
         check(server.settings['ui'] as Map)
             .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
         check(here(container)).isFalse();
@@ -264,6 +319,50 @@ void main() {
         ..settings = {'ui': <String, dynamic>{}}
         ..interfaceDefaults = {'speechAutoSend': true};
       await turnedOn(open());
+    });
+
+    test('switched off on the web, is off here once it is read anew, and what '
+        'was read last counts until then', () async {
+      final container = open();
+      await turnedOn(container);
+      server.settings = {
+        'ui': {'speechAutoSend': false},
+      };
+      await pumpEventQueue();
+      check(on(container)).isTrue();
+
+      readDictationAutoSendAnew(container.invalidate);
+      check(on(container)).isTrue();
+      await pumpEventQueue();
+      check(on(container)).isFalse();
+    });
+
+    test('is off as soon as one of its two reads fails', () async {
+      final defaults = Completer<void>();
+      final flaky = _Flaky(server, defaults.future);
+      final container = open(adapter: flaky);
+      await turnedOn(container);
+
+      flaky.fails = true;
+      readDictationAutoSendAnew(container.invalidate);
+      await pumpEventQueue();
+      check(on(container)).isFalse();
+      defaults.complete();
+    });
+
+    test('a tap sets the switch that was shown, or none', () async {
+      final accounts = open();
+      await turnedOn(accounts);
+      await set(accounts, false, account: false);
+      check(server.settings['ui'] as Map)
+          .deepEquals({'speechAutoSend': true, 'theme': 'dark'});
+      check(on(accounts)).isTrue();
+
+      final device = open(model: rig);
+      final asked = server.log.length;
+      await set(device, true, account: true);
+      check(server.log).length.equals(asked);
+      check(here(device)).isFalse();
     });
 
     test('stays off when the account\'s cannot be read', () async {
@@ -288,9 +387,10 @@ void main() {
           check(on(container)).isFalse();
           await pumpEventQueue();
           check(on(container)).isFalse();
-          await check(
-            container.read(dictationAutoSendProvider.notifier).set(false),
-          ).throws<StateError>();
+          check(container.read(dictationAutoSendSwitchProvider))
+              .equals((on: null, account: true));
+          await check(set(container, false, account: true))
+              .throws<StateError>();
           check(here(container)).isTrue();
         }
       },
@@ -303,7 +403,6 @@ void main() {
       }
     });
 
-    final rig = direct(DirectModelSource.device);
     test('words are spoken for a model of one service, in one conversation, '
         'however often the server list is read', () async {
       final container = open(model: rig);
@@ -393,6 +492,15 @@ void main() {
         true,
       ),
       (
+        "a connection's of this device, with a model of the account's picked "
+            'in it and still looked for',
+        rigChat,
+        account,
+        null,
+        true,
+        true,
+      ),
+      (
         "a connection's of this device, its model gone",
         opened(null, ChatStorageKind.directLocal),
         null,
@@ -419,12 +527,41 @@ void main() {
         await pumpEventQueue();
         check(on(container)).isFalse();
         final asked = server.log.length;
-        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await set(container, true, account: false);
         await pumpEventQueue();
         check(on(container)).isTrue();
         check(server.log).length.equals(asked);
       });
     }
+
+    test('words are spoken for the model that the send would use', () async {
+      const other = Model(id: 'egret', name: 'Egret');
+      final container = open(
+        model: account,
+        chat: accountChat,
+        listed: [other],
+        fallback: other,
+      );
+      await container.read(modelsProvider.future);
+      await container.read(defaultModelProvider.future);
+      // The account is asked whether it only hides the chat's own model.
+      await pumpEventQueue();
+      final target = dictationTarget(container.read);
+      check(target.modelId).not((it) => it.equals(account.id));
+    });
+
+    test('words are spoken for no model while the picked one is still looked '
+        'for', () async {
+      final container = open(
+        model: account,
+        chat: opened('egret', ChatStorageKind.openWebUi),
+      );
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      await pumpEventQueue();
+      check(dictationTarget(container.read).modelId).isNull();
+      // Whose switch counts, the pick says already.
+      check(container.read(dictationAutoSendSwitchProvider).account).isTrue();
+    });
 
     for (final (what, model, configured, primary) in [
       (
@@ -447,7 +584,7 @@ void main() {
         final container = open(model: model, configured: configured);
         await pumpEventQueue();
         check(on(container)).isFalse();
-        await container.read(dictationAutoSendProvider.notifier).set(true);
+        await set(container, true, account: false);
         await pumpEventQueue();
         check(on(container)).isTrue();
         check(here(container)).isTrue();
@@ -478,6 +615,30 @@ final class _Discovery extends DirectModelDiscoveryController {
       : DirectModelDiscoveryState(
           models: listed!.where(hasReservedDirectIdentity),
         );
+}
+
+/// [server], whose account settings fail once [fails], while its other answers
+/// wait for [others].
+final class _Flaky implements HttpClientAdapter {
+  _Flaky(this.server, this.others);
+
+  final HttpClientAdapter server;
+  final Future<void> others;
+  bool fails = false;
+
+  @override
+  Future<ResponseBody> fetch(options, stream, cancel) async {
+    if (fails) {
+      if (options.path.contains('user/settings')) {
+        throw const SocketException('down');
+      }
+      await others;
+    }
+    return server.fetch(options, stream, cancel);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _Down implements HttpClientAdapter {
