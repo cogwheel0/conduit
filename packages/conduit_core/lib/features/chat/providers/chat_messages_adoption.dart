@@ -424,10 +424,39 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return changed ? List<ChatMessage>.unmodifiable(kept) : storedMessages;
   }
 
+  /// [copy] with each answer that ended here as it is shown, where the copy
+  /// still has it running only because its end waits to be stored
+  /// ([_endsBeingStored]). A comparison is taken as stored: the copy holds the
+  /// other answers as versions, which on screen are messages of their own.
+  List<ChatMessage> _withEndsShownHere(List<ChatMessage> copy) {
+    if (_endsBeingStored.isEmpty) return copy;
+    final db = _maybeDatabase();
+    final chatId = _ref.read(activeConversationProvider)?.id;
+    if (db == null || chatId == null) return copy;
+    final ended = {
+      for (final message in _messages)
+        if (!message.isStreaming &&
+            _endsBeingStored.contains((db, chatId, message.id)))
+          message.id: message,
+    };
+    return [
+      for (final message in copy)
+        if (ended[message.id] case final shown?
+            when message.isStreaming &&
+                message.versions.every(
+                  (version) => shown.versions.any((v) => v.id == version.id),
+                ))
+          shown
+        else
+          message,
+    ];
+  }
+
   void _adoptServerMessages(
-    List<ChatMessage> storedMessages, {
+    List<ChatMessage> copy, {
     required String source,
   }) {
+    final storedMessages = _withEndsShownHere(copy);
     final serverMessages = _keepRunningComparisonAnswers(
       _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
     );

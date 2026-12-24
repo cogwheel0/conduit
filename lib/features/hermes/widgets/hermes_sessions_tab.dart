@@ -26,6 +26,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show HermesSchedulesSummaryKind, hermesJobsOffered, hermesSchedulesSummary;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
@@ -34,6 +35,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import 'hermes_bot_tile.dart';
 import 'hermes_jobs_sheet.dart';
+import 'hermes_list_load_error.dart';
 import 'hermes_list_look.dart';
 import 'hermes_rooms_section.dart';
 import 'hermes_session_tile.dart';
@@ -102,6 +104,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // Cleared, the list comes back at once.
     if (text.isEmpty) {
       setState(() => _query = '');
+      // Bots and rooms come on screen again with it.
+      ref.invalidate(hermesFailedListReadsProvider);
       return;
     }
     _searchDebounce = Timer(_kSearchDebounce, () {
@@ -136,8 +140,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         if (searching)
           ..._searchSlivers(context, _query)
         else ...[
-          ..._botSlivers(context, ref.watch(hermesBotsProvider).asData?.value),
-          const HermesRoomsSection(),
+          // One message is enough where nothing could be read: the chats'.
+          ..._botSlivers(context, tellFailure: !sessionsAsync.hasError),
+          HermesRoomsSection(tellFailure: !sessionsAsync.hasError),
           if (showJobs)
             const SliverToBoxAdapter(
               child: HermesJobsLook(child: _ScheduledAgentsTile()),
@@ -159,12 +164,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       onRefresh: () async {
         ConduitHaptics.lightImpact();
         if (showJobs) ref.invalidate(hermesJobsProvider);
-        ref.invalidate(hermesBotsProvider);
         ref.invalidate(hermesArchivedSessionsProvider);
-        // A capabilities read that failed hid Rooms; this one retries it.
-        ref.invalidate(hermesRoomCapabilitiesProvider);
-        ref.invalidate(hermesRoomsProvider);
-        ref.invalidate(hermesSessionsProvider);
+        _readAgain();
         await ref.read(hermesSessionsProvider.future);
       },
       child: scroll,
@@ -184,16 +185,30 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     );
   }
 
+  /// Reads the chats again, and the bots and rooms above them, for which
+  /// their message speaks too.
+  void _readAgain() {
+    ref.invalidate(hermesBotsProvider);
+    ref.invalidate(hermesRoomCapabilitiesProvider);
+    ref.invalidate(hermesRoomsProvider);
+    ref.invalidate(hermesSessionsProvider);
+  }
+
   /// The Bot Mode roster, above everything else. Absent entirely on gateways
   /// without Bot Mode, which report no bots.
-  List<Widget> _botSlivers(BuildContext context, List<HermesBot>? bots) {
-    if (bots == null || bots.isEmpty) return const [];
+  List<Widget> _botSlivers(BuildContext context, {required bool tellFailure}) {
+    final botsAsync = ref.watch(hermesBotsProvider);
+    final service = ref.watch(hermesApiServiceProvider);
+    final listed = hermesStillRead(service, botsAsync);
+    final failed = tellFailure && botsAsync.hasError;
+    final bots = listed ?? const <HermesBot>[];
+    if (bots.isEmpty && !failed) return const [];
     final expanded = ref.watch(hermesShowBotsProvider);
     return [
       SliverToBoxAdapter(
         child: _SectionHeader(
           title: AppLocalizations.of(context)!.hermesBotsTitle,
-          count: bots.length,
+          count: listed?.length,
           expanded: expanded,
           onToggle: () {
             ConduitHaptics.selectionClick();
@@ -201,6 +216,14 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           },
         ),
       ),
+      if (failed)
+        SliverToBoxAdapter(
+          child: HermesListLoadError(
+            key: const ValueKey<String>('hermes-bots-error'),
+            message: AppLocalizations.of(context)!.hermesBotsLoadError,
+            onRetry: () => ref.invalidate(hermesBotsProvider),
+          ),
+        ),
       if (expanded)
         SliverPadding(
           padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
@@ -239,10 +262,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final archivedFailed = archivedAsync.hasError;
     final archivedLoading =
         archivedAsync.isLoading &&
-        switch (archivedAsync.value) {
-          final rows? => !identical(hermesSessionListOwner(rows), service),
-          null => true,
-        };
+        hermesStillRead(service, archivedAsync) == null;
     List<Widget> rows(List<HermesSessionSummary> listed) {
       final sessions = hermesListedSessions(
         listed,
@@ -324,7 +344,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           if (archived.isEmpty)
             SliverToBoxAdapter(child: _SectionHeader(title: l10n.archived)),
           SliverToBoxAdapter(
-            child: _ListLoadError(
+            child: HermesListLoadError(
               key: const ValueKey<String>('hermes-archived-sessions-error'),
               message: l10n.hermesArchivedLoadError,
               onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
@@ -335,7 +355,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     }
 
     void readAgain() {
-      ref.invalidate(hermesSessionsProvider);
+      _readAgain();
       if (archivedFailed) ref.invalidate(hermesArchivedSessionsProvider);
     }
 
@@ -346,7 +366,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         (kept.isNotEmpty || archivedListed.isNotEmpty)) {
       return [
         SliverToBoxAdapter(
-          child: _ListLoadError(
+          child: HermesListLoadError(
             key: const ValueKey<String>('hermes-sessions-error'),
             message: l10n.hermesConversationsLoadError,
             onRetry: readAgain,
@@ -468,7 +488,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           ),
           if (onRetry != null) ...[
             const SizedBox(height: Spacing.md),
-            _RetryButton(onPressed: onRetry),
+            HermesListRetry(onPressed: onRetry),
           ],
         ],
       ),
@@ -629,55 +649,6 @@ class _HiddenScheduledRuns extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The row of a list that failed to load: says so, with a retry.
-class _ListLoadError extends StatelessWidget {
-  const _ListLoadError({
-    super.key,
-    required this.message,
-    required this.onRetry,
-  });
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Spacing.md,
-        vertical: Spacing.xs,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              message,
-              style: AppTypography.bodySmallStyle.copyWith(color: theme.error),
-            ),
-          ),
-          const SizedBox(width: Spacing.sm),
-          _RetryButton(onPressed: onRetry),
-        ],
-      ),
-    );
-  }
-}
-
-class _RetryButton extends StatelessWidget {
-  const _RetryButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => AdaptiveButton(
-    onPressed: onPressed,
-    label: AppLocalizations.of(context)!.retry,
-    style: AdaptiveButtonStyle.tinted,
-    size: AdaptiveButtonSize.small,
-  );
 }
 
 /// Section header with an optional count badge.

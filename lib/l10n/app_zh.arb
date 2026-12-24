@@ -4823,6 +4823,8 @@
   "hermesUndoLastTurnDone": "已撤销上一轮对话。",
   "hermesUndoLastTurnFailed": "无法撤销上一轮对话。请重试。",
   "hermesArchivedLoadError": "无法加载已存档的聊天。",
+  "hermesBotsLoadError": "无法加载机器人。",
+  "hermesRoomsLoadError": "无法加载房间。",
   "hermesClarifyProgress": "已完成 {answered}/{total}",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "无法发送你的回答。请重试。",
