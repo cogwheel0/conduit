@@ -4,6 +4,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -15,17 +16,25 @@ import '../support/on_fake_time.dart';
 
 const _minute = 60 * 1000 * 1000 * 1000;
 
+final class _Clock implements SyncClock {
+  int now = 1780000000;
+  @override
+  int nowEpochSeconds() => now;
+}
+
 /// A note the server lists and then answers 404 for: a proxy can, for a
 /// moment. As `pull_sync_missing_chat_test.dart` has it for chats.
 void main() {
   late AppDatabase db;
+  late FakeOpenWebUiServer server;
   late FakeSyncApiClient client;
+  late _Clock clock;
   late Future<void> Function() pull;
-  late Future<void> Function() stop;
 
   void start() {
     db = AppDatabase(NativeDatabase.memory());
-    final server = FakeOpenWebUiServer();
+    server = FakeOpenWebUiServer();
+    clock = _Clock();
     client = FakeSyncApiClient(server);
     for (final (id, at) in [('herons', 1), ('egrets', 2)]) {
       server.seedNote(
@@ -54,16 +63,15 @@ void main() {
         ),
         socketServiceProvider.overrideWithValue(null),
         syncApiClientProvider.overrideWith((ref) => client),
+        syncClockProvider.overrideWithValue(clock),
         isOnlineProvider.overrideWith((ref) => true),
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
         ),
       ],
     );
-    stop = () async {
-      container.dispose();
-      await db.close();
-    };
+    addTearDown(db.close);
+    addTearDown(container.dispose);
     container.listen(syncEngineProvider, (_, _) {});
     pull = () async {
       final result = await container
@@ -82,7 +90,6 @@ void main() {
     onFakeTime(() async {
       start();
       await body();
-      await stop();
     });
   });
 
@@ -103,5 +110,26 @@ void main() {
     final asked = client.noteFetchStarts.length;
     await pull();
     check(client.noteFetchStarts.skip(asked)).not((it) => it.contains('herons'));
+  });
+
+  run('does not put off the look for deleted ones that is due by the second '
+      'sync, for chats either', () async {
+    for (final id in ['terns', 'gulls']) {
+      server.seedChat(
+        id: id,
+        blob: {'title': id},
+        createdAt: 100,
+        updatedAt: 100,
+      );
+    }
+    client.nullChatIds.add('terns');
+    await pull();
+    server
+      ..deleteNote('egrets')
+      ..deleteChat('gulls');
+    clock.now += const Duration(hours: 25).inSeconds;
+    await pull();
+    check(await stored()).isEmpty();
+    check(await db.select(db.chats).get()).isEmpty();
   });
 }
