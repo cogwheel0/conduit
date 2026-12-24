@@ -67,12 +67,14 @@ bool accountAnsweredIn(Conversation conversation) =>
 /// [next], which takes the place of [previous]. Once an account has answered in
 /// a temporary chat, the chat is the account's for good, whichever answers are
 /// deleted later: what was asked is still in it, and its settings may be the
-/// account's too.
+/// account's too. Any other chat with a `local:` id, a Hermes session's say, is
+/// given back as it is.
 Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
     previous.id == next.id &&
         isTemporaryChat(next.id) &&
         chatStorageKindOf(next) == null &&
         next.metadata[_kAccountAnswered] != true &&
+        chatOwnerOf(previous) == ChatOwner.openWebUi &&
         accountAnsweredIn(previous)
     ? next.copyWith(metadata: {...next.metadata, _kAccountAnswered: true})
     : next;
