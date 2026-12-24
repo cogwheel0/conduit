@@ -64,18 +64,25 @@ void main() {
     return app;
   }
 
-  Future<List<String>> asked(String chatId) async => [
-    for (final row in await db.messagesDao.getForChat(chatId))
-      if (row.role == 'user') row.content,
-  ];
+  Future<List<String>> asked(String chatId) async => questionsTo(
+    (await db.chatsDao.getChat(chatId))!.currentMessageId,
+    {
+      for (final row in await db.messagesDao.getForChat(chatId))
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
 
   List<String> onServer(String chatId) {
     final chat = server.getChatById(chatId)!['chat'] as Map;
-    final messages = (chat['history'] as Map)['messages'] as Map;
-    return [
-      for (final message in messages.values.cast<Map>())
-        if (message['role'] == 'user') message['content'] as String,
-    ];
+    final history = chat['history'] as Map;
+    return questionsTo(history['currentId'], {
+      for (final MapEntry(:key, :value) in (history['messages'] as Map).entries)
+        key: (
+          parent: (value as Map)['parentId'],
+          role: value['role'] as String?,
+          content: '${value['content']}',
+        ),
+    });
   }
 
   test(
@@ -157,6 +164,7 @@ void main() {
                 'childrenIds': ['a1'],
                 'role': 'user',
                 'content': 'Any herons?',
+                'timestamp': 7000,
               },
               'a1': {
                 'id': 'a1',
@@ -165,6 +173,7 @@ void main() {
                 'role': 'assistant',
                 'content': 'Two.',
                 'model': 'model-1',
+                'timestamp': 7000,
               },
             },
           },
@@ -211,7 +220,6 @@ void main() {
     });
 
     test('is asked for in the chat the server made already, its reply lost', () async {
-      client.addsAuthors = true;
       final stores = (db, device);
       // Stores of its own: what waits on the clock below closes on it too.
       onFakeTime(() async {
@@ -590,7 +598,6 @@ void main() {
     // without the message would leave the first behind with it.
     test('a message deleted while a pull waits to take the copy sent before is '
         'deleted in that copy', () async {
-      client.addsAuthors = true;
       final (app, localId) = await triedAndLost(['Any herons?']);
       final copy = server.getChatList().single['id'] as String;
       final turn = Completer<void>();
@@ -1158,7 +1165,6 @@ void main() {
 
     test('a pin set on another device stays when a chat with an old update '
         'waiting gets its id', () async {
-      client.addsAuthors = true;
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
       await oldUpdate(localId);
@@ -1285,7 +1291,6 @@ void main() {
     for (final early in [true, false]) {
       test('they reach the copy the server made in a try whose reply was lost, '
           '${early ? 'made before' : 'made after'} it', () async {
-      client.addsAuthors = true;
         server.seedFolder('birds');
         final app = start(online: false);
         final localId = await written(app, ['Any herons?']);
@@ -1304,7 +1309,6 @@ void main() {
 
     test('they are kept when a pull stores the chat the server just made '
         'before its reply arrives', () async {
-      client.addsAuthors = true;
       server.seedFolder('birds');
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
