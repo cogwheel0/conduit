@@ -3,6 +3,7 @@ import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/structured_output.dart'
     show ShownTerminalFile, displayedTerminalFiles;
+import 'package:conduit_core/utils/utf16_sanitizer.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +15,28 @@ import '../../terminal/controllers/terminal_controller_gateways.dart';
 import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
+
+/// A file being read to open, by the answer that shows it and its place.
+typedef _Opening = ({String answer, int version, String server, String path});
+
+/// The one file being opened from the chat's replies. A later tap, in any
+/// reply, takes its place, and the read it replaces shows nothing.
+final _openingProvider = NotifierProvider.autoDispose<_OpeningFile, _Opening?>(
+  _OpeningFile.new,
+);
+
+class _OpeningFile extends Notifier<_Opening?> {
+  @override
+  _Opening? build() => null;
+
+  bool holds(_Opening opening) => ref.mounted && state == opening;
+
+  void begin(_Opening opening) => state = opening;
+
+  void end(_Opening opening) {
+    if (holds(opening)) state = null;
+  }
+}
 
 /// The files a reply shows from a terminal, each its name alone: a picture
 /// too, as nothing is loaded before a tap.
@@ -39,11 +62,11 @@ class ShownTerminalFiles extends ConsumerStatefulWidget {
 class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   List<dynamic>? _output;
   List<ShownTerminalFile> _files = const [];
-  ShownTerminalFile? _opening;
 
   /// The chips as last built. A streaming reply rebuilds far more often than
   /// its files change, and the same widget again costs nothing.
   Widget? _chips;
+  _Opening? _chipsOpening;
 
   ({List<dynamic>? output, String? model}) get _shown {
     final index = widget.versionIndex;
@@ -73,26 +96,33 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     _chips = null;
   }
 
-  void _setOpening(ShownTerminalFile? file) => setState(() {
-    _opening = file;
-    _chips = null;
-  });
+  _Opening _openingOf(ShownTerminalFile file) => (
+    answer: widget.message.id,
+    version: widget.versionIndex,
+    server: file.serverId,
+    path: file.path,
+  );
 
   Future<void> _open(ShownTerminalFile file) async {
-    if (_opening != null) return;
+    final opening = _openingOf(file);
+    final openings = ref.read(_openingProvider.notifier);
+    if (openings.holds(opening)) return;
     final service = ref.read(terminalServiceProvider);
     final scope = ref.read(terminalSessionScopeIdProvider);
-    if (service == null) {
-      return _say((l10n) => l10n.nativeChatPageFileNotOpened);
-    }
-    // Another account or chat meanwhile: the file is not theirs to show.
+    openings.begin(opening);
+    // Not over a file tapped later, another answer in this one's place, or
+    // another account's or chat's page.
     bool current() =>
         mounted &&
+        openings.holds(opening) &&
+        _files.map(_openingOf).contains(opening) &&
         identical(ref.read(terminalServiceProvider), service) &&
         ref.read(terminalSessionScopeIdProvider) == scope;
 
-    _setOpening(file);
     try {
+      if (service == null) {
+        return _say((l10n) => l10n.nativeChatPageFileNotOpened);
+      }
       final server = await terminalOfShownFile(
         service,
         file,
@@ -109,7 +139,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         sessionScopeId: scope,
       );
       if (!current() || !mounted) return;
-      _setOpening(null);
+      openings.end(opening);
       await showTerminalFileDialog(
         context,
         title: file.name,
@@ -121,7 +151,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     } catch (_) {
       if (current()) _say((l10n) => l10n.nativeChatPageFileNotOpened);
     } finally {
-      if (mounted && _opening != null) _setOpening(null);
+      openings.end(opening);
     }
   }
 
@@ -158,6 +188,19 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   @override
   Widget build(BuildContext context) {
     if (_files.isEmpty) return const SizedBox.shrink();
+    final opening = ref.watch(
+      _openingProvider.select(
+        (opening) =>
+            opening?.answer == widget.message.id &&
+                opening?.version == widget.versionIndex
+            ? opening
+            : null,
+      ),
+    );
+    if (opening != _chipsOpening) {
+      _chipsOpening = opening;
+      _chips = null;
+    }
     return _chips ??= Padding(
       padding: const EdgeInsets.only(bottom: Spacing.md),
       child: Wrap(
@@ -167,8 +210,8 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
           for (final file in _files)
             _FileChip(
               key: ValueKey((file.serverId, file.path)),
-              name: file.name,
-              opening: identical(file, _opening),
+              name: sanitizeUtf16(file.name),
+              opening: _openingOf(file) == opening,
               onTap: () => _open(file),
             ),
         ],

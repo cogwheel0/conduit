@@ -103,6 +103,8 @@ final class FakeTerminalServer {
       'Tide tables arrive on Thursday.\nRepaint the north railing.\n',
     ),
     '/home/demo/tides.pdf': tidesPdf,
+    '/srv/': const <int>[],
+    '/srv/harbour/': const <int>[],
     '/srv/harbour/tides.html': utf8.encode(
       '<!doctype html>\n<title>Harbour tides</title>\n'
       '<h1>North pier</h1>\n<p>High water 06:12</p>\n',

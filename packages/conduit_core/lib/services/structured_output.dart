@@ -340,7 +340,8 @@ final class ShownTerminalFile {
   /// name another file than the one it opens.
   String get name {
     final parts = path
-        .split(RegExp(r'[/\\]'))
+        // A `\` parts folders on Windows only, whose paths don't start with `/`.
+        .split(path.startsWith('/') ? '/' : RegExp(r'[/\\]'))
         .where((part) => part.isNotEmpty);
     final name = undisguisedName(parts.isEmpty ? path : parts.last);
     // A name of blanks would leave the chip empty.

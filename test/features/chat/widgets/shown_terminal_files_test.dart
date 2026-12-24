@@ -9,6 +9,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -59,35 +60,53 @@ void main() {
     container.read(selectedTerminalIdProvider.notifier).set('other');
   });
 
+  Future<void> pumpReplies(WidgetTester tester, List<Widget> replies) =>
+      tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(child: Column(children: replies)),
+            ),
+          ),
+        ),
+      );
+
+  Widget reply(
+    Map<String, String> files, {
+    String id = 'a1',
+    String? model,
+    Map<String, String>? earlier,
+    int versionIndex = -1,
+  }) => ShownTerminalFiles(
+    message: ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime(2026),
+      model: model,
+      output: _output(files),
+      versions: [
+        if (earlier != null)
+          ChatMessageVersion(
+            id: '$id-0',
+            content: '',
+            timestamp: DateTime(2026),
+            output: _output(earlier),
+          ),
+      ],
+    ),
+    versionIndex: versionIndex,
+  );
+
   Future<void> pump(
     WidgetTester tester,
     Map<String, String> files, {
     String? model,
-  }) => tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: AppTheme.light(TweakcnThemes.t3Chat),
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: ShownTerminalFiles(
-              message: ChatMessage(
-                id: 'a1',
-                role: 'assistant',
-                content: '',
-                timestamp: DateTime(2026),
-                model: model,
-                output: _output(files),
-              ),
-              versionIndex: -1,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+  }) => pumpReplies(tester, [reply(files, model: model)]);
 
   testWidgets('a tap reads the file from the terminal it names, and leaves '
       'the selected one', (tester) async {
@@ -151,7 +170,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, {_page: 'box'});
-    final held = terminals.held = Completer<void>();
+    final held = terminals.held[_page] = Completer<void>();
     await tester.tap(find.text('tides.html'));
     await tester.pump();
 
@@ -164,6 +183,97 @@ void main() {
 
     expect(find.byType(AlertDialog), findsNothing);
   });
+
+  testWidgets('a file being opened shows it, also when the reply is read '
+      'again', (tester) async {
+    final held = terminals.held[_page] = Completer<void>();
+    await pump(tester, {_page: 'box'});
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    await pump(tester, {_page: 'box', '/srv/late.html': 'box'});
+
+    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+    // Nor does another tap on it read it twice.
+    await tester.tap(find.text('tides.html'));
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(terminals.asked, ['list', 'read box $_page in chat-1']);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+  });
+
+  testWidgets('of two files, only the one tapped last opens', (tester) async {
+    const later = '/srv/later.html';
+    for (final failure in [null, StateError('unreachable')]) {
+      final held = [
+        for (final path in [_page, later])
+          terminals.held[path] = Completer<void>(),
+      ];
+      await pumpReplies(tester, [
+        reply({_page: 'box'}),
+        reply({later: 'box'}, id: 'a2'),
+      ]);
+      await tester.tap(find.text('tides.html'));
+      await tester.pump();
+      await tester.tap(find.text('later.html'));
+      await tester.pump();
+      expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+
+      held.last.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(later), findsOneWidget);
+      // The first read comes back, or fails, without a word.
+      terminals.failure = failure;
+      held.first.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text(_page), findsNothing);
+      expect(find.text("The file couldn't be opened."), findsNothing);
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('a file does not open over another version of the reply, whose '
+      'own open meanwhile', (tester) async {
+    const other = '/srv/other.html';
+    final held = terminals.held[_page] = Completer<void>();
+    Future<void> show(int version) => pumpReplies(tester, [
+      reply({_page: 'box'}, earlier: {other: 'box'}, versionIndex: version),
+    ]);
+    await show(-1);
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    await show(0);
+    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('other.html'));
+    await tester.pumpAndSettle();
+    expect(find.text(other), findsOneWidget);
+  });
+
+  testWidgets('a picture that cannot be drawn says so', (tester) async {
+    const drawing = '/srv/pier.svg';
+    terminals.read = TerminalFileReadResult(
+      fileName: 'pier.svg',
+      contentType: 'image/svg+xml',
+      bytes: utf8.encode('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    );
+    await pump(tester, {drawing: 'box'});
+    await tester.tap(find.text('pier.svg'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Preview unavailable. Use Download instead.'),
+      findsOneWidget,
+    );
+  });
 }
 
 class _Api extends Mock implements ApiService {}
@@ -173,7 +283,12 @@ class _Terminals extends TerminalService {
 
   final asked = <String>[];
   Object? failure;
-  Completer<void>? held;
+  final held = <String, Completer<void>>{};
+  var read = const TerminalFileReadResult(
+    fileName: 'tides.html',
+    contentType: 'text/plain',
+    text: '<h1>Tides</h1>',
+  );
 
   @override
   Future<List<TerminalServerInfo>> getAvailableServers() async {
@@ -198,12 +313,8 @@ class _Terminals extends TerminalService {
   }) async {
     final model = server.modelId == null ? '' : ':${server.modelId}';
     asked.add('read ${server.selectionId}$model $path in $sessionScopeId');
-    await held?.future;
+    await held[path]?.future;
     if (failure case final failure?) throw failure;
-    return const TerminalFileReadResult(
-      fileName: 'tides.html',
-      contentType: 'text/plain',
-      text: '<h1>Tides</h1>',
-    );
+    return read;
   }
 }

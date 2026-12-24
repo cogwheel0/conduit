@@ -1181,7 +1181,12 @@ class Handler(BaseHTTPRequestHandler):
         elif planned:
             text = 'The plan is ready: one task done, one under way.'
         elif displayed:
-            text = 'The notes are open beside the chat.'
+            if 'display many' in lower or 'display inline' in lower:
+                text = 'It is in this reply.'
+            elif 'display page' in lower or 'tide table' in lower:
+                text = 'The tide table is open beside the chat.'
+            else:
+                text = 'The notes are open beside the chat.'
         elif fetch_answered:
             text = 'The page was not fetched, as expected: it was not in your message.'
         elif clock_answered:

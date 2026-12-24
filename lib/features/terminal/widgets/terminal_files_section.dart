@@ -547,16 +547,21 @@ Widget _terminalPreviewContent(
             decodeTarget,
           ),
           fit: BoxFit.contain,
+          // A drawing (SVG), or a picture no decoder here knows.
+          errorBuilder: (_, _, _) =>
+              Center(child: _previewUnavailable(l10n, theme)),
         ),
       ),
     );
   }
 
-  return SizedBox(
-    width: 420,
-    child: Text(
-      l10n.terminalPreviewUnavailable,
-      style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
-    ),
-  );
+  return SizedBox(width: 420, child: _previewUnavailable(l10n, theme));
 }
+
+Widget _previewUnavailable(
+  AppLocalizations l10n,
+  ConduitThemeExtension theme,
+) => Text(
+  l10n.terminalPreviewUnavailable,
+  style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
+);
