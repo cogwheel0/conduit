@@ -10,6 +10,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
     show
         ChatOwner,
         accountAnsweredIn,
+        chatOwnerOf,
         keepAccountAnswered,
         temporaryChatIsTheDevices;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -59,15 +60,14 @@ final class TemporaryChats {
   Conversation? conversation(String chatId) =>
       _chats[chatId]?.copyWith(messages: transcript(chatId));
 
-  /// Whose [chatId] is, with [messages] in it now
-  /// ([temporaryChatIsTheDevices]), unless an account answered in it before
-  /// ([accountAnsweredIn]).
+  /// Whose [chatId] is, with [messages] in it now. A chat in which only this
+  /// device's models answered is the device's, however it is kept; any other
+  /// is decided as the open chat is ([chatOwnerOf]).
   ChatOwner ownerOf(String chatId, Iterable<ChatMessage> messages) {
-    final chat = _chats[chatId];
-    return temporaryChatIsTheDevices(messages) &&
-            (chat == null || !accountAnsweredIn(chat))
+    final chat = _held(chatId).copyWith(messages: List.of(messages));
+    return temporaryChatIsTheDevices(messages) && !accountAnsweredIn(chat)
         ? ChatOwner.device
-        : ChatOwner.openWebUi;
+        : chatOwnerOf(chat);
   }
 
   /// [chatId] as it is kept, whether a scope has held it or not.

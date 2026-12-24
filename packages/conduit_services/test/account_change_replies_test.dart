@@ -460,6 +460,42 @@ void main() {
     expect(gone?.messages ?? const <ChatMessageDto>[], isEmpty);
   });
 
+  for (final (whose, stays) in [('Direct', true), ('Open WebUI', false)]) {
+    for (final open in [true, false]) {
+      test('a temporary chat whose only answer, $whose, was deleted '
+          '${stays ? 'outlasts' : 'ends with'} an account change, '
+          '${open ? 'open' : 'closed'}', () async {
+        owui.models = const <String>['harbor-model'];
+        await signIn('ada@example.com', 'pw-ada');
+        final sent = await turns.send(
+          SendTurn(
+            model: stays ? directModel : 'harbor-model',
+            text: 'A note to self',
+            temporary: true,
+          ),
+        );
+        final chatId = sent.chatId;
+        follow(chatId);
+        await finished(chatId);
+        await turns.settled(chatId);
+        await turns.deleteMessages(
+          DeleteMessages(
+            chatId: chatId,
+            messageIds: [sent.assistantMessageId],
+          ),
+        );
+        expect(turns.temporary.transcript(chatId), hasLength(1));
+        if (!open) turns.forgetIdle(chatId);
+        expect(turns.hasScope(chatId), open);
+
+        await signInAgain('ada@example.com', 'pw-ada');
+        await pumpEventQueue();
+
+        expect(turns.temporary.contains(chatId), stays);
+      });
+    }
+  }
+
   test('an account change forgets a temporary chat unless every answer in it, '
       'kept versions too, is this device\'s', () async {
     owui.models = const <String>['harbor-model'];
