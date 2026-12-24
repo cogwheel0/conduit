@@ -122,7 +122,13 @@ String incompleteHermesDestination({
 ///
 /// The router's redirect policy, kept here so it is tested without
 /// go_router or Flutter.
-String? resolveRouteRedirect(String location, ProviderRead read) {
+///
+/// [over] is the location open now, under anything pushed over it.
+String? resolveRouteRedirect(
+  String location,
+  ProviderRead read, {
+  String? over,
+}) {
   final reviewerMode = read(reviewerModeProvider);
   if (reviewerMode) {
     // Stay on whatever route if already in chat; otherwise go to chat.
@@ -135,6 +141,8 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
   if (read(primaryBootRecoveryPendingProvider)) {
     return location == Routes.splash ? null : Routes.splash;
   }
+
+  if (_opensFromSignIn(location, over)) return null;
 
   final activeServerAsync = read(activeServerProvider);
   final authState = read(authNavigationStateProvider);
@@ -180,7 +188,6 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       !(prefersHermes && hermesConfig.enabled) &&
       !isLocalBackendSetup &&
       !isAuthLocation(location) &&
-      !isSavedAccountsLocation(location) &&
       authSnapshot?.error?.contains('apiKey') == true) {
     return Routes.authentication;
   }
@@ -358,8 +365,6 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       // Redirect to authentication page if not already on an auth route
       // This handles the post-logout case where we want sign-in, not server setup
       if (isAuthLocation(location)) return null;
-      // Another saved account may still be signed in, to switch to.
-      if (isSavedAccountsLocation(location)) return null;
       // Read again after an account change, the server can still be the
       // account just left: its sign-in would open for a server that is gone.
       if (activeServerAsync.isLoading) return null;
@@ -374,10 +379,8 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
           .maybeWhen(data: (state) => state, orElse: () => null);
       final hasValidToken = authSnapshot?.hasValidToken ?? false;
       final isAuthFormRoute = isAuthLocation(location);
-      if (!hasValidToken &&
-          (isAuthFormRoute || isSavedAccountsLocation(location))) {
-        // Keep user on the login/authentication flow to show inline errors,
-        // and on the accounts it leads to
+      if (!hasValidToken && isAuthFormRoute) {
+        // Keep user on the login/authentication flow to show inline errors
         return null;
       }
       // Proxy re-authentication keeps the token and runs from the
@@ -403,14 +406,15 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
   }
 }
 
-/// Accounts, and the pages of Settings it opens, a saved server's addresses
-/// among them. Opened over the sign-in; the router puts it under one that is
-/// not.
-bool isSavedAccountsLocation(String location) =>
-    location == Routes.accounts ||
-    location.startsWith('/profile/page/') ||
-    location == Routes.serverAddresses ||
-    location == Routes.serverAddressEditor;
+/// Whether [location] opens over a sign-in page: Accounts, and the pages of
+/// Settings it leads to. The saved accounts are on the device, and another one
+/// may still be signed in, to switch to. Under them the sign-in stays, for Back;
+/// without one, somebody signed out is sent there first.
+bool _opensFromSignIn(String location, String? over) =>
+    over != null &&
+    (isAuthLocation(over) || over == Routes.libreChatSignIn) &&
+    (location.startsWith(Routes.accounts) ||
+        location.startsWith('/profile/page/'));
 
 String? _libreChatRedirect(
   String location,
@@ -426,7 +430,9 @@ String? _libreChatRedirect(
   // a saved server's addresses, which Accounts opens, looked after. Chat
   // and the rest wait for the sign-in.
   if (primaryAuth == AuthNavigationState.needsLogin &&
-      isSavedAccountsLocation(location)) {
+      (location == Routes.accounts ||
+          location == Routes.serverAddresses ||
+          location == Routes.serverAddressEditor)) {
     return null;
   }
   switch (primaryAuth) {

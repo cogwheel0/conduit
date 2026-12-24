@@ -225,14 +225,20 @@ void main() {
         Routes.accounts,
         Routes.serverAddresses,
         Routes.serverAddressEditor,
-        // As a server's title in Accounts opens its page.
-        Routes.settingsPageLocation('server-addresses:s'),
       ]) {
         check(
           because: location,
           resolveRouteRedirect(location, read),
         ).isNull();
       }
+      // Over the sign-in, as Manage Accounts opens them, a server's page too.
+      check(
+        resolveRouteRedirect(
+          Routes.settingsPageLocation('server-addresses:s'),
+          read,
+          over: Routes.libreChatSignIn,
+        ),
+      ).isNull();
       // Chat still waits for the sign-in.
       check(resolveRouteRedirect(Routes.chat, read)).isNotNull();
     });
@@ -385,20 +391,18 @@ void main() {
       check(resolveRouteRedirect(Routes.chat, read))
           .equals(Routes.authentication);
       check(resolveRouteRedirect(Routes.authentication, read)).isNull();
-      // Another saved account may still be signed in, to switch to.
-      for (final location in [
-        Routes.accounts,
-        Routes.serverAddresses,
-        Routes.serverAddressEditor,
-        // As a server's title in Accounts opens its page.
-        Routes.settingsPageLocation('server-addresses:s'),
-      ]) {
-        check(because: location, resolveRouteRedirect(location, read)).isNull();
-      }
     });
 
-    // The form shows then too, with the way to the other accounts under it.
-    for (final (what, auth, snapshot, chat) in [
+    // Manage Accounts on the form leads to them. Without the sign-in under them
+    // Back would lead nowhere, so a link, or a session that ends there, goes to
+    // the sign-in.
+    for (final (what, auth, snapshot, otherwise) in [
+      (
+        'signed out',
+        AuthNavigationState.needsLogin,
+        const AuthState(status: AuthStatus.unauthenticated),
+        Routes.authentication,
+      ),
       (
         'an API key the server no longer takes',
         AuthNavigationState.needsLogin,
@@ -415,19 +419,32 @@ void main() {
         Routes.connectionIssue,
       ),
     ]) {
-      test('$what: the saved accounts stay in reach', () {
+      test('$what: the saved accounts open over the sign-in alone', () {
         final read = _reader(auth: auth, authSnapshot: snapshot);
         for (final location in [
-          Routes.authentication,
           Routes.accounts,
+          // As a server's title in Accounts, and an address there, open.
           Routes.settingsPageLocation('server-addresses:s'),
+          Routes.serverAddressEditor,
         ]) {
           check(
             because: location,
-            resolveRouteRedirect(location, read),
+            resolveRouteRedirect(location, read, over: Routes.authentication),
           ).isNull();
+          for (final over in [null, Routes.chat, location]) {
+            check(
+              because: '$location over $over',
+              resolveRouteRedirect(location, read, over: over),
+            ).equals(otherwise);
+          }
         }
-        check(resolveRouteRedirect(Routes.chat, read)).equals(chat);
+        check(
+          resolveRouteRedirect(
+            Routes.chat,
+            read,
+            over: Routes.authentication,
+          ),
+        ).equals(otherwise);
       });
     }
 

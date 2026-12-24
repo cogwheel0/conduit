@@ -118,7 +118,11 @@ class RouterNotifier extends ChangeNotifier {
     // start the app as usual, without it.
     if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
-    final resolved = resolveRouteRedirect(location, ref.read);
+    final resolved = resolveRouteRedirect(
+      location,
+      ref.read,
+      over: NavigationService.locationUnderPushed,
+    );
     _lastLocation = resolved ?? location;
     return resolved;
   }
@@ -752,38 +756,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     },
   );
 
-  // Somebody signed out keeps Accounts, which a link can open and a session can
-  // end on, but Back must lead to the sign-in: it goes under it. Another page
-  // of Settings is left for it. Answers whether it was missing.
-  String? accountsOver;
-  bool putSignInUnder() {
-    final base = router.routerDelegate.currentConfiguration.uri.path;
-    if (!isSavedAccountsLocation(base)) return false;
-    final signIn = resolveRouteRedirect(Routes.chat, ref.read);
-    if (signIn != Routes.authentication && signIn != Routes.libreChatSignIn) {
-      return false;
-    }
-    accountsOver = base == Routes.accounts ? signIn : null;
-    router.go(signIn!);
-    return true;
-  }
-
-  void pagesChanged() {
-    if (putSignInUnder()) return;
-    final signIn = accountsOver;
-    accountsOver = null;
-    // Unless the sign-in was not needed any more by the time it opened.
-    if (signIn != null &&
-        router.routerDelegate.currentConfiguration.uri.path == signIn) {
-      unawaited(router.push(Routes.accounts));
-    }
-  }
-
   // Checks the redirects again on the pages open now. go_router's own refresh
   // starts from the route it last reported, which still has a page popped
   // since the last frame, and would open that page again.
   void recheckRedirects() {
-    if (putSignInUnder()) return;
     final open = router.routerDelegate.currentConfiguration;
     if (open.isEmpty) {
       router.refresh();
@@ -793,11 +769,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   }
 
   notifier.addListener(recheckRedirects);
-  router.routerDelegate.addListener(pagesChanged);
-  ref.onDispose(() {
-    notifier.removeListener(recheckRedirects);
-    router.routerDelegate.removeListener(pagesChanged);
-  });
+  ref.onDispose(() => notifier.removeListener(recheckRedirects));
 
   NavigationService.attachRouter(router);
   if (kNativeScreensBuilt) {

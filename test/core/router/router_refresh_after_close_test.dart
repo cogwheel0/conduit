@@ -260,41 +260,70 @@ void main() {
     check(_open(tester)).isEmpty();
   });
 
-  for (final (how, reach) in <(String, void Function(_SignedIn))>[
-    ('signed out there', (auth) => auth.leave()),
+  // As Settings opens Accounts, over its own pages, and as a link would.
+  for (final (how, reach, left) in <(String, void Function(), List<String>)>[
     (
-      'by a link, signed out',
-      (auth) {
-        auth.leave();
-        NavigationService.router.go(Routes.accounts);
-      },
+      'from Settings',
+      () => _openPage(nativeAccountsDetailId),
+      [directMcpPageId(null), nativeAccountsDetailId],
+    ),
+    (
+      'by a link',
+      () => NavigationService.router.go(Routes.accounts),
+      [nativeAccountsDetailId],
     ),
   ]) {
-    testWidgets('Accounts reached $how: a server opens its page, and Back '
-        'leads to Sign In', (tester) async {
+    testWidgets('a session that ends on Accounts, opened $how, leads to Sign '
+        'In, and from there to Accounts and back', (tester) async {
       final container = await _pump(tester, const [], signedIn: true);
-      reach(container.read(authStateManagerProvider.notifier) as _SignedIn);
       Future<void> frames() async {
         for (var i = 0; i < 4; i++) {
           await tester.pump(const Duration(milliseconds: 500));
         }
       }
 
+      final router = NavigationService.router
+        ..goNamed(
+          RouteNames.settingsPage,
+          pathParameters: {'id': directMcpPageId(null)},
+        );
       await frames();
-      check(_open(tester)).deepEquals([nativeAccountsDetailId]);
+      reach();
+      await frames();
+      check(_open(tester)).deepEquals(left);
+
+      (container.read(authStateManagerProvider.notifier) as _SignedIn).leave();
+      await frames();
+      check(_open(tester)).isEmpty();
+      check(router.state.matchedLocation).equals(Routes.authentication);
+
+      // Its Manage Accounts, and a server's title there.
       final server = serverAddressesPageId(_server.id);
+      unawaited(router.push(Routes.accounts));
+      await frames();
       _openPage(server);
       await frames();
       check(_open(tester)).deepEquals([nativeAccountsDetailId, server]);
+      router.refresh();
+      await frames();
+      check(_open(tester)).deepEquals([nativeAccountsDetailId, server]);
 
-      NavigationService.router.pop();
+      for (final open in [
+        [nativeAccountsDetailId],
+        const <String>[],
+      ]) {
+        check(await tester.binding.handlePopRoute()).isTrue();
+        await frames();
+        check(_open(tester)).deepEquals(open);
+      }
+      check(router.state.matchedLocation).equals(Routes.authentication);
+
+      // A link while signed out ends there too.
+      router.go(Routes.accounts);
       await frames();
-      check(_open(tester)).deepEquals([nativeAccountsDetailId]);
-      check(await tester.binding.handlePopRoute()).isTrue();
+      router.refresh();
       await frames();
-      check(_open(tester)).isEmpty();
-      check(NavigationService.router.state.matchedLocation)
-          .equals(Routes.authentication);
+      check(router.state.matchedLocation).equals(Routes.authentication);
     });
   }
 
