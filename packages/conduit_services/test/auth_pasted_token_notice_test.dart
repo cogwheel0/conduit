@@ -183,45 +183,68 @@ void main() {
     return accountId;
   }
 
+  /// The session shown is no longer.
+  Future<void> refused() async {
+    final gone = Completer<void>();
+    final auth = runtime.container.listen(authStateManagerProvider, (_, next) {
+      final now = next.value;
+      if (now == null || now.isLoading || now.isAuthenticated) return;
+      if (!gone.isCompleted) gone.complete();
+    }, fireImmediately: true);
+    await gone.future;
+    auth.close();
+  }
+
   Future<Map<String, String>?> savedSignIn() => runtime.container
       .read(optimizedStorageServiceProvider)
       .getSavedCredentials();
 
-  test('a saved pasted token the server refuses on 0.14.2 at start-up: the '
-      'core clears it, and the notice stays, for that account only', () async {
-    final tokenAccount = await signedInWithTokenThenUpgraded('Harbour start');
-    // A sign-in and a refusal each make the core read `/api/config` on its
-    // own: none of those reads is answered before the first `auth.status`.
-    final config = owui.holdConfig = Completer<void>();
-    addTearDown(() {
+  // Either way the account's kept session is shown until the server refuses
+  // it, which is no sign-in.
+  for (final again in ['a switch away and back', 'another start']) {
+    test('a saved pasted token the server refuses on 0.14.2 at start-up: the '
+        'core clears it, and the notice stays after $again', () async {
+      final tokenAccount = await signedInWithTokenThenUpgraded('Harbour start');
+      // A sign-in and a refusal each make the core read `/api/config` on its
+      // own: none of those reads is answered before the first `auth.status`.
+      final config = owui.holdConfig = Completer<void>();
+      addTearDown(() {
+        owui.holdConfig = null;
+        if (!config.isCompleted) config.complete();
+      });
+      // The restore with the saved token is refused (401), and the core
+      // deletes the saved sign-in.
+      await auth.silentLogin();
+      check(await savedSignIn()).isNull();
+      // The Mac's order: `auth.status` first, while the version on record is
+      // still 0.14.1, then `servers.status`, which hears 0.14.2; the Mac then
+      // reads `auth.status` again.
+      check((await auth.status()).notice).isNull();
+      check(OpenWebUiServerVersions.versionOf(owui.url)).equals('0.14.1');
       owui.holdConfig = null;
-      if (!config.isCompleted) config.complete();
-    });
-    // The restore with the saved token is refused (401), and the core
-    // deletes the saved sign-in.
-    await auth.silentLogin();
-    check(await savedSignIn()).isNull();
-    // The Mac's order: `auth.status` first, while the version on record is
-    // still 0.14.1, then `servers.status`, which hears 0.14.2; the Mac then
-    // reads `auth.status` again.
-    check((await auth.status()).notice).isNull();
-    check(OpenWebUiServerVersions.versionOf(owui.url)).equals('0.14.1');
-    owui.holdConfig = null;
-    config.complete();
-    await serverChecked();
-    final status = await auth.status();
-    check(status.isAuthenticated).isFalse();
-    check(status.notice).equals('pastedTokenRetired');
+      config.complete();
+      await serverChecked();
+      final status = await auth.status();
+      check(status.isAuthenticated).isFalse();
+      check(status.notice).equals('pastedTokenRetired');
 
-    // Another account on the same server says nothing of the kind.
-    await addedAs('0.14.2', AuthTypes.credentials);
-    check((await auth.status()).notice).isNull();
-    check(
-      await runtime.container
-          .read(optimizedStorageServiceProvider)
-          .lastSignedInWithPastedToken(tokenAccount),
-    ).isTrue();
-  });
+      final Future<String> shown;
+      if (again == 'another start') {
+        shown = bound.stream.first;
+        runtime.container.invalidate(authStateManagerProvider);
+      } else {
+        // Another account on the same server says nothing of the kind.
+        await addedAs('0.14.2', AuthTypes.credentials);
+        check((await auth.status()).notice).isNull();
+        shown = bound.stream.first;
+        await accounts.switchTo(AccountRef(accountId: tokenAccount));
+      }
+      check(await shown).equals(tokenAccount);
+      await refused();
+      await serverChecked();
+      check((await auth.status()).notice).equals('pastedTokenRetired');
+    });
+  }
 
   test('a pasted token the server stops taking while signed in: the retry '
       'after the refusal clears it, and the notice stays', () async {
