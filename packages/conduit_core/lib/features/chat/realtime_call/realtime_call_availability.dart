@@ -114,7 +114,7 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
   final temporary = newChat
       ? ref.read(temporaryChatEnforcedProvider) ||
             ref.read(appSettingsProvider).temporaryChatByDefault
-      : ref.read(temporaryChatEnabledProvider);
+      : openChatIsTemporary(ref.read);
   // A Hermes session is kept by Hermes under a `local:` id of this app's:
   // that is no temporary chat (the user's temporary chats still are).
   final hermesSession =

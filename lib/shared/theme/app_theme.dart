@@ -228,6 +228,9 @@ class AppTheme {
         ),
         side: BorderSide(color: surfaces.border),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: _segmentedButtonStyle(colorScheme, surfaces.background),
+      ),
       badgeTheme: BadgeThemeData(
         backgroundColor: conduitExtension.statusPalette.info.base,
         textColor: conduitExtension.statusPalette.info.onBase,
@@ -300,6 +303,42 @@ class AppTheme {
         conduitExtension,
         AppPaletteThemeExtension(palette: theme),
       ],
+    );
+  }
+
+  /// Material fills the selected segment with `secondaryContainer`, which in
+  /// several palettes is the very colour of the sheet or page under it. The
+  /// palette's primary stands out from all of them, and keeping it 5.5:1 from
+  /// the page also makes the page's colour a legible label on it: at least
+  /// 4.5:1 with a hover, focus or press laid over the fill, which takes up to
+  /// a fifth of the contrast.
+  static ButtonStyle _segmentedButtonStyle(ColorScheme scheme, Color page) {
+    final selectedFill = withMinContrast(scheme.primary, page, 5.5);
+    final ink = scheme.onSurface;
+    return ButtonStyle(
+      backgroundColor: WidgetStateProperty<Color?>.fromMap({
+        WidgetState.disabled & WidgetState.selected: ink.withValues(
+          alpha: 0.16,
+        ),
+        WidgetState.selected: selectedFill,
+      }),
+      foregroundColor: WidgetStateProperty<Color?>.fromMap({
+        // Which one is selected still has to be read while it is locked.
+        WidgetState.disabled & WidgetState.selected: ink.withValues(alpha: 0.8),
+        WidgetState.disabled: ink.withValues(alpha: 0.38),
+        WidgetState.selected: page,
+        WidgetState.any: ink,
+      }),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        final label = states.contains(WidgetState.selected) ? page : ink;
+        if (states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.focused)) {
+          return label.withValues(alpha: 0.1);
+        }
+        return states.contains(WidgetState.hovered)
+            ? label.withValues(alpha: 0.08)
+            : null;
+      }),
     );
   }
 
