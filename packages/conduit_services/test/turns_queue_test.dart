@@ -611,7 +611,7 @@ void main() {
       events: events,
     ).get(chatId))!.messages.map((m) => m.id);
     expect(shown, isNot(anyOf(contains(first), contains(second))));
-    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    await clock.during(owui.chats.messageDeleteAsked.future);
     expect(owui.chats.deletedMessages, contains('$chatId/$second'));
 
     // A window that opens the chat now is not sent the deleted answer as

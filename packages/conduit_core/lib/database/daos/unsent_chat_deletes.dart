@@ -118,6 +118,14 @@ extension UnsentChatDeletes on ChatsDao {
     );
   });
 
+  /// The messages of chat [chatId] whose delete waits or has landed here. A
+  /// copy from the server may still hold them: they are not stored from it, and
+  /// are no news.
+  Future<Set<String>> messagesDeletedHere(String chatId) async => {
+    ...await attachedDatabase.outboxDao.unsentMessageDeletes(chatId),
+    ...landedMessageDeletes(chatId),
+  };
+
   /// The first question's words name a chat its server has not made yet. Once
   /// that question is among the [removed], the next one names it.
   static String _titleAfter(

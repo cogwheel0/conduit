@@ -222,6 +222,34 @@ void main() {
   });
 
   test(
+    'a message sent while a parked delete writes the chat back is not lost on '
+    'the server',
+    () async {
+      final (app, chatId) = await stored();
+      client.deleteError = answered(403);
+      await deleteQuestion(app, 'Any herons?');
+      await tries(app, 6);
+      check((await theDelete()).status).equals(OutboxStatus.failed);
+
+      client.deleteError = null;
+      final rewrite = client.holdRewrite = Completer<void>();
+      goOffline(app);
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await client.rewriting.future;
+      final sending = durableSend(app.container, 'And storks?', null);
+      await pumpEventQueue();
+      client.holdRewrite = null;
+      rewrite.complete();
+      await sending;
+      await draining;
+      await tries(app, 2);
+      check(await waiting()).isEmpty();
+      check(onServer(chatId)).unorderedEquals(['And egrets?', 'And storks?']);
+    },
+  );
+
+  test(
     "a delete refused because the chat is not the account's holds up nothing",
     () async {
       final (app, _) = await stored();

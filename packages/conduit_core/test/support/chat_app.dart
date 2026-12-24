@@ -189,6 +189,12 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     return super.updateChat(id, fullBlob);
   }
 
+  /// While set, a delete is made as for a server without one of its own: the
+  /// chat is read, and written back whole once this completes. [rewriting] says
+  /// it was read.
+  Completer<void>? holdRewrite;
+  final rewriting = Completer<void>();
+
   /// Told as messages are deleted on the server.
   void Function()? onDelete;
 
@@ -198,6 +204,12 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     List<String> messageIds,
   ) async {
     if (deleteError case final error?) throw error;
+    if (holdRewrite case final hold?) {
+      final read = server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
+      rewriting.complete();
+      await hold.future;
+      server.saveFromTask(chatId, read);
+    }
     onDelete?.call();
     await super.deleteChatMessages(chatId, messageIds);
   }

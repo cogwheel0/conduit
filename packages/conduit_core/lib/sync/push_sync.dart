@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show ChatUpdateEdits, OutboxKind, deletedMessageIds, kFolderExpandedKey;
 import 'package:conduit_core/database/daos/outbox_update_edits.dart';
+import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -27,9 +28,7 @@ import 'package:conduit_core/sync/chat_merger.dart'
     show answerAt, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
-
 import 'package:conduit_core/sync/id_remapper.dart';
-
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
@@ -493,9 +492,11 @@ class PushSync {
       // update leaves out (`merge_history`), and its own copy of an answer
       // it holds as not done, which a running task may have written on.
       final pushed = {for (final message in rows.messages) message.id: message};
+      final deleted = await _db.chatsDao.messagesDeletedHere(chatId);
       final landed = resp['chat'] is Map
           ? _serverMessages(chatId, resp['chat'])
           : null;
+      landed?.removeWhere((id, _) => deleted.contains(id));
       final ownSave =
           landed != null &&
           landed.entries.every((stored) {
@@ -1101,11 +1102,9 @@ class PushSync {
 
   /// Deletes [messageIds] from the server's copy of [chatId], all as one
   /// session. A message (or chat) already gone counts as deleted
-  /// ([SyncApiClient.deleteChatMessages]).
-  /// The local rows are not touched: whoever recorded the op already removed
-  /// them, and a pull keeps them out while the op waits
-  /// ([OutboxDao.unsentMessageDeletes]). Once the deletes land, a copy read
-  /// before them is a stale read, as one read before a push is.
+  /// ([SyncApiClient.deleteChatMessages]). Whoever recorded the op has removed
+  /// the local rows, and a pull keeps them out. Once the deletes land, a copy
+  /// read before them is a stale read, as one read before a push is.
   Future<void> pushDeleteMessages(
     String chatId,
     List<String> messageIds,
@@ -1116,9 +1115,9 @@ class PushSync {
 
   /// Asks again for each parked `deleteMessages` op whose chat this session
   /// still owns ([ChatOwnershipProbe]): Open WebUI refuses a delete whose write
-  /// failed as it refuses one the session may not make. The op stays parked
-  /// meanwhile, so that it holds up nothing. Returns whether one may be asked for
-  /// again before long: it failed, or whose the chat is could not be told.
+  /// failed as it refuses one the session may not make. The op stays parked and
+  /// holds up nothing, so the lock keeps the chat's other writes apart from it.
+  /// Returns whether one may be asked for again before long.
   Future<bool> retryOwnedMessageDeletes() async {
     final probe = switch (_client) {
       final ChatOwnershipProbe probe => probe,
@@ -1135,7 +1134,10 @@ class PushSync {
       switch (ownership[chatId] ??= await probe.chatOwnership(chatId)) {
         case ChatOwnership.owns:
           try {
-            await pushDeleteMessages(chatId, deletedMessageIds(op));
+            await _chatLocks.runExclusive(
+              chatId,
+              () => pushDeleteMessages(chatId, deletedMessageIds(op)),
+            );
             await _db.outboxDao.markDone(op.seq);
           } on Exception {
             again = true;
