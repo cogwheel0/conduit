@@ -13716,20 +13716,18 @@ void main() {
         isStreaming: true,
         metadata: <String, dynamic>{kMessageAuthorIdMetadataKey: author},
       );
+      final theirs = running('theirs-newer', 'someone-else');
       container
           .read(activeConversationProvider.notifier)
           .set(
             _conversation('newest-chat', [
               _user('newest-u', 'hello'),
               running('mine-older', 'me'),
-              running('theirs-newer', 'someone-else'),
+              theirs,
             ], ChatStorageKind.openWebUi),
           );
-
       check(container.read(isOwnChatStreamingProvider)).isTrue();
-      container
-          .read(chatMessagesProvider.notifier)
-          .setMessages([running('theirs-newer', 'someone-else')]);
+      container.read(chatMessagesProvider.notifier).setMessages([theirs]);
       check(container.read(isChatStreamingProvider)).isTrue();
       check(container.read(isOwnChatStreamingProvider)).isFalse();
     });
