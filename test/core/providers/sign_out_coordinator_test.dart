@@ -11,6 +11,8 @@ import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/database_opener.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+    show endVoiceCallsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -223,8 +225,10 @@ void main() {
 
   test('full-data sign-out purges the direct-local chat database', () async {
     var purgeCalls = 0;
+    var callsEnded = 0;
     final container = ProviderContainer(
       overrides: [
+        endVoiceCallsProvider.overrideWithValue(() => callsEnded++),
         authStateManagerProvider.overrideWith(_ClearedAuthStateManager.new),
         directConnectionProfilesProvider.overrideWith(_EmptyDirectProfiles.new),
         hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
@@ -245,6 +249,7 @@ void main() {
 
     check(result).equals(SignOutRequestResult.completed);
     check(purgeCalls).equals(1);
+    check(callsEnded).equals(1);
   });
 
   test(

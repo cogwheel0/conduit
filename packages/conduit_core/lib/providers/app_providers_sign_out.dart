@@ -123,6 +123,7 @@ final class SignOutCoordinator {
     }
 
     Future<void> prepareForClear() async {
+      _ref.read(endVoiceCallsProvider)();
       directRuns.blockAdmissionForAppDataClear();
       try {
         await Future.wait<void>([

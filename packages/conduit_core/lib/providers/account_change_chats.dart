@@ -3,12 +3,17 @@ import 'package:conduit_core/database/account_storage_isolation.dart'
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show isLocallyMintedDirectModel;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show isHermesModel;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show isHermesSessionConversation, kHermesSessionConversationIdPrefix;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show chatStorageKindOf, isTemporaryChat;
 
@@ -52,6 +57,15 @@ ChatOwner chatOwnerOf(Conversation? conversation, {String? chatId}) {
   return isTemporaryChat(conversation.id) && accountAnsweredIn(conversation)
       ? ChatOwner.openWebUi
       : ChatOwner.device;
+}
+
+/// Who a new chat would belong to with [model] answering its first message.
+ChatOwner newChatOwner(Model? model, {required bool libreChat}) {
+  if (model != null &&
+      (isLocallyMintedDirectModel(model) || isHermesModel(model))) {
+    return ChatOwner.device;
+  }
+  return libreChat ? ChatOwner.libreChat : ChatOwner.openWebUi;
 }
 
 /// Set on an open temporary chat once an account has answered in it.

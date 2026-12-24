@@ -50,6 +50,7 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -149,6 +150,21 @@ final chatVoiceModeControllerProvider =
     NotifierProvider<ChatVoiceModeController, ChatVoiceModeSnapshot>(
       ChatVoiceModeController.new,
     );
+
+/// Ends every voice call, whoever's chat it is in: signing out of everything
+/// deletes the chats of all of them.
+final endVoiceCallsProvider = Provider<void Function()>((ref) {
+  return () {
+    for (final container in [
+      ref.container,
+      for (final scope in ref.read(chatSessionRegistryProvider).scopes)
+        if (!scope.isDisposed) scope.container,
+    ]) {
+      if (!container.read(chatVoiceModeControllerProvider.exists)) continue;
+      container.read(chatVoiceModeControllerProvider.notifier)._accountGone();
+    }
+  };
+});
 
 /// What a chat session scope makes afresh for a call in its chat: the
 /// controller, and the admission and realtime voice it reads, which follow
@@ -320,6 +336,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   ChatBridgeCallHost? _realtimeHost;
   StreamSubscription<RealtimeCallState>? _realtimeSub;
   ProviderSubscription<Conversation?>? _realtimeChatSub;
+  VoiceCallAccount? _account;
 
   /// What the person asked for, and what the call is doing: all the
   /// microphone and the speech go by. Setting any of it makes both look.
@@ -435,6 +452,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _realtimeSub = null;
       _realtimeChatSub = null;
       realtimeChatSub?.close();
+      _account?.close();
       // The voice's microphone and connection end with the provider; the
       // host skips the chat writes a disposed provider can no longer make.
       unawaited(realtimeSub?.cancel());
@@ -507,13 +525,21 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
     // the new one it starts.
-    final callChatId = startNewConversation
-        ? null
-        : ref.read(activeConversationProvider)?.id;
+    final openChat = ref.read(activeConversationProvider);
+    final callChatId = startNewConversation ? null : openChat?.id;
     bool cancellationRequested() =>
         _disposed || stopGenerationAtRequest != _stopRequestGeneration;
 
     var result = ChatVoiceModeStartResult.failed;
+    // From the request on: an account that goes while the call starts ends it.
+    final account = VoiceCallAccount(
+      ref,
+      chat: startNewConversation ? null : openChat,
+      leaving: startNewConversation ? openChat : null,
+      model: admittedModel,
+      onGone: _accountGone,
+    );
+    var keepsAccount = false;
     await _enqueue(() async {
       if (cancellationRequested()) {
         result = ChatVoiceModeStartResult.cancelled;
@@ -565,6 +591,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
 
           final model = eligibility.model!;
+          account.model = model;
 
           final startToken = ++_token;
           token = startToken;
@@ -584,6 +611,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return;
           }
           _resetRuntime();
+          _account?.close();
+          _account = account;
+          keepsAccount = true;
 
           void cancelIfRequested() {
             if (cancellationRequested() ||
@@ -797,6 +827,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         }
       }
     });
+    if (!keepsAccount) account.close();
     return result;
   }
 
@@ -1012,6 +1043,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   @visibleForTesting
   bool get isWaitingForStartReadiness =>
       _pendingStartReadinessCancellation != null;
+
+  /// The account the call belongs to went ([VoiceCallAccount]), or all of
+  /// them.
+  void _accountGone() {
+    _realtimeHost?.leaveAccount();
+    unawaited(stop());
+  }
 
   Future<void> stop() {
     _hangUp();
@@ -2263,6 +2301,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _realtimeSub = null;
     _realtimeChatSub = null;
     realtimeChatSub?.close();
+    _account?.close();
+    _account = null;
     // Its ending is this teardown's own; nothing listens for it any more.
     unawaited(realtimeSub?.cancel());
     // Ends the realtime voice and saves what it had not saved yet.

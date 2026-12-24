@@ -97,7 +97,11 @@ import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountRef, primaryAccountProvider;
+    show
+        PrimaryAccountKind,
+        PrimaryAccountRef,
+        primaryAccountKindProvider,
+        primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
@@ -3471,16 +3475,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     session.linger?.cancel();
     var released = false;
-    return CallScopeHold._(
+    final hold = CallScopeHold._(
       session.scope,
       chatId: () => session.chatId,
       release: () {
         if (released) return;
         released = true;
+        session.callClosed = null;
         session.callNewChat = null;
         _release(session);
       },
     );
+    session.callClosed = () => hold.onClosed?.call();
+    return hold;
   }
 
   /// One turn of a voice call ([chatVoiceSendProvider]): the user's words,
@@ -5918,10 +5925,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _drop(session);
   }
 
-  void _drop(_ChatSession session) => _sessions = <_ChatSession>[
-    for (final open in _sessions)
-      if (!identical(open, session)) open,
-  ];
+  void _drop(_ChatSession session) {
+    _sessions = <_ChatSession>[
+      for (final open in _sessions)
+        if (!identical(open, session)) open,
+    ];
+    // A call in the app's own open chat runs in the root, which goes on.
+    if (!session.root) session.callClosed?.call();
+  }
 
   /// Who owns [session]'s chat ([chatOwnerOf]).
   ChatOwner _ownerOf(_ChatSession session) {
@@ -5930,6 +5941,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         : session.scope.conversation;
     if (_isTemporaryConversation(conversation)) {
       return temporary.ownerOf(conversation!.id, session.scope.messages);
+    }
+    // A call's chat not begun yet is whose first answer it would be.
+    if (conversation == null &&
+        session.chatId == null &&
+        session.callNewChat != null &&
+        !session.scope.isDisposed) {
+      return newChatOwner(
+        session.scope.container.read(selectedModelProvider),
+        libreChat:
+            _container.read(primaryAccountKindProvider) ==
+            PrimaryAccountKind.libreChat,
+      );
     }
     return chatOwnerOf(conversation, chatId: session.chatId);
   }
@@ -6966,6 +6989,9 @@ final class _ChatSession {
   /// the turn that makes the chat.
   ({bool temporary, String? folderId})? callNewChat;
 
+  /// Tells the call in the chat that its scope closed under it.
+  void Function()? callClosed;
+
   /// The last send asked for, until its turn has started (or it failed): a
   /// send that comes meanwhile waits for it ([TurnsService._run]).
   Future<void>? admitting;
@@ -7233,6 +7259,10 @@ final class CallScopeHold {
   final ChatSessionScope scope;
   final String? Function() _chatId;
   final void Function() _release;
+
+  /// Called when the scope closes while the call still holds it, as a change
+  /// of account closes its chats: the call can go on no more.
+  void Function()? onClosed;
 
   /// The chat's id now: null for a new chat until its first turn made it.
   String? get chatId => _chatId();

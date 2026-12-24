@@ -1,0 +1,387 @@
+part of 'chat_voice_mode_controller_test.dart';
+
+const _heron = User(
+  id: 'heron',
+  username: 'heron',
+  email: 'heron@example.test',
+  role: 'user',
+);
+
+final class _Session extends AuthStateManager {
+  @override
+  Future<AuthState> build() async => const AuthState(
+    status: AuthStatus.authenticated,
+    token: 'token-heron',
+    user: _heron,
+  );
+
+  void publish(AuthState value) => state = AsyncData(value);
+}
+
+final class _OwnerMarkers implements OpenWebUiAccountOwnerMarkerStore {
+  final markers = {
+    'marsh': openWebUiAccountOwnerMarker(
+      token: 'token-heron',
+      userId: _heron.id,
+    )!,
+  };
+
+  @override
+  OpenWebUiAccountOwnerMarker? read(String serverId) => markers[serverId];
+
+  @override
+  Future<void> remove(String serverId) async => markers.remove(serverId);
+
+  @override
+  Future<void> write(
+    String serverId,
+    OpenWebUiAccountOwnerMarker marker,
+  ) async => markers[serverId] = marker;
+}
+
+final class _Primary extends Notifier<PrimaryAccountRef> {
+  _Primary(this.kind);
+
+  final PrimaryAccountKind kind;
+
+  @override
+  PrimaryAccountRef build() => PrimaryAccountRef(kind, 'marsh');
+
+  void set(PrimaryAccountRef next) => state = next;
+}
+
+final class _LibreChat extends LibreChatSessionController {
+  static const _account = LibreChatAccount(
+    id: 'marsh',
+    server: LibreChatServer(baseUrl: 'https://marsh.invalid'),
+    userId: 'heron',
+  );
+
+  @override
+  Future<LibreChatSessionState> build() async => const LibreChatNoAccount();
+
+  void end() => state = const AsyncData(LibreChatNeedsSignIn(_account));
+}
+
+enum _CallKind { ordinary, realtime, gptLive }
+
+/// A call under a signed-in Open WebUI account (or, with [kind], a LibreChat
+/// one), whose storage barrier is the app's own.
+final class _AccountCall {
+  _AccountCall(
+    this.call, {
+    PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
+  }) : primary = NotifierProvider(() => _Primary(kind)) {
+    addTearDown(container.dispose);
+    addTearDown(callKit.dispose);
+  }
+
+  final _CallKind call;
+  final NotifierProvider<_Primary, PrimaryAccountRef> primary;
+  final callKit = _AvailableCallKitService();
+  final input = _FakeVoiceInputService();
+  final audio = _RealtimeAudio();
+  final bridge = _RealtimeBridge();
+  final voice = _VoiceMedia();
+  final sent = <String>[];
+
+  late final container = ProviderContainer(
+    overrides: [
+      appSettingsProvider.overrideWithValue(const AppSettings()),
+      reviewerModeProvider.overrideWithValue(false),
+      activeServerProvider.overrideWith(
+        (ref) async => const ServerConfig(
+          id: 'marsh',
+          name: 'Marsh',
+          url: 'https://marsh.invalid',
+        ),
+      ),
+      apiServiceProvider.overrideWithValue(null),
+      libreChatSessionProvider.overrideWith(_LibreChat.new),
+      appDatabaseProvider.overrideWithValue(null),
+      socketServiceProvider.overrideWithValue(null),
+      selectedModelProvider.overrideWith(_NullSelectedModel.new),
+      authStateManagerProvider.overrideWith(_Session.new),
+      primaryAccountKindProvider.overrideWith((ref) => ref.watch(primary).kind),
+      primaryAccountProvider.overrideWith((ref) => ref.watch(primary)),
+      openWebUiAccountOwnerMarkerStoreProvider.overrideWithValue(
+        _OwnerMarkers(),
+      ),
+      openWebUiAccountCacheClearProvider.overrideWithValue(() async {}),
+      openWebUiCertifiedUserPersistProvider.overrideWithValue((_) async {}),
+      openWebUiAccountUserBindProvider.overrideWithValue((_, _) async {}),
+      openWebUiAccountPrivateDataClearProvider.overrideWithValue((_) async {}),
+      openWebUiPostCertificationSyncKickoffProvider.overrideWithValue(() {}),
+      openWebUiDatabasePurgeProvider.overrideWithValue((_) async {}),
+      voiceModeInputProvider.overrideWithValue(input),
+      voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
+      voiceCallKitProvider.overrideWithValue(callKit),
+      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+        _FakeChatVoiceBackgroundCoordinator(),
+      ),
+      voiceAudioSessionProvider.overrideWithValue(
+        _FakeChatVoiceAudioSessionCoordinator(),
+      ),
+      realtimePcmAudioFactoryProvider.overrideWithValue(() => audio),
+      realtimeWebRtcMediaFactoryProvider.overrideWithValue(() => voice),
+      realtimeCallRouteResolverProvider.overrideWithValue(
+        (_, {newChat = false}) async => switch (call) {
+          _CallKind.ordinary => (
+            bridge: null,
+            hermes: null,
+            block: RealtimeCallBlock.standardChosen,
+          ),
+          _CallKind.realtime => (bridge: bridge, hermes: null, block: null),
+          _CallKind.gptLive => (
+            bridge: null,
+            hermes: _voiceGateway(),
+            block: null,
+          ),
+        },
+      ),
+      chatVoiceSendProvider.overrideWithValue((
+        ref,
+        text, {
+        toolIds,
+        contextAttachments,
+        isVoiceMode = false,
+        voice,
+        onAssistantPlaceholderCreated,
+      }) async {
+        sent.add(text);
+      }),
+    ],
+  );
+
+  ChatVoiceModeController get controller =>
+      container.read(chatVoiceModeControllerProvider.notifier);
+  ChatVoiceModePhase get phase =>
+      container.read(chatVoiceModeControllerProvider).phase;
+  bool get listens => switch (call) {
+    _CallKind.ordinary => input.isListening,
+    _CallKind.realtime => audio.open && !audio.stopped,
+    _CallKind.gptLive => !voice.released,
+  };
+  _LibreChat get libreChat =>
+      container.read(libreChatSessionProvider.notifier) as _LibreChat;
+  OpenWebUiAccountStorageIsolation get isolation =>
+      container.read(openWebUiAccountStorageIsolationProvider.notifier);
+
+  Future<ChatVoiceModeStartResult> begin({
+    Conversation? chat,
+    Model model = _model,
+  }) async {
+    container.listen(openWebUiAccountStorageIsolationProvider, (_, _) {});
+    await container.read(activeServerProvider.future);
+    await container.read(authStateManagerProvider.future);
+    await pumpEventQueue();
+    if (chat != null) {
+      container.read(activeConversationProvider.notifier).set(chat);
+    }
+    return controller.start(startNewConversation: false, admittedModel: model);
+  }
+
+  Future<void> start({Conversation? chat, Model model = _model}) async {
+    check(await begin(chat: chat, model: model))
+        .equals(ChatVoiceModeStartResult.started);
+    check(listens).isTrue();
+  }
+
+  void publish(AuthState state) =>
+      (container.read(authStateManagerProvider.notifier) as _Session).publish(
+        state,
+      );
+
+  Future<void> checkEnded() async {
+    await pumpEventQueue();
+    check(listens).isFalse();
+    // Its server confirms the end, which the rest of a GPT-Live call waits for.
+    voice.inbox.add('{"type":"session.closed"}');
+    await pumpEventQueue();
+    check(phase).equals(ChatVoiceModePhase.ended);
+    check(callKit.endedCallIds).isNotEmpty();
+  }
+
+  Future<void> checkGoesOn() async {
+    await pumpEventQueue();
+    check(phase).equals(ChatVoiceModePhase.listening);
+    check(listens).isTrue();
+    unawaited(controller.stop());
+    await checkEnded();
+  }
+}
+
+Conversation _chatIn(ChatStorageKind storage, [String id = 'reeds']) =>
+    withChatStorageProvenance(
+      Conversation(
+        id: id,
+        title: 'Reeds',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        messages: const [],
+      ),
+      storage,
+    );
+
+void _accountCases() {
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
+
+  final ways = <String, FutureOr<void> Function(_AccountCall call)>{
+    'signing out': (call) =>
+        call.publish(const AuthState(status: AuthStatus.unauthenticated)),
+    'a session the server ends': (call) =>
+        call.publish(const AuthState(status: AuthStatus.tokenExpired)),
+    'a switch to another account': (call) =>
+        call.isolation.beginAccountSwitch(),
+    'removing the account': (call) => call.isolation.purgeAccount('marsh'),
+  };
+  for (final kind in _CallKind.values) {
+    for (final MapEntry(key: way, value: leave) in ways.entries) {
+      for (final chat in [null, _chatIn(ChatStorageKind.openWebUi)]) {
+        test('$way ends a call (${kind.name}) in '
+            '${chat == null ? 'a chat not begun' : 'its chat'}', () async {
+          final call = _AccountCall(kind);
+          await call.start(chat: chat);
+          await leave(call);
+          await call.checkEnded();
+        });
+      }
+    }
+
+    test('a call (${kind.name}) in a chat kept on the device goes on when the '
+        'account goes', () async {
+      final call = _AccountCall(kind);
+      await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+      call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      await call.checkGoesOn();
+    });
+  }
+
+  test(
+    'a call with a Hermes agent goes on before its chat has begun',
+    () async {
+      final call = _AccountCall(_CallKind.ordinary);
+      await call.start(model: hermesSyntheticModel());
+      call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      await call.checkGoesOn();
+    },
+  );
+
+  test('a call goes on while the server is only out of reach', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    call.publish(
+      const AuthState(
+        status: AuthStatus.error,
+        token: 'token-heron',
+        user: _heron,
+      ),
+    );
+    await call.checkGoesOn();
+  });
+
+  test('a call started in an account\'s chat ends with the account, though a '
+      'chat kept on the device is open now, and the other way round', () async {
+    for (final (from, to) in [
+      (ChatStorageKind.openWebUi, ChatStorageKind.directLocal),
+      (ChatStorageKind.directLocal, ChatStorageKind.openWebUi),
+    ]) {
+      final call = _AccountCall(_CallKind.ordinary);
+      await call.start(chat: _chatIn(from));
+      call.container
+          .read(activeConversationProvider.notifier)
+          .set(_chatIn(to, 'rushes'));
+      call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      await call.checkEnded();
+    }
+  });
+
+  for (final chat in [null, _chatIn(ChatStorageKind.libreChat)]) {
+    final where = chat == null ? 'a chat not begun' : 'its chat';
+    test('a LibreChat account that goes ends a call in $where', () async {
+      final call = _AccountCall(
+        _CallKind.ordinary,
+        kind: PrimaryAccountKind.libreChat,
+      );
+      await call.start(chat: chat);
+      call.container
+          .read(call.primary.notifier)
+          .set(const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'fen'));
+      await call.checkEnded();
+    });
+
+    test('a LibreChat session that ends ends a call in $where', () async {
+      final call = _AccountCall(
+        _CallKind.ordinary,
+        kind: PrimaryAccountKind.libreChat,
+      );
+      await call.start(chat: chat);
+      call.libreChat.end();
+      await call.checkEnded();
+    });
+  }
+
+  for (final kind in _CallKind.values) {
+    test('signing out of everything ends a call (${kind.name}) in a chat kept '
+        'on the device too', () async {
+      final call = _AccountCall(kind);
+      await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+      call.container.read(endVoiceCallsProvider)();
+      await call.checkEnded();
+    });
+  }
+
+  test('an account that goes while the call starts ends the start', () async {
+    final call = _AccountCall(_CallKind.realtime);
+    final connecting = call.bridge.opening = Completer<void>();
+    final starting = call.begin();
+    await call.audio.startedEvent.future;
+    call.publish(const AuthState(status: AuthStatus.unauthenticated));
+    check(await starting).equals(ChatVoiceModeStartResult.cancelled);
+    connecting.complete();
+    await pumpEventQueue();
+    check(call.phase).equals(ChatVoiceModePhase.ended);
+    check(call.listens).isFalse();
+  });
+
+  test('words said to a voice just before the account goes start no chat in '
+      'the next one', () async {
+    for (final goes in [false, true]) {
+      final call = _AccountCall(_CallKind.realtime);
+      await call.start();
+      call.bridge.inbox
+        ..add({'type': 'input_audio_buffer.speech_started', 'item_id': 'said'})
+        ..add({'type': 'input_audio_buffer.speech_stopped', 'item_id': 'said'})
+        ..add({
+          'type': 'conversation.item.input_audio_transcription.completed',
+          'item_id': 'said',
+          'transcript': 'How deep is the pond?',
+        });
+      await pumpEventQueue();
+      call.bridge.inbox
+        ..add({
+          'type': 'response.created',
+          'response': {
+            'id': 'r1',
+            'metadata': {'input_item_id': 'said'},
+          },
+        })
+        ..add({
+          'type': 'response.output_audio_transcript.done',
+          'response_id': 'r1',
+          'item_id': 'spoken',
+          'content_index': 0,
+          'transcript': 'Two metres.',
+        });
+      await pumpEventQueue();
+      if (goes) {
+        call.publish(const AuthState(status: AuthStatus.unauthenticated));
+      } else {
+        await call.controller.stop();
+      }
+      await pumpEventQueue();
+      check(call.sent).deepEquals([if (!goes) 'How deep is the pond?']);
+    }
+  });
+}
