@@ -2910,7 +2910,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       final message = error is VoiceCallStartException
-          ? voiceModeErrorText(l10n, kind: error.kind, message: error.message)!
+          ? voiceCallStartErrorText(l10n, error)
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;
@@ -5158,11 +5158,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     Widget page = PopScope(
       canPop: false,
-      onPopInvokedWithResult: (bool didPop, Object? result) async {
+      onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
 
         // First, if any input has focus, clear focus and consume back press.
-        await handleChatBackNavigation(
+        handleChatBackNavigation(
           hasInputFocus: backClearsInputFocus(
             composerHasFocus: ref.read(composerHasFocusProvider),
           ),
@@ -5173,8 +5173,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               returnFromUnlistedChat(context, ref) ||
               (ref.read(chatBackOpensListProvider) &&
                   openChatListForBack(context)),
-          confirmExit: () => confirmAppExit(context),
-          isMounted: () => context.mounted,
           isAndroid: chatBackIsAndroid,
           exitApplication: SystemNavigator.pop,
         );
