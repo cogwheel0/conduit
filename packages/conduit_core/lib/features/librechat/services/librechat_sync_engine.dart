@@ -356,12 +356,10 @@ final class LibreChatSyncEngine {
       if (_isGenerating(id) || await _hasQueuedWork(id)) continue;
       _deferred.remove(id);
       try {
-        final found = await pullChat(id);
         // Gone, or a proxy's 404: asked for once more before it is let go.
-        if (!found && _deferredIds.missing.add(id)) {
+        if (!await pullChat(id) && !_deferredIds.missing.remove(id)) {
+          _deferredIds.missing.add(id);
           _deferred.add(id);
-        } else {
-          _deferredIds.missing.remove(id);
         }
       } catch (error) {
         // Kept however the fetch failed: the list is saved as the pull ends,
@@ -417,6 +415,7 @@ final class LibreChatSyncEngine {
     final pushesSeen = _pushesOf(id);
     final conversation = await api.conversation(id);
     if (conversation == null) return false;
+    _deferredIds.missing.remove(id);
     await _adapter.storeConversation(conversation, pushesSeen: pushesSeen);
     return true;
   });

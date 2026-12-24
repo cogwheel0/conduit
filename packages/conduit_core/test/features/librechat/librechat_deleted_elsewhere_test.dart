@@ -121,4 +121,39 @@ void main() {
       },
     );
   }
+
+  test('a conversation passed over is not given up while the server has it '
+      'between two misses', () async {
+    final generating = <String>{'c1'};
+    final (fake, db, engine) = await start(isGenerating: generating.contains);
+    fake
+      ..addConversation('c1', updatedAt: now.subtract(const Duration(hours: 1)))
+      ..addConversation('c2', updatedAt: now);
+    await engine.pull();
+    generating.clear();
+
+    // Not found, found without its messages, not found, and there again.
+    final answers = <(String, int)>[
+      ('/api/convos/c1', 404),
+      ('/api/messages/c1', 503),
+      ('/api/convos/c1', 404),
+    ];
+    fake.beforeAnswer = (request) async {
+      if (answers.firstOrNull case (final path, final status)
+          when path == request.uri.path) {
+        answers.removeAt(0);
+        final options = RequestOptions(path: path);
+        throw DioException.badResponse(
+          statusCode: status,
+          requestOptions: options,
+          response: Response(requestOptions: options, statusCode: status),
+        );
+      }
+    };
+    for (var i = 0; i < 4; i++) {
+      await engine.pull();
+    }
+    check(answers).isEmpty();
+    check(await db.chatsDao.getChat('c1')).isNotNull();
+  });
 }
