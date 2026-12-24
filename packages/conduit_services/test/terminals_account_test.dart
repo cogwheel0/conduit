@@ -284,6 +284,52 @@ void main() {
       check(await server.eventsClosed.stream.take(2).length).equals(2);
       check(server.socketGates).length.equals(2);
     });
+
+    for (final (what, touches)
+        in <(String, void Function(TerminalsService, TerminalWatch))>[
+          (
+            'a watch asked for',
+            (terminals, watch) =>
+                check(() => terminals.watch(watch))
+                    .throws<RpcError>()
+                    .has((e) => e.code, 'code')
+                    .equals(ConduitErrorCodes.notFound),
+          ),
+          ('new settings', (_, _) => container.read(terminalServiceProvider)),
+        ]) {
+      test(
+        '$what in the moment the account changes opens none for the terminals '
+        'of the one before',
+        () async {
+          final (next, away) = await awayAccount();
+          final terminals = TerminalsService(container);
+          addTearDown(terminals.dispose);
+          late TerminalWatch watch;
+          for (var i = 0; i < 2; i++) {
+            final attached = await terminals.attach(
+              const TerminalAttach(serverId: 'box'),
+            );
+            watch = TerminalWatch(handle: attached.handle, path: '/srv');
+            terminals.watch(watch);
+          }
+          await server.subscribed(4);
+
+          // Nobody has read either yet.
+          signedIn = next;
+          account = Object();
+          container
+            ..invalidate(apiServiceProvider)
+            ..invalidate(openWebUiAuthSessionEpochProvider);
+          touches(terminals, watch);
+
+          check(await server.eventsClosed.stream.take(4).length).equals(4);
+          await pumpEventQueue();
+          check(terminals.knows(watch.handle)).isFalse();
+          check(away.socketGates).isEmpty();
+          check(server.socketGates).length.equals(4);
+        },
+      );
+    }
   });
 
   group(

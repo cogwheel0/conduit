@@ -449,6 +449,11 @@ final class TerminalsService {
   /// `terminal.changed`. A server without the `events` feature is never
   /// asked; the window then refreshes on demand.
   TerminalWatching watch(TerminalWatch request) {
+    // A read tells the listeners of a change at once: an account that changed
+    // just now takes its handles, and new settings start the watches anew,
+    // here and not further down.
+    _session();
+    _container.read(terminalServiceProvider);
     final h = _handle(request.handle);
     final path = ensureTerminalDirectoryPath(request.path);
     if (!h.features.events) return const TerminalWatching();
@@ -457,8 +462,6 @@ final class TerminalsService {
       terminalServiceProvider,
       (_, service) => _watchAnew(service),
     );
-    // Settings changed just now start the watches here, not while they start.
-    _container.read(terminalServiceProvider);
     if (h.watchers.isNotEmpty) {
       h.watchers.first.watchPath(path);
       return TerminalWatching(live: h.watchers.any((w) => w.active));
@@ -469,12 +472,14 @@ final class TerminalsService {
   /// The server's settings changed: every watch ends, and goes on with
   /// [service], which the terminal itself connects with from now on.
   void _watchAnew(TerminalService? service) {
+    // Before the loop: an account that changed just now takes its handles.
+    final session = _session();
     for (final MapEntry(key: handle, value: h) in _handles.entries) {
       h.stopWatching();
       final path = h.watched;
       if (service == null || path == null) continue;
       // Another account's: it goes with its own ([_closeHandles]).
-      if (identical(h.account, _session())) _startWatching(handle, h, path);
+      if (identical(h.account, session)) _startWatching(handle, h, path);
     }
   }
 
