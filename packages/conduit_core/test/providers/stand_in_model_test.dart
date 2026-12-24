@@ -5,8 +5,9 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show startNewChat;
+    show captureChatSendOwner, startNewChat;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -382,34 +383,42 @@ void main() {
     check((await sent)?.id).equals(reef.id);
   });
 
-  test('a send does not wait without end for the default of a server that '
-      'listed its models, and the header shows it once it comes', () {
-    onFakeTime(() async {
-      final c = await app(_List.one);
-      c.listen(defaultModelProvider, (_, _) {});
-      final held = server.heldDefault = Completer<void>();
-      final list = server.held = Completer<void>();
-      Model? sent;
-      var done = false;
-      unawaited(
-        modelForUnpickedSend(c.read).then((model) {
-          sent = model;
-          done = true;
-        }),
-      );
-      // The list has limits of its own: waiting for it is not counted.
-      await Future<void>.delayed(const Duration(seconds: 20));
-      list.complete();
-      await Future<void>.delayed(const Duration(seconds: 4));
-      check(done).isFalse();
-      await Future<void>.delayed(const Duration(seconds: 2));
-      check(done).isTrue();
-      check(sent).isNull();
-      held.complete();
-      await Future<void>.delayed(const Duration(seconds: 1));
-      check(c.read(selectedModelProvider)?.id).equals('tide');
+  for (final reading in ['for the first time', 'again']) {
+    test('a send does not wait without end for the default of a server whose '
+        'models are read $reading, and the header shows it once it comes', () {
+      onFakeTime(() async {
+        final c = await app(_List.one);
+        c.listen(defaultModelProvider, (_, _) {});
+        if (reading == 'again') {
+          await c.read(modelsProvider.future);
+          c.invalidate(modelsProvider);
+        }
+        final held = server.heldDefault = Completer<void>();
+        final list = server.held = Completer<void>();
+        ModelForSend? found;
+        unawaited(
+          takeModelForSend(
+            c,
+            captureChatSendOwner(c),
+            stillSends: () => true,
+          ).then((model) => found = model),
+        );
+        if (reading == 'for the first time') {
+          // That has limits of its own: waiting for it is not counted.
+          await Future<void>.delayed(const Duration(seconds: 20));
+          list.complete();
+        }
+        await Future<void>.delayed(const Duration(seconds: 4));
+        check(found).isNull();
+        await Future<void>.delayed(const Duration(seconds: 2));
+        check(found).equals(ModelForSend.none);
+        if (!list.isCompleted) list.complete();
+        held.complete();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(c.read(selectedModelProvider)?.id).equals('tide');
+      });
     });
-  });
+  }
 
   test('once the list can be read after all, the default is taken', () async {
     final c = await app(_List.refused);

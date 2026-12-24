@@ -30,7 +30,6 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -53,7 +52,6 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';

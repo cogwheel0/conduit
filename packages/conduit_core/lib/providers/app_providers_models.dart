@@ -78,11 +78,13 @@ Future<Model?> modelForUnpickedSend(
     }
   }
   final answer = read(defaultModelProvider.future);
-  try {
-    // Reading the list has limits of its own.
-    await Future.any<Object?>([answer, read(modelsProvider.future)]);
-  } catch (_) {
-    // Without a list the default may still have an answer.
+  if (!read(modelsProvider).hasValue) {
+    try {
+      // Reading the first list has limits of its own.
+      await Future.any<Object?>([answer, read(modelsProvider.future)]);
+    } catch (_) {
+      // Without a list the default may still have an answer.
+    }
   }
   try {
     return await answer.timeout(_defaultForSendWait);

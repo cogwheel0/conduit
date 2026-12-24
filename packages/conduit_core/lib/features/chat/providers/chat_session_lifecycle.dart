@@ -242,15 +242,24 @@ const _folderDetailWait = Duration(seconds: 4);
 ///
 /// Without [awaitDefault] it ends once the user's own default is asked for, for
 /// a send that then waits for the answer itself, and not without end
-/// ([modelForUnpickedSend]). It is asked for anew here: the last answer can be
-/// another folder's, which came to nothing once its draft was gone.
+/// ([modelForUnpickedSend]).
+///
+/// The default's lookup is joined while the one that is out is for this draft
+/// ([defaultModelRestoreGuardProvider]): begun again with every Send, a slow
+/// server's answer would never be taken. Otherwise it is asked for anew: the
+/// last answer can be another folder's, which came to nothing once its draft
+/// was gone.
 Future<void> restoreFolderDraftModel(
   dynamic ref,
   String folderId, {
   bool awaitDefault = true,
 }) async {
   Future<void> restoreDefault([bool Function()? isCurrent]) async {
-    final restored = restoreDefaultModel(ref, isCurrent: isCurrent);
+    final restored = restoreDefaultModel(
+      ref,
+      isCurrent: isCurrent,
+      joinCurrent: true,
+    );
     if (awaitDefault) return restored;
     unawaited(restored);
   }
@@ -444,15 +453,30 @@ final class FolderDefaultModels {
   final bool comparisonFallback;
 }
 
+/// Whether a restore of the default that named its draft is still out, and that
+/// draft still the one. One whose page is gone can't say: it is not.
+bool _restoreIsCurrent(dynamic ref) {
+  final isCurrent =
+      ref.read(defaultModelRestoreGuardProvider) as bool Function()?;
+  try {
+    return isCurrent?.call() ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Restores the selected model to the user's configured default model.
 /// Call this when starting a new conversation or when settings change.
 ///
 /// [isCurrent], when given, says whether the draft this restore belongs to is
 /// still the one to receive the default. [defaultModelRestoreGuardProvider]
-/// prevents a late answer from replacing a newer draft's selection.
+/// prevents a late answer from replacing a newer draft's selection. With
+/// [joinCurrent] a restore still out is waited for instead, when the draft it
+/// belongs to is still the one.
 Future<void> restoreDefaultModel(
   dynamic ref, {
   bool Function()? isCurrent,
+  bool joinCurrent = false,
 }) async {
   bool mounted() => ref is! Ref || ref.mounted;
   if (!mounted() || !(isCurrent?.call() ?? true)) return;
@@ -465,8 +489,10 @@ Future<void> restoreDefaultModel(
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority
   final guard = ref.read(defaultModelRestoreGuardProvider.notifier);
-  guard.set(isCurrent);
-  ref.invalidate(defaultModelProvider);
+  if (!joinCurrent || !_restoreIsCurrent(ref)) {
+    guard.set(isCurrent);
+    ref.invalidate(defaultModelProvider);
+  }
 
   try {
     await ref.read(defaultModelProvider.future);
