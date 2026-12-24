@@ -82,9 +82,23 @@ class ChatAdapter
       switch ((OutboxKind.fromName(op.kind), op.chatId)) {
         (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
         (OutboxKind.updateChat || OutboxKind.requestCompletion, final id?) =>
-          _pull.readIfUnread(id),
+          _refusedIfGone(() => _pull.readIfUnread(id)),
         _ => false,
       };
+
+  /// Runs [ask], in which a read may say that the chat is gone before anything
+  /// is sent: that is final, as a refused save is.
+  static Future<T> _refusedIfGone<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on DioException catch (error) {
+      if (!saysChatIsGone(error.response)) rethrow;
+      throw const SyncTerminalException(
+        statusCode: 401,
+        message: 'the chat is gone',
+      );
+    }
+  }
 
   static bool _onlySettles(OutboxOp op) {
     final payload = decodeOutboxPayload(op.payload);
@@ -108,10 +122,12 @@ class ChatAdapter
         }
         break;
       case OutboxKind.updateChat:
-        await _push.pushUpdateChat(
-          _requiredChatId(op, OutboxKind.updateChat),
-          edits: ChatUpdateEdits.decode(op.payload),
-          opSeq: op.seq,
+        await _refusedIfGone(
+          () => _push.pushUpdateChat(
+            _requiredChatId(op, OutboxKind.updateChat),
+            edits: ChatUpdateEdits.decode(op.payload),
+            opSeq: op.seq,
+          ),
         );
         break;
       case OutboxKind.deleteChat:
