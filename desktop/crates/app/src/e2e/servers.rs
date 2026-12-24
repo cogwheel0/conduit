@@ -596,6 +596,7 @@ async fn direct_model_across_accounts(
             private_key_pem: None,
             private_key_label: None,
             private_key_password: None,
+            filled_with: None,
         })
         .await
         .ok()

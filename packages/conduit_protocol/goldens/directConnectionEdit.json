@@ -20,5 +20,24 @@
     "work"
   ],
   "certificatePem": "-----BEGIN CERTIFICATE-----",
-  "certificateLabel": "client.pem"
+  "certificateLabel": "client.pem",
+  "filledWith": {
+    "id": "azure",
+    "name": "Azure",
+    "kind": "openai",
+    "baseUrl": "https://example.openai.azure.com/openai",
+    "apiMode": "chat",
+    "apiKeyHeader": false,
+    "enabled": true,
+    "hasApiKey": false,
+    "customHeaderNames": [],
+    "manualModelIds": [],
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "openRouter": false,
+    "ollamaCloud": false,
+    "openWebUi": false,
+    "compatible": true,
+    "tags": []
+  }
 }
