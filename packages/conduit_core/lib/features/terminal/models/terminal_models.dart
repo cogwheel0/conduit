@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/tether/tether_offers.dart';
+import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:conduit_core/utils/utf16_sanitizer.dart';
 
 /// A pending probe, including an offline failure, keeps an existing route
@@ -208,7 +209,9 @@ class TerminalFileEntry {
   final int? size;
   final DateTime? modifiedAt;
 
-  String get displayName => sanitizeUtf16(name.trim().isEmpty ? path : name);
+  /// [name] as it is shown ([undisguisedName]).
+  String get displayName =>
+      undisguisedName(sanitizeUtf16(name.trim().isEmpty ? path : name));
 }
 
 class TerminalListeningPort {
@@ -300,11 +303,17 @@ class TerminalFileReadResult {
   const TerminalFileReadResult({
     required this.fileName,
     required this.contentType,
+    this.path,
     this.text,
     this.bytes,
   });
 
   final String fileName;
+
+  /// The file that was read, by its full path, also where a relative one was
+  /// asked for: what that names changes with the session's folder. Null when
+  /// the folder wasn't known.
+  final String? path;
   final String contentType;
   final String? text;
   final Uint8List? bytes;

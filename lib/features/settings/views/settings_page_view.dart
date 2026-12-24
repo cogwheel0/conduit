@@ -390,6 +390,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   @override
   bool get holdsUnsavedChanges => _hasUnsavedChanges;
 
+  /// The search field's text, also before it is sent.
+  String _searchText = '';
+
+  @override
+  bool get holdsText => _pendingText.isNotEmpty || _searchText.isNotEmpty;
+
   @override
   NativeSheetDiscardPrompt? get discardPrompt => widget.detail.discardPrompt;
 
@@ -430,6 +436,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   @override
   void didUpdateWidget(covariant SettingsPageView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.detail.search == null) _searchText = '';
     final announcement = widget.detail.announcement;
     if (announcement != null &&
         announcement.isNotEmpty &&
@@ -852,6 +859,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
           SettingsSearchField(
             search: search,
             onQuery: (query) => _send(search.id, query),
+            onText: (text) => _searchText = text,
           ),
           _sectionGap,
         ],
@@ -908,17 +916,23 @@ class SettingsSearchField extends StatefulWidget {
     super.key,
     required this.search,
     required this.onQuery,
+    this.onText,
   });
 
   final NativeSheetSearchConfig search;
   final ValueChanged<String> onQuery;
+
+  /// Told the text whenever it changes, before [onQuery].
+  final ValueChanged<String>? onText;
 
   @override
   State<SettingsSearchField> createState() => _SettingsSearchFieldState();
 }
 
 class _SettingsSearchFieldState extends State<SettingsSearchField> {
-  late final _controller = TextEditingController(text: widget.search.value);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.search.value,
+  )..addListener(() => widget.onText?.call(_controller.text));
   Timer? _debounce;
 
   /// The queries this field sent that the page has not echoed yet, oldest
