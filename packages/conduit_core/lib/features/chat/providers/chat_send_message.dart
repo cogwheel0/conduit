@@ -233,8 +233,8 @@ Future<void> _sendMessageInternal(
     conversation: currentConversation,
     hasTrustedDirectBinding: directRoute != null,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
 

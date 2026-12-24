@@ -181,9 +181,18 @@ final class _Companion {
 }
 
 extension _FailedSend on TurnsService {
+  /// The refusal [error] is already, or stands for by its reason.
+  RpcError? _toldRefusal(Object error) => switch (error) {
+    RpcError() => error,
+    ChatBackendNotReadyException(:final reason) =>
+      backendRefusal(reason, model: ''),
+    _ => null,
+  };
+
   /// What a send that failed with [error] tells the window.
   String _describe(Object error) => switch (error) {
-    ChatCompletionHttpException() => chatErrorContentForException(error),
+    ChatCompletionHttpException() ||
+    ChatBackendNotReadyException() => chatErrorContentForException(error),
     _ when tailscaleAlwaysRefusalMessage(error) != null =>
       tailscaleAlwaysRefusalMessage(error)!,
     LibreChatApiException() => libreChatRefusalText(error),
