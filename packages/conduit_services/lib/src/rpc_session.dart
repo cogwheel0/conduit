@@ -355,6 +355,7 @@ class RpcSession {
         questions: _uiRequests,
         handoffs: _handoff,
         notifications: _notifications,
+        notes: _notes,
       );
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].

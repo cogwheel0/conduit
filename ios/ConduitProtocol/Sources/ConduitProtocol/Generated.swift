@@ -35586,25 +35586,34 @@ public struct NoteBody: Codable, Equatable, Sendable {
 /// Payload of `notes.changed`. [noteId] says which, when it was one.
 public struct NotesChanged: Codable, Equatable, Sendable {
   public var noteId: String?
+  /// The title (empty: none) of a note its server refused to delete. Sent
+  /// once for each refusal; a window says so. The note is gone from the
+  /// list: a pull brings it back if the account may still read it.
+  public var deleteRefused: String?
 
   public init(
-    noteId: String? = nil
+    noteId: String? = nil,
+    deleteRefused: String? = nil
   ) {
     self.noteId = noteId
+    self.deleteRefused = deleteRefused
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
+    case deleteRefused
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.noteId = try container.decodeIfPresent(String.self, forKey: .noteId)
+    self.deleteRefused = try container.decodeIfPresent(String.self, forKey: .deleteRefused)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.noteId, forKey: .noteId)
+    try container.encodeIfPresent(self.deleteRefused, forKey: .deleteRefused)
   }
 }
 
@@ -58375,7 +58384,7 @@ let wireEntries: [UInt64] = [
   0xba15c7b1277f, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
-  0xd24a3fc74e4f, // dto NotesChanged
+  0x4ef4844b8ec7, // dto NotesChanged
   0xaeaf856d7e73, // dto Notice
   0x76d640b78593, // dto NotificationRoute
   0x805b0d3c3af1, // dto NotificationRouteParams
