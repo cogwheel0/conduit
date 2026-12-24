@@ -181,6 +181,7 @@ Future<void> _regenerateHermesMessage(
   String? originalUserContent,
   String? previousUserContent,
   bool promptNeverSent = false,
+  void Function()? requireWanted,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -279,11 +280,11 @@ Future<void> _regenerateHermesMessage(
         replayedAttachments,
       );
   final inputImagesSupported = await _hermesInputImagesSupported(ref);
-  if (!chatMutationTokenStillActive(ref, mutationOwner)) return;
-  if (!configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration)) {
-    return;
-  }
+  bool overtaken() =>
+      !chatMutationTokenStillActive(ref, mutationOwner) ||
+      !configController.sessionActionAdmissionIsCurrent(configAdmission) ||
+      !identical(ref.read(hermesApiServiceProvider), serviceGeneration);
+  if (overtaken()) return;
   // A Desktop Gateway session keeps its own transcript: the replayed turn is
   // cut from it and sent again into that session, so every Hermes surface
   // sees the same history.
@@ -301,11 +302,8 @@ Future<void> _regenerateHermesMessage(
     previousText: texts.previousText,
     promptNeverSent: promptNeverSent,
   );
-  if (!chatMutationTokenStillActive(ref, mutationOwner)) return;
-  if (!configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration)) {
-    return;
-  }
+  if (overtaken()) return;
+  requireWanted?.call();
 
   // Historical regeneration leaves the selected assistant at the tail. Reuse
   // that message rather than retaining an archived record plus a second
@@ -757,6 +755,7 @@ Future<void> regenerateEditedHermesUserMessage(
   dynamic ref, {
   required String messageId,
   required String content,
+  void Function()? requireWanted,
 }) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (!isNativeHermesConversation(active)) {
@@ -812,6 +811,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesOriginalUserContent: neverSent ? null : storedContent,
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
+      requireWanted: requireWanted,
     );
     requireEditTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
@@ -1077,6 +1077,7 @@ Future<void> regenerateMessage(
   String? hermesOriginalUserContent,
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
+  void Function()? requireWanted,
   String? comparisonAnswerId,
 }) async {
   final conversationAtRegenerationStart =
@@ -1210,6 +1211,7 @@ Future<void> regenerateMessage(
       originalUserContent: hermesOriginalUserContent,
       previousUserContent: hermesPreviousUserContent,
       promptNeverSent: hermesPromptNeverSent,
+      requireWanted: requireWanted,
     );
     return;
   }

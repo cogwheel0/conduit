@@ -14,6 +14,8 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -97,6 +99,9 @@ class _Gateway extends Notifier<String?> {
 
 /// Whether a Hermes turn fails right after its rows are committed.
 bool _failAfterCommit = false;
+
+/// Told that what the Hermes connection can do is asked, and holds the answer.
+({Completer<void> asked, Completer<void> answer})? _capabilities;
 
 /// The model the edit is sent with.
 final _model = NotifierProvider<_Picked, Model>(_Picked.new);
@@ -224,6 +229,11 @@ void main() {
         hermesTurnStartPostCommitHookProvider.overrideWithValue(() {
           if (_failAfterCommit) throw StateError('failed after the commit');
         }),
+        hermesCapabilitiesProvider.overrideWith((ref) async {
+          _capabilities?.asked.complete();
+          await _capabilities?.answer.future;
+          throw StateError('unreachable');
+        }),
         hermesApiServiceProvider.overrideWith((ref) {
           ref.watch(_gateway);
           return HermesApiService(config: _hermesConfig);
@@ -350,6 +360,48 @@ void main() {
       resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
     ).throws<SqliteException>();
     check(changed).isTrue();
+    check(page()).deepEquals(_shown);
+  });
+
+  test('an edit in a chat Hermes keeps, stopped before its answer shows, is '
+      'not taken', () async {
+    final held = _capabilities = (
+      asked: Completer<void>(),
+      answer: Completer<void>(),
+    );
+    addTearDown(() => _capabilities = null);
+    container.read(_model.notifier).pick(hermesSyntheticModel());
+    final chat = await _chat(db);
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            chat.copyWith(
+              id: 'local:hermes_s1',
+              metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+            ),
+          ),
+        );
+    await pumpEventQueue();
+    check(page()).deepEquals(_shown);
+    var stopped = false;
+    var taken = false;
+
+    final edit = check(
+      resendEditedUserMessage(
+        container,
+        messageId: 'm2',
+        newText: 'Heron?',
+        isCancelled: () => stopped,
+        onTaken: () => taken = true,
+      ),
+    ).throws<ChatEditCancelledException>();
+    await held.asked.future;
+    stopped = true;
+    held.answer.complete();
+    await edit;
+
+    check(taken).isFalse();
     check(page()).deepEquals(_shown);
   });
 

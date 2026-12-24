@@ -16,6 +16,8 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
         chatDraftQueueAdmissionWaitProvider,
         chatDraftQueueProvider,
         chatDraftQueueSendProvider;
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show chatTurnHoldsProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -314,12 +316,20 @@ void main() {
           isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
         ),
       );
-      // Admitted, they wait for the chat to settle.
-      while (!turns.isRunning(chatId)) {
-        await pumpEventQueue(times: 1);
-      }
-      await turns.stop(chatId);
-      await words;
+      // Admitted, they wait for the chat to settle, and for a delete or a save
+      // in it, which Stop does not wait for.
+      final working = Completer<void>();
+      final work = hold.scope.container
+          .read(chatTurnHoldsProvider.notifier)
+          .holding(chatId, () => working.future);
+      await pumpEventQueue();
+      expect(turns.isRunning(chatId), isTrue);
+      var stopped = false;
+      final stop = turns.stop(chatId).then((_) => stopped = true);
+      await pumpEventQueue(times: 200);
+      expect(stopped, isTrue, reason: 'Stop waited for the other work');
+      working.complete();
+      await Future.wait([work, stop, words]);
       expect(provider.requests, hasLength(asked));
     },
   );
