@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_content.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
@@ -685,12 +686,15 @@ final class DirectMcpToolSession {
     final definitions = <DirectMcpToolDefinition>[];
     final targets = <String, ({String serverId, String remoteName})>{};
     var definitionsBytes = 0;
+    var opening = servers.first;
     try {
       for (final server in servers) {
+        opening = server;
         server.validate();
         if (!server.enabled) {
-          throw DirectProviderException(
+          throw DirectProviderException.toolServer(
             'MCP server "${_safeName(server.name)}" is disabled.',
+            server.name,
           );
         }
         if (clients.containsKey(server.id)) {
@@ -728,7 +732,7 @@ final class DirectMcpToolSession {
         }
         for (var index = 0; index < tools.length; index++) {
           if (definitions.length >= kDirectMcpMaxTools) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.tooManyTools(
               'Selected MCP servers expose more than 128 tools.',
             );
           }
@@ -736,8 +740,9 @@ final class DirectMcpToolSession {
           final schema = Map<String, dynamic>.from(tool.inputSchema.toJson());
           final schemaBytes = utf8.encode(jsonEncode(schema)).length;
           if (schemaBytes > kDirectMcpMaxInputSchemaBytes) {
-            throw DirectProviderException(
+            throw DirectProviderException.toolServer(
               'An MCP tool from "${_safeName(server.name)}" has an input schema that is too large.',
+              server.name,
             );
           }
           var modelName = _baseModelName(server.id, tool.name);
@@ -780,7 +785,7 @@ final class DirectMcpToolSession {
               .encode(jsonEncode(definition.toFunctionJson()))
               .length;
           if (definitionsBytes > kDirectMcpMaxDefinitionsBytes) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.tooManyTools(
               'Selected MCP tool definitions are too large.',
             );
           }
@@ -798,8 +803,9 @@ final class DirectMcpToolSession {
     } catch (error) {
       await _closeClients(clients.values, suppressErrors: true);
       if (error is DirectProviderException) rethrow;
-      throw const DirectProviderException(
+      throw DirectProviderException.toolServer(
         'A selected MCP server could not be reached.',
+        opening.name,
       );
     }
   }
@@ -809,7 +815,7 @@ final class DirectMcpToolSession {
   DirectMcpToolDefinition definition(String modelName) =>
       definitions.firstWhere(
         (definition) => definition.modelName == modelName,
-        orElse: () => throw const DirectProviderException(
+        orElse: () => throw const DirectProviderException.unreadable(
           'The model requested an unavailable MCP tool.',
         ),
       );
@@ -823,13 +829,13 @@ final class DirectMcpToolSession {
     }
     final target = _targets[modelName];
     if (target == null) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The model requested an unavailable MCP tool.',
       );
     }
     final encodedArguments = jsonEncode(arguments);
     if (utf8.encode(encodedArguments).length > kDirectMcpMaxArgumentsBytes) {
-      throw const DirectProviderException('MCP tool arguments are too large.');
+      throw const DirectProviderException.unreadable('MCP tool arguments are too large.');
     }
     try {
       final result = await _clients[target.serverId]!.callTool(
@@ -843,7 +849,10 @@ final class DirectMcpToolSession {
     } catch (error) {
       if (!_isUnauthorizedError(error)) {
         if (error is DirectProviderException) rethrow;
-        throw const DirectProviderException('The MCP tool call failed.');
+        throw DirectProviderException.toolServer(
+          'The MCP tool call failed.',
+          _servers[target.serverId]!.name,
+        );
       }
       final server = _servers[target.serverId]!;
       final resolver = _authorizationResolver;
@@ -854,8 +863,12 @@ final class DirectMcpToolSession {
           // The original tool call remains the public outcome.
         }
       }
-      throw const DirectProviderException(
+      throw DirectProviderException(
         'MCP authorization expired after a tool call. Retry the model turn.',
+        failure: DirectFailure(
+          AnswerErrorCode.signedOut,
+          toolServer: server.name,
+        ),
       );
     }
   }
@@ -877,14 +890,22 @@ Future<DirectMcpClient> _connectAuthorizedClient(
     headers['Authorization'] = 'Bearer ${server.bearerToken}';
   } else if (server.authMode == DirectMcpAuthMode.oauth) {
     if (resolver == null) {
-      throw const DirectProviderException(
+      throw DirectProviderException(
         'MCP OAuth credentials are unavailable.',
+        failure: DirectFailure(
+          AnswerErrorCode.signedOut,
+          toolServer: server.name,
+        ),
       );
     }
     final token = await resolver(server, forceRefresh: forceRefresh);
     if (token == null || token.isEmpty) {
-      throw const DirectProviderException(
+      throw DirectProviderException(
         'MCP OAuth credentials are unavailable.',
+        failure: DirectFailure(
+          AnswerErrorCode.signedOut,
+          toolServer: server.name,
+        ),
       );
     }
     headers['Authorization'] = 'Bearer $token';
