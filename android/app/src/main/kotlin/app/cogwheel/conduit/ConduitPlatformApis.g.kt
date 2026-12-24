@@ -8309,8 +8309,8 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
-  /** Whether sign-in [sessionId]'s web view may load [url] in its main frame. */
-  fun webSignInAllowsNavigation(sessionIdArg: String, urlArg: String, callback: (Result<Boolean>) -> Unit)
+  /** Whether sign-in [sessionId]'s main frame may load [url]; null ends it. */
+  fun webSignInAllowsNavigation(sessionIdArg: String, urlArg: String, callback: (Result<Boolean?>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation$separatedMessageChannelSuffix"
@@ -8319,10 +8319,8 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
-        } else if (it[0] == null) {
-          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
         } else {
-          val output = it[0] as Boolean
+          val output = it[0] as Boolean?
           callback(Result.success(output))
         }
       } else {

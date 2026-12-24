@@ -9110,8 +9110,8 @@ abstract class NativeSheetFlutterApi {
 
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
-  Future<bool> webSignInAllowsNavigation(String sessionId, String url);
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
+  Future<bool?> webSignInAllowsNavigation(String sessionId, String url);
 
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should
   /// run its check.
@@ -9367,7 +9367,7 @@ abstract class NativeSheetFlutterApi {
           final String arg_sessionId = args[0]! as String;
           final String arg_url = args[1]! as String;
           try {
-            final bool output = await api.webSignInAllowsNavigation(
+            final bool? output = await api.webSignInAllowsNavigation(
               arg_sessionId,
               arg_url,
             );

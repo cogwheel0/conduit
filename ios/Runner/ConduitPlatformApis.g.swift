@@ -7701,8 +7701,8 @@ protocol NativeSheetFlutterApiProtocol {
   func onReasoningEffortChanged(event eventArg: PlatformNativeSheetReasoningEffortChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
-  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void)
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should
   /// run its check.
   func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
@@ -7880,8 +7880,8 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
-  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([sessionIdArg, urlArg] as [Any?]) { response in
@@ -7894,10 +7894,8 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
         let message: String? = nilOrValue(listResponse[1])
         let details: String? = nilOrValue(listResponse[2])
         completion(.failure(PigeonError(code: code, message: message, details: details)))
-      } else if listResponse[0] == nil {
-        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
       } else {
-        let result = listResponse[0] as! Bool
+        let result: Bool? = nilOrValue(listResponse[0])
         completion(.success(result))
       }
     }

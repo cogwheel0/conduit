@@ -896,6 +896,11 @@ final class CallAudioLink implements RealtimePcmAudioPort {
     }
   }
 
+  /// Never asked for: a call on the Mac is never held.
+  @override
+  Future<List<RealtimeRenderedItem>> release() async =>
+      const <RealtimeRenderedItem>[];
+
   @override
   Duration get outputLatency => _latency;
 
@@ -1111,6 +1116,14 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
   @override
   void setMicrophoneEnabled(bool enabled) =>
       _send(<String, Object?>{'type': 'mic', 'enabled': enabled});
+
+  /// Never asked for: a call on the Mac is never held.
+  @override
+  Future<void> releaseMicrophone() async {}
+
+  /// The window opens it with the offer.
+  @override
+  Future<void> openMicrophone() async {}
 
   @override
   Future<void> close() async {
