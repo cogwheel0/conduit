@@ -21,7 +21,7 @@ final class TranscriptWaitingTests: XCTestCase {
   func testTheSharedCasesOfAnAnswerStillToCome() throws {
     struct Column: Decodable { var id: String, streaming: Bool? }
     struct Answer: Decodable { var id: String, streaming: Bool?, waits: Bool?, columns: [Column]? }
-    struct Case: Decodable { var name: String, answers: [Answer], ended: [String]?, owed: Bool }
+    struct Case: Decodable { var name: String, answers: [Answer], ended: [String]?, writing: Bool, owed: Bool }
     struct File: Decodable { var cases: [Case] }
     let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().appendingPathComponent("answer_owed.json")
     let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
@@ -36,7 +36,7 @@ final class TranscriptWaitingTests: XCTestCase {
         return [TranscriptModelTests.question("q-\(answer.id)", "Low?"), message]
       }
       let live = Dictionary(uniqueKeysWithValues: (one.ended ?? []).map { ($0, TranscriptModel.Live(ended: true)) })
-      XCTAssertEqual(TranscriptModel.owed(stored, live: live), one.owed, one.name)
+      XCTAssertEqual(TranscriptModel.owed(stored, live: live, writing: one.writing), one.owed, one.name)
     }
   }
 
@@ -54,5 +54,21 @@ final class TranscriptWaitingTests: XCTestCase {
     let ended = await shown([first, TranscriptModelTests.answer("a1", "Noon"), second, waiting])
     XCTAssertFalse(ended.answering)
     XCTAssertEqual(ended.rows[1].regenerate, .offered(enabled: false, retry: false))
+  }
+
+  /// #2306: the saved chat names an answer of a comparison as unfinished for
+  /// ever. What the app says counts, of its own chat only.
+  func testRegenerateGoesByWhatTheAppSaysOfItsChat() async {
+    var cutShort = TranscriptModelTests.answer("a1", "Noon")
+    cutShort.versions = [ChatMessageVersionDto(id: "b1", content: "", timestampMs: 0, streaming: true)]
+    let model = await shown([TranscriptModelTests.question("q1", "Low?"), cutShort])
+    let off = RegenerateOffer.offered(enabled: false, retry: false)
+    XCTAssertEqual(model.rows[1].regenerate, off, "not told yet")
+    model.messageFacts = MessageFacts(answering: false, chatId: "chat-reef")
+    XCTAssertEqual(model.rows[1].regenerate, off, "told of another chat")
+    model.messageFacts = MessageFacts(answering: false, chatId: "chat-tide")
+    XCTAssertEqual(model.rows[1].regenerate, .offered(enabled: true, retry: false))
+    model.messageFacts = MessageFacts(answering: true, chatId: "chat-tide")
+    XCTAssertEqual(model.rows[1].regenerate, off)
   }
 }
