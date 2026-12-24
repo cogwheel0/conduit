@@ -335,6 +335,7 @@ mod tests {
             retry: None,
             action_label: None,
             about: about.map(Into::into),
+            stays: false,
         }
     }
 
