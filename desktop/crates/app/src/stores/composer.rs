@@ -1982,6 +1982,7 @@ impl ComposerStore {
         let waits = self.signing_in_to(cx);
         self.tool_ids
             .retain(|id| offered.contains(id.as_str()) || waits.as_ref() == Some(id));
+        self.drop_signed_out(&options, cx);
         // Filters start from the model's own defaults, until the user picks.
         let filters: BTreeSet<&str> = options.filters.iter().map(|f| f.id.as_str()).collect();
         if self.filters_touched {
@@ -5096,6 +5097,7 @@ impl ComposerStore {
         self.say_context_left_out(cx);
         self.tool_ids.clear();
         self.end_tool_sign_in(false, cx);
+        tool_sign_in::SignedOutHere::clear(cx);
         self.filter_ids.clear();
         self.filters_touched = false;
         self.web_search = false;

@@ -527,7 +527,9 @@ abstract final class ConduitMethods {
   static const String composerCancelToolSignIn = 'composer.cancelToolSignIn';
 
   /// Signs the user out of a tool with `signedIn`, on the server. Answers
-  /// once `composer.options` says so.
+  /// once `composer.options` says so. Refused when it did not work, with
+  /// `auth.signInFailed` (`args.reason`: `notFinished`) when the server still
+  /// lists the user as signed in; the tool then stays as it was.
   static const String composerSignOutTool = 'composer.signOutTool';
 
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what
