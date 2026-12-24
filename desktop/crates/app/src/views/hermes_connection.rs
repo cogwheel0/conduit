@@ -31,6 +31,7 @@ use conduit_protocol::{
     HermesConnections, HermesDashboardStart, HermesRef, HermesSignInRequest, NoParams, NoticeLevel,
     methods,
 };
+use futures::FutureExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -545,6 +546,9 @@ impl HermesConnectionSheet {
     /// phone's section: a profile no longer listed gives way to `default`,
     /// else the first; none listed keeps it and says why.
     pub fn load_profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.moved {
+            return;
+        }
         self.profiles_turn += 1;
         let turn = self.profiles_turn;
         let picks = self.profile_picks;
@@ -588,9 +592,7 @@ impl HermesConnectionSheet {
                                 issue: r.issue,
                             }
                         }
-                        // With a Save out, its answer says so, or that this
-                        // form moved it.
-                        Err(e) if is_moved(&e) && !s.saving => {
+                        Err(e) if is_moved(&e) => {
                             let l = cx.l10n().clone();
                             s.moved_elsewhere(&l);
                             Profiles::default()
@@ -765,6 +767,9 @@ impl HermesConnectionSheet {
             }
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
+                    if s.moved {
+                        return;
+                    }
                     s.plain_http_ok = Some(url);
                     then(s, window, cx);
                 });
@@ -774,6 +779,9 @@ impl HermesConnectionSheet {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.moved {
+            return;
+        }
         let Some(edit) = self.edit(cx) else {
             forms::focus_invalid(&self.invalid_field(), window, cx);
             return;
@@ -795,6 +803,10 @@ impl HermesConnectionSheet {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
+                    if s.moved {
+                        cx.notify();
+                        return;
+                    }
                     let l = cx.l10n().clone();
                     match result {
                         Ok(r) if r.ok => {
@@ -877,10 +889,28 @@ impl HermesConnectionSheet {
         self.busy = true;
         self.saving = true;
         self.error = None;
+        // A read still out was asked of the form before, and may pick another
+        // profile: refused, the form asks again.
+        self.profiles_turn += 1;
+        if self.profiles.loading {
+            self.profiles = Profiles::default();
+            self.profiles_asked = Some(String::new());
+        }
+        // The editor may close before the answer: Quit waits for it.
+        let (landed, landing) = futures::channel::oneshot::channel::<()>();
+        let landing = landing.shared();
+        sheet::save_before_quit(cx, move |_| {
+            let landing = landing.clone();
+            landing
+                .peek()
+                .is_none()
+                .then(|| landing.map(|_| ()).boxed_local())
+        });
         cx.notify();
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
+            drop(landed);
             // Closed meanwhile: what became of the Save is still said.
             if cx.update(|cx| sheet::current_window(cx) != Some(handle)) {
                 cx.update(|cx| {
@@ -934,6 +964,7 @@ impl HermesConnectionSheet {
                         Err(e) if is_moved(&e) => s.moved_elsewhere(&l),
                         Err(e) => s.error = Some(save_error(&e, &l)),
                     }
+                    s.profiles_changed(window, cx);
                     cx.notify();
                 });
             });
@@ -981,7 +1012,7 @@ impl HermesConnectionSheet {
                         s.busy = false;
                         s.note = None;
                         let l = cx.l10n().clone();
-                        if let Some(e) = failed {
+                        if let Some(e) = failed.filter(|_| !s.moved) {
                             s.error = Some(match e.code.as_str() {
                                 "rpc.unauthorized" => l.desktop_hermes_test_unauthorized(),
                                 _ => words::connect_error(&e, &l),
@@ -1058,6 +1089,7 @@ impl HermesConnectionSheet {
                         let l = cx.l10n().clone();
                         s.load_profiles(window, cx);
                         match outcome {
+                            _ if s.moved => {}
                             None => s.error = Some(crate::l10n::dashboard_headers_unsupported(&l)),
                             // The list it answered with is not taken out of
                             // order: the read just below brings it.

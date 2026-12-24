@@ -366,6 +366,31 @@ void main() {
       expect((await stored()).accessHeaders, {'x-kept': 'b'});
     });
 
+    test('moved here, sends no kept header along, nor its value changed '
+        'elsewhere', () async {
+      await admin.saveConnection(
+        untouched(filled).copyWith(
+          accessHeaders: const [
+            HermesAccessHeaderEdit(name: 'X-Gone'),
+            HermesAccessHeaderEdit(name: 'X-Kept', value: 'theirs'),
+          ],
+        ),
+      );
+      await admin.saveConnection(
+        untouched(filled).copyWith(
+          baseUrl: 'https://mine.example.org',
+          apiKey: 'mine',
+          accessHeaders: const [
+            HermesAccessHeaderEdit(name: 'X-Mine-Too', savedName: 'X-Gone'),
+            HermesAccessHeaderEdit(name: 'X-Kept'),
+            HermesAccessHeaderEdit(name: 'X-Mine', value: 'd'),
+          ],
+        ),
+      );
+      expect((await stored()).baseUrl, 'https://mine.example.org');
+      expect((await stored()).accessHeaders, {'X-Mine': 'd'});
+    });
+
     test('moves though a header it kept was removed elsewhere', () async {
       await headersElsewhere();
       final moved = untouched(filled).copyWith(

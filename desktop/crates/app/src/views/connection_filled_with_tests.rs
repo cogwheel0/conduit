@@ -227,10 +227,8 @@ fn a_save_answered_by_another_server_ends_the_form(cx: &mut TestAppContext) {
 fn a_form_refused_as_moved_only_closes(cx: &mut TestAppContext) {
     for save in [false, true] {
         let (daemon, editor, vcx) = opened(cx, json!({"accessHeaderNames": ["X-Team"]}));
-        let mut moved = RpcError::new(ErrorCode::Conflict);
-        moved.args.insert("reason".into(), "moved".into());
-        daemon.once::<methods::HermesConnectionsTest>(Err(moved.clone()));
-        daemon.once::<methods::HermesConnectionsSave>(Err(moved));
+        daemon.once::<methods::HermesConnectionsTest>(moved());
+        daemon.once::<methods::HermesConnectionsSave>(moved());
         on_sheet(&editor, vcx, |s, window, cx| {
             s.api_key
                 .update(cx, |i, cx| i.set_value("typed-key", window, cx));
@@ -245,29 +243,105 @@ fn a_form_refused_as_moved_only_closes(cx: &mut TestAppContext) {
     }
 }
 
-/// A profile read says it too, but not over a Save that is out: that one may
-/// be what moved the connection.
+fn moved<T>() -> Result<T, RpcError> {
+    let mut e = RpcError::new(ErrorCode::Conflict);
+    e.args.insert("reason".into(), "moved".into());
+    Err(e)
+}
+
+/// A profile read says it too.
 #[gpui_kit::test]
 fn a_profile_read_refused_as_moved_only_closes(cx: &mut TestAppContext) {
     let (daemon, editor, vcx) = opened(cx, gateway(json!({"accessHeaderNames": ["X-Team"]})));
-    let moved = || {
-        let mut e = RpcError::new(ErrorCode::Conflict);
-        e.args.insert("reason".into(), "moved".into());
-        Err(e)
-    };
-    let held = daemon.hold::<methods::HermesConnectionsSave>();
-    let failed = Err(RpcError::new(ErrorCode::SessionExpired));
-    daemon.once::<methods::HermesConnectionsSave>(failed);
-    on_sheet(&editor, vcx, |s, window, cx| s.sign_in(window, cx));
-    daemon.once::<methods::HermesConnectionsProfiles>(moved());
-    on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
-    editor.read_with(vcx, |s, _| assert_eq!(s.error, None));
-    drop(held);
-    vcx.run_until_parked();
-    assert!(takes_typing(&editor, vcx));
     daemon.once::<methods::HermesConnectionsProfiles>(moved());
     on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
     only_closes(&editor, vcx);
+}
+
+/// A Test that answers once only closing is left says and asks nothing.
+#[gpui_kit::test]
+fn a_test_answered_after_the_form_ended_changes_nothing(cx: &mut TestAppContext) {
+    let consent: RpcError = serde_json::from_value(
+        json!({"code": "rpc.invalidParams", "args": {"reason": "plainHttpConsent"}}),
+    )
+    .unwrap();
+    let reached = serde_json::from_value(json!({"ok": true, "suggestedName": "Late"})).unwrap();
+    for answer in [
+        Ok(reached),
+        Err(consent),
+        Err(RpcError::new(ErrorCode::SessionExpired)),
+    ] {
+        let (daemon, editor, vcx) = opened(cx, gateway(json!({"accessHeaderNames": ["X-Team"]})));
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        daemon.once::<methods::HermesConnectionsTest>(answer);
+        let held = daemon.hold::<methods::HermesConnectionsTest>();
+        on_sheet(&editor, vcx, |s, window, cx| {
+            s.name.update(cx, |i, cx| i.set_value("", window, cx));
+            s.test(window, cx);
+        });
+        daemon.once::<methods::HermesConnectionsProfiles>(moved());
+        on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
+        only_closes(&editor, vcx);
+        drop(held);
+        vcx.run_until_parked();
+        only_closes(&editor, vcx);
+        editor.read_with(vcx, |s, cx| {
+            assert_eq!(s.note, None);
+            assert_eq!(s.name.read(cx).value(), "");
+        });
+        assert_eq!(daemon.calls::<methods::HermesConnectionsTest>().len(), 1);
+        on_sheet(&editor, vcx, |_, _, cx| sheet::dismiss(cx));
+    }
+}
+
+/// A profile read out when a Save starts picks no other profile, and is
+/// asked again once the Save was refused.
+#[gpui_kit::test]
+fn a_save_drops_a_profile_read_that_is_out(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx, gateway(json!({})));
+    daemon.once::<methods::HermesConnectionsProfiles>(Ok(profiles("old")));
+    let asked = daemon.hold::<methods::HermesConnectionsProfiles>();
+    on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
+    let asked_before = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    daemon.once::<methods::HermesConnectionsSave>(Err(RpcError::new(ErrorCode::Conflict)));
+    let saving = daemon.hold::<methods::HermesConnectionsSave>();
+    on_sheet(&editor, vcx, |s, window, cx| s.save(window, cx));
+    drop(asked);
+    vcx.run_until_parked();
+    editor.read_with(vcx, |s, _| assert_eq!(s.profile, "default"));
+    daemon.returns::<methods::HermesConnectionsProfiles>(profiles("default"));
+    drop(saving);
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    let asks = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    assert_eq!(asks, asked_before + 1);
+    editor.read_with(vcx, |s, _| assert!(!s.profiles.names.is_empty()));
+}
+
+/// Quit waits for a Save whose editor was closed.
+#[gpui_kit::test]
+fn quit_waits_for_the_save_of_a_closed_form(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx, json!({}));
+    daemon.returns::<methods::HermesConnectionsSave>(agent(json!({})));
+    let held = daemon.hold::<methods::HermesConnectionsSave>();
+    on_sheet(&editor, vcx, |s, window, cx| s.save(window, cx));
+    on_sheet(&editor, vcx, |s, window, cx| s.cancel(window, cx));
+    let quits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = quits.clone();
+    vcx.update(|_, cx| {
+        assert!(!sheet::is_open(cx));
+        sheet::quit_with(
+            cx,
+            std::rc::Rc::new(move |_| counted.set(counted.get() + 1)),
+        )
+    });
+    vcx.run_until_parked();
+    assert_eq!(quits.get(), 0, "quit with the Save out");
+    drop(held);
+    vcx.run_until_parked();
+    assert_eq!(quits.get(), 1);
 }
 
 fn only_closes(editor: &Entity<HermesConnectionSheet>, vcx: &mut VisualTestContext) {
@@ -297,6 +371,10 @@ fn the_form_closes_while_a_save_is_out(cx: &mut TestAppContext) {
         });
         on_sheet(&editor, vcx, |s, window, cx| s.cancel(window, cx));
         assert!(!vcx.update(|_, cx| sheet::is_open(cx)));
+        // Opened again before the answer: that is another sheet.
+        let s = stores.clone();
+        vcx.update(|window, cx| hermes_connection::open(&s, Some("a".into()), window, cx));
+        vcx.run_until_parked();
         drop(held);
         vcx.run_until_parked();
         let (said, conflict) = vcx.update(|_, cx| {
@@ -306,6 +384,11 @@ fn the_form_closes_while_a_save_is_out(cx: &mut TestAppContext) {
             (said, [l.saved(), l.direct_connection_save_conflict()])
         });
         assert_eq!(said, [conflict[usize::from(fails)].clone()]);
+        let listed = stores.hermes_admin.read_with(vcx, |a, _| {
+            a.connections.as_ref().unwrap().connections[0].name.clone()
+        });
+        assert_eq!(listed, if fails { "Lab agent" } else { "Mine" });
+        vcx.update(|_, cx| sheet::dismiss(cx));
     }
 }
 
