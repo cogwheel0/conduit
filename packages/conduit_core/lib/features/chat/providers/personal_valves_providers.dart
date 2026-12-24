@@ -193,7 +193,7 @@ class PersonalValvesEditor extends Notifier<PersonalValvesEditorState> {
   /// it, whether or not the account changed.
   bool get _policyPermits => _permitsPersonalValves(
     ref.read(currentUserProvider2),
-    settledServerAnswer(ref.read(userPermissionsProvider)),
+    ref.read(accountPermissionsProvider),
   );
 
   /// A load that policy now refuses reads nothing and shows nothing.
@@ -458,7 +458,7 @@ final personalValvesTargetsProvider = Provider<List<PersonalValvesTarget>>((
   return personalValvesTargetsFor(
     model: model,
     user: ref.watch(currentUserProvider2),
-    permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
+    permissions: ref.watch(accountPermissionsProvider),
     models: ref
         .watch(modelsProvider)
         .maybeWhen(data: (value) => value, orElse: () => const <Model>[]),

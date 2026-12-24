@@ -404,6 +404,21 @@ void main() {
       expect(offered(c), switchedOff);
     });
 
+    test('but stays hidden from it while its permissions are read again, and '
+        'when that fails', () async {
+      final c = await accountA();
+      final gate = adapter.gates['Bearer token-a'] = Completer<void>();
+      adapter.failing.add('Bearer token-a');
+      c.invalidate(userPermissionsProvider);
+      expect(offered(c), none);
+      gate.complete();
+      await expectLater(
+        c.read(userPermissionsProvider.future),
+        throwsA(isA<DioException>()),
+      );
+      expect(offered(c), none);
+    });
+
     test('and its own answer then counts', () async {
       final c = await accountA();
       adapter.bodies['Bearer token-b'] = _allOff;
@@ -455,6 +470,17 @@ void main() {
       'all still unknown',
       {false},
     );
+
+    test('but stays its own while its permissions are read again', () async {
+      adapter.bodies['Bearer token-a'] = _allGranted;
+      final c = container();
+      await c.read(backendConfigProvider.future);
+      await c.read(userPermissionsProvider.future);
+      expect(granted(c), grants);
+      adapter.gates['Bearer token-a'] = Completer<void>();
+      c.invalidate(userPermissionsProvider);
+      expect(granted(c), grants);
+    });
 
     for (final first in [true, false]) {
       test('while its permissions are read again by hand '

@@ -210,8 +210,8 @@ typedef FeatureAvailabilityReader = T Function<T>(
   ProviderListenable<T> provider,
 );
 
-/// What the server said, once it is read for this account and session, which
-/// is what decides whether a feature is offered. Null while it is being read,
+/// What the server said, once it is read for this account and session. Null
+/// while it is being read,
 /// also when that is again, or could not be: an account change invalidates the
 /// provider, and the last account's answer stays in it meanwhile. Riverpod
 /// can't tell that from [lastServerAnswerWhileRefreshed]'s case.
@@ -223,6 +223,33 @@ T? settledServerAnswer<T>(AsyncValue<T> answer) =>
 /// account change invalidates: it must watch what tells the accounts apart.
 T? lastServerAnswerWhileRefreshed<T>(AsyncValue<T> answer) =>
     answer.isReloading || answer.hasError ? null : answer.value;
+
+/// What the server last said this account may do in this session, which is what
+/// decides whether a feature is offered. It counts while it is read again, and
+/// when that fails; null until the first answer. What another account or
+/// session was told never counts.
+final accountPermissionsProvider =
+    NotifierProvider<AccountPermissions, Map<String, dynamic>?>(
+      AccountPermissions.new,
+    );
+
+class AccountPermissions extends Notifier<Map<String, dynamic>?> {
+  Object? _session;
+  Map<String, dynamic>? _said;
+
+  @override
+  Map<String, dynamic>? build() {
+    final session = ref.watch(openWebUiAuthSessionEpochProvider);
+    final answer = settledServerAnswer(ref.watch(userPermissionsProvider));
+    if (answer != null) {
+      _session = session;
+      // An empty one stands in for a client not there yet.
+      _said = answer.isEmpty ? null : answer;
+      return answer;
+    }
+    return identical(_session, session) ? _said : null;
+  }
+}
 
 final imageGenerationAvailableProvider = Provider<bool>(
   _imageGenerationAvailable,
@@ -331,7 +358,7 @@ bool _accountHasFeature(
   User? user,
 ) => _userCanUseFeature(
   user: user,
-  permissions: settledServerAnswer(read(userPermissionsProvider)) ?? const {},
+  permissions: read(accountPermissionsProvider) ?? const {},
   featureKey: featureKey,
 );
 
@@ -383,7 +410,7 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
 
 bool _accountMay(FeatureAvailabilityReader read, String permission) {
   if (read(currentUserProvider2)?.role == 'admin') return true;
-  final chat = settledServerAnswer(read(userPermissionsProvider))?['chat'];
+  final chat = read(accountPermissionsProvider)?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
 

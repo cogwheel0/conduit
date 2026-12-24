@@ -252,6 +252,31 @@ void main() {
         check(files.single['size']).equals(4096);
         check(files.single['content_type']).equals('application/pdf');
       });
+
+      test('and from its record too, where the list has no size', () async {
+        final files = await resolve(
+          const ['doc-4'],
+          account: [
+            FileInfo(
+              id: 'doc-4',
+              filename: 'Tide table.pdf',
+              originalFilename: 'Tide table.pdf',
+              size: 0,
+              mimeType: 'application/pdf',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+          ],
+          server: {
+            'doc-4': {
+              'id': 'doc-4',
+              'meta': {'size': 4096},
+            },
+          },
+        );
+        check(files.single['name']).equals('Tide table.pdf');
+        check(files.single['size']).equals(4096);
+      });
     });
 
     test(

@@ -188,7 +188,7 @@ final calendarAccessProvider = Provider<bool?>((ref) {
   final user = ref.watch(currentUserProvider2);
   final config = settledServerAnswer(ref.watch(backendConfigProvider));
   final permissions =
-      settledServerAnswer(ref.watch(userPermissionsProvider)) ??
+      ref.watch(accountPermissionsProvider) ??
       (user?.role == 'admin' ? const <String, dynamic>{} : null);
   if (api == null) return null;
   if (config == null || config.serverId != api.serverConfig.id) return null;

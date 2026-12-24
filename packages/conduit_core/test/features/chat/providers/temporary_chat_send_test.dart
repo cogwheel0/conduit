@@ -17,6 +17,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -208,6 +209,7 @@ void main() {
     bool enforced = false,
     Model model = _model,
     List<Override> overrides = const [],
+    Future<Map<String, dynamic>> Function()? permissions,
   }) {
     final client = NotifierProvider<_Client, ApiService>(() => _Client(server));
     final rights = NotifierProvider<_Rights, bool>(() => _Rights(enforced));
@@ -224,7 +226,22 @@ void main() {
         foldersProvider.overrideWith(() => _Folders(server)),
         selectedModelProvider.overrideWith(() => _Selected(model)),
         reviewerModeProvider.overrideWithValue(false),
-        temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
+        if (permissions == null)
+          temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights))
+        else ...[
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'heron',
+              username: 'heron',
+              email: 'heron@example.test',
+              role: 'user',
+            ),
+          ),
+          userPermissionsProvider.overrideWith((ref) {
+            ref.watch(client);
+            return permissions();
+          }),
+        ],
         socketServiceProvider.overrideWithValue(null),
         ...overrides,
       ],
@@ -640,6 +657,84 @@ void main() {
         ).enableCodeInterpreter,
       ).equals(true);
     });
+  }
+
+  // The account's own permissions, being read as the message is sent.
+  const onlyTemporary = {
+    'chat': {'temporary': true, 'temporary_enforced': true},
+  };
+  const free = {'chat': <String, dynamic>{}};
+  for (final (what, before, change, after, kept) in [
+    (
+      'read again, for an account that keeps none',
+      onlyTemporary,
+      (ProviderContainer c) => c.invalidate(userPermissionsProvider),
+      null,
+      false,
+    ),
+    (
+      'read for the first time, for one that keeps none',
+      null,
+      (ProviderContainer _) {},
+      onlyTemporary,
+      false,
+    ),
+    (
+      'read for another account, which keeps its chats',
+      onlyTemporary,
+      (ProviderContainer _) => changeAccount(),
+      free,
+      true,
+    ),
+    (
+      'read for another account, which keeps none',
+      free,
+      (ProviderContainer _) => changeAccount(),
+      onlyTemporary,
+      false,
+    ),
+  ]) {
+    for (final compared in [false, true]) {
+      test('a ${compared ? 'comparison' : 'message'} sent while the '
+          'permissions are $what, starts '
+          '${kept ? 'a stored chat' : 'no stored chat'}', () async {
+        var answer = before == null
+            ? Completer<Map<String, dynamic>>()
+            : (Completer<Map<String, dynamic>>()..complete(before));
+        final container = signedInTo(
+          _Server(),
+          permissions: () => answer.future,
+        );
+        container.listen(temporaryChatEnforcedProvider, (_, _) {});
+        if (before != null) {
+          await container.read(userPermissionsProvider.future);
+          await pumpEventQueue();
+          answer = Completer();
+        }
+        change(container);
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        final sent =
+            (compared
+                    ? durableCompareSend(
+                        container,
+                        'Any egrets?',
+                        null,
+                        models: const [_model, _model],
+                      )
+                    : durableSend(container, 'Any egrets?', null))
+                .then<void>((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        if (after != null) {
+          // Nothing is stored before the account is known.
+          check(await store.select(store.messages).get()).isEmpty();
+          answer.complete(after);
+        }
+        await sent;
+
+        final stored = await store.select(store.messages).get();
+        check(stored.isNotEmpty).equals(kept);
+      });
+    }
   }
 
   test('a comparison is refused once the server is found to keep no chat '

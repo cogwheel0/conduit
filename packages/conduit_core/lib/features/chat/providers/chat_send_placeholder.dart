@@ -769,6 +769,13 @@ Future<void> durableSend(
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
     );
+    final rights = accountRightsForNewChat(
+      ref,
+      selectedModel,
+      conversation: activeAtSendStart,
+      temporary: asked.temporary,
+    );
+    if (rights != null) await rights;
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
       required String? legacyChatSystem,
@@ -1135,7 +1142,9 @@ final class _AttachmentFacts {
   final int? size;
 
   bool get complete =>
-      (contentType?.isNotEmpty ?? false) && (name?.isNotEmpty ?? false);
+      (contentType?.isNotEmpty ?? false) &&
+      (name?.isNotEmpty ?? false) &&
+      size != null;
 
   /// These facts, with what they lack taken from [other].
   _AttachmentFacts fill(_AttachmentFacts other) => _AttachmentFacts(

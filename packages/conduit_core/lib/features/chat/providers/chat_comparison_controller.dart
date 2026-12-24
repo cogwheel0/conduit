@@ -321,6 +321,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
+  await accountRightsForNewChat(
+    ref,
+    primaryModel,
+    conversation: activeAtSendStart,
+    temporary: false,
+  );
   _refuseComparisonKeptTemporary(ref, activeAtSendStart);
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,

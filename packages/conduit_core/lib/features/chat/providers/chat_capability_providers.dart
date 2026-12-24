@@ -51,7 +51,7 @@ CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
     ),
     serverId: api.serverConfig.id,
     user: ref.watch(currentUserProvider2),
-    permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
+    permissions: ref.watch(accountPermissionsProvider),
     model: model,
     terminalId: ref.watch(selectedTerminalIdProvider),
   );
@@ -73,7 +73,7 @@ CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
     config: settledServerAnswer<BackendConfig?>(read(backendConfigProvider)),
     serverId: api.serverConfig.id,
     user: read(currentUserProvider2),
-    permissions: settledServerAnswer(read(userPermissionsProvider)),
+    permissions: read(accountPermissionsProvider),
     model: model,
     terminalId: read(selectedTerminalIdProvider),
   );
@@ -212,7 +212,7 @@ final codeInterpreterAvailableProvider = Provider<bool>((ref) {
         ),
         serverId: api.serverConfig.id,
         user: ref.watch(currentUserProvider2),
-        permissions: settledServerAnswer(ref.watch(userPermissionsProvider)),
+        permissions: ref.watch(accountPermissionsProvider),
       ) ==
       null;
 });
