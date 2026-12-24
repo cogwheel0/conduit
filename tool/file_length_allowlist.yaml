@@ -53,7 +53,6 @@ files:
   desktop/crates/app/src/views/sidebar_model.rs: 3530
   desktop/crates/app/src/views/tasks/editor.rs: 2169
   desktop/crates/app/src/views/tasks/mod.rs: 1932
-  desktop/crates/app/src/views/terminal/console.rs: 1608
   desktop/crates/app/src/views/workspace/knowledge.rs: 1967
   desktop/crates/app/src/views/workspace/mod.rs: 2192
   desktop/crates/app/src/views/workspace/model.rs: 1997

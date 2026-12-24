@@ -43,7 +43,7 @@ void _reportProxyRefusal(
           status >= 200 &&
           status < 300 &&
           isSameOriginRedirectReplay(options) &&
-          !_samePath(sameOriginRedirectStart(options), options.uri));
+          !sameUrlPath(sameOriginRedirectStart(options), options.uri));
   if (!refused) return;
   options.extra[_proxyRefusalReportedKey] = true;
   ConnectivityService.reportRouteRejected(server, connection: connection);
@@ -71,7 +71,7 @@ const _gatewayErrorStatusCodes = {502, 503, 504};
 const _gatewayFailureReportedKey = 'conduit.gatewayFailureReported';
 
 /// Whether [a] and [b] name one path, a trailing slash aside.
-bool _samePath(Uri a, Uri b) {
+bool sameUrlPath(Uri a, Uri b) {
   String trimmed(String path) =>
       path.endsWith('/') ? path.substring(0, path.length - 1) : path;
   return trimmed(a.path) == trimmed(b.path);

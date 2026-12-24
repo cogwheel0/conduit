@@ -385,6 +385,7 @@ const _messages = DirectEditorMessages(
   reachFailed: 'Connection failed',
   tailscaleAlwaysNotConnected: 'Tailscale is not connected',
   tailscaleAlwaysNotInBuild: 'Tailscale is not in this build',
+  tailscaleAlwaysNoRoute: 'no route',
   saveConflict: 'Save conflict',
   saveFailed: 'Save failed',
   unavailable: 'Unavailable',

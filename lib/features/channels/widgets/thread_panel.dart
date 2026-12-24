@@ -13,8 +13,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import '../../../core/utils/model_icon_utils.dart';
 
-import 'package:conduit_core/utils/user_avatar_utils.dart'
-    show resolveUserProfileImageUrl;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
@@ -25,12 +23,14 @@ import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import 'channel_app_content.dart';
+import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
 
@@ -71,19 +71,21 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
   double _composerHeight = 0;
   bool _isSending = false;
 
-  Future<void> _sendReply(String text) async {
+  /// Whether the server has the reply: until then the composer keeps it.
+  Future<bool> _sendReply(String text) async {
     final content = text.trim();
-    if (content.isEmpty || _isSending) return;
+    if (content.isEmpty || _isSending) return false;
 
     final api = ref.read(apiServiceProvider);
-    if (api == null) return;
+    final posts = ref.read(channelPostsProvider);
+    if (api == null || posts == null) return false;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final channelId = widget.channelId;
     final parentMessageId = widget.parentMessage.id;
 
     setState(() => _isSending = true);
     try {
-      final json = await api.postChannelMessage(
+      final posted = await posts.post(
         channelId,
         content: content,
         parentId: parentMessageId,
@@ -96,10 +98,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
           ) ||
           widget.channelId != channelId ||
           widget.parentMessage.id != parentMessageId) {
-        return;
+        // Taken all the same: its draft goes, with nothing here to show it in.
+        return true;
       }
       final me = ref.read(currentUserProvider).value;
-      final posted = ChannelMessage.fromJson(json);
       final replies = ref.read(
         threadMessagesProvider(channelId, parentMessageId).notifier,
       );
@@ -129,6 +131,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
           }, onError: (_) {}),
         );
       }
+      return true;
     } catch (e, st) {
       developer.log(
         'Failed to send thread reply',
@@ -136,6 +139,21 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
         error: e,
         stackTrace: st,
       );
+      if (mounted &&
+          isChannelRequestOwnerCurrent(
+            ref: ref,
+            api: api,
+            authSessionEpoch: authSessionEpoch,
+          ) &&
+          widget.channelId == channelId &&
+          widget.parentMessage.id == parentMessageId) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return false;
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -151,6 +169,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final threadAsync = ref.watch(
       threadMessagesProvider(widget.channelId, widget.parentMessage.id),
     );
+    final accepts = channelAcceptsPostsHere(ref.watch, widget.channelId);
     // Private app replies in this thread, as Open WebUI's thread view keeps
     // them apart from the channel's.
     final appRepliesProvider = channelAppRepliesProvider(
@@ -257,26 +276,33 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                           left: false,
                           right: false,
                           minimum: const EdgeInsets.only(bottom: Spacing.sm),
-                          child: ProviderScope(
-                            overrides: [
-                              composerDraftContextProvider.overrideWithValue(
-                                ephemeralComposerDraftContext(
-                                  scope: 'thread:${widget.channelId}',
-                                  chatId: widget.parentMessage.id,
-                                  session: (
-                                    ref.watch(apiServiceProvider),
-                                    ref.watch(openWebUiAuthSessionEpochProvider),
+                          child: accepts == false
+                              ? const ChannelReadOnlyNotice()
+                              : ProviderScope(
+                                  overrides: [
+                                    composerDraftContextProvider
+                                        .overrideWithValue(
+                                          ephemeralComposerDraftContext(
+                                            scope: 'thread:${widget.channelId}',
+                                            chatId: widget.parentMessage.id,
+                                            session: (
+                                              ref.watch(apiServiceProvider),
+                                              ref.watch(
+                                                openWebUiAuthSessionEpochProvider,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                  ],
+                                  child: ModernChatInput(
+                                    onSendMessage: _sendReply,
+                                    onPostDraft: _sendReply,
+                                    placeholder: l10n.replyInputPlaceholder,
+                                    overflowButtonBuilder:
+                                        widget.overflowButtonBuilder,
+                                    bottomPadding: 0,
                                   ),
                                 ),
-                              ),
-                            ],
-                            child: ModernChatInput(
-                              onSendMessage: _sendReply,
-                              placeholder: l10n.replyInputPlaceholder,
-                              overflowButtonBuilder: widget.overflowButtonBuilder,
-                              bottomPadding: 0,
-                            ),
-                          ),
                         ),
                       ),
                     ),
@@ -342,10 +368,7 @@ Widget _senderAvatar(ApiService? api, ChannelMessage message, double size) {
       label: messageDisplayName(message),
     );
   }
-  final imageUrl = resolveUserProfileImageUrl(
-    api,
-    message.user?.profileImageUrl,
-  );
+  final imageUrl = channelSenderPictureUrl(api, message);
   if (message.isAppMessage) {
     return ChannelAppAvatar(size: size, imageUrl: imageUrl);
   }

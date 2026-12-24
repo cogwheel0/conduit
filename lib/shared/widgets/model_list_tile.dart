@@ -5,6 +5,9 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show modelIsMarkedMultimodal;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 
@@ -26,13 +29,11 @@ bool modelSupportsReasoning(Model model) {
 
 /// Human-readable source label for locally configured direct models.
 ///
-/// The direct registry owns these metadata keys. Remote Open WebUI model
-/// metadata is not treated as direct unless it carries the reserved backend
-/// marker.
+/// Only for a model this device made: a server can put the same metadata on
+/// its own.
 String? directModelSourceLabel(Model model) {
-  final metadata = model.metadata;
-  if (metadata?['backend'] != 'direct') return null;
-  final profileName = metadata?['profileName']?.toString().trim();
+  if (!isLocallyMintedDirectModel(model)) return null;
+  final profileName = model.metadata?['profileName']?.toString().trim();
   return profileName == null || profileName.isEmpty ? 'Direct' : profileName;
 }
 
@@ -188,9 +189,7 @@ class ModelListTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final borderRadius = BorderRadius.circular(AppBorderRadius.card);
     final displayName = displayNameForModel(model);
-    final subtitle = isAutoSelect
-        ? null
-        : modelPickerSubtitle(model, apple: appleModelPickerSubtitles(l10n));
+    final subtitle = isAutoSelect ? null : modelPickerSubtitleText(l10n, model);
 
     // Selection is carried by the trailing checkmark, as in the native iOS
     // picker; rows themselves stay unfilled.
@@ -211,8 +210,9 @@ class ModelListTile extends StatelessWidget {
       leading = ModelAvatar(size: 32, imageUrl: iconUrl, label: displayName);
     }
 
+    final isMultimodal = modelIsMarkedMultimodal(model);
     final hasCapabilities =
-        !isAutoSelect && (model.isMultimodal || modelSupportsReasoning(model));
+        !isAutoSelect && (isMultimodal || modelSupportsReasoning(model));
     final directSource = isAutoSelect ? null : directModelSourceLabel(model);
     final modelTagsByLowercase = <String, String>{};
     if (!isAutoSelect) {
@@ -302,7 +302,7 @@ class ModelListTile extends StatelessWidget {
                                   if (isLoaded) const ModelLoadedChip(),
                                   for (final tag in modelTags)
                                     ModelTagChip(label: tag),
-                                  if (model.isMultimodal)
+                                  if (isMultimodal)
                                     ModelCapabilityChip(
                                       icon: Platform.isIOS
                                           ? CupertinoIcons.photo

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/error/api_error_handler.dart';
 
 import 'package:conduit_core/models/tool.dart';
@@ -21,6 +22,9 @@ class ToolsService {
       return tools.map(Tool.fromJson).toList(growable: false);
     } on DioException catch (e) {
       throw ApiErrorHandler().transformError(e);
+    } on FormatException {
+      // A proxy's or a network's own page: the server was not reached.
+      throw const ApiError.network();
     }
   }
 }

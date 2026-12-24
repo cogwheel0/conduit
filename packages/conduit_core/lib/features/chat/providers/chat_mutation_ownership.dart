@@ -49,9 +49,14 @@ final class ChatMutationOwnerToken {
     required this.openWebUiApi,
     required this.openWebUiAuthSnapshot,
     required this.openWebUiAuthSessionEpoch,
+    required this.draft,
   });
 
   final Conversation? conversation;
+
+  /// Which empty draft it is, with no [conversation]: another New Chat's is
+  /// another chat ([ChatPicksSession.conversation]).
+  final Object? draft;
   final String? ownerConversationId;
   final bool usesOpenWebUiContext;
   final AppDatabase? openWebUiDatabase;
@@ -83,19 +88,23 @@ ChatMutationOwnerToken captureChatMutationOwner(
     openWebUiAuthSessionEpoch: isOpenWebUi
         ? _readOpenWebUiAuthSessionEpoch(ref)
         : null,
+    draft: conversation == null ? _readChatDraft(ref) : null,
   );
 }
 
 /// The account, its sign-in session and the chat a send was asked for in,
 /// named before the send waits on anything ([chatSendOwnerIsCurrent]): the
 /// Open WebUI session, and the LibreChat account (while LibreChat owns the
-/// Chats tab) and Hermes connection, which change apart from it.
+/// Chats tab) and Hermes connection, which change apart from it. With them the
+/// notes and pages in the composer's tray then: a send that takes any takes
+/// those or none ([chatSendTrayIsCurrent]).
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
   String? libreChatAccountId,
   String? hermesConnectionId,
   ChatMutationOwnerToken chat,
+  List<ChatContextAttachment> tray,
 });
 
 ChatSendOwner captureChatSendOwner(dynamic ref) => (
@@ -107,7 +116,15 @@ ChatSendOwner captureChatSendOwner(dynamic ref) => (
     ref,
     ref.read(activeConversationProvider) as Conversation?,
   ),
+  tray: ref.read(contextAttachmentsProvider),
 );
+
+/// Whether the composer's tray still holds the notes and pages [owner] named.
+bool chatSendTrayIsCurrent(dynamic ref, ChatSendOwner owner) =>
+    const ListEquality<Object?>().equals(
+      ref.read(contextAttachmentsProvider) as List<Object?>,
+      owner.tray,
+    );
 
 /// Whether the account, session and chat [owner] named still hold. Once
 /// another has taken over, the send goes nowhere and takes none of its files.
@@ -153,7 +170,12 @@ void _requireChatMutationOpenWebUiAuthSession(
 
 bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
   if (token.usesOpenWebUiContext &&
-      (!identical(_readAppDatabaseOrNull(ref), token.openWebUiDatabase) ||
+      // One named before the account's store opened holds once it is open.
+      (token.openWebUiDatabase != null &&
+              !identical(
+                _readAppDatabaseOrNull(ref),
+                token.openWebUiDatabase,
+              ) ||
           !identical(_readApiServiceOrNull(ref), token.openWebUiApi) ||
           !identical(
             _readOpenWebUiAuthSessionEpoch(ref),
@@ -164,7 +186,9 @@ bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
   final current = ref.read(activeConversationProvider) as Conversation?;
   final origin = token.conversation;
   if (origin == null || current == null) {
-    return origin == null && current == null;
+    return origin == null &&
+        current == null &&
+        identical(_readChatDraft(ref), token.draft);
   }
   if (token.ownerConversationId ==
       chatMutationOwnerScopeForConversation(current)) {

@@ -169,6 +169,7 @@ const _connected = TailscaleStatus(
   backendState: 'Running',
   proxyPort: 54321,
   proxyUsername: 'u-session',
+  proxyTailnetUsername: 'u-session-tailnet',
   proxyPassword: 'p-secret',
 );
 

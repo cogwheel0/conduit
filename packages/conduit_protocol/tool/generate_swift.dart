@@ -1,8 +1,8 @@
 // Writes ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift: the
 // protocol's DTOs, enums, error codes and method and event tables, as Swift.
 //
-//   dart run tool/generate_swift.dart           # write it
-//   dart run tool/generate_swift.dart --check   # exit 1 when it is stale
+//   dart tool/generate_swift.dart           # write it
+//   dart tool/generate_swift.dart --check   # exit 1 when it is stale
 //
 // It reads the Dart source as generate_rust.dart does
 // (tool/src/protocol_source.dart) and writes code that needs no formatter,
@@ -13,15 +13,19 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
-import 'src/protocol_version.dart';
+import 'src/wire_entries.dart';
 
 /// Written by hand in the package (`RpcError.swift`), which the generated
 /// code refers to by the same name.
 const Set<String> _handWritten = <String>{'RpcError'};
 
-void main(List<String> args) {
-  final check = args.contains('--check');
-  final package = Directory.fromUri(Platform.script.resolve('..'));
+void main(List<String> args) => generateSwift(
+  Directory.fromUri(Platform.script.resolve('..')),
+  check: args.contains('--check'),
+);
+
+/// Writes the Swift of [package], or with [check] says when it is stale.
+void generateSwift(Directory package, {bool check = false}) {
   final repo = package.parent.parent;
   final output = File(
     '${repo.path}/ios/ConduitProtocol/Sources/ConduitProtocol/'
@@ -32,7 +36,7 @@ void main(List<String> args) {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten,
   );
-  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+  if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final swift = SwiftEmitter(source).emit();
@@ -40,8 +44,7 @@ void main(List<String> args) {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != swift) {
       stderr.writeln(
-        '${output.path} is stale: run `dart run tool/generate_swift.dart` '
-        'in packages/conduit_protocol.',
+        '${output.path} is stale: run $regenerateCommands.',
       );
       exitCode = 1;
     }
@@ -111,7 +114,6 @@ final class SwiftEmitter {
         throw GeneratorError('${def.name}: a name the Swift code relies on');
       }
     }
-    _emitVersion();
     for (final item in source.declarations) {
       switch (item) {
         case EnumDef():
@@ -124,6 +126,9 @@ final class SwiftEmitter {
     _emitMethods();
     _emitEvents();
     _emitConformance();
+    _out
+      ..writeln()
+      ..write(swiftWireEntries(wireEntriesOf(source)));
 
     final header = StringBuffer()
       ..writeln(
@@ -134,7 +139,7 @@ final class SwiftEmitter {
         '// packages/conduit_protocol/lib/src. Do not edit by hand: change the '
         'Dart',
       )
-      ..writeln('// source and run `dart run tool/generate_swift.dart` there.')
+      ..writeln('// source and run `dart tool/generate_swift.dart` there.')
       ..writeln('//')
       ..writeln(
         '// A field with a Dart default reads a JSON null as that default, as '
@@ -159,14 +164,6 @@ final class SwiftEmitter {
     for (final line in lines.sublist(start, end)) {
       _out.writeln(line.isEmpty ? '$indent///' : '$indent/// $line');
     }
-  }
-
-  void _emitVersion() {
-    final version = protocolVersionOf(source);
-    _docs(source.topDocs['kConduitProtocolVersion']!);
-    _out
-      ..writeln('public let protocolVersion = ${_str(version)}')
-      ..writeln();
   }
 
   // Enums ------------------------------------------------------------------

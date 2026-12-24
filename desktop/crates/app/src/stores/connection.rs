@@ -35,6 +35,7 @@ use conduit_daemon::{runtime, secrets};
 use conduit_protocol::{Event, HandshakeRequest, NetworkReport, NoParams, events, methods};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, WeakEntity};
 
+mod still_open;
 mod subscription;
 use super::files::FileAccess;
 use super::rpc::Rpc;
@@ -235,6 +236,7 @@ pub struct ConnectionStore {
     online: Option<bool>,
     /// Each registrant's events and scopes; their union is subscribed.
     subscriptions: BTreeMap<&'static str, (Vec<&'static str>, Vec<String>)>,
+    still_open: still_open::StillOpen,
     pub diagnostics: Diagnostics,
     pub reset_error: Option<String>,
     /// Clearing local data: stopping, moving aside, starting again.
@@ -399,6 +401,7 @@ impl ConnectionStore {
             ever_connected: false,
             online: None,
             subscriptions: BTreeMap::new(),
+            still_open: Default::default(),
             diagnostics: Diagnostics::Idle,
             reset_error: None,
             clearing: false,
@@ -529,34 +532,6 @@ impl ConnectionStore {
         self.rpc_config.handshake_request()
     }
 
-    /// Registers what `key` wants delivered; the union of every key's events
-    /// and scopes is subscribed (now, and after each reconnect). A follower
-    /// leaves by subscribing its key to nothing, which removes the key.
-    pub fn subscribe(&mut self, key: &'static str, events: &[&'static str], scopes: Vec<String>) {
-        if events.is_empty() && scopes.is_empty() {
-            self.subscriptions.remove(key);
-        } else {
-            // A key is one follower's: it may change its scopes, but another
-            // follower's events under the same key would replace these (the
-            // union is built from one entry per key).
-            debug_assert!(
-                self.subscriptions
-                    .get(key)
-                    .is_none_or(|(held, _)| held.as_slice() == events),
-                "two followers share the event subscription key {key:?}"
-            );
-            self.subscriptions.insert(key, (events.to_vec(), scopes));
-        }
-        let all = self.subscription();
-        let names: Vec<&str> = all.events.iter().map(String::as_str).collect();
-        self.client.subscribe(&names, &all.scopes);
-    }
-
-    /// What is subscribed: every key's events and scopes.
-    pub fn subscription(&self) -> conduit_protocol::EventSubscription {
-        subscription::union(&self.subscriptions)
-    }
-
     pub fn paths(&self) -> &AppPaths {
         &self.paths
     }
@@ -599,6 +574,7 @@ impl ConnectionStore {
                 self.rpc = state;
                 if let Some(h) = connected {
                     self.ever_connected = true;
+                    self.still_open.clear();
                     self.handshake = Some(h.clone());
                     self.publish_file_access(cx);
                     if let Some(online) = self.online {
@@ -627,12 +603,21 @@ impl ConnectionStore {
                     None => log::warn!("refused a shell.openUrl that is not http(s)"),
                 },
                 Ok(Event::Unknown { name, .. }) => log::debug!("unknown event {name}"),
-                Ok(event) => cx.emit(ConnectionEvent::Daemon(Box::new(event))),
+                Ok(event) => {
+                    self.still_open.heard(&event);
+                    cx.emit(ConnectionEvent::Daemon(Box::new(event)));
+                }
                 Err(e) => log::warn!("undecodable event: {e}"),
             },
             ClientEvent::Gap { expected, got } => {
                 log::warn!("event gap: expected seq {expected}, got {got}");
+                self.still_open.lost();
                 cx.emit(ConnectionEvent::Gap);
+            }
+            ClientEvent::CaughtUp => {
+                for end in self.still_open.caught_up() {
+                    cx.emit(ConnectionEvent::Daemon(Box::new(end)));
+                }
             }
         }
         cx.notify();

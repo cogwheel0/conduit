@@ -13,6 +13,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
@@ -31,7 +32,8 @@ final class _RoutesAdapter implements HttpClientAdapter {
   final requests = <_Request>[];
   final bodies = <String, Object?>{};
 
-  /// When set, the next request waits for it before it is answered.
+  /// When set, the next request waits for it before it is answered, with
+  /// what its route held when it was asked.
   Completer<void>? hold;
 
   @override
@@ -52,11 +54,12 @@ final class _RoutesAdapter implements HttpClientAdapter {
       ));
       bodies[key] = options.data;
     }
+    final asked = routes[key];
     final held = hold;
     hold = null;
     await held?.future;
     final (status, body) =
-        routes[key] ??
+        asked ??
         switch (options.uri.path) {
           '/api/status' => (
             200,
@@ -260,6 +263,10 @@ HermesDesktopApiService _service(_RoutesAdapter adapter, [_Gateway? gateway]) {
 }
 
 const _cancel = 'POST /api/cron/jobs/job-1/cancel';
+
+Future<List<HermesJob>> _listed(HermesDesktopApiService service) async => [
+  for (final row in await service.listJobs(live: true)) HermesJob.fromJson(row)!,
+];
 
 void main() {
   test('a new job sends its delivery and only an explicit policy', () async {
@@ -713,9 +720,78 @@ void main() {
     final stale = jobs.refreshQuietly();
     await pumpEventQueue();
     await jobs.stopRun('job-1');
+    adapter.routes['GET /api/cron/jobs'] = (200, [job('cancelled')]);
     held.complete();
 
-    check(await stale).isNull();
+    // Read again: the list from before the Stop would say it runs still.
+    check((await stale)!.single.runInFlight).isFalse();
+  });
+
+  // Hermes stops whichever run of the job is live.
+  for (final (:name, :shown, :list, :sent) in [
+    (name: 'the run shown', shown: 'exec-1', list: 'exec-1', sent: true),
+    (name: 'another run', shown: 'exec-1', list: 'exec-2', sent: false),
+    (name: 'no run any more', shown: 'exec-1', list: 'ended', sent: false),
+    (name: 'a run its ledger lost', shown: 'exec-1', list: '', sent: true),
+    (name: 'a run not known', shown: 'exec-1', list: null, sent: true),
+    (name: 'a run never shown by id', shown: null, list: 'exec-2', sent: true),
+  ]) {
+    test('a Stop while $name is live is ${sent ? '' : 'not '}sent', () async {
+      final adapter = _RoutesAdapter({
+        'GET /api/cron/jobs': list == null
+            ? (503, <String, Object?>{})
+            : (
+                200,
+                [
+                  {
+                    'id': 'job-1',
+                    'prompt': 'Summarize the notes',
+                    'schedule': '0 7 * * *',
+                    'latest_execution': switch (list) {
+                      '' => null,
+                      'ended' => {'id': 'exec-1', 'status': 'completed'},
+                      _ => {'id': list, 'status': 'running'},
+                    },
+                  },
+                ],
+              ),
+        _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+      });
+
+      final service = _service(adapter);
+      final result = await stopShownHermesJobRun(
+        service,
+        'job-1',
+        run: shown,
+        readJobs: () => _listed(service),
+      );
+
+      check(adapter.requests.any((r) => r.path.endsWith('/cancel')))
+          .equals(sent);
+      check(result.endedBefore).equals(!sent);
+    });
+  }
+
+  test('a Stop does not wait for a list that never comes', () {
+    fakeAsync((async) {
+      final adapter = _RoutesAdapter({
+        _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+      })..hold = Completer<void>();
+      HermesJobStopResult? result;
+      final service = _service(adapter);
+      unawaited(
+        stopShownHermesJobRun(
+          service,
+          'job-1',
+          run: 'exec-1',
+          readJobs: () => _listed(service),
+        ).then((value) => result = value),
+      );
+
+      async.elapse(kHermesStopListWait);
+
+      check(result?.cancelled).equals(true);
+    });
   });
 
   test('stop with nothing in flight says so', () async {
@@ -900,6 +976,42 @@ void main() {
       ).isNull();
     });
 
+    for (final (what, route, read) in [
+      (
+        'jobs',
+        'GET /api/cron/jobs',
+        (ProviderContainer container) =>
+            container.listen(hermesJobsProvider.future, (_, _) {}).read(),
+      ),
+      (
+        "a job's runs",
+        'GET /api/cron/jobs/job-1/runs',
+        (ProviderContainer container) => container
+            .listen(hermesJobRunsProvider('job-1').future, (_, _) {})
+            .read(),
+      ),
+    ]) {
+      test('$what that cannot be read say so at once, with one request', () {
+        fakeAsync((async) {
+          final adapter = _RoutesAdapter({route: (503, <String, Object?>{})});
+          final container = containerFor(_service(adapter));
+          Object? failure;
+          read(container).then<void>(
+            (_) {},
+            onError: (Object error) => failure = error,
+          );
+          async.elapse(const Duration(milliseconds: 100));
+          check(failure).isNotNull();
+          final asked = adapter.requests.length;
+          check(asked).isGreaterThan(0);
+
+          // Riverpod's own retries would be done by now.
+          async.elapse(const Duration(seconds: 14));
+          check(adapter.requests).length.equals(asked);
+        });
+      });
+    }
+
     test('quiet refresh replaces the list without a loading state', () async {
       final adapter = _RoutesAdapter();
       final container = containerFor(_service(adapter));
@@ -973,35 +1085,87 @@ void main() {
       ).deepEquals(['job-b']);
     });
 
-    test('a quiet refresh read before a delete does not bring it back',
-        () async {
-      Map<String, Object?> job(String id) => {
-        'id': id,
-        'prompt': 'Summarize the notes',
-        'schedule': '0 7 * * *',
-      };
+    for (final (:name, :read) in <({
+      String name,
+      Future<Object?> Function(HermesJobsController jobs) read,
+    })>[
+      (name: 'a quiet refresh', read: (jobs) => jobs.refreshQuietly()),
+      // It has ended since: held back by the list it reads.
+      (name: "a Stop's list", read: (jobs) => jobs.stopRun('job-2', run: 'x')),
+    ]) {
+      test('$name read before a delete does not bring it back', () async {
+        Map<String, Object?> job(String id) => {
+          'id': id,
+          'prompt': 'Summarize the notes',
+          'schedule': '0 7 * * *',
+          'latest_execution': {'id': 'x', 'status': 'completed'},
+        };
+        final adapter = _RoutesAdapter({
+          'GET /api/cron/jobs': (200, [job('job-1'), job('job-2')]),
+        });
+        final container = containerFor(_service(adapter));
+        container.listen(hermesJobsProvider, (_, _) {});
+        await container.read(hermesJobsProvider.future);
+        final jobs = container.read(hermesJobsProvider.notifier);
+
+        // The list is read, then the delete lands before it answers.
+        final held = adapter.hold = Completer<void>();
+        final stale = read(jobs);
+        await pumpEventQueue();
+        adapter.hold = null;
+        adapter.routes['GET /api/cron/jobs'] = (200, [job('job-2')]);
+        await jobs.delete('job-1');
+        await container.read(hermesJobsProvider.future);
+        held.complete();
+
+        switch (await stale) {
+          case HermesJobStopResult(:final endedBefore):
+            check(endedBefore).isTrue();
+          case final jobs:
+            check((jobs! as List<HermesJob>).map((j) => j.id)).deepEquals([
+              'job-2',
+            ]);
+        }
+        check(
+          container.read(hermesJobsProvider).value!.map((j) => j.id),
+        ).deepEquals(['job-2']);
+      });
+    }
+
+    test('a Stop whose list comes late goes by a newer one', () async {
+      (int, Object?) list(String run) => (
+        200,
+        [
+          {
+            'id': 'job-1',
+            'prompt': 'Summarize the notes',
+            'schedule': '0 7 * * *',
+            'latest_execution': {'id': run, 'status': 'running'},
+          },
+        ],
+      );
       final adapter = _RoutesAdapter({
-        'GET /api/cron/jobs': (200, [job('job-1'), job('job-2')]),
+        'GET /api/cron/jobs': list('run-1'),
+        'PUT /api/cron/jobs/job-1': (200, <String, Object?>{}),
+        _cancel: (200, {'cancelled': true, 'execution_id': 'run-2'}),
       });
       final container = containerFor(_service(adapter));
       container.listen(hermesJobsProvider, (_, _) {});
       await container.read(hermesJobsProvider.future);
       final jobs = container.read(hermesJobsProvider.notifier);
 
-      // A poll reads the list, then the delete lands before it answers.
+      // Asked while run-1 is live; an edit and the list after it, which
+      // shows run-2, are done before it is answered.
       final held = adapter.hold = Completer<void>();
-      final stale = jobs.refreshQuietly();
+      final stopping = jobs.stopRun('job-1', run: 'run-1');
       await pumpEventQueue();
-      adapter.hold = null;
-      adapter.routes['GET /api/cron/jobs'] = (200, [job('job-2')]);
-      await jobs.delete('job-1');
+      adapter.routes['GET /api/cron/jobs'] = list('run-2');
+      await jobs.edit('job-1', name: 'Digest');
       await container.read(hermesJobsProvider.future);
       held.complete();
 
-      check(await stale).isNull();
-      check(
-        container.read(hermesJobsProvider).value!.map((j) => j.id),
-      ).deepEquals(['job-2']);
+      check((await stopping).endedBefore).isTrue();
+      check(adapter.requests.any((r) => r.path.endsWith('/cancel'))).isFalse();
     });
 
     test('a failed bot lookup is asked for again', () {

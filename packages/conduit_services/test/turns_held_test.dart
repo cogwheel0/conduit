@@ -35,7 +35,10 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('turns-held');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      outboxDrainGate: drainsInTurn(() => runtime),
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -133,7 +136,9 @@ void main() {
   ];
 
   /// [send] in [chatId] once an answer runs there elsewhere (and [shows]
-  /// has it on screen), the delete of its empty answers held while a window
+  /// has it on screen); its own drain takes it ([drainsInTurn]), so that the
+  /// server holds it before it returns, the delete of its empty answers held
+  /// while a window
   /// that comes then subscribes: returns what it was sent as and what that
   /// window heard.
   Future<(SendTurnAccepted, List<EventEnvelope>, Completer<void>)> held(
@@ -145,6 +150,7 @@ void main() {
     final chats = owui.chats;
     final elsewhere = chats.runElsewhere(chatId);
     await shows?.call();
+    await clock.during(syncAtRest(runtime));
     final deletes = chats.holdMessageDeletes = Completer<void>();
     final sending = clock.during(service.send(send));
     await clock.during(chats.messageDeleteAsked.future);
@@ -155,6 +161,71 @@ void main() {
     deletes.complete();
     return (await sending, late, elsewhere);
   }
+
+  test('a window that opens a chat late hears which columns are over of a '
+      'comparison that runs beside the app\'s open chat', () async {
+    const chatId = 'chat-tea-tray';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final app = TurnsService(
+      runtime.container,
+      events,
+      now: clock.now,
+      pause: clock.pause,
+      queued: queued,
+      followsAppChat: true,
+    );
+    addTearDown(app.dispose);
+    final window = <EventEnvelope>[];
+    events.attach('window', window.add);
+    final stream = chats.holdStream = Completer<void>();
+    // Not the app's open chat yet: it runs in a scope of its own.
+    await clock.during(
+      app.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          compareModels: <String>['kettle-model', 'kettle-model'],
+          text: 'Which cup?',
+        ),
+      ),
+    );
+    subscribeWindow(events, app, 'window', <String>[chatId]);
+    bool ends(EventEnvelope e) =>
+        e.event == ConduitEvents.turnCompleted ||
+        e.event == ConduitEvents.turnFailed;
+    await until(() => window.any(ends));
+    final over = window.firstWhere(ends);
+    expect(app.isRunning(chatId), isTrue);
+
+    runtime.container.invalidate(loadConversationProvider(chatId));
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          await readSettled(
+            runtime.container,
+            loadConversationProvider(chatId).future,
+          ),
+        );
+    final late = <EventEnvelope>[];
+    events.attach('late', late.add);
+    subscribeWindow(events, app, 'late', <String>[chatId]);
+    final own = [
+      for (final e in late)
+        if (e.payload['messageId'] == over.payload['messageId'] &&
+            e.event != ConduitEvents.turnStarted)
+          e.event,
+    ];
+    expect(own, [ConduitEvents.turnBlocks, over.event]);
+    expect(
+      late
+          .singleWhere((e) => e.event == ConduitEvents.turnStarted)
+          .payload['over'],
+      [over.payload['messageId']],
+    );
+
+    stream.complete();
+    await clock.during(app.settled(chatId));
+  });
 
   test('a message held in the app\'s open chat never starts there, for a '
       'window that came while its empty answer\'s delete was out or one '
