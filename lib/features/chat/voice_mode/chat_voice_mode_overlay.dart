@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show selectedModelProvider;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -117,7 +119,8 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
 
 /// The call on iOS 26: one Liquid Glass island that morphs between the pill
 /// and the panel. The panel leaves the transcript and the reply to the chat,
-/// which shows both sides of the call.
+/// which shows both sides of the call; only what a realtime call's voice says
+/// shows here ([_VoiceCaption]), as it need not be in the chat.
 ///
 /// The panel keeps room for its tallest content at the current text size, an
 /// error included, rather than growing with the call as it does elsewhere:
@@ -181,7 +184,7 @@ class _VoiceIslandMetrics {
   final double pillHeight;
 
   /// The panel's height inside its glass: room for the header, a two-line
-  /// error or one with its button, and the controls.
+  /// error, one with its button or the voice's caption, and the controls.
   final double panelHeight;
 
   /// The metrics last measured, with what they were measured for. The
@@ -268,6 +271,9 @@ class _VoiceIslandMetrics {
     ].reduce(math.max);
     final error = [
       linesHeight(smallStyle, _errorMaxLines),
+      linesHeight(smallStyle, _captionMaxLines) +
+          Spacing.xxs +
+          linesHeight(smallStyle, _ownAnswerMaxLines),
       for (final refusal in [
         l10n.microphonePermissionDenied,
         l10n.speechRecognitionPermissionDenied,
@@ -304,6 +310,10 @@ const double _pillVerticalPadding = 10;
 /// The lines an error may take in the panel.
 const int _errorMaxLines = 2;
 
+/// The lines the voice's words, and who answered, may take.
+const int _captionMaxLines = 2;
+const int _ownAnswerMaxLines = 2;
+
 class _ExpandedVoicePanel extends ConsumerWidget {
   const _ExpandedVoicePanel({
     super.key,
@@ -313,8 +323,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
 
   final ChatVoiceModeSnapshot snapshot;
 
-  /// Whether the panel is the island's content, which keeps one height and
-  /// shows no transcript or reply: room for an error sits under the header.
+  /// Whether the panel is the island's content, which keeps one height: room
+  /// for an error or the voice's caption sits under the header.
   final bool onGlass;
 
   @override
@@ -512,6 +522,15 @@ class _ExpandedVoicePanel extends ConsumerWidget {
       },
     );
 
+    // A Standard call's reply is in the chat, and follows its speech below.
+    final caption =
+        controller.isRealtimeCall &&
+            snapshot.assistantPreview.trim().isNotEmpty &&
+            (snapshot.answeredByVoice ||
+                snapshot.phase == ChatVoiceModePhase.speaking)
+        ? _VoiceCaption(snapshot: snapshot, onGlass: onGlass)
+        : null;
+
     if (onGlass) {
       return Column(
         key: const ValueKey('voice-overlay-expanded'),
@@ -519,16 +538,14 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         children: [
           header,
           const SizedBox(height: Spacing.sm),
-          // The chat already shows both sides of the call, so the island
-          // keeps only room for an error under the header. An error taller
-          // than measured, such as in a script with taller lines, is clipped
+          // An error taller than measured, such as in a script with taller lines, is clipped
           // rather than pushing the controls.
           Expanded(
             child: ClipRect(
               child: OverflowBox(
                 alignment: AlignmentDirectional.topStart,
                 maxHeight: double.infinity,
-                child: error ?? const SizedBox.shrink(),
+                child: error ?? caption ?? const SizedBox.shrink(),
               ),
             ),
           ),
@@ -554,7 +571,10 @@ class _ExpandedVoicePanel extends ConsumerWidget {
           children: [
             header,
             const SizedBox(height: Spacing.sm),
-            _VoiceText(snapshot: snapshot),
+            if (controller.isRealtimeCall)
+              _CaptionRoom(child: caption ?? _VoiceText(snapshot: snapshot))
+            else
+              _VoiceText(snapshot: snapshot),
             if (error != null) ...[const SizedBox(height: Spacing.xs), error],
             const SizedBox(height: Spacing.md),
             controls,
@@ -707,6 +727,72 @@ class _StatusDot extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What the voice of a realtime call says, and under an answer of its own that
+/// the chat's model was not asked. Not announced: the call's microphone could
+/// take a screen reader for the user.
+class _VoiceCaption extends ConsumerWidget {
+  const _VoiceCaption({required this.snapshot, required this.onGlass});
+
+  final ChatVoiceModeSnapshot snapshot;
+  final bool onGlass;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = context.conduitTheme;
+    final model = ref.watch(selectedModelProvider)?.name;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          snapshot.assistantPreview.trim(),
+          style: (onGlass ? AppTypography.small : AppTypography.bodyMediumStyle)
+              .copyWith(color: theme.textPrimary),
+          maxLines: _captionMaxLines,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (snapshot.answeredByVoice && model != null) ...[
+          const SizedBox(height: Spacing.xxs),
+          Text(
+            AppLocalizations.of(context)!.voiceCallAnsweredByVoice(model),
+            style: AppTypography.small.copyWith(color: theme.textSecondary),
+            maxLines: _ownAnswerMaxLines,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Room for the most a [_VoiceCaption] holds, so that nothing around it moves
+/// as it comes and goes.
+class _CaptionRoom extends StatelessWidget {
+  const _CaptionRoom({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Visibility.maintain(
+          visible: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('\n' * (_captionMaxLines - 1), style: AppTypography.bodyMediumStyle),
+              const SizedBox(height: Spacing.xxs),
+              Text('\n' * (_ownAnswerMaxLines - 1), style: AppTypography.small),
+            ],
+          ),
+        ),
+        Positioned.fill(child: Align(alignment: AlignmentDirectional.topStart, child: child)),
+      ],
     );
   }
 }

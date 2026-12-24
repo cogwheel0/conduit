@@ -8,6 +8,9 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show selectedModelProvider;
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show
         CNFloatingIsland,
@@ -467,6 +470,117 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
+  for (final (ios26, scale) in [
+    (false, 1.0),
+    (false, 2.0),
+    (true, 1.0),
+    (true, 2.0),
+  ]) {
+    testWidgets(
+      'a realtime call shows what its voice says, and when it answered by '
+      'itself, ${ios26 ? 'in the island, ' : ''}at $scale text',
+      (tester) async {
+        if (ios26) useNativeIOS26();
+        const reply =
+            "I've created the note about the shelf on the balcony, with the "
+            'length, the depth and the height of every board you told me, and '
+            'a list of the screws that are still missing.';
+        const said = ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.speaking,
+          assistantPreview: reply,
+        );
+        const own = ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.listening,
+          transcript: 'Create a note about the shelf',
+          assistantPreview: reply,
+          answeredByVoice: true,
+        );
+        final controller = _TestVoiceModeController(said)..isRealtimeCall = true;
+        final container = ProviderContainer(
+          overrides: [
+            chatVoiceModeControllerProvider.overrideWith(() => controller),
+            selectedModelProvider.overrideWithValue(
+              const Model(id: 'kestrel', name: 'Kestrel 8B Instruct Preview'),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          _buildActiveHarness(container, textScaler: TextScaler.linear(scale)),
+        );
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(ChatVoiceModeOverlay)),
+        )!;
+        final line = find.text(
+          l10n.voiceCallAnsweredByVoice('Kestrel 8B Instruct Preview'),
+        );
+        final end = find.byWidgetPredicate(
+          (widget) =>
+              widget is AdaptiveTooltip && widget.message == l10n.voiceCallEnd,
+        );
+        expect(find.text(reply), findsOneWidget);
+        expect(line, findsNothing);
+
+        // Everything stays where it is as the line comes and goes.
+        controller.update(
+          const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening),
+        );
+        await tester.pumpAndSettle();
+        Rect at(Finder what) => tester.getRect(what);
+        Finder dot() => find.byKey(const ValueKey('voice-status-dot'));
+        final panel = at(find.byKey(const ValueKey('voice-overlay-expanded')));
+        final before = (at(dot()), at(end));
+        void nothingMoved() {
+          expect(
+            at(find.byKey(const ValueKey('voice-overlay-expanded'))),
+            panel,
+          );
+          expect((at(dot()), at(end)), before);
+        }
+
+        controller.update(own);
+        await tester.pumpAndSettle();
+        expect(find.text(reply), findsOneWidget);
+        expect(line, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        nothingMoved();
+        expect(at(line).bottom, lessThanOrEqualTo(at(end).top));
+
+        controller.update(
+          const ChatVoiceModeSnapshot(
+            phase: ChatVoiceModePhase.listening,
+            transcript: 'And one about the table',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+        nothingMoved();
+
+        // An error is told instead of it in the island, and beside it else.
+        controller.update(
+          own.copyWith(
+            errorMessage: 'The line dropped.',
+            errorKind: ChatVoiceModeError.message,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('The line dropped.'), findsOneWidget);
+        expect(line, ios26 ? findsNothing : findsOneWidget);
+
+        // A Standard call leaves its reply to the chat.
+        controller
+          ..isRealtimeCall = false
+          ..update(said);
+        await tester.pumpAndSettle();
+        expect(find.text(reply), findsNothing);
+      },
+      variant: ios26
+          ? TargetPlatformVariant.only(TargetPlatform.iOS)
+          : const DefaultTestVariant(),
+    );
+  }
+
   group('iOS 26 island', () {
     // A transcript, a reply and an error past the lines they may take.
     const transcript =
@@ -700,6 +814,9 @@ class _TestVoiceModeController extends ChatVoiceModeController {
 
   final ChatVoiceModeSnapshot initialState;
   int cancelSpeakingCalls = 0;
+
+  @override
+  bool isRealtimeCall = false;
 
   @override
   ChatVoiceModeSnapshot build() => initialState;

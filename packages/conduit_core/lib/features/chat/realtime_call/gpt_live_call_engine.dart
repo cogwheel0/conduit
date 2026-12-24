@@ -287,7 +287,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// Follows whether the voice answers by itself, which it says in no event.
   void _follow({required bool user, required bool begins}) {
     if (!user) {
-      _resultWaits = false;
+      // What it was already saying goes on first.
+      if (begins) _resultWaits = false;
     } else if (begins) {
       final running = _running;
       _wentToNobody =

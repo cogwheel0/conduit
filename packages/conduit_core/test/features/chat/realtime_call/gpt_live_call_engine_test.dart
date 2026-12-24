@@ -592,10 +592,15 @@ void main() {
           '${steps.map((step) => step.name).join(', ')}', () {
         live((async) {
           for (final (i, step) in steps.indexed) {
-            if (step == CallStep.asks) async.elapse(const Duration(seconds: 2));
+            if (const {CallStep.asks, CallStep.beginsAsking}.contains(step)) {
+              async.elapse(const Duration(seconds: 2));
+            }
             switch (step) {
-              case CallStep.asks:
+              case CallStep.asks || CallStep.beginsAsking:
                 says('Create note $i');
+              case CallStep.endsAsking:
+                // GPT-Live transcribes as the user speaks.
+                break;
               case CallStep.answers || CallStep.tells:
                 voiceSays('Done.');
               case CallStep.beginsAnswer:

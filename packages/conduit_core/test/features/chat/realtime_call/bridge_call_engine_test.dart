@@ -245,11 +245,12 @@ void main() {
     check(transport.refused).isEmpty();
   });
 
-  void say(String itemId, String text) {
-    transport.receive({
-      'type': 'input_audio_buffer.speech_started',
-      'item_id': itemId,
-    });
+  void begins(String itemId) => transport.receive({
+    'type': 'input_audio_buffer.speech_started',
+    'item_id': itemId,
+  });
+
+  void ends(String itemId, String text) {
     transport.receive({
       'type': 'input_audio_buffer.speech_stopped',
       'item_id': itemId,
@@ -259,6 +260,11 @@ void main() {
       'item_id': itemId,
       'transcript': text,
     });
+  }
+
+  void say(String itemId, String text) {
+    begins(itemId);
+    ends(itemId, text);
   }
 
   void replyStarts(String responseId, Map<String, Object?> metadata) =>
@@ -585,6 +591,11 @@ void main() {
               });
             }
             item = i;
+          case CallStep.beginsAsking:
+            begins('item-$i');
+            item = i;
+          case CallStep.endsAsking:
+            ends('item-$item', 'Create note $item');
           case CallStep.answers || CallStep.beginsAnswer:
             replyStarts('resp-$item', {'input_item_id': 'item-$item'});
             speaks(

@@ -3,6 +3,10 @@ enum CallStep {
   /// The user asks for something.
   asks,
 
+  /// The same, with the words known only later.
+  beginsAsking,
+  endsAsking,
+
   /// The voice answers the latest words by itself: "Done.", as the chat's
   /// model does.
   answers,
@@ -46,8 +50,34 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
     [.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer, .tells],
     false,
   ),
+  // Known only once the result was said.
+  (
+    [
+      .asks,
+      .passesOn,
+      .beginsAsking,
+      .finishes,
+      .tells,
+      .endsAsking,
+      .answers,
+    ],
+    false,
+  ),
   // Asked while the result waits to be said.
   ([.asks, .passesOn, .finishes, .asks, .answers], false),
+  (
+    [
+      .asks,
+      .passesOn,
+      .asks,
+      .beginsAnswer,
+      .finishes,
+      .endsAnswer,
+      .asks,
+      .answers,
+    ],
+    false,
+  ),
   ([.asks, .passesOn, .finishes, .asks, .answers, .tells], false),
   // A new task, answered in the words of the last result.
   ([.asks, .passesOn, .finishes, .tells, .asks, .answers], true),

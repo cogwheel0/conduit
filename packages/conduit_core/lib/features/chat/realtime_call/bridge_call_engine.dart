@@ -99,6 +99,10 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   /// When each segment of speech began, as a count, until it is transcribed:
   /// transcripts can arrive out of that order.
   final _spokenAt = <String, int>{};
+
+  /// The segments that began while the chat still owed an answer, until they
+  /// are transcribed: by then the voice may have said it.
+  final _spokenWhileChatOwes = <String>{};
   var _spoken = 0;
 
   final _calls = <String, _Turn>{};
@@ -336,6 +340,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         if (_state.muted) return;
         _receivingSpeech = _string(event['item_id']);
         _spokenAt.putIfAbsent(_receivingSpeech, () => _spoken++);
+        if (_chatOwes) _spokenWhileChatOwes.add(_receivingSpeech);
         _update(_state.copyWith(userSpeaking: true));
         // Detected speech may be only noise: hold the voice, and stop it
         // once the words are transcribed.
@@ -412,6 +417,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     }
   }
 
+  /// Whether a request runs, or its result is not yet being said.
+  bool get _chatOwes => _calls.values.any((turn) => !turn.told);
+
   void _onTranscript(Map<String, Object?> event) {
     final itemId = _string(event['item_id']);
     // A segment's transcript can arrive while newer speech is under way.
@@ -420,7 +428,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _update(_state.copyWith(userSpeaking: false));
     }
     if (_inputs.containsKey(itemId)) return;
-    final spokenAt = _spokenAt.remove(itemId) ?? _spoken++;
+    final began = _spokenAt.remove(itemId);
+    final spokenAt = began ?? _spoken++;
+    final whileChatOwes = began == null
+        ? _chatOwes
+        : _spokenWhileChatOwes.remove(itemId);
     final failed =
         event['type'] == 'conversation.item.input_audio_transcription.failed';
     final transcript = event['transcript'];
@@ -442,7 +454,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       itemId,
       text,
       spokenAt,
-      whileChatOwes: _calls.values.any((turn) => !turn.told),
+      whileChatOwes: whileChatOwes,
     );
     _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
