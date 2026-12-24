@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -37,8 +38,17 @@ final class _Server implements HttpClientAdapter {
   final created = <Object?>[];
   final completions = <Map<String, dynamic>>[];
 
+  /// Holds the account's folders as [held] holds an answer.
+  bool holdsFolders = false;
+
+  /// What an answer streams from, when it does not come at once.
+  StreamController<Uint8List>? streams;
+
   Future<void> hold(_Wait wait) async {
-    if (held != wait) return;
+    if (held == wait) await _wait();
+  }
+
+  Future<void> _wait() async {
     if (!asked.isCompleted) asked.complete();
     await answer.future;
   }
@@ -76,6 +86,15 @@ final class _Server implements HttpClientAdapter {
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
         );
+        if (streams case final streams?) {
+          return ResponseBody(
+            streams.stream,
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/event-stream'],
+            },
+          );
+        }
         body = const <String, dynamic>{
           'choices': [
             {
@@ -110,6 +129,18 @@ final class _Models extends Models {
   Future<List<Model>> build() async {
     await server.hold(_Wait.model);
     return const [_model];
+  }
+}
+
+final class _Folders extends Folders {
+  _Folders(this.server);
+  final _Server server;
+
+  @override
+  Future<List<Folder>> build() async {
+    final folders = super.build();
+    if (server.holdsFolders) await server._wait();
+    return folders;
   }
 }
 
@@ -177,6 +208,7 @@ void main() {
           return Object();
         }),
         modelsProvider.overrideWith(() => _Models(server)),
+        foldersProvider.overrideWith(() => _Folders(server)),
         selectedModelProvider.overrideWith(_Selected.new),
         reviewerModeProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
@@ -270,7 +302,8 @@ void main() {
                 chat('local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10', messages),
               );
           final ended = start(container).then((_) {}, onError: (Object _) {});
-          await server.asked.future;
+          await Future.any([server.asked.future, ended]);
+          check(server.asked.isCompleted).isTrue();
 
           go(container);
           final shown = container.read(activeConversationProvider)?.id;
@@ -290,6 +323,55 @@ void main() {
 
   Future<void> list(String folder) =>
       store.foldersDao.upsertServerFolder({'id': folder, 'name': 'Work'});
+
+  // It is on screen by then: only an error tells the page to keep the words.
+  test(
+    'a temporary message whose chat is left before it goes out is refused',
+    () async {
+      final server = _Server()..holdsFolders = true;
+      final container = signedInTo(server);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            chat(
+              'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10',
+              const [],
+            ).copyWith(folderId: 'folder-1'),
+          );
+      final shown = <ChatSendPlaceholderHandle>[];
+      final refused = check(
+        durableSend(
+          container,
+          'Any egrets?',
+          null,
+          onAssistantPlaceholderCreated: shown.add,
+        ),
+      ).throws<ChatSendNotSent>();
+      await server.asked.future;
+      check(shown).length.equals(1);
+
+      startNewChat(container);
+      server.answer.complete();
+      await refused;
+      check(server.completions).isEmpty();
+    },
+  );
+
+  test('a temporary message is sent once its answer begins, not once it is '
+      'over', () async {
+    final server = _Server()
+      ..streams = (StreamController<Uint8List>()
+        ..add(
+          utf8.encode('data: {"choices":[{"delta":{"content":"Two"}}]}\n\n'),
+        ));
+    addTearDown(() => unawaited(server.streams!.close()));
+    final container = signedInTo(server);
+
+    await durableSend(container, 'Any herons?', null);
+
+    check(server.completions).length.equals(1);
+    check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
+  });
 
   // Switched while the message waits, the switch is the next message's.
   for (final temporary in [true, false]) {
