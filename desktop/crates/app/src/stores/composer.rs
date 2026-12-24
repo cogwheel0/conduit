@@ -49,6 +49,8 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
+pub(crate) mod tool_sign_in;
+
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
 use super::rpc::Rpc;
 
@@ -761,6 +763,8 @@ pub enum ComposerEvent {
     /// A file's chip left the composer (removed, sent, tried again, or its
     /// draft gone): what was said about it goes too.
     FileGone { id: u64 },
+    /// A tool's sign-in did not finish (no error: no window to show it in).
+    ToolSignInFailed(Option<RpcError>),
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -1005,6 +1009,7 @@ pub struct ComposerStore {
     _options: Option<Task<()>>,
     _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
+    tool_sign_in: tool_sign_in::ToolSignIn,
 }
 
 /// Which composition an async result belongs to: the account scope and
@@ -1137,6 +1142,7 @@ impl ComposerStore {
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
             _draft: None,
+            tool_sign_in: Default::default(),
         }
     }
 
@@ -2234,7 +2240,7 @@ impl ComposerStore {
     }
 
     pub fn toggle_tool(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.tool_ids.remove(id) {
+        if !self.sign_in_to_tool(id, cx) && !self.tool_ids.remove(id) {
             self.tool_ids.insert(id.to_string());
         }
         cx.notify();
@@ -5082,6 +5088,7 @@ impl ComposerStore {
         self.context.clear();
         self.say_context_left_out(cx);
         self.tool_ids.clear();
+        self.tool_sign_in.drop_page();
         self.filter_ids.clear();
         self.filters_touched = false;
         self.web_search = false;
@@ -6137,7 +6144,7 @@ mod tests {
         })
     }
 
-    fn store(
+    pub(super) fn store(
         daemon: &FakeDaemon,
         outcome: Arc<Mutex<Vec<Result<UploadedFile, UploadError>>>>,
         cx: &mut TestAppContext,
