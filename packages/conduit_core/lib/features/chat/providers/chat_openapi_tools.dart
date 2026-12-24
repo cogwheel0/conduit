@@ -234,7 +234,8 @@ Map<String, dynamic> _buildLocalModelItem(
           'structured_outputs',
         ],
     'capabilities': selectedModel.capabilities,
-    'info': meta?['info'],
+    // The server reads what is in it and fails on null.
+    if (meta?['info'] != null) 'info': meta!['info'],
     if (meta?['params'] != null) 'params': meta!['params'],
     if (meta?['base_model_id'] != null) 'base_model_id': meta!['base_model_id'],
     // Routing-critical fields for pipe models
