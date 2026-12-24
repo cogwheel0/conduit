@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/capture_ports.dart';
@@ -198,6 +199,7 @@ final class ComposerDictation {
     required this.base,
     required this.baseText,
     required this.apply,
+    this.target,
   }) : _expected = base;
 
   final ComposerDraftContext origin;
@@ -206,7 +208,12 @@ final class ComposerDictation {
   final Future<bool> Function(ComposerDraftContext, String, String) apply;
   ComposerRecordingSession? recording;
 
+  /// What the words were spoken for, for a composer that sends them itself.
+  final DictationTarget? target;
+
   String _expected;
+  String? _written;
+  bool _failed = false;
   Future<void>? _writing;
   Future<void>? _cancelling;
   bool _cancelled = false;
@@ -218,9 +225,35 @@ final class ComposerDictation {
         : '${baseText.trimRight()} $transcript';
     final next = snapshot(text);
     return _writing = apply(origin, _expected, next).then((changed) {
-      if (changed) _expected = next;
+      if (!changed) return;
+      _expected = next;
+      _written = text;
     });
   }
+
+  /// It broke off: what was heard until then stays, and is not sent.
+  void noteFailure() => _failed = true;
+
+  /// Whether the message goes out by itself now that this has ended
+  /// ([sendsDictation]). Never to another chat, account or model than it was
+  /// spoken for ([now]), nor once the box holds anything but its words, nor
+  /// unless they are [complete] ([VoiceCapture.heardToTheEnd]).
+  bool sends(
+    DictationTarget now, {
+    required String text,
+    required bool complete,
+    required bool autoSend,
+  }) =>
+      complete &&
+      !_failed &&
+      target == now &&
+      text == _written &&
+      sendsDictation(
+        base: baseText,
+        text: text,
+        cancelled: _cancelled,
+        autoSend: autoSend,
+      );
 
   /// Shut down the microphone before waiting on storage. A write may
   /// already have changed the field while its save is still in progress.

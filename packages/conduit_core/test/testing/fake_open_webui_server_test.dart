@@ -580,30 +580,66 @@ void main() {
       check(stored().keys.last).equals('a2');
     });
 
-    test('a blank author is the chat\'s owner, who can change the message', () {
-      server.seedChat(
-        id: 'blank',
-        blob: history([
-          message('q1', null, also: {'user_id': ''}),
-        ], 'q1'),
-        createdAt: 10,
-        updatedAt: 10,
-      );
-      Map<String, dynamic> question() =>
-          (((server.getChatById('blank')!['chat'] as Map)['history']
-                      as Map)['messages']
-                  as Map)['q1']
-              as Map<String, dynamic>;
-      check(question())['user_id'].equals(FakeOpenWebUiServer.userId);
+    for (final before in [false, true]) {
+      test('a blank author is the chat\'s owner, who can change the message, '
+          '${before ? 'before' : 'since'} 0.13.5', () {
+        server.messagesInChat = before;
+        server.seedChat(
+          id: 'blank',
+          blob: history([
+            message('q1', null, also: {'user_id': ''}),
+          ], 'q1'),
+          createdAt: 10,
+          updatedAt: 10,
+        );
+        Map<String, dynamic> question() =>
+            (((server.getChatById('blank')!['chat'] as Map)['history']
+                        as Map)['messages']
+                    as Map)['q1']
+                as Map<String, dynamic>;
+        check(question())['user_id'].equals(FakeOpenWebUiServer.userId);
 
-      server.updateChat(
-        'blank',
-        history([
-          {...message('q1', null), 'content': 'Any herons?'},
-        ], 'q1'),
-      );
-      check(question())['content'].equals('Any herons?');
-    });
+        server.updateChat(
+          'blank',
+          history([
+            {...message('q1', null), 'content': 'Any herons?'},
+          ], 'q1'),
+        );
+        check(question())['content'].equals('Any herons?');
+      });
+    }
+
+    // Before 0.13.5 the save asks for `user_id` alone; the rows since name
+    // the author their message carried in `user` too.
+    for (final before in [false, true]) {
+      test('a message that names another author only in "user" '
+          '${before ? 'can be changed before' : 'stays as it was since'} '
+          '0.13.5', () {
+        server.messagesInChat = before;
+        server.seedChat(
+          id: 'named',
+          blob: history([
+            message('q1', null, also: {
+              'user': {'id': 'other'},
+            }),
+          ], 'q1'),
+          createdAt: 10,
+          updatedAt: 10,
+        );
+        server.updateChat(
+          'named',
+          history([
+            {...message('q1', null), 'content': 'Any herons?'},
+          ], 'q1'),
+        );
+        final messages =
+            ((server.getChatById('named')!['chat'] as Map)['history']
+                    as Map)['messages']
+                as Map;
+        check(messages['q1'] as Map)['content']
+            .equals(before ? 'Any herons?' : 'text of q1');
+      });
+    }
 
     test('each names its author', () {
       check((stored()['a1'] as Map)['user_id'])
@@ -641,6 +677,12 @@ void main() {
       final older = server.getChatById('older')!['chat'] as Map;
       check(older).not((it) => it.containsKey('history'));
       check(older['messages'] as List).length.equals(2);
+
+      // It says yes to a delete there, and deletes nothing.
+      check(server.deleteChatMessage('older', 'a1')).isTrue();
+      check((server.getChatById('older')!['chat'] as Map)['messages'] as List)
+          .length
+          .equals(2);
     });
 
     test('are kept by an update of a chat that holds them itself too', () {

@@ -30,6 +30,15 @@ const _transportFailureReportedKey = 'conduit.transportFailureReported';
 /// Set on a request whose answer can be a redirect Open WebUI sends itself.
 const _redirectIsAnswerKey = 'conduit.redirectIsAnswer';
 
+/// Set on a request that takes its JSON as bytes: a page in its place is no
+/// answer, as it can be for a file's content.
+const _jsonInBytesKey = 'conduit.jsonInBytes';
+
+Options _jsonInBytesOptions() => Options(
+  responseType: ResponseType.bytes,
+  extra: const {_jsonInBytesKey: true},
+);
+
 abstract class _ApiServiceBase {
   // Declared here, implemented by the family mixins applied over this base.
   // A mixin cannot see a sibling mixin's members, and three of these are
