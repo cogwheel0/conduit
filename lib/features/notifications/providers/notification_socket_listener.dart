@@ -210,7 +210,7 @@ void _showInAppBanner(Ref ref, AppNotification notification) {
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref
     .read(channelsListProvider.notifier)
-    .bumpUnread(notification.sourceId);
+    .bumpUnread(notification.sourceId, postedAt: notification.postedAt);
 
 /// Single global subscriber that turns socket events into notifications.
 ///

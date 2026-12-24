@@ -128,6 +128,7 @@ class NotificationEventClassifier {
 
     final messageId = _asNonEmptyString(data['id']);
     final content = _asString(data['content']);
+    final postedAt = data['created_at'];
 
     return AppNotification(
       kind: NotificationKind.channelMessage,
@@ -142,6 +143,7 @@ class NotificationEventClassifier {
       group: 'channel:$channelId',
       // A reply in a thread: its tap opens the thread, as the push's does.
       threadId: _asNonEmptyString(data['parent_id']),
+      postedAt: postedAt is int ? postedAt : null,
       sharesPushDedupKey: messageId != null,
     );
   }
