@@ -196,11 +196,11 @@ class TextToSpeechService implements VoiceModeSpeech {
 
   /// Starts an incremental TTS session for streaming assistant responses.
   @override
-  Future<void> startStreamingTts() async {
+  Future<void> startStreamingTts({bool again = false}) async {
     if (!_initialized) {
       await initialize();
     }
-    await TtsManager.instance.startStreaming();
+    await TtsManager.instance.startStreaming(again: again);
   }
 
   /// Feeds the accumulated assistant response into the active streaming TTS.
