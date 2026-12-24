@@ -181,6 +181,7 @@ Future<void> _regenerateHermesMessage(
   String? originalUserContent,
   String? previousUserContent,
   bool promptNeverSent = false,
+  void Function()? requireWanted,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -279,11 +280,11 @@ Future<void> _regenerateHermesMessage(
         replayedAttachments,
       );
   final inputImagesSupported = await _hermesInputImagesSupported(ref);
-  if (!chatMutationTokenStillActive(ref, mutationOwner)) return;
-  if (!configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration)) {
-    return;
-  }
+  bool overtaken() =>
+      !chatMutationTokenStillActive(ref, mutationOwner) ||
+      !configController.sessionActionAdmissionIsCurrent(configAdmission) ||
+      !identical(ref.read(hermesApiServiceProvider), serviceGeneration);
+  if (overtaken()) return;
   // A Desktop Gateway session keeps its own transcript: the replayed turn is
   // cut from it and sent again into that session, so every Hermes surface
   // sees the same history.
@@ -301,11 +302,8 @@ Future<void> _regenerateHermesMessage(
     previousText: texts.previousText,
     promptNeverSent: promptNeverSent,
   );
-  if (!chatMutationTokenStillActive(ref, mutationOwner)) return;
-  if (!configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration)) {
-    return;
-  }
+  if (overtaken()) return;
+  requireWanted?.call();
 
   // Historical regeneration leaves the selected assistant at the tail. Reuse
   // that message rather than retaining an archived record plus a second
@@ -757,6 +755,7 @@ Future<void> regenerateEditedHermesUserMessage(
   dynamic ref, {
   required String messageId,
   required String content,
+  void Function()? requireWanted,
 }) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (!isNativeHermesConversation(active)) {
@@ -812,6 +811,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesOriginalUserContent: neverSent ? null : storedContent,
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
+      requireWanted: requireWanted,
     );
     requireEditTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
@@ -1077,6 +1077,7 @@ Future<void> regenerateMessage(
   String? hermesOriginalUserContent,
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
+  void Function()? requireWanted,
   String? comparisonAnswerId,
 }) async {
   final conversationAtRegenerationStart =
@@ -1210,6 +1211,7 @@ Future<void> regenerateMessage(
       originalUserContent: hermesOriginalUserContent,
       previousUserContent: hermesPreviousUserContent,
       promptNeverSent: hermesPromptNeverSent,
+      requireWanted: requireWanted,
     );
     return;
   }
@@ -1884,61 +1886,6 @@ Future<void> regenerateMessage(
     );
     Error.throwWithStackTrace(error, stackTrace);
   }
-}
-
-/// The answers of question [questionId] besides [placeholderId] when all of
-/// them are empty ones a hold of it left, and null once one of them answers
-/// it. An earlier hold's answer is marked held ([kCompletionHeldMetadataKey])
-/// in the transcript, or the stored chat knows it as one
-/// ([ChatsDao.questionAnswers]): the transcript's copy is usually the one its
-/// send showed, which no mark reaches, and the stored row may be one a pull
-/// wrote.
-///
-/// The transcript is read only while it shows [owner]'s chat: message ids
-/// are a chat's own, and another chat may hold the same ones.
-Future<Set<String>?> _heldQuestionEarlierHolds(
-  dynamic ref,
-  OpenWebUiCompletionOwner owner, {
-  required String? questionId,
-  required String placeholderId,
-}) async {
-  final earlierHolds = <String>{};
-  if (questionId == null) return earlierHolds;
-  final shownAnswers = <ChatMessage>[];
-  if (activeOpenWebUiChatIdForMutation(ref, owner) != null) {
-    final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
-    final at = shown.indexWhere((m) => m.id == questionId);
-    if (at >= 0) {
-      for (final later in shown.skip(at + 1)) {
-        if (later.role == 'user') break;
-        if (later.role == 'assistant') shownAnswers.add(later);
-      }
-    }
-  }
-  final stored =
-      await owner.database?.chatsDao.questionAnswers(
-        owner.chatId,
-        questionId,
-      ) ??
-      (answers: const <String>[], holds: const <String>{});
-  // Whether [id] answers the question: false for an earlier hold's, noted.
-  bool answers(String id, {Object? metadata}) {
-    if (id == placeholderId || earlierHolds.contains(id)) return false;
-    if ((metadata is Map && metadata[kCompletionHeldMetadataKey] == true) ||
-        stored.holds.contains(id)) {
-      earlierHolds.add(id);
-      return false;
-    }
-    return true;
-  }
-
-  for (final answer in shownAnswers) {
-    if (answers(answer.id, metadata: answer.metadata)) return null;
-  }
-  for (final id in stored.answers) {
-    if (answers(id)) return null;
-  }
-  return earlierHolds;
 }
 
 const String _openWebUiRegenerationAttemptMetadataKey =
