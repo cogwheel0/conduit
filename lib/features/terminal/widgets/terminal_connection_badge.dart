@@ -19,7 +19,7 @@ class TerminalConnectionBadge extends StatelessWidget {
     final label = switch (state.status) {
       TerminalConnectionStatus.connected => l10n.terminalConnectedStatus,
       TerminalConnectionStatus.connecting => l10n.terminalConnectingStatus,
-      TerminalConnectionStatus.error => l10n.errorMessage,
+      TerminalConnectionStatus.error => l10n.terminalFailedToConnect,
       TerminalConnectionStatus.disconnected => l10n.terminalDisconnectedStatus,
     };
     final color = switch (state.status) {
