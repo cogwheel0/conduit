@@ -3417,6 +3417,10 @@ impl ChatStore {
     }
 
     pub(crate) fn failed(&mut self, action: ChatAction, e: &RpcError, cx: &mut Context<Self>) {
+        // Stopped before it went out: nothing to tell.
+        if e.args.get("reason").map(String::as_str) == Some("stopped") {
+            return;
+        }
         log::warn!("{action:?} failed: {e}");
         cx.emit(ChatStoreEvent::Failed {
             action,
@@ -3704,10 +3708,7 @@ impl ChatStore {
                     if s.live.as_ref().is_some_and(|l| l.message_id == id) {
                         s.live = None;
                     }
-                    // Stopped before it went out: nothing to tell.
-                    if e.args.get("reason").map(String::as_str) != Some("stopped") {
-                        s.failed(ChatAction::Continue, &e, cx);
-                    }
+                    s.failed(ChatAction::Continue, &e, cx);
                     s.rebuild(cx);
                 }
             });

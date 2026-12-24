@@ -178,6 +178,18 @@ class MobilePushPlatform
       _call(() => Future.wait(threads.map(_host.cancelScope)));
 
   @override
+  Future<List<DeliveredNotification>> delivered() async => [
+    for (final MapEntry(key: id, value: thread) in (await _call(
+      _host.deliveredNotifications,
+    )).entries)
+      (id: id, thread: thread),
+  ];
+
+  @override
+  Future<void> cancel(List<String> ids) =>
+      _call(() => _host.cancelDelivered(ids));
+
+  @override
   Future<PushTap?> takeLaunchTap() async {
     final tap = await _call(_host.takeLaunchTap);
     return tap == null

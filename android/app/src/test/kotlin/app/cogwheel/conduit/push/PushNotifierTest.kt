@@ -104,6 +104,23 @@ class PushNotifierTest {
         .build()
 
     @Test
+    fun cancelDeliveredLeavesWhatWasPostedSince() {
+        notifier.post("owui:a", "{}", content("owui:a", "chat:c:1"))
+        manager.notify(41, plain())
+        val shown = notifier.delivered()
+        assertEquals(listOf("owui:a|chat:c"), shown.values.toList())
+
+        // The same chat's next reply arrives.
+        notifier.post("owui:a", "{}", content("owui:a", "chat:c:2"))
+        notifier.cancelDelivered(shown.keys)
+
+        assertEquals(
+            setOf<Pair<String?, Int>>("owui:a|chat:c:2" to PushNotifier.NOTIFICATION_ID, null to 41),
+            shadowOf(manager).activeNotifications.map { it.tag to it.id }.toSet(),
+        )
+    }
+
+    @Test
     fun cancelScopeRemovesThatScopeOnly() {
         notifier.post("owui:a", "{}", content("owui:a", "chat:c:1"))
         notifier.post("owui:ab", "{}", content("owui:ab", "chat:c:2"))

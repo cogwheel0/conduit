@@ -8078,6 +8078,10 @@ protocol PushHostApi {
   func releaseNotification(dedupKey: String, localNotificationId: String) throws
   /// Removes delivered notifications of [scope], or of the thread it names.
   func cancelScope(scope: String) throws
+  /// The thread (iOS) or group (Android) of each one shown now, by its id.
+  func deliveredNotifications(completion: @escaping (Result<[String: String], Error>) -> Void)
+  /// Removes those [deliveredNotifications] named [ids], and no other.
+  func cancelDelivered(ids: [String]) throws
   /// The push notification that launched the app, once.
   func takeLaunchTap() throws -> PlatformPushTap?
   /// Test nonces the extension or receiver decrypted for [sid] since last call.
@@ -8274,6 +8278,38 @@ class PushHostApiSetup {
       }
     } else {
       cancelScopeChannel.setMessageHandler(nil)
+    }
+    /// The thread (iOS) or group (Android) of each one shown now, by its id.
+    let deliveredNotificationsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.deliveredNotifications\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deliveredNotificationsChannel.setMessageHandler { _, reply in
+        api.deliveredNotifications { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      deliveredNotificationsChannel.setMessageHandler(nil)
+    }
+    /// Removes those [deliveredNotifications] named [ids], and no other.
+    let cancelDeliveredChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelDelivered\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelDeliveredChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idsArg = args[0] as! [String]
+        do {
+          try api.cancelDelivered(ids: idsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cancelDeliveredChannel.setMessageHandler(nil)
     }
     /// The push notification that launched the app, once.
     let takeLaunchTapChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.takeLaunchTap\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
