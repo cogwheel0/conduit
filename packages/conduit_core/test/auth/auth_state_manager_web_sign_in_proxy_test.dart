@@ -200,6 +200,39 @@ void main() {
         .deepEquals({'a': 'proxy_session=third', 'b': untouched['b']});
   });
 
+  test('a proxy that takes the cookie it had, and renews it while the page is '
+      'open, is passed with the new one', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    proxy.live = 'first';
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'first'}),
+    );
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third'},
+      ),
+    ).isTrue();
+    check((await cookies())['a']).equals('proxy_session=third');
+  });
+
+  test('a sign-in turned away again keeps nothing of what its window had',
+      () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await check(
+      process.auth.beginOpenWebUiWebSignIn(
+        atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'wrong'}),
+      ),
+    ).throws<OpenWebUiWebSignInException>(
+      (e) => e.has((e) => e.request?.through, 'cookies kept').isNull(),
+    );
+  });
+
   test('cookies that come with the callback of a sign-in no proxy turned away '
       'are not taken', () async {
     final process = await started();

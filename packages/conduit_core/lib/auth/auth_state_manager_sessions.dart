@@ -671,10 +671,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
-      final through = atProxy != null && atProxy.refusal.server == config
-          ? withFreshProxyCookies(config, atProxy.cookies)
-          : config;
-      if (through != config) request.through = through;
+      // Set even when the proxy took the cookies the account had: it may renew
+      // them before the callback.
+      if (atProxy != null && atProxy.refusal.server == config) {
+        request.through = withFreshProxyCookies(config, atProxy.cookies);
+      }
+      final through = request.through ?? config;
       // The server's version first: what it says now, else what the app
       // kept for it. One from before 0.14.2 has no web sign-in to ask for.
       await _noteKeptServerVersion(config);
