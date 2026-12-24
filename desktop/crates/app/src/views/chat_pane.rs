@@ -412,10 +412,11 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
-    /// The transcript, while its chat is on screen.
-    pub fn shown_transcript(&self) -> Option<&Entity<Transcript>> {
-        let chat = self.chat.as_ref().filter(|_| self.chat_on_screen)?;
-        Some(&chat.transcript)
+    /// The chat on screen, in the account it was shown for.
+    pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
+        self.open_chat_id(cx).filter(|_| {
+            self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
+        })
     }
 
     pub fn new(
@@ -1462,13 +1463,7 @@ impl ChatPane {
     /// core reads each change of its stored copy while it shows. Only the
     /// account it showed the chat for has it on screen.
     fn report_shown(&mut self, cx: &mut Context<Self>) {
-        let shown = self
-            .chat
-            .as_ref()
-            .filter(|_| {
-                self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
-            })
-            .map(|c| c.store.read(cx).chat_id().to_string());
+        let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
         self.shown_report
             .report(shown, &rpc, cx, |pane| &mut pane.shown_report);

@@ -352,13 +352,20 @@ final class TerminalsService {
 
   Future<TerminalFileContent> read(TerminalPath request) async {
     final h = _handle(request.handle);
-    final result = await _guard(
-      () => _service().readFile(
-        h.server,
-        request.path,
-        sessionScopeId: h.scopeId,
-      ),
-    );
+    final session = _session();
+    final TerminalFileReadResult result;
+    try {
+      result = await _guard(
+        () => _service().readFile(
+          h.server,
+          request.path,
+          sessionScopeId: h.scopeId,
+        ),
+      );
+    } finally {
+      // Read or failed: the next account is told neither.
+      _requireSession(session);
+    }
     final bytes = result.bytes;
     return TerminalFileContent(
       name: result.fileName,

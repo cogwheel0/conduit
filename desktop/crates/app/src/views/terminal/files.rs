@@ -298,7 +298,7 @@ impl FilesView {
             window,
             cx,
         );
-        super::viewer::opens(window.window_handle(), opening, cx);
+        super::viewer::opens(window.window_handle(), true, opening, cx);
     }
 
     /// Download…: the file's bytes, where the save panel says.

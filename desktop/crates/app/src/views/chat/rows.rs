@@ -742,7 +742,7 @@ pub struct AssistantRow {
     compare_tab: Option<String>,
     /// The one column shown while they are tabs (by its place); the others
     /// keep what they have released and do not hold the row's end back.
-    pub(super) compare_shown: Option<usize>,
+    compare_shown: Option<usize>,
     /// The columns are tabs and the one shown is not the answer the chat
     /// goes on from: the row's own actions (which act on that answer) wait
     /// for its tab.

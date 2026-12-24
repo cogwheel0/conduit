@@ -66,22 +66,25 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
-/// The file being opened, by window: the next one asked for, whichever way,
-/// takes its place, and with its task goes all it would have shown or said.
+/// The file being opened, by window, and whether someone clicked it: the next
+/// one takes its place, and with its task goes all it would have shown or said.
 #[derive(Default)]
-struct Openings(HashMap<WindowId, Task<()>>);
+struct Openings(HashMap<WindowId, (bool, Task<()>)>);
 
 impl Global for Openings {}
 
-/// `opening` is the file `window` opens now.
-pub fn opens(window: AnyWindowHandle, opening: Task<()>, cx: &mut App) {
-    let openings = cx.default_global::<Openings>();
-    openings.0.insert(window.window_id(), opening);
-}
-
-/// Ends what every window opens: its handle is no longer the account's.
-pub fn end_openings(cx: &mut App) {
-    cx.default_global::<Openings>().0.clear();
+/// `opening` is the file `window` opens now; one nobody clicked does not take
+/// the place of a clicked one.
+pub fn opens(window: AnyWindowHandle, clicked: bool, opening: Task<()>, cx: &mut App) {
+    let openings = &mut cx.default_global::<Openings>().0;
+    let id = window.window_id();
+    if clicked
+        || openings
+            .get(&id)
+            .is_none_or(|(clicked, t)| !clicked || t.is_ready())
+    {
+        openings.insert(id, (clicked, opening));
+    }
 }
 
 /// A file to show.
@@ -116,6 +119,8 @@ pub fn show(
         }
         let content = match read {
             Ok(content) => content,
+            // The account changed.
+            Err(e) if e.code.as_str() == "auth.sessionExpired" => return,
             Err(e) => {
                 log::warn!("terminal.read: {e}");
                 cx.update(|cx| {

@@ -41,7 +41,8 @@ pub fn chat_server(servers: &TerminalServers) -> Option<&TerminalServerDto> {
     servers.servers.iter().find(|s| s.id == selected)
 }
 
-/// Opens `request`'s file over the chat in `window`.
+/// Opens `request`'s file over the chat in `window`, unless a file someone
+/// clicked there is on its way.
 pub fn display_file(
     stores: Stores,
     window: AnyWindowHandle,
@@ -49,8 +50,8 @@ pub fn display_file(
     cx: &mut App,
 ) {
     let rpc = stores.connection.read(cx).rpc();
-    let opening = cx.spawn(async move |cx| {
-        let chat = request.chat_id.clone();
+    cx.spawn(async move |cx| {
+        let chat = request.chat_id;
         let servers = match rpc
             .call::<methods::TerminalServers>(&TerminalScope {
                 scope_id: chat.clone(),
@@ -67,28 +68,23 @@ pub fn display_file(
             log::info!("a shown file, but the chat has no terminal selected");
             return;
         };
-        let key = (chat, server, None);
-        let Some(handle) = cx.update(|cx| attached(&rpc, key, cx)).await else {
-            return;
-        };
-        let path = request.path.clone();
-        let page = request.page;
-        let shown = window.update(cx, |_, window, cx| {
-            let failed = cx.l10n().terminal_failed_to_load_files();
-            let asked = Asked { path, page, failed };
-            super::viewer::show(stores, handle, asked, |_| true, window, cx)
+        cx.update(|cx| {
+            let asked = Asked {
+                path: request.path,
+                page: request.page,
+                failed: cx.l10n().terminal_failed_to_load_files(),
+            };
+            let key = (chat, server, None);
+            open_file(stores, key, asked, false, |_| true, window, cx)
         });
-        if let Ok(shown) = shown {
-            shown.await;
-        }
-    });
-    super::viewer::opens(window, opening, cx);
+    })
+    .detach();
 }
 
-/// Opens a file an answer in `chat` shows, from the terminal it names (`at`):
-/// the daemon finds that among the account's own, selected or not, and
+/// Opens a file an answer in `chat` shows, clicked, from the terminal it names
+/// (`at`): the daemon finds that among the account's own, selected or not, and
 /// refuses any other. Nothing opens, or is said, where `still` denies it by
-/// then, or once another file opens in `window`.
+/// then, or once another file is clicked in `window`.
 pub fn open_shown_file(
     stores: Stores,
     chat: String,
@@ -97,26 +93,37 @@ pub fn open_shown_file(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let asked = Asked {
+        path: at.path,
+        page: at.page,
+        failed: cx.l10n().native_chat_page_file_not_opened(),
+    };
+    let key = (chat, at.server_id, at.model_id);
+    open_file(stores, key, asked, true, still, window.window_handle(), cx);
+}
+
+fn open_file(
+    stores: Stores,
+    key: ShowKey,
+    asked: Asked,
+    clicked: bool,
+    still: impl Fn(&App) -> bool + 'static,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
     let rpc = stores.connection.read(cx).rpc();
-    let window = window.window_handle();
+    let attached = attached(&rpc, key, cx);
     let opening = cx.spawn(async move |cx| {
-        let key = (chat, at.server_id, at.model_id);
-        let handle = cx.update(|cx| attached(&rpc, key, cx)).await;
+        let handle = attached.await;
         let shown = window.update(cx, |_, window, cx| {
             if !still(cx) {
                 return None;
             }
-            let failed = cx.l10n().native_chat_page_file_not_opened();
             let Some(handle) = handle else {
                 stores.toasts.update(cx, |t, cx| {
-                    t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
+                    t.show(conduit_protocol::NoticeLevel::Error, asked.failed, cx)
                 });
                 return None;
-            };
-            let asked = Asked {
-                path: at.path,
-                page: at.page,
-                failed,
             };
             Some(super::viewer::show(
                 stores, handle, asked, still, window, cx,
@@ -126,7 +133,7 @@ pub fn open_shown_file(
             shown.await;
         }
     });
-    super::viewer::opens(window, opening, cx);
+    super::viewer::opens(window, clicked, opening, cx);
 }
 
 /// The handle kept for `key`, or a new one; none when it was refused, and the
@@ -157,10 +164,8 @@ fn attached(rpc: &Rpc, key: ShowKey, cx: &mut App) -> Shared<Task<Option<String>
 }
 
 /// Forgets every handle kept for showing files (a new daemon session, or
-/// another account, whose change ends them there), and with them the files
-/// being opened.
+/// another account, whose change ends them there).
 pub fn forget_handles(cx: &mut App) {
-    super::viewer::end_openings(cx);
     cx.default_global::<ShowHandles>().0.clear();
 }
 
@@ -399,8 +404,8 @@ mod tests {
         assert!(daemon.calls::<methods::TerminalSelect>().is_empty());
     }
 
-    /// A slow file neither covers the one clicked after it, nor opens over
-    /// another answer or once the account changed.
+    /// A slow file does not cover the one clicked after it, and gives way to
+    /// none the model shows by itself.
     #[gpui_kit::test]
     fn the_last_file_clicked_opens(cx: &mut TestAppContext) {
         use crate::views::{sheet, terminal::viewer::FileSheet};
@@ -417,7 +422,6 @@ mod tests {
             }))
         });
         let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
-        let shown = std::rc::Rc::new(std::cell::Cell::new(true));
         let click = |path: &str, vcx: &mut gpui_kit::VisualTestContext| {
             let at = ChatFileTerminalDto {
                 server_id: "box".into(),
@@ -425,10 +429,8 @@ mod tests {
                 page: None,
                 model_id: None,
             };
-            let (stores, shown) = (stores.clone(), shown.clone());
-            vcx.update(|window, cx| {
-                open_shown_file(stores, "c1".into(), at, move |_| shown.get(), window, cx)
-            });
+            let stores = stores.clone();
+            vcx.update(|window, cx| open_shown_file(stores, "c1".into(), at, |_| true, window, cx));
             vcx.run_until_parked();
         };
         let open = |vcx: &mut gpui_kit::VisualTestContext| {
@@ -448,17 +450,29 @@ mod tests {
 
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
-        for account_changed in [true, false] {
+        daemon.returns::<methods::TerminalServers>(TerminalServers {
+            servers: vec![terminal("box", "Bench", false)],
+            selected_id: Some("box".into()),
+        });
+        for (clicked, opens) in [(true, "slow.txt"), (false, "shown.txt")] {
             let slow = daemon.hold_one::<methods::TerminalRead>(0);
-            click("slow.txt", vcx);
-            if account_changed {
-                vcx.update(|_, cx| forget_handles(cx));
-            } else {
-                shown.set(false);
+            if clicked {
+                click("slow.txt", vcx);
             }
+            let stores = stores.clone();
+            let request = TerminalDisplayFile {
+                chat_id: "c1".into(),
+                path: "shown.txt".into(),
+                page: None,
+            };
+            vcx.update(|window, cx| display_file(stores, window.window_handle(), request, cx));
+            vcx.run_until_parked();
+            assert_eq!(open(vcx), None);
             slow.release();
             vcx.run_until_parked();
-            assert_eq!(open(vcx), None, "account changed: {account_changed}");
+            assert_eq!(open(vcx).as_deref(), Some(opens));
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
         }
     }
 }
