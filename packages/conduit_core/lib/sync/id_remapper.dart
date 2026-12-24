@@ -221,15 +221,17 @@ class IdRemapper {
           // safe no-op on this branch.
           // The queued update sends what the row says: it says what was
           // changed here.
-          final edits = await _db.outboxDao.pendingChatEdits(localId);
+          // An update queued before edits were named says of none: nothing
+          // could be changed in such a chat then.
+          final edits = (await _db.outboxDao.pendingChatEdits(localId)).flags;
           await _db.chatsDao.updateEnvelopeWithOutbox(
             serverId,
-            title: Value.absentIfNull(edits.title ? local.title : null),
-            folderId: edits.folder
+            title: Value.absentIfNull(edits.contains('titleEdit') ? local.title : null),
+            folderId: edits.contains('folderEdit')
                 ? Value(local.folderId)
                 : const Value.absent(),
-            pinned: Value.absentIfNull(edits.pin ? local.pinned : null),
-            archived: Value.absentIfNull(edits.archive ? local.archived : null),
+            pinned: Value.absentIfNull(edits.contains('pinEdit') ? local.pinned : null),
+            archived: Value.absentIfNull(edits.contains('archiveEdit') ? local.archived : null),
             enqueue: false,
           );
           await _rewriteOutboxChatId(localId, serverId);

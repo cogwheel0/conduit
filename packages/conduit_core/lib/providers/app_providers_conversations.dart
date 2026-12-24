@@ -1336,8 +1336,11 @@ final folderConversationSummariesProvider =
 
       final entries = await db.chatsDao.getChatsInFolder(folderId);
       final local = [
+        // The server lists this user's own chats there too. Only one it does
+        // not have yet is missing.
         for (final entry in entries)
-          withChatStorageProvenance(
+          if (!isShared || isTemporaryChat(entry.id))
+            withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
           ),

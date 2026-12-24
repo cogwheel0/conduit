@@ -193,6 +193,8 @@ Future<GeneratedConversationTitle> generateConversationTitle(
         // waited for it or a pull of another device's title, shows its own.
         final storedTitle = await database?.chatsDao
             .updateServerGeneratedTitle(rawConversationId, title);
+        // Asked for by the person: a waiting request makes up no other.
+        await database?.outboxDao.nameCompletions(rawConversationId);
         if (current()) {
           chats.showTitle(rawConversationId, storedTitle ?? title);
         }

@@ -741,6 +741,27 @@ void main() {
     expect(await db.outboxDao.completionNamed(_chatId, 'm2'), isTrue);
   });
 
+  test('a title asked for by hand is a choice: a waiting request asks for no '
+      'other', () async {
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: _chatId,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'm2',
+        model: 'llama3',
+      ).toJson(),
+    );
+
+    final made = await generateConversationTitle(
+      container,
+      _chatId,
+      selectedModelId: 'llama3',
+    );
+
+    expect(made.outcome, ConversationTitleOutcome.saved);
+    expect(await db.outboxDao.completionNamed(_chatId, 'm2'), isTrue);
+  });
+
   test('a rename the server refuses leaves the chat its title', () async {
     api.failure = Exception('refused');
 

@@ -1185,6 +1185,8 @@ void main() {
           '${answers ? 'holds its own chats beside the others\'' : 'is an error, not half a list'}',
           () async {
         await seedServerChat('local:mine', updatedAt: 200, folderId: 'f1');
+        // Moved out or deleted on another device, which no sync brought yet.
+        await seedServerChat('gone', updatedAt: 300, folderId: 'f1');
         final container = makeContainer(
           extraOverrides: [
             foldersProvider.overrideWith(_SharedFolder.new),

@@ -256,6 +256,8 @@ class PushSync {
         );
       }
       final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
+      // Also when it joined an update queued before edits were named.
+      final renamed = edit.flags.contains('titleEdit');
       if (edit.folder &&
           !folderGone &&
           chat.folderId != null &&
@@ -303,8 +305,7 @@ class PushSync {
 
       Map<String, dynamic> updateBlob() {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
-        // Also when it joined an update queued before edits were named.
-        if (edit.flags.contains('titleEdit')) blob['title'] = chat.title;
+        if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
           if (!edit.title) blob.remove('title');
           if (!edit.params) blob.remove('params');
@@ -328,6 +329,7 @@ class PushSync {
       // below: a copy read before this is older than them, even should a
       // pin or a move fail and leave the push to run again.
       _db.chatsDao.notePushLanded(chatId);
+      if (renamed) _db.chatsDao.noteTitleWritten(chatId, chat.title);
 
       // Open WebUI keeps its own copy of an answer it holds as not done,
       // whatever an update sends: one its server stopped in the middle of

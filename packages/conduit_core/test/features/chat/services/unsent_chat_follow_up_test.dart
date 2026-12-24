@@ -1167,6 +1167,28 @@ void main() {
       check((await db.chatsDao.getChat(localId))!.title).equals('And egrets?');
     });
 
+    test('a pin set on another device stays when a chat with an old update '
+        'waiting gets its id', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      await oldUpdate(localId);
+      client.holdReply = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await client.made.future;
+      final chatId = server.getChatList().single['id'] as String;
+      server.togglePin(chatId);
+      await app.pull();
+      client.holdReply!.complete();
+      await draining;
+      await app.engine.drainNow();
+
+      check(server.getChatById(chatId)!['pinned']).equals(true);
+      check((await db.select(db.chats).get()).single)
+        ..has((row) => row.id, 'id').equals(chatId)
+        ..has((row) => row.pinned, 'pinned').isTrue();
+    });
+
     test('changes of a chat go past an answer given up on, which stays as it '
         'was there and can be retried', () async {
       server.seedFolder('birds');
@@ -1188,9 +1210,12 @@ void main() {
         title: const Value('Wading birds'),
         enqueue: true,
       );
+      final clock = db.chatsDao.localTitleClock;
       await app.engine.drainNow();
       check((server.getChatById(chatId)!['chat'] as Map)['title'])
           .equals('Wading birds');
+      // A list read before this keeps the name.
+      check(db.chatsDao.titleWrittenSince(chatId, clock)).isTrue();
       check(jsonEncode(answer())).equals(asCreated);
       check((await db.outboxDao.opBySeq(op.seq))!.status)
           .equals(OutboxStatus.failed);
