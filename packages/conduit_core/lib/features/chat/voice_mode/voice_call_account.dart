@@ -34,11 +34,11 @@ final class VoiceCallAccount {
         was,
         now,
       ) {
-        if (was != null && was != now) _left(AccountChange.openWebUiSession);
+        if (was != null && was != now) leave(AccountChange.openWebUiSession);
       }),
       _ref.listen<PrimaryAccountRef>(primaryAccountProvider, (was, now) {
         if (was != null && was.id != null && was != now) {
-          _left(AccountChange.chatsAccount);
+          leave(AccountChange.chatsAccount);
         }
       }),
       if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat)
@@ -46,7 +46,7 @@ final class VoiceCallAccount {
           libreChatSessionProvider,
           (_, next) {
             if (next.value is LibreChatNeedsSignIn) {
-              _left(AccountChange.chatsAccount);
+              leave(AccountChange.chatsAccount);
             }
           },
         ),
@@ -86,7 +86,8 @@ final class VoiceCallAccount {
               PrimaryAccountKind.libreChat,
         );
 
-  void _left(AccountChange change) {
+  /// Ends the call if [change] ends its chat.
+  void leave(AccountChange change) {
     if (accountChangeEndsChat(change, _ownerOf(_chat)) ||
         accountChangeEndsChat(change, _ownerOf(_open))) {
       onGone();

@@ -18,6 +18,8 @@ import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
@@ -519,7 +521,11 @@ class OpenWebUiAccountsController {
   Future<String?> _activeAccountId() =>
       _ref.read(optimizedStorageServiceProvider).getEffectiveActiveServerId();
 
+  /// Whether the active account may be left now. If so its replies are stopped
+  /// and its voice calls end.
   bool _mayLeaveActiveAccount(bool force) {
+    if (!force && _ref.read(accountChangeReplyGuardProvider)()) return false;
+    _ref.read(endAccountCallsProvider)(AccountChange.openWebUiSession);
     if (force) {
       try {
         _ref.read(accountChangeStopRepliesProvider)();
@@ -531,9 +537,8 @@ class OpenWebUiAccountsController {
           stackTrace: stackTrace,
         );
       }
-      return true;
     }
-    return !_ref.read(accountChangeReplyGuardProvider)();
+    return true;
   }
 
   Future<String?> _nextAccountAfter(String accountId) async {

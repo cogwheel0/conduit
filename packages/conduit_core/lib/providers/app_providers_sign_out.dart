@@ -108,6 +108,7 @@ final class SignOutCoordinator {
   }
 
   Future<void> _signOut({required bool keepServerDetails}) async {
+    _ref.read(endVoiceCallsProvider)();
     final directProfiles = _ref.read(directConnectionProfilesProvider.notifier);
     final directMcpServers = _ref.read(directMcpServersProvider.notifier);
     final hermesConfig = _ref.read(hermesConfigProvider.notifier);
@@ -123,7 +124,6 @@ final class SignOutCoordinator {
     }
 
     Future<void> prepareForClear() async {
-      _ref.read(endVoiceCallsProvider)();
       directRuns.blockAdmissionForAppDataClear();
       try {
         await Future.wait<void>([

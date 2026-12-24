@@ -332,6 +332,21 @@ void _accountCases() {
     });
   }
 
+  test('leaving an account ends its call before the account is gone, and not '
+      'one in a chat kept on the device', () async {
+    for (final (storage, change, ends) in [
+      (ChatStorageKind.openWebUi, AccountChange.openWebUiSession, true),
+      (ChatStorageKind.openWebUi, AccountChange.chatsAccount, true),
+      (ChatStorageKind.directLocal, AccountChange.openWebUiSession, false),
+      (ChatStorageKind.directLocal, AccountChange.chatsAccount, false),
+    ]) {
+      final call = _AccountCall(_CallKind.ordinary);
+      await call.start(chat: _chatIn(storage));
+      call.container.read(endAccountCallsProvider)(change);
+      await (ends ? call.checkEnded() : call.checkGoesOn());
+    }
+  });
+
   test('an account that goes while the call starts ends the start', () async {
     final call = _AccountCall(_CallKind.realtime);
     final connecting = call.bridge.opening = Completer<void>();

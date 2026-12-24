@@ -7,6 +7,8 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -15,7 +17,11 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show AccountChange;
 import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
@@ -578,6 +584,10 @@ final class LibreChatAccounts {
   }
 
   Future<void> signOut(String accountId) async {
+    if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
+        _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
+      _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    }
     final signIns = _signIns[accountId];
     final registry = await _ref.read(libreChatRegistryProvider.future);
     final account = registry.byId(accountId);

@@ -243,13 +243,15 @@ void main() {
     await container.read(authStateManagerProvider.future);
     await container.read(directConnectionProfilesProvider.future);
     container.read(hermesConfigProvider);
-    final result = await container
+    final signingOut = container
         .read(signOutCoordinatorProvider)
         .signOut(keepServerDetails: true);
+    // At the press, not once the servers have answered.
+    check(callsEnded).equals(1);
+    final result = await signingOut;
 
     check(result).equals(SignOutRequestResult.completed);
     check(purgeCalls).equals(1);
-    check(callsEnded).equals(1);
   });
 
   test(

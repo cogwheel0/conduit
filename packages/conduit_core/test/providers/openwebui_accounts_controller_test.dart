@@ -5,6 +5,8 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/models/conversation.dart';
@@ -285,6 +287,7 @@ void main() {
   late _RecordingAuth auth;
   var replyInProgress = false;
   var repliesStopped = 0;
+  var callsEnded = 0;
   var activeId = 'a';
   var accounts = <OpenWebUiAccountEntry>[];
 
@@ -319,6 +322,7 @@ void main() {
         accountChangeStopRepliesProvider.overrideWithValue(
           () => repliesStopped++,
         ),
+        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
       ],
     );
     addTearDown(container.dispose);
@@ -332,6 +336,7 @@ void main() {
     auth = _RecordingAuth();
     replyInProgress = false;
     repliesStopped = 0;
+    callsEnded = 0;
     activeId = 'a';
     accounts = [];
     when(
@@ -340,6 +345,26 @@ void main() {
   });
 
   tearDown(PreferencesStore.debugReset);
+
+  test('a call ends before the server hears that its account is left, and not '
+      'while the user is still asked, nor for another account', () async {
+    final before = <int>[];
+    auth.onLeave = () => before.add(callsEnded);
+    accounts = [entry('a'), entry('b')];
+    final controller = container().read(openWebUiAccountsControllerProvider);
+
+    await controller.signOut('b');
+    check(before).deepEquals([0]);
+
+    replyInProgress = true;
+    await controller.signOut('a');
+    await controller.switchTo('b');
+    check(callsEnded).equals(0);
+
+    await controller.switchTo('b', force: true);
+    await controller.signOut('a', force: true);
+    check(before).deepEquals([0, 1, 2]);
+  });
 
   group('switching', () {
     test('will not cut off a reply unless told to', () async {
@@ -1334,6 +1359,9 @@ final class _RecordingAuth extends AuthStateManager {
   final abandoned = <(String, String)>[];
   bool signedInAfterSwitch = true;
 
+  /// Runs as an account is left, before its server is asked.
+  void Function()? onLeave;
+
   /// Whether storage refuses to remove the account left, as it does once a
   /// sign-in has reached it.
   bool abandonRefused = false;
@@ -1347,12 +1375,14 @@ final class _RecordingAuth extends AuthStateManager {
 
   @override
   Future<bool> switchToAccount(String accountId) async {
+    onLeave?.call();
     switchedTo.add(accountId);
     return signedInAfterSwitch;
   }
 
   @override
   Future<bool> signOutAccount(String accountId, {String? thenActivate}) async {
+    onLeave?.call();
     signedOut.add((accountId, thenActivate));
     return thenActivate != null;
   }
