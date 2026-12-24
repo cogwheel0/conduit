@@ -107,6 +107,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 
 /// Re-exported so the health prober's move into `conduit_core` is invisible
 /// to callers: these six names were public here before the extraction.
@@ -124,6 +125,7 @@ part 'api_service_admin_settings.dart';
 part 'api_service_auth.dart';
 part 'api_service_automations.dart';
 part 'api_service_base.dart';
+part 'api_service_proxy_answers.dart';
 part 'api_service_calendar.dart';
 part 'api_service_channels.dart';
 part 'api_service_chat_completions.dart';
