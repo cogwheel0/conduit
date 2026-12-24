@@ -1,0 +1,22 @@
+{
+  "about": "The https address offered for a typed or saved http one, or null. 'location' is where /health at the http address redirects, null for an answer of its own. 'secure' is what answers at https: openWebUi, signInPage, anotherApp, or badCertificate. 'savedToo' is an address saved beside it. 'account' is whose session an address in use has there: same, another, or refused; without it the address is not the one in use. Read by https_address_offer_test.dart.",
+  "cases": [
+    {"name": "a server that redirects to its https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "offer": "https://chat.example"},
+    {"name": "the default ports written out", "address": "http://chat.example:80", "location": "https://chat.example:443/health", "secure": "openWebUi", "offer": "https://chat.example"},
+    {"name": "a sub-path stays, wherever the redirect leads", "address": "http://chat.example/owui", "location": "https://chat.example/elsewhere", "secure": "openWebUi", "offer": "https://chat.example/owui"},
+    {"name": "no redirect", "address": "http://chat.example", "location": null, "secure": "openWebUi", "offer": null},
+    {"name": "https already", "address": "https://chat.example", "location": null, "secure": "openWebUi", "offer": null},
+    {"name": "a redirect that stays on http", "address": "http://chat.example", "location": "http://chat.example/home", "secure": "openWebUi", "offer": null},
+    {"name": "another host", "address": "http://chat.example", "location": "https://other.example/health", "secure": "openWebUi", "offer": null},
+    {"name": "a host under it", "address": "http://chat.example", "location": "https://www.chat.example/health", "secure": "openWebUi", "offer": null},
+    {"name": "another port at https", "address": "http://chat.example", "location": "https://chat.example:8443/health", "secure": "openWebUi", "offer": null},
+    {"name": "a port of its own at http", "address": "http://chat.example:3000", "location": "https://chat.example/health", "secure": "openWebUi", "offer": null},
+    {"name": "a sign-in page at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "signInPage", "offer": null},
+    {"name": "another app at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "anotherApp", "offer": null},
+    {"name": "a certificate that is not accepted", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "badCertificate", "offer": null},
+    {"name": "the https address is saved already", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example/", "offer": null},
+    {"name": "in use, and https knows the account", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "same", "offer": "https://chat.example"},
+    {"name": "in use, and https has another account for its session", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "another", "offer": null},
+    {"name": "in use, and https refuses its session", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "refused", "offer": null}
+  ]
+}
