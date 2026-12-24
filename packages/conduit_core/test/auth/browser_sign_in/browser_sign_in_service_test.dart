@@ -630,6 +630,11 @@ void main() {
       );
       check(await failureOf(exchange()))
           .equals(BrowserSignInFailure.proxySignInRequired);
+
+      // Or JSON of its own.
+      exchangeAnswer = () => _json(403, {'error': 'forbidden'});
+      check(await failureOf(exchange()))
+          .equals(BrowserSignInFailure.proxySignInRequired);
     });
   });
 
