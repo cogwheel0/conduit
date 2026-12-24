@@ -68,6 +68,9 @@ class _CountingNotifications extends Fake implements LocalNotificationService {
   int looked = 0;
 
   @override
+  Stream<NotificationTap> get taps => const Stream.empty();
+
+  @override
   Future<void> initialize() async {}
 
   @override

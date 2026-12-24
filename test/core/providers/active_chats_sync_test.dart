@@ -90,10 +90,10 @@ class _MockSocketService implements SocketService {
 /// ApiService whose `checkActiveChats` returns a scripted set so the
 /// cold-open / reconnect reconciliation path can be tested deterministically.
 class _FakeApiService extends ApiService {
-  _FakeApiService()
+  _FakeApiService({String accountId = 'test'})
     : super(
-        serverConfig: const ServerConfig(
-          id: 'test',
+        serverConfig: ServerConfig(
+          id: accountId,
           name: 'Test',
           url: 'http://localhost:0',
         ),
@@ -119,6 +119,20 @@ class _FakeApiService extends ApiService {
     if (error != null) throw error;
     return answer;
   }
+}
+
+final _api = NotifierProvider<_Held<_FakeApiService>, _FakeApiService?>(
+  _Held.new,
+);
+final _socket = NotifierProvider<_Held<_MockSocketService>, _MockSocketService?>(
+  _Held.new,
+);
+
+class _Held<T> extends Notifier<T?> {
+  @override
+  T? build() => null;
+
+  void set(T? value) => state = value;
 }
 
 /// Conversations override returning a fixed list (avoids the DB-backed build).
@@ -613,6 +627,56 @@ void main() {
         check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
       },
     );
+
+    test('another way to the same account asks for its chats again, and '
+        'another account is not asked about them', () async {
+      final container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWith((ref) => ref.watch(_socket)),
+          apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+          conversationsProvider.overrideWith(
+            () => _FakeConversations([_conv('c1')]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      _MockSocketService connect(_FakeApiService api) {
+        final socket = _MockSocketService();
+        addTearDown(socket.disposeController);
+        container.read(_api.notifier).set(api);
+        container.read(_socket.notifier).set(socket);
+        return socket;
+      }
+
+      connect(_FakeApiService()..nextActive = {'c1'});
+      // Held, as the app and conduitd do.
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue();
+      check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
+
+      // The client changes first, and its socket a moment later.
+      // What was asked before the socket came is not taken.
+      final other = _FakeApiService()
+        ..nextActive = {'c1'}
+        ..hold = Completer<void>();
+      container.read(_api.notifier).set(null);
+      await pumpEventQueue();
+      check(container.read(activeChatIdsProvider)).isEmpty();
+      container.read(_api.notifier).set(other);
+      await pumpEventQueue();
+      connect(other);
+      await pumpEventQueue();
+      other.hold!.complete();
+      await pumpEventQueue();
+      check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
+
+      final someoneElse = _FakeApiService(accountId: 'other');
+      container.read(_api.notifier).set(someoneElse);
+      await pumpEventQueue();
+      check(someoneElse.checkActiveChatsCalls).equals(0);
+      check(container.read(activeChatIdsProvider)).isEmpty();
+    });
 
     test('transient reconciliation failure preserves active state', () async {
       final socket = _MockSocketService();

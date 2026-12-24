@@ -768,10 +768,10 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     // Held, not only read: what is only read sleeps, and is not told of all
     // it listens to (docs/internals/long-lived-providers.md).
     ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
-    ref.read(openWebUiDuplicateAccountReconcilerProvider);
-    ref.read(openWebUiRouteResolverProvider);
+    ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
+    ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
-    ref.read(chatWakelockCoordinatorProvider);
+    ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.

@@ -197,6 +197,9 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   int _bindingGeneration = 0;
   bool _initialFetchDone = false;
 
+  /// The account of the last client, kept while there is none in between.
+  String? _accountId;
+
   @override
   void build() {
     ref.onDispose(() {
@@ -208,10 +211,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     });
 
     _boundApi = ref.read(apiServiceProvider);
+    _accountId = _boundApi?.serverConfig.id;
     _boundAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _bindSocket(ref.read(socketServiceProvider));
     ref.listen<SocketService?>(socketServiceProvider, (prev, next) {
       _bindSocket(next);
+      // An answer still on its way was asked for over the socket before.
+      if (_boundSocket != null) _refreshListed();
     });
     ref.listen<ApiService?>(apiServiceProvider, (prev, next) {
       if (identical(prev, next)) return;
@@ -219,6 +225,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       _bindSocket(ref.read(socketServiceProvider), force: true);
       ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
       ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
+      if (next == null) return;
+      // The same account reached another way keeps its list, which is then
+      // not given again. Another account's is, and the one listed until then
+      // is none of its server's business.
+      final sameAccount = next.serverConfig.id == _accountId;
+      _accountId = next.serverConfig.id;
+      if (sameAccount) _refreshListed();
     });
     ref.listen<Object>(openWebUiAuthSessionEpochProvider, (prev, next) {
       if (identical(prev, next)) return;
@@ -313,12 +326,16 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           )) {
         return;
       }
-      final convos = ref.read(conversationsProvider).asData?.value;
-      if (convos == null || convos.isEmpty) {
-        return;
-      }
-      unawaited(_refresh(convos.map((c) => c.id).toList()));
+      _refreshListed();
     });
+  }
+
+  /// Asks the server about the chats listed now.
+  void _refreshListed() {
+    final convos = ref.read(conversationsProvider).asData?.value;
+    if (convos == null || convos.isEmpty) return;
+    _initialFetchDone = true;
+    unawaited(_refresh(convos.map((c) => c.id).toList()));
   }
 
   void _handleChatActiveEvent(Map<String, dynamic> map) {
