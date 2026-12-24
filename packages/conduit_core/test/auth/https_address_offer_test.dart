@@ -30,6 +30,24 @@ void main() {
           ) as Map<String, dynamic>)['cases']
           as List;
 
+  // The client certificate the server is saved with: a real one, as an
+  // invalid one would be shown to nobody anyway.
+  late String certificate;
+  late String privateKey;
+
+  setUpAll(() async {
+    final folder = await Directory.systemTemp.createTemp('https-offer-tls');
+    addTearDown(() => folder.delete(recursive: true));
+    final made = await Process.run('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1'],
+      ...['-subj', '/CN=ada', '-keyout', '${folder.path}/key.pem'],
+      ...['-out', '${folder.path}/certificate.pem'],
+    ]);
+    check(because: '${made.stderr}', made.exitCode).equals(0);
+    certificate = await File('${folder.path}/certificate.pem').readAsString();
+    privateKey = await File('${folder.path}/key.pem').readAsString();
+  });
+
   late WorkerManager workers;
   late OptimizedStorageService storage;
 
@@ -93,6 +111,8 @@ void main() {
           name: 'Chat',
           url: address,
           customHeaders: const {'X-Gate': 'synthetic', 'Cookie': 'proxy=1'},
+          mtlsCertificateChainPem: certificate,
+          mtlsPrivateKeyPem: privateKey,
         );
         final (container, server) = await signedIn(config, savedToo: savedToo);
         final network = await _Network.start(example);
@@ -128,6 +148,14 @@ void main() {
           check(because: '$url', url.host).equals(host);
           check(because: '$url', gate || cookie || session).isFalse();
         }
+        check(network.certificates).equals(0);
+        // Nor is anything read that says no more about it.
+        check(network.asked.map((request) => request.url.path).toSet()).every(
+          (path) => path.anyOf([
+            (it) => it.endsWith('/health'),
+            (it) => it.endsWith('/api/config'),
+          ]),
+        );
       },
     );
   }
@@ -271,12 +299,18 @@ final class _Network extends HttpOverrides {
   final _origins = <int, Uri>{};
   final asked = <_Asked>[];
 
+  /// The connections made with a client certificate to show.
+  int certificates = 0;
+
   @override
   HttpClient createHttpClient(SecurityContext? context) =>
       super.createHttpClient(context)
         ..connectionFactory = (url, _, _) async {
-          if (url.isScheme('https') && _case['secure'] == 'badCertificate') {
-            throw const HandshakeException('CERTIFICATE_VERIFY_FAILED');
+          if (context != null) certificates++;
+          if (url.isScheme('https') &&
+              (_case['secure'] == 'badCertificate' ||
+                  _case['needsCertificate'] == true && context == null)) {
+            throw const HandshakeException('synthetic');
           }
           final socket = await Socket.connect(_server.address, _server.port);
           _origins[socket.port] = Uri.parse(url.origin);

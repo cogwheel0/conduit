@@ -1,5 +1,5 @@
 {
-  "about": "The https address offered for a typed or saved http one, or null. 'location' is where /health at the http address redirects, null for an answer of its own. 'secure' is what answers at https: openWebUi, signInPage, anotherApp, or badCertificate. 'savedToo' is an address saved beside it. 'needsHeader' says that https answers nobody without the server's own header. Read by https_address_offer_test.dart.",
+  "about": "The https address offered for a typed or saved http one, or null. 'location' is where /health at the http address redirects, null for an answer of its own. 'secure' is what answers at https: openWebUi, signInPage, anotherApp, or badCertificate. 'savedToo' is an address saved beside it. 'needsHeader' says that https answers nobody without the server's own header, 'needsCertificate' without a client certificate. Read by https_address_offer_test.dart.",
   "cases": [
     {"name": "a server that redirects to its https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "offer": "https://chat.example"},
     {"name": "the default ports written out", "address": "http://chat.example:80", "location": "https://chat.example:443/health", "secure": "openWebUi", "offer": "https://chat.example"},
@@ -18,6 +18,7 @@
     {"name": "the https address is saved already, with its port", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example:443", "offer": null},
     {"name": "the https address is saved already, and the one typed has a query", "address": "http://chat.example/owui/?from=mail#top", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://Chat.example/owui", "offer": null},
     {"name": "another path is saved at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example/owui", "offer": "https://chat.example"},
+    {"name": "a proxy that wants a client certificate at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "needsCertificate": true, "offer": null},
     {"name": "a proxy that wants a header at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "needsHeader": true, "offer": null}
   ]
 }

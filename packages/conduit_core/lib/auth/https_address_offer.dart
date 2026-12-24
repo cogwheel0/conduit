@@ -13,10 +13,10 @@ import 'openwebui_server_address.dart';
 /// whatever is sent (a sign-in, a message) fails, and pictures, which carry
 /// headers to one origin only, don't load.
 ///
-/// Nothing of the user's goes out for it, no session and no header, so a
-/// server that answers nobody without one is offered nothing. Nor is anything
-/// saved: the UI asks, and an accepted address goes through the same check
-/// and save as one typed, which ask whose it is.
+/// Nothing of the user's goes out for it, no session, header or client
+/// certificate, so a server that answers nobody without is offered nothing.
+/// Nor is anything saved: the UI asks, and an accepted address goes through
+/// the same check and save as one typed, which ask whose it is.
 ///
 /// [serverId] is the saved server [address] is for, in place of its address
 /// [endpointId] or as a new one.
@@ -55,7 +55,15 @@ Future<String?> httpsAddressToOffer(
     }
     final check = api = buildAddressCheckApi(
       container,
-      address.copyWith(url: secure, apiKey: null, customHeaders: const {}),
+      // Its trust and its routing alone.
+      address.copyWith(
+        url: secure,
+        apiKey: null,
+        customHeaders: const {},
+        mtlsCertificateChainPem: null,
+        mtlsPrivateKeyPem: null,
+        mtlsPrivateKeyPassword: null,
+      ),
       route: routeAt(secure),
     );
     return await check.verifyAndGetConfig() == null ? null : secure;
