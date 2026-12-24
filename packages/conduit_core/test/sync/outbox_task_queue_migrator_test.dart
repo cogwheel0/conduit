@@ -187,9 +187,7 @@ void main() {
         check(chat).isNotNull();
         check(chat!.dirty).isFalse();
         final messages = await db.messagesDao.getForChat('srv-1');
-        // The words are marked as unsent: nothing else says so.
-        check([for (final m in messages) if (m.dirty) m.role])
-            .deepEquals(['user']);
+        check(messages.every((message) => !message.dirty)).isTrue();
       },
     );
 

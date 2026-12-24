@@ -168,79 +168,69 @@ void main() {
     });
   }
 
-  // As a message taken over from an old version's queue is stored, and one
-  // sent in a chat that was only fetched to be shown.
-  for (final update in [false, true]) {
-    test('the words open though the chat\'s body was never stored, wait for no '
-        'copy of the server\'s, and stay once '
-        '${update ? 'cancelled' : 'asked about'}', () async {
-      final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-      final client = _Client(server, _Gone.isNotFound)..gone = true;
-      final db = AppDatabase(NativeDatabase.memory());
-      final device = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      addTearDown(device.close);
-      final app = ChatApp(db, device, client, online: true);
-      addTearDown(app.container.dispose);
-      await db.chatsDao.upsertEnvelopeStub(
-        id: 'heron',
-        title: 'Any egrets?',
-        createdAt: 1,
-        updatedAt: 1,
-      );
-      MessageRowData row(String id, String role, String? parentId) =>
-          MessageRowData(
-            id: id,
-            chatId: 'heron',
-            parentId: parentId,
-            role: role,
-            content: role == 'user' ? 'Any egrets?' : '',
-            createdAt: 1,
-            orderIndex: role == 'user' ? 0 : 1,
-            payload: {
-              'id': id,
-              'parentId': parentId,
-              'childrenIds': [if (role == 'user') 'a1'],
-              'role': role,
-              'content': role == 'user' ? 'Any egrets?' : '',
-              'timestamp': 1,
-            },
-          );
-      await db.chatsDao.appendMessagesWithUpdateOp(
-        chatId: 'heron',
-        messages: [row('q1', 'user', null), row('a1', 'assistant', 'q1')],
-        currentMessageId: 'a1',
-        updatedAt: 1,
-        enqueueUpdate: update,
-        enqueueCompletion: true,
-        completion: const RequestCompletionPayload(
-          assistantMessageId: 'a1',
-          model: 'model-1',
-        ),
-      );
-      await (db.update(db.messages)..where((t) => t.id.equals('q1'))).write(
-        const MessagesCompanion(dirty: Value(true)),
-      );
+  // As one sent in a chat that was only fetched to be shown.
+  test('the words open though the chat\'s body was never stored, wait for no '
+      'copy of the server\'s, and stay once cancelled', () async {
+    final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
+    final client = _Client(server, _Gone.isNotFound)..gone = true;
+    final db = AppDatabase(NativeDatabase.memory());
+    final device = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    addTearDown(device.close);
+    final app = ChatApp(db, device, client, online: true);
+    addTearDown(app.container.dispose);
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'heron',
+      title: 'Any egrets?',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    MessageRowData row(String id, String role, String? parentId) =>
+        MessageRowData(
+          id: id,
+          chatId: 'heron',
+          parentId: parentId,
+          role: role,
+          content: role == 'user' ? 'Any egrets?' : '',
+          createdAt: 1,
+          orderIndex: role == 'user' ? 0 : 1,
+          payload: {
+            'id': id,
+            'parentId': parentId,
+            'childrenIds': [if (role == 'user') 'a1'],
+            'role': role,
+            'content': role == 'user' ? 'Any egrets?' : '',
+            'timestamp': 1,
+          },
+        );
+    await db.chatsDao.appendMessagesWithUpdateOp(
+      chatId: 'heron',
+      messages: [row('q1', 'user', null), row('a1', 'assistant', 'q1')],
+      currentMessageId: 'a1',
+      updatedAt: 1,
+      enqueueCompletion: true,
+      completion: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'model-1',
+      ),
+    );
 
-      await app.engine.reconcileNow();
-      final opening = loadConversationProvider('heron');
-      app.container.listen(opening, (_, _) {}, onError: (_, _) {});
-      final chat = await app.container.read(opening.future);
-      check(chat.messages.map((m) => m.content)).contains('Any egrets?');
-      app.container.read(activeConversationProvider.notifier).set(chat);
+    await app.engine.reconcileNow();
+    final opening = loadConversationProvider('heron');
+    app.container.listen(opening, (_, _) {}, onError: (_, _) {});
+    final chat = await app.container.read(opening.future);
+    check(chat.messages.map((m) => m.content)).contains('Any egrets?');
+    app.container.read(activeConversationProvider.notifier).set(chat);
 
-      await app.engine.drainNow();
-      check(app.runner.asked).length.equals(update ? 0 : 1);
-      final shown = queuedCompletionInfoForMessageProvider('a1');
-      app.container.listen(shown, (_, _) {});
-      final info = await app.container.read(shown.future);
-      if (update) {
-        check(info!.showsFailed).isTrue();
-        await app.container.read(queuedCompletionActionsProvider).cancel(info);
-      }
-      await app.engine.reconcileNow();
-      check((await db.messagesDao.getForChat('heron')).map((m) => m.content))
-          .contains('Any egrets?');
-    });
-  }
+    await app.engine.drainNow();
+    check(app.runner.asked).isEmpty();
+    final shown = queuedCompletionInfoForMessageProvider('a1');
+    app.container.listen(shown, (_, _) {});
+    final info = await app.container.read(shown.future);
+    check(info!.showsFailed).isTrue();
+    await app.container.read(queuedCompletionActionsProvider).cancel(info);
+    await app.engine.reconcileNow();
+    check((await db.messagesDao.getForChat('heron')).map((m) => m.content))
+        .contains('Any egrets?');
+  });
 }

@@ -342,37 +342,29 @@ class OutboxTaskQueueMigrator {
           folderId: Value(pendingFolderId),
         );
       }
-      await _db.transaction(() async {
-        await _db.chatsDao.appendMessagesWithUpdateOp(
+      await _db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: conversationId,
+        messages: _messageRowsForExistingChat(
           chatId: conversationId,
-          messages: _messageRowsForExistingChat(
-            chatId: conversationId,
-            userMsgId: userMsgId,
-            asstId: asstId,
-            text: text,
-            attachments: attachments,
-            now: now,
-            // Link into the prior conversation tip so the migrated turn isn't an
-            // orphaned root (existing == null → a fresh stub → null root).
-            parentId: existing?.currentMessageId,
-          ),
-          currentMessageId: asstId,
-          updatedAt: now,
-          enqueueUpdate: false,
-          enqueueCompletion: true,
-          completion: RequestCompletionPayload(
-            assistantMessageId: asstId,
-            model: _resolveDefaultModel(),
-            toolIds: toolIds,
-          ),
-        );
-        // As any message not sent yet is: no save carries it, so nothing else
-        // says that these words are only here.
-        await (_db.update(_db.messages)..where(
-              (t) => t.chatId.equals(conversationId) & t.id.equals(userMsgId),
-            ))
-            .write(const MessagesCompanion(dirty: Value(true)));
-      });
+          userMsgId: userMsgId,
+          asstId: asstId,
+          text: text,
+          attachments: attachments,
+          now: now,
+          // Link into the prior conversation tip so the migrated turn isn't an
+          // orphaned root (existing == null → a fresh stub → null root).
+          parentId: existing?.currentMessageId,
+        ),
+        currentMessageId: asstId,
+        updatedAt: now,
+        enqueueUpdate: false,
+        enqueueCompletion: true,
+        completion: RequestCompletionPayload(
+          assistantMessageId: asstId,
+          model: _resolveDefaultModel(),
+          toolIds: toolIds,
+        ),
+      );
       return _ConvertOutcome.converted;
     });
   }
