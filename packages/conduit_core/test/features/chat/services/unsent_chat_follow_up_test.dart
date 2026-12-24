@@ -38,7 +38,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -553,6 +553,82 @@ void main() {
     });
   }
 
+  group('a chat written in a folder made here', () {
+    const folderId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
+
+    Future<String> written(_App app) async {
+      app.container.read(pendingFolderIdProvider.notifier).set(folderId);
+      await durableSend(app.container, 'Any herons?', null);
+      await app.engine.drainNow();
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      check((await db.chatsDao.getChat(chatId))!.folderId).equals(folderId);
+      return chatId;
+    }
+
+    // Stored under the folder's old id after the server gave it another:
+    // nothing here says which.
+    test('that is no longer here goes to the server outside any folder, and '
+        'is answered', () async {
+      final app = start(online: false);
+      final localId = await written(app);
+
+      app.goOnline();
+      await app.engine.drainNow();
+
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      check(server.getChatById(chatId)?['folder_id']).isNull();
+      check((await db.chatsDao.getChat(chatId))!.folderId).isNull();
+      check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId]);
+      check(await db.select(db.outboxOps).get()).isEmpty();
+    });
+
+    test('and moved there from the server\'s stays where the server has it, '
+        'and is answered', () async {
+      final kept = server.createFolder(name: 'Lake')['id'] as String;
+      final app = start(online: true);
+      app.container.read(pendingFolderIdProvider.notifier).set(kept);
+      await durableSend(app.container, 'Any herons?', null);
+      await app.engine.drainNow();
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      check(server.getChatById(chatId)?['folder_id']).equals(kept);
+
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        folderId: const Value(folderId),
+        enqueue: true,
+      );
+      await durableSend(app.container, 'And egrets?', null);
+      await app.engine.drainNow();
+
+      check(server.getChatById(chatId)?['folder_id']).equals(kept);
+      check((await db.chatsDao.getChat(chatId))!.folderId).equals(kept);
+      check(app.runner.asked).length.equals(2);
+      check(await db.select(db.outboxOps).get()).isEmpty();
+    });
+
+    test('that still waits to be made itself goes into it, though the chat is '
+        'first in the queue', () async {
+      final app = start(online: false);
+      final localId = await written(app);
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: folderId,
+        name: 'Marsh',
+        createIfAbsent: true,
+      );
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await db.customStatement('UPDATE outbox_ops SET next_attempt_at = NULL');
+      await app.engine.drainNow();
+
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final made = (await db.select(db.folders).get()).single.id;
+      check(made).not((it) => it.equals(folderId));
+      check(server.getChatById(chatId)?['folder_id']).equals(made);
+      check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId]);
+    });
+  });
+
   test('only a chat kept nowhere is sent in as a temporary one', () {
     final app = start(online: false);
     Conversation chat(String id) => Conversation(
@@ -1060,5 +1136,74 @@ void main() {
       check(held()).not((it) => it.contains('egrets'));
       check(app.runner.asked).length.equals(3);
     });
+  });
+
+  const localId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
+
+  /// The id the server gives folder [localId], made here with its draft open.
+  Future<String> made(_App app) async {
+    await db.foldersDao.upsertFolderWithOutbox(
+      id: localId,
+      name: 'Marsh',
+      createIfAbsent: true,
+    );
+    // As the app does: the draft's folder takes its server id in place.
+    final folder = app.container.read(pendingFolderIdProvider.notifier)
+      ..set(localId);
+    app.engine.remapEvents
+        .where((event) => event.entityKind == 'folder')
+        .listen((event) => folder.set(event.toId));
+    app.goOnline();
+    await app.engine.drainNow();
+    final id = app.container.read(pendingFolderIdProvider)!;
+    check(id).not((it) => it.startsWith('local:'));
+    return id;
+  }
+
+  for (final compares in [false, true]) {
+    test('a ${compares ? 'comparison' : 'message'} stored under the id its '
+        'folder had here goes to the folder the server made of it', () async {
+      final app = start(online: false);
+      await app.container.read(modelsProvider.future);
+      final folderId = await made(app);
+      // As a voice call's first message does with the folder it was begun in.
+      app.container.read(pendingFolderIdProvider.notifier).set(localId);
+      if (compares) {
+        await durableCompareSend(
+          app.container,
+          'Any herons?',
+          null,
+          models: const [_model, _other],
+        );
+      } else {
+        await durableSend(app.container, 'Any herons?', null);
+      }
+      await app.engine.drainNow();
+
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      check(server.getChatById(chatId)?['folder_id']).equals(folderId);
+      check((await db.chatsDao.getChat(chatId))!.folderId).equals(folderId);
+    });
+  }
+
+  test('a chat moved to a folder by the id it had here goes to the folder the '
+      'server made of it', () async {
+    final app = start(online: false);
+    final folderId = await made(app);
+    app.container.read(pendingFolderIdProvider.notifier).clear();
+    await durableSend(app.container, 'Any herons?', null);
+    await app.engine.drainNow();
+    final chatId = app.container.read(activeConversationProvider)!.id;
+    check(server.getChatById(chatId)?['folder_id']).isNull();
+
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      chatId,
+      folderId: const Value(localId),
+      enqueue: true,
+    );
+    await app.engine.drainNow();
+
+    check(server.getChatById(chatId)?['folder_id']).equals(folderId);
+    check((await db.chatsDao.getChat(chatId))!.folderId).equals(folderId);
   });
 }

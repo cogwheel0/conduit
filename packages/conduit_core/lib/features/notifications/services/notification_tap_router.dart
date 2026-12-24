@@ -2,6 +2,8 @@ import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart'
@@ -131,14 +133,27 @@ abstract interface class NotificationTapNavigator {
     required bool force,
   });
 
+  /// What the user has chosen to see: it changes when another chat or New
+  /// Chat is chosen, and not when the open chat takes its server's id. A chat
+  /// looked up for a while does not open over it.
+  Object? chatChoice();
+
   /// Says the notification's account or connection is no longer here.
   void showTargetUnavailable();
+
+  /// Says why the notification's chat can't be opened.
+  void showChatGone(ChatGone why);
 
   /// Says the notification could not be opened.
   void showError();
 
-  /// Opens chat [chatId] of the active Open WebUI account.
-  Future<void> openOpenWebUiChat(String chatId);
+  /// Opens chat [chatId] of the active Open WebUI account. [stillLatest]
+  /// says whether no other notification was tapped since: one that opened a
+  /// channel changes no [chatChoice].
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  });
 
   /// Opens channel [channelId] of the active Open WebUI account, at the
   /// thread under message [threadId] when given.
@@ -213,6 +228,9 @@ class NotificationTapRouter {
   final NotificationTapNavigator _navigator;
   final Duration _settleTimeout;
 
+  /// Notifications tapped so far: the last one wins.
+  int _taps = 0;
+
   /// Opens a tapped system notification.
   Future<void> openTap(NotificationTap tap) => _open(
     kind: tap.kind,
@@ -248,6 +266,7 @@ class NotificationTapRouter {
     required String title,
     String? threadId,
   }) async {
+    final tapped = ++_taps;
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
     try {
@@ -290,7 +309,27 @@ class NotificationTapRouter {
             accountId: accountId,
           );
         case NotificationDestination.chat:
-          await _navigator.openOpenWebUiChat(sourceId);
+          final choice = _navigator.chatChoice();
+          final chat = await _openableChat(sourceId);
+          // Another chat was chosen, or another notification tapped, since.
+          if (!_ref.mounted ||
+              tapped != _taps ||
+              _navigator.chatChoice() != choice) {
+            return;
+          }
+          if (target.scope case OpenWebUiNotificationScope(
+            :final accountId,
+          ) when !_accountInUse(accountId)) {
+            return;
+          }
+          if (chat.gone case final why?) {
+            _navigator.showChatGone(why);
+            return;
+          }
+          await _navigator.openOpenWebUiChat(
+            chat.id!,
+            stillLatest: () => tapped == _taps,
+          );
         case NotificationDestination.jobs:
           // The jobs page reads whichever connection is in use: another may
           // have taken over while this one was being switched to.
@@ -309,6 +348,12 @@ class NotificationTapRouter {
             title: title,
           );
         case NotificationDestination.direct:
+          // A chat kept on the device never has a `local:` id.
+          if (isTemporaryChat(sourceId) &&
+              _ref.read(activeConversationProvider)?.id != sourceId) {
+            _navigator.showChatGone(ChatGone.temporary);
+            return;
+          }
           await _navigator.openDirectConversation(sourceId, title: title);
         case NotificationDestination.libreChat:
           await _navigator.openLibreChatConversation(sourceId, title: title);
@@ -321,6 +366,21 @@ class NotificationTapRouter {
         scope: 'notifications/center',
       );
     }
+  }
+
+  /// [chatId] as it opens now ([openableChatId]). One with a `local:` id is
+  /// looked up in the account's store, which a switch or a cold launch may
+  /// still be opening.
+  Future<({String? id, ChatGone? gone})> _openableChat(String chatId) async {
+    if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
+    final deadline = clock.now().add(_settleTimeout);
+    while (_ref.read(activeConversationProvider)?.id != chatId &&
+        _ref.read(chatDatabaseRepositoryProvider).openWebUiLocation == null &&
+        clock.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!_ref.mounted) return (id: null, gone: ChatGone.notLoaded);
+    }
+    return openableChatId(_ref, chatId);
   }
 
   bool _accountInUse(String accountId) =>

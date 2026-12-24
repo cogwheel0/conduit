@@ -468,6 +468,14 @@
   "voiceCallNoticeTranscriptionFailed": "Das war schwer zu verstehen. Bitte sag es noch einmal.",
   "voiceCallNoticeReplyIncomplete": "Die Antwort der Stimme wurde vorzeitig abgebrochen.",
   "voiceCallNoticeTranscriptNotSaved": "Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.",
+  "voiceCallAnsweredByVoice": "Von der Stimme beantwortet. {model} wurde nicht gefragt.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesprochen",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3163,6 +3171,51 @@
   "workspaceValveDisabled": "Deaktiviert",
   "notificationChannelDescription": "Benachrichtigen, wenn jemand eine Nachricht in einem Kanal oder als DM sendet.",
   "notificationChannelMessagesDescription": "Antworten, Kanalnachrichten und abgeschlossene Antworten",
+  "homeWidgetDescription": "Schneller Zugriff auf den Conduit-Chat, mit Kurzbefehlen für Kamera, Fotos und Zwischenablage",
+  "homeWidgetClipboard": "Zwischenablage",
+  "voiceShortcut": "Sprache",
+  "backgroundServiceActive": "Hintergrunddienst aktiv",
+  "backgroundServiceChannelName": "Hintergrunddienst",
+  "backgroundServiceChannelDescription": "Hintergrunddienst für Conduit",
+  "assistantSummarizePage": "Seite zusammenfassen",
+  "assistantAskAboutPage": "Zur Seite fragen",
+  "shareImportInterrupted": "Der Import der geteilten Inhalte wurde unterbrochen. Bitte teile die Dateien erneut.",
+  "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Der Speicher für geteilte Inhalte konnte nicht geprüft werden. Bitte versuche es erneut.",
+  "shareImportFailed": "Import fehlgeschlagen: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Bild überschreitet das Limit von 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Datei überschreitet das Limit von 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Es warten bereits zu viele geteilte Inhalte. Schließe den Import der älteren ab und versuche es erneut.",
+  "shareImportNotFinished": "Der Import der geteilten Inhalte konnte nicht abgeschlossen und gespeichert werden.",
+  "shareImportUnnamedFile": "geteilte Datei",
   "notificationChannelMessagesName": "Nachrichten",
   "notificationChannelTitle": "Kanalnachrichten",
   "notificationChatDescription": "Benachrichtigen, wenn eine Antwort in einem Chat abgeschlossen ist, den du nicht ansiehst.",
@@ -3183,6 +3236,8 @@
   "notificationWaitingTitle": "Wartet auf dich",
   "notificationWaitingDescription": "Benachrichtigen, wenn ein Chat deine Freigabe oder eine Antwort braucht. Hermes kann auch benachrichtigen, wenn Conduit geschlossen ist; andere Backends nur, solange es läuft.",
   "notificationTargetUnavailable": "Das Konto oder die Verbindung dieser Benachrichtigung ist nicht mehr auf diesem Gerät.",
+  "notificationDeviceChatGone": "Dieser Chat ist nicht mehr auf diesem Gerät.",
+  "notificationTemporaryChatGone": "Dieser Chat war temporär und ist nicht mehr verfügbar.",
   "notificationsEnabledDescription": "Benachrichtigungen erhalten, wenn die App im Hintergrund läuft und in der App.",
   "notificationsEnabledTitle": "Benachrichtigungen aktivieren",
   "notificationsPermissionDenied": "Benachrichtigungen sind in den Systemeinstellungen deaktiviert.",
@@ -3882,6 +3937,7 @@
   "personalToolSettingsOwnerChanged": "Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren.",
   "personalToolSettingsInvalid": "Der Server hat diese Werte nicht akzeptiert.",
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
+  "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",
   "notePages": "Seiten",
   "notePagesDescription": "Wähle eine Seite zum Lesen oder Bearbeiten. Seiten hinzufügen, umbenennen oder verschieben kannst du in Open WebUI im Web.",
   "notePageChipLabel": "Seite {page}. Zeigt die Seiten der Notiz.",
@@ -5191,8 +5247,6 @@
   "iosProfileUpload": "Hochladen",
   "iosPushFallbackBody": "Neue Mitteilung",
   "iosWidgetDescription": "Schneller Zugriff auf Chat, Kamera, Fotos und Sprache.",
-  "voiceShortcut": "Sprache",
-  "homeWidgetClipboard": "Zwischenablage",
   "iosRecordingAudio": "Audio wird aufgenommen",
   "iosRecordingInterrupted": "Aufnahme unterbrochen",
   "iosRecordingSecondsSaved": "Gesichert: {seconds} s",
@@ -5217,14 +5271,6 @@
   "carPlayStart": "Starten",
   "carPlayEnd": "Beenden",
   "shareExtensionTimedOut": "Der Import wurde abgebrochen, bevor alle Anhänge geladen waren.",
-  "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Nur die ersten {count} geteilten Objekte wurden verarbeitet.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5251,14 +5297,6 @@
   "shareExtensionTotalOverLimit": "Die geteilten Anhänge überschreiten die zulässige Gesamtgröße.",
   "shareExtensionFileOverLimit": "Datei überschreitet die Größenbeschränkung: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Import fehlgeschlagen: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

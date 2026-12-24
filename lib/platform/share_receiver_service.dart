@@ -17,6 +17,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../core/services/media_upload_controller.dart';
 import '../core/services/native_sheet_bridge.dart';
+import '../core/utils/current_localizations.dart';
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
@@ -35,8 +36,6 @@ export 'package:conduit_core/services/share_import.dart'
         sharedAttachmentImportStatusProvider;
 
 const int _nativeShareImportMaxPollAttempts = 240;
-const String _nativeShareImportTimedOutMessage =
-    'Could not finish importing shared attachments. Please try sharing again.';
 const _androidShareTextChannel = MethodChannel('conduit/share_receiver_text');
 
 class SharedPayload extends IncomingShare {
@@ -612,10 +611,10 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             stagedSharePollTimer = null;
           }
           if (didTimeout && status.hasPlaceholders) {
+            final timedOut = currentAppLocalizations().shareImportInterrupted;
             final errors = [
               ...status.errors,
-              if (!status.errors.contains(_nativeShareImportTimedOutMessage))
-                _nativeShareImportTimedOutMessage,
+              if (!status.errors.contains(timedOut)) timedOut,
             ];
             final failedStatus = status.copyWith(
               isInProgress: false,
