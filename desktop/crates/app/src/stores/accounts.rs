@@ -278,6 +278,12 @@ impl InSession {
         }
     }
 
+    /// The active account now, the session's own while it lasts: also while the
+    /// list is read again.
+    pub fn account(&self, cx: &App) -> Option<String> {
+        self.accounts.read(cx).session_of.0.clone()
+    }
+
     pub fn lasts(&self, cx: &App) -> bool {
         self.accounts.read(cx).session == self.session
     }

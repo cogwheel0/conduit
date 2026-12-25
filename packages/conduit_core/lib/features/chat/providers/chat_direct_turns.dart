@@ -638,58 +638,6 @@ List<String> _latestUserMessageUrls(List<ChatMessage> messages) {
   return const [];
 }
 
-DirectToolApprovalHandle _autoApprovedWebTool(
-  String callId,
-  DirectToolDefinition definition,
-  Map<String, dynamic> arguments,
-) {
-  // Turning web search on is the consent; asking again per query would make
-  // the tool unusable, and a fetch is limited to URLs already in the turn.
-  return DirectToolApprovalHandle(
-    request: DirectToolApprovalRequest(
-      id: '$kOnDeviceWebToolServerId/$callId',
-      serverName: definition.serverName,
-      toolName: definition.displayName,
-      callId: callId,
-      argumentsJson: jsonEncode(arguments),
-    ),
-    decision: Future.value(DirectToolApprovalDecision.allowOnce),
-    requiresUserDecision: false,
-  );
-}
-
-/// Adds on-device web tools to [mcpRuntime], or stands them up alone.
-DirectToolRuntime _withOnDeviceWebTools(
-  DirectToolRuntime? mcpRuntime,
-  OnDeviceWebToolSession webTools,
-) {
-  bool isWebTool(DirectToolDefinition definition) =>
-      definition.serverId == kOnDeviceWebToolServerId &&
-      OnDeviceWebToolSession.handles(definition.name);
-  return DirectToolRuntime(
-    definitions: [...?mcpRuntime?.definitions, ...webTools.definitions],
-    requestApproval: (callId, definition, arguments) {
-      if (isWebTool(definition)) {
-        return _autoApprovedWebTool(callId, definition, arguments);
-      }
-      return mcpRuntime!.requestApproval(callId, definition, arguments);
-    },
-    execute: (name, arguments) {
-      // MCP tools are namespaced `mcp_<id>_<tool>`, so the bare web tool
-      // names can't collide with them.
-      if (OnDeviceWebToolSession.handles(name)) {
-        return webTools.execute(name, arguments);
-      }
-      if (mcpRuntime == null) {
-        throw const DirectProviderException.unreadable(
-          'The model requested an unavailable local tool.',
-        );
-      }
-      return mcpRuntime.execute(name, arguments);
-    },
-  );
-}
-
 Future<void> _dispatchDirectRunFromChat(
   dynamic ref, {
   required _ResolvedDirectRoute route,
@@ -1083,6 +1031,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       );
     }
   }
+  final leftOutStatus = attachmentsLeftOutStatus(
+    directAttachmentsLeftOut(directMessages, messages: requestMessages),
+    messages: requestMessages,
+    words: ref.read(coreStringsProvider),
+  );
+  assistantSeed = withAttachmentsLeftOut(assistantSeed, leftOutStatus);
   DirectMcpToolSession? mcpSession;
   Future<void> closeMcpSessionBestEffort() async {
     try {
@@ -1309,6 +1263,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     var cancellationWasSignalled = false;
     var ownerAuthWasRevoked = false;
     var sawTerminalEvent = false;
+    var leftOutShown = false;
     Completer<_DirectStreamMove>? pendingMove;
     ProviderSubscription<Object>? ownerAuthEpochSubscription;
     void detachPendingMove() {
@@ -1576,6 +1531,17 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               uiProjectionIsCurrent &&
               identical(visibleProjectionToken, uiProjectionToken);
           notifier.reconcileDirectStreamingMessageById(assistantMessageId);
+          // Not before the answer starts: a status takes the place of the
+          // sign that it is on its way.
+          if (leftOutStatus != null &&
+              !leftOutShown &&
+              directEventStartsAnswer(normalizedEvent)) {
+            leftOutShown = true;
+            notifier.updateMessageById(
+              assistantMessageId,
+              (current) => withAttachmentsLeftOut(current, leftOutStatus),
+            );
+          }
           if (projectedEvent is DirectUsageUpdate) {
             notifier.updateMessageById(
               assistantMessageId,
@@ -1818,7 +1784,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               .where((message) => message.id == assistantMessageId)
               .firstOrNull
         : null;
-    final base = visible ?? assistantSeed;
+    final base = withAttachmentsLeftOut(
+      visible ?? assistantSeed,
+      leftOutStatus,
+    );
     final completedMetadata =
         <String, dynamic>{
             ...?base.metadata,

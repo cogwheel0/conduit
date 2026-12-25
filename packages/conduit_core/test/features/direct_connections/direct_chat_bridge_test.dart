@@ -1166,11 +1166,14 @@ void main() {
             content: 'Visible text',
             files: [Map<String, dynamic>.from(trusted)],
           ),
+          _message(id: 'next', role: 'user', content: 'Next'),
         ],
         directDocumentVerificationKey: _directDocumentTestKey,
       );
 
-      expect(_textParts(result.single), ['Visible text']);
+      expect(_textParts(result.first), [
+        'Visible text\n\n$kDirectOmittedAttachmentsReplayText',
+      ]);
     });
 
     test(

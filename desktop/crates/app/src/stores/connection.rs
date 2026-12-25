@@ -531,6 +531,11 @@ impl ConnectionStore {
         }
     }
 
+    #[cfg(test)]
+    pub fn reached_at(&mut self, http: HttpClient) {
+        self.http = Some(http);
+    }
+
     pub fn http(&self) -> Option<&HttpClient> {
         self.http.as_ref()
     }
