@@ -368,18 +368,34 @@ final class AccountsService {
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
     if (inCharge) {
-      return _result(AccountChangeOutcome.alreadyActive, announce: true);
+      final adding = _libreChatAdditionFrom != null;
+      if (adding) await _leaveLibreChatAddition();
+      return _result(
+        adding ? AccountChangeOutcome.done : AccountChangeOutcome.alreadyActive,
+        announce: true,
+      );
     }
     if (!await _mayLeave(force: force)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     requireCurrent();
+    if (_libreChatAdditionFrom != null) {
+      final from = scope?.primary;
+      await _leaveLibreChatAddition();
+      if (scope != null) {
+        // That moved Open WebUI, which the scope holds too, but not who has
+        // the chats.
+        scope = AccountScope.capture(_container);
+        if (scope.primary != from) throw const AccountChangeSuperseded();
+      }
+      requireCurrent();
+    }
     final result = await _container
         .read(primaryAccountSwitcherProvider)
         .useLibreChat(
           accountId,
           force: true,
-          stillFrom: scope == null ? null : () => scope.isCurrent,
+          stillFrom: scope == null ? null : () => scope!.isCurrent,
           stillCurrent: stillCurrent,
         );
     return _result(switch (result) {
@@ -392,6 +408,19 @@ final class AccountsService {
         debugMessage: 'no saved LibreChat account with that id',
       ),
     }, announce: true);
+  }
+
+  /// Leaves an Open WebUI account being added from LibreChat for a LibreChat
+  /// account: parked, as Open WebUI is while LibreChat has the chats, which
+  /// also ends a sign-in still being finished. It would take them otherwise.
+  Future<void> _leaveLibreChatAddition() async {
+    _libreChatAdditionFrom = null;
+    _libreChatAddition = null;
+    _container.read(accountAdditionOriginProvider.notifier).endLater()();
+    await _container
+        .read(authStateManagerProvider.notifier)
+        .parkActiveAccount();
+    _container.invalidate(openWebUiAccountsProvider);
   }
 
   /// Whether the LibreChat account now in charge is signed in, once its
