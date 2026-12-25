@@ -16,6 +16,7 @@ import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -155,8 +156,11 @@ void main() {
       await seconds(2);
       check(await _stored(db)).equals(md);
     }
+    // Two seconds after the last words, then four, then six.
     check(app.client.updateNoteCalls).equals(0);
-    await seconds(5);
+    await seconds(2);
+    check(app.client.updateNoteCalls).equals(0);
+    await seconds(2);
     check(app.client.updateNoteCalls).equals(1);
     check(_onServer(app)).equals('Two and three');
   });
@@ -167,13 +171,14 @@ void main() {
     _,
   ) async {
     final app = open();
+    final sent = <int>[];
     for (var at = 0; at < 90; at += 2) {
       await write(app, db, 'Written at $at');
       await seconds(2);
+      if (app.client.updateNoteCalls > sent.length) sent.add(at + 2);
     }
-    check(app.client.updateNoteCalls)
-      ..isGreaterOrEqual(2)
-      ..isLessOrEqual(3);
+    // Thirty seconds after the first words that waited, seen at the next.
+    check(sent).deepEquals([32, 64]);
     await seconds(6);
     check(_onServer(app)).equals('Written at 88');
   });
@@ -217,6 +222,29 @@ void main() {
     await write(app, db, 'Two');
     await seconds(1);
     check(app.client.updateNoteCalls).equals(1);
+  });
+
+  noteTest('nor does what is stored only once the app has left the screen', (
+    db,
+    open,
+    lifecycle,
+  ) async {
+    final app = open();
+    app.container.listen(syncTriggersProvider, (_, _) {});
+    await seconds(10);
+    final gate = Completer<void>();
+    final holds = app.container
+        .read(noteLocksProvider)
+        .runExclusive('n1', () => gate.future);
+    final writes = write(app, db, 'Two');
+    await seconds(1);
+    lifecycle.go(AppLifecyclePhase.hidden);
+    await seconds(1);
+    gate.complete();
+    await holds;
+    await writes;
+    await seconds(1);
+    check(_onServer(app)).equals('Two');
   });
 
   /// 'Two here' written in the open note, and 'Two there' on the server before

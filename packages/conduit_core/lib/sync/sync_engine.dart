@@ -590,6 +590,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   @override
   Future<void> drainOutbox() => _drainOutbox();
 
+  Future<void> sendRestingNotes() => _sendRestingNotes(ref);
+
   Future<void> _drainOutbox({
     bool retries = true,
     bool freed = false,

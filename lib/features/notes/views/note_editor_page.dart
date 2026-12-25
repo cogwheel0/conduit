@@ -452,22 +452,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final inView = TickerMode.valuesOf(context).enabled;
     if (_inView && !inView) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_inView) unawaited(_endDictationOutOfView());
+        if (mounted && !_inView) unawaited(_leaveView());
       });
     }
     _inView = inView;
   }
 
-  /// Dictation writes into the text in view, so it ends once the editor is
-  /// out of sight, and what it wrote is saved.
-  Future<void> _endDictationOutOfView() async {
-    if (!_isRecording && !_dictationStarting) return;
-    // A start still under way is called off too.
-    _dictation.invalidateStart();
-    if (_isRecording) await _stopDictation();
-    if (!mounted) return;
+  /// Out of sight, the note is left: dictation, which writes into the text in
+  /// view, ends, and what was written is saved and sent.
+  Future<void> _leaveView() async {
+    if (_isRecording || _dictationStarting) {
+      // A start still under way is called off too.
+      _dictation.invalidateStart();
+      if (_isRecording) await _stopDictation();
+      if (!mounted) return;
+    }
     _persistence.cancel();
     await _autoSave();
+    await sendRestingNotes(_container);
   }
 
   /// Replaces the content editor's controller with one backed by [document],

@@ -56,6 +56,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_platform_views.dart';
 import '../../../support/test_fonts.dart';
 
+part 'note_editor_voice_fakes.dart';
+
 const _alice = User(
   id: 'alice',
   username: 'alice',
@@ -184,86 +186,6 @@ class _DelayedNoteDeleter extends NoteDeleter {
     calls++;
     ids.add(id);
     return result.future;
-  }
-}
-
-/// Dictation whose start is held until the test lets it go.
-class _HeldVoice extends VoiceInputService {
-  final ready = Completer<bool>();
-  StreamController<String>? run;
-
-  @override
-  bool get isSupportedPlatform => true;
-
-  @override
-  Stream<String> get textStream => run?.stream ?? const Stream<String>.empty();
-
-  @override
-  Future<bool> initialize({bool forceLocalStt = false}) => ready.future;
-
-  @override
-  Future<Stream<String>> beginListening({
-    bool iosAudioSessionManagedExternally = false,
-    bool nativeAccumulateResults = true,
-    bool holdServerRecorderForResponseWait = false,
-    VoiceInputRecording? recording,
-  }) async => (run = StreamController<String>.broadcast()).stream;
-
-  @override
-  Future<void> stopListening() async {
-    final current = run;
-    run = null;
-    await current?.close();
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
-/// Dictation the person refused, which the device's recognizer finds before
-/// it listens and a recorder once it starts.
-class _RefusedVoice extends _HeldVoice {
-  _RefusedVoice({required this.whileListening}) {
-    ready.complete(true);
-  }
-
-  final bool whileListening;
-  VoiceInputRefusal? refused;
-
-  /// Holds the answers to what was refused.
-  Completer<void>? asking;
-
-  @override
-  Future<VoiceInputRefusal?> refusal() async {
-    final answer = refused;
-    await asking?.future;
-    return answer;
-  }
-
-  @override
-  Future<Stream<String>> beginListening({
-    bool iosAudioSessionManagedExternally = false,
-    bool nativeAccumulateResults = true,
-    bool holdServerRecorderForResponseWait = false,
-    VoiceInputRecording? recording,
-  }) async {
-    final error = StateError('Microphone permission not granted');
-    if (!whileListening) throw error;
-    final run = StreamController<String>();
-    scheduleMicrotask(() => run
-      ..addError(error)
-      ..close());
-    return run.stream;
-  }
-}
-
-/// Dictation that hands over its last words as it stops, as a speech engine
-/// finishing its transcript does.
-class _LastWordsVoice extends _HeldVoice {
-  @override
-  Future<void> stopListening() async {
-    run?.add('spoken words, last words');
-    await super.stopListening();
   }
 }
 
@@ -2181,6 +2103,31 @@ void main() {
     expect(voice.run, isNull);
     final row = (await db.notesDao.getNote('note-1'))!;
     expect(row.data, contains('spoken words'));
+  });
+
+  testWidgets('a note is left, saved and sent when another page takes the '
+      'editor\'s place', (tester) async {
+    final note = _noteJson(writeAccess: true);
+    await storeLocally(note);
+    final container = await pumpEditor(
+      tester,
+      _DetailApi(detail: note),
+      settings: const AppSettings(slidingSidebarEnabled: true),
+    );
+    final router = await openInShell(tester, container);
+    typeInto(tester, 'typed words ');
+    await tester.pump();
+    _QuietSyncEngine.restsEnded = 0;
+
+    router.go('/notes');
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(NoteEditorPage, skipOffstage: false), findsOneWidget);
+    await tester.pumpAndSettle();
+    final row = (await db.notesDao.getNote('note-1'))!;
+    expect(row.data, contains('typed words'));
+    expect(_QuietSyncEngine.restsEnded, 1);
   });
 
   // Server speech-to-text sends nothing until it stops, so the note may not

@@ -394,14 +394,16 @@ Future<Note?> durableUpdateNote(
   await _refreshUnknownNoteAccess(ref, db, resolvedId, session);
   if (!session.isCurrent(ref)) return null;
 
-  final rests =
-      seen != null &&
+  // Asked as the edit is stored, not before: the app can leave the screen
+  // while the save waits for the note, and has then sent what rested.
+  bool onScreen() =>
       switch ((ref.read(appLifecycleProvider) as AppLifecyclePort).current) {
         AppLifecyclePhase.hidden ||
         AppLifecyclePhase.paused ||
         AppLifecyclePhase.detached => false,
         _ => true,
       };
+  var rests = false;
   final noteLocks = ref.read(noteLocksProvider);
   NoteRow? written;
   // Read, compared and written in one transaction: a conflict copy is also
@@ -458,6 +460,7 @@ Future<Note?> durableUpdateNote(
     // The awaits above can span an account switch: look once more, with no
     // await between this check and the write.
     if (!session.isCurrent(ref)) return;
+    rests = seen != null && onScreen();
     written = existingRow;
     final renamed =
         title != null && title != existingRow?.title && title != seen?.title;
