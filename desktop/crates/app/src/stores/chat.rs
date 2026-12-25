@@ -136,6 +136,8 @@ pub struct LiveTurn {
     pub text: String,
     /// The last `turn.blocks` snapshot, unknown kinds removed.
     pub blocks: Vec<MessageBlockDto>,
+    /// As [`RowItem::open_web_ui_links`].
+    pub open_web_ui_links: bool,
     /// That snapshot's artifacts.
     pub artifacts: Vec<ArtifactDto>,
     pub phase: LivePhase,
@@ -178,6 +180,7 @@ impl LiveTurn {
             model: None,
             text: String::new(),
             blocks: vec![],
+            open_web_ui_links: false,
             artifacts: vec![],
             phase: LivePhase::Streaming,
             replaces: None,
@@ -314,7 +317,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
         MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
             false
         }
-        MessageBlockKind::Files => !super::files::drawn_files(block).is_empty(),
+        MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
                 || words(
@@ -393,6 +396,9 @@ pub struct RowItem {
     pub blocks: Vec<MessageBlockDto>,
     pub files: Vec<ChatFileDto>,
     pub sources: Vec<ChatSourceDto>,
+    /// Its links are its Open WebUI server's, as the core says of the
+    /// answer shown.
+    pub open_web_ui_links: bool,
     pub model: Option<String>,
     /// The name the answer's model went by when it answered, as the stored
     /// copy keeps it: the header's fallback for a model not on offer.
@@ -459,6 +465,9 @@ pub struct RowItem {
     /// A message Open WebUI's server wrote, rows or none: never the
     /// person's, and it offers no action.
     pub server_written: bool,
+    /// The answer may be run again, as the core decides for it (Regenerate,
+    /// Regenerate With, Retry).
+    pub runs_again: bool,
 }
 
 impl RowItem {
@@ -479,6 +488,8 @@ pub struct CompareColumn {
     pub model: Option<String>,
     pub text: String,
     pub blocks: Vec<MessageBlockDto>,
+    /// As [`RowItem::open_web_ui_links`].
+    pub open_web_ui_links: bool,
     pub streaming: bool,
     /// The answer the chat goes on from (the transcript's own message).
     pub current: bool,
@@ -2039,6 +2050,7 @@ impl ChatStore {
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
                 live.blocks = blocks;
+                live.open_web_ui_links = e.open_web_ui_links.unwrap_or(live.open_web_ui_links);
                 let changed = live.artifacts != e.artifacts;
                 if changed {
                     live.artifacts = e.artifacts.clone();
@@ -2123,6 +2135,8 @@ impl ChatStore {
                             kind: None,
                         }
                     };
+                    // Why it failed is not known until the stored copy says.
+                    live.missed |= !e.ok;
                     let error = live.error_block();
                     let text = live.text.clone();
                     self.fetch(cx);
@@ -2187,6 +2201,7 @@ impl ChatStore {
             Event::TurnDelta(e) if c.streaming() => c.text = e.text.clone(),
             Event::TurnBlocks(e) => {
                 c.blocks = known_blocks(&e.blocks);
+                c.open_web_ui_links = e.open_web_ui_links.unwrap_or(c.open_web_ui_links);
                 if c.artifacts != e.artifacts {
                     c.artifacts = e.artifacts.clone();
                     self.artifacts_rev += 1;
@@ -2262,6 +2277,7 @@ impl ChatStore {
                 let stored = &self.messages()[at];
                 live.text = stored.content.clone();
                 live.blocks = known_blocks(&stored.blocks);
+                live.open_web_ui_links = stored.open_web_ui_links;
                 live.artifacts = stored.artifacts.clone();
                 // Its row keeps the pager it has: going on makes no new
                 // version (Continue Response, in a window that didn't ask).
@@ -2716,6 +2732,7 @@ impl ChatStore {
         item.group = self.answer_group(row);
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
+        item.runs_again = self.runs_again(row);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2846,6 +2863,7 @@ impl ChatStore {
                     blocks,
                     files: m.files.clone(),
                     sources: if assistant { sources } else { vec![] },
+                    open_web_ui_links: shown.map_or(m.open_web_ui_links, |v| v.open_web_ui_links),
                     model,
                     model_name: model_name.filter(|_| assistant),
                     timestamp_ms: Some(m.timestamp_ms),
@@ -2882,6 +2900,7 @@ impl ChatStore {
                     group_hovered: false,
                     turn_running: false,
                     server_written: false,
+                    runs_again: false,
                 })
             }
             Row::Pending => {
@@ -2949,6 +2968,7 @@ impl ChatStore {
                             .collect(),
                         files: vec![],
                         sources: vec![],
+                        open_web_ui_links: old.open_web_ui_links,
                         model: l.model.clone().or_else(|| old.model.clone()),
                         timestamp_ms: None,
                         streaming: true,
@@ -2990,6 +3010,7 @@ impl ChatStore {
                                     answer_id: l.message_id.clone(),
                                     text: l.text.clone(),
                                     blocks: blocks.clone(),
+                                    open_web_ui_links: l.open_web_ui_links,
                                     streaming: l.streaming(),
                                     current: true,
                                     ..c
@@ -3008,6 +3029,7 @@ impl ChatStore {
                         model,
                         text: l.text.clone(),
                         blocks: blocks.clone(),
+                        open_web_ui_links: l.open_web_ui_links,
                         streaming: l.streaming(),
                         current: true,
                         ..Default::default()
@@ -3017,6 +3039,7 @@ impl ChatStore {
                         model: c.model.clone(),
                         text: c.text.clone(),
                         blocks: c.display_blocks(),
+                        open_web_ui_links: c.open_web_ui_links,
                         streaming: c.streaming(),
                         current: false,
                         ..Default::default()
@@ -3030,6 +3053,7 @@ impl ChatStore {
                     blocks,
                     files: vec![],
                     sources,
+                    open_web_ui_links: l.open_web_ui_links,
                     model: l.model.clone().or_else(|| self.model_hint.clone()),
                     timestamp_ms: None,
                     streaming: l.streaming() || self.companions.iter().any(LiveTurn::streaming),
@@ -3672,6 +3696,7 @@ impl ChatStore {
             continued: Some(kept),
             text: answer.content.clone(),
             blocks: answer.blocks.clone(),
+            open_web_ui_links: answer.open_web_ui_links,
             artifacts: answer.artifacts.clone(),
             model: answer.model.clone(),
             replaces: Some(id.clone()),
@@ -4562,6 +4587,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                     model: m.model.clone().or(slot.model.clone()),
                     text: m.content.clone(),
                     blocks: known_blocks(&m.blocks),
+                    open_web_ui_links: m.open_web_ui_links,
                     streaming: m.streaming,
                     current: true,
                     versions: answers.clone(),
@@ -4574,6 +4600,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                 model: v.model.clone().or(slot.model.clone()),
                 text: v.content.clone(),
                 blocks: known_blocks(&v.blocks),
+                open_web_ui_links: v.open_web_ui_links,
                 streaming: v.streaming,
                 current: false,
                 versions: answers.clone(),
@@ -4602,6 +4629,7 @@ mod tests {
     /// A version of a comparison answer, in column `slot`.
     fn column_version(id: &str, slot: i64, model: &str) -> ChatMessageVersionDto {
         ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
@@ -4663,6 +4691,7 @@ mod tests {
 
     pub(super) fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            open_web_ui_links: false,
             context_summary: None,
             artifacts: vec![],
             sibling_ids: vec![],
@@ -4744,6 +4773,7 @@ mod tests {
 
     fn blocks(chat: &str, message: &str, blocks: Vec<MessageBlockDto>) -> Event {
         Event::TurnBlocks(TurnBlocks {
+            open_web_ui_links: None,
             artifacts: vec![],
             chat_id: chat.into(),
             message_id: message.into(),
@@ -6903,6 +6933,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod answer_links;
     mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
@@ -7361,6 +7392,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let version = |id: &str, text: &str| ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7539,6 +7571,7 @@ mod tests {
             ..message("a1", "assistant", "A day.")
         };
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7764,6 +7797,7 @@ mod tests {
         answer.model = Some("hermes:agent:desktop:7f3a9c".into());
         answer.model_name = Some("Demo Model Large".into());
         let version = |id: &str, model: Option<&str>, name: Option<&str>| ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7970,6 +8004,7 @@ mod tests {
         // Stored: the new answer carries the old one as a version.
         let mut answer = message("a2", "assistant", "new");
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8084,6 +8119,7 @@ mod tests {
             ..message("a2", "assistant", "new")
         };
         new.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8357,6 +8393,7 @@ mod tests {
             // longer the old one waiting to be replaced.
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: "a0".into(),
@@ -8622,6 +8659,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let mut answer = message("a1", "assistant", "This time it went through.");
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8668,6 +8706,7 @@ mod tests {
         assert!(stored_has_answer(&[failed], "a1", None));
         let mut newer = message("a2", "assistant", "new");
         newer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,

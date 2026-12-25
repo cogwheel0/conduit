@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, OutboxStatus;
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
     show isTailscaleHeld;
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
@@ -301,14 +302,19 @@ QueuedCompletionDto queuedCompletionDto(
           raw == 'offline' ||
           raw == kTimedDeferral ||
           (raw?.startsWith(kUntimedDeferral) ?? false) ||
-          isTailscaleHeld(raw)
+          isTailscaleHeld(raw) ||
+          raw == kHttpsOnlyError
       ? null
       : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty ? null : error,
-    errorType: display.settingsUnread ? 'settingsUnread' : null,
+    errorType: display.settingsUnread
+        ? 'settingsUnread'
+        : display.httpsOnly
+        ? 'httpsOnly'
+        : null,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
     alwaysRefused: display.showsFailed ? null : alwaysRefused,

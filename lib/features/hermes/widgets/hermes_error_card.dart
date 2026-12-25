@@ -7,7 +7,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show startNewChat, startNewHermesChat;
+    show isChatAnswerOwedProvider, startNewChat, startNewHermesChat;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show HermesDesktopAuthKind;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -25,6 +25,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         selectedModelProvider;
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -62,8 +63,7 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
   HermesErrorSurface get _surface => widget.surface;
 
   /// The open chat's stored Hermes session, for Compact.
-  String? get _sessionId =>
-      _sessionIdOf(ref.read(activeConversationProvider));
+  String? get _sessionId => _sessionIdOf(ref.read(activeConversationProvider));
 
   static String? _sessionIdOf(Conversation? conversation) {
     if (!isNativeHermesConversation(conversation)) return null;
@@ -222,15 +222,24 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
     final action = surface
         .actionsAt(now)
         .where(
-          (action) => _canPerform(
-            action,
-            service: service,
-            conversation: conversation,
-          ),
+          (action) =>
+              _canPerform(action, service: service, conversation: conversation),
         )
         .firstOrNull;
+    final waits =
+        (action?.runsTurnAgain ?? false) && ref.watch(isChatAnswerOwedProvider);
     final reset = surface.upcomingResetAt(now);
-    final accent = blocking ? theme.error : theme.textSecondary;
+    final fill = blocking
+        ? theme.error.withValues(alpha: 0.08)
+        : theme.cardBackground;
+    // The error colour reads on the page, but not on its own tint over it.
+    final accent = blocking
+        ? withMinContrast(
+            theme.error,
+            Color.alphaBlend(fill, theme.surfaceBackground),
+            4.5,
+          )
+        : theme.textSecondary;
     final body = surface.message ?? widget.errorText;
     final identity = [?surface.providerName, ?surface.model].join(' · ');
     final detail = AppTypography.bodySmallStyle.copyWith(
@@ -240,9 +249,7 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
       key: const ValueKey<String>('hermes-error-card'),
       padding: const EdgeInsets.all(Spacing.md),
       decoration: BoxDecoration(
-        color: blocking
-            ? theme.error.withValues(alpha: 0.08)
-            : theme.cardBackground,
+        color: fill,
         border: Border.all(
           color: blocking
               ? theme.error.withValues(alpha: 0.25)
@@ -316,7 +323,7 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
               isSecondary: true,
               isCompact: true,
               isLoading: _busy,
-              onPressed: () => unawaited(_perform(action)),
+              onPressed: waits ? null : () => unawaited(_perform(action)),
             ),
           ],
         ],

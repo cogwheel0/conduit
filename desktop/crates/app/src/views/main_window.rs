@@ -53,7 +53,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::{AreaItem, Selection};
+use crate::stores::navigation::{Area, AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
@@ -64,9 +64,14 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
-use crate::views::sidebar_model::TopRow;
+use crate::views::sidebar_model::{History, TopRow};
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::{toast_dock, toast_overlay};
+
+pub mod material_hold;
+
+#[cfg(target_os = "macos")]
+use material_hold::{MaterialHold, MaterialStep};
 
 /// How much of the sidebar shows (0…1) this frame, set by the main window
 /// before its content draws: the chat toolbar keeps the traffic lights'
@@ -171,43 +176,11 @@ pub struct MainWindow {
     /// Frames drawn without the sidebar while its material is still up.
     #[cfg(target_os = "macos")]
     material_hold: MaterialHold,
+    /// Whether the sidebar showed Hermes's lists when last looked.
+    shows_hermes: bool,
     /// Whether the key being dispatched is the Esc key.
     esc_key: std::rc::Rc<std::cell::Cell<bool>>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// The sidebar's material leaves only after [`MaterialHold::FRAMES`] frames
-/// drawn without the sidebar. AppKit shows a view's removal at once, while
-/// GPUI's frames reach the screen a frame or more later: taken off in the
-/// frame the sidebar went, the material left the sidebar GPUI still showed
-/// over bare wallpaper for a frame (seen with Reduce Motion's instant hide).
-/// Behind the content's opaque fill, a material kept a little longer shows
-/// nothing; one asked for again meanwhile simply stays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MaterialHold(u8);
-
-/// What to do with the material this frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum MaterialStep {
-    /// Show it this wide, or take it off.
-    Sync(Option<f64>),
-    /// Keep it up, and draw again next frame.
-    Hold,
-}
-
-impl MaterialHold {
-    pub const FRAMES: u8 = 3;
-
-    /// `want`: the material's width this frame (`None`: no sidebar);
-    /// `shown`: whether it is up.
-    pub fn step(&mut self, want: Option<f64>, shown: bool) -> MaterialStep {
-        if want.is_some() || !shown || self.0 >= Self::FRAMES {
-            self.0 = 0;
-            return MaterialStep::Sync(want);
-        }
-        self.0 += 1;
-        MaterialStep::Hold
-    }
 }
 
 impl MainWindow {
@@ -261,7 +234,11 @@ impl MainWindow {
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&layout, |_, _, cx| cx.notify()),
+            cx.observe(&layout, |this, _, cx| {
+                this.follow_hermes(cx);
+                cx.notify();
+            }),
+            cx.observe(&sidebar, |this, _, cx| this.follow_hermes(cx)),
             // Geometry and the system's light/dark.
             cx.observe_window_bounds(window, |this, window, cx| {
                 let bounds = window.window_bounds();
@@ -272,9 +249,11 @@ impl MainWindow {
                 cx.defer(move |cx| crate::menus::set_full_screen(full_screen, cx));
             }),
             // Keyboard Navigation may have been switched in System Settings.
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     crate::sync_keyboard_access(cx);
+                    this.shows_hermes = false;
+                    this.follow_hermes(cx);
                 }
             }),
             cx.observe_window_appearance(window, {
@@ -370,6 +349,7 @@ impl MainWindow {
             material: Default::default(),
             #[cfg(target_os = "macos")]
             material_hold: MaterialHold::default(),
+            shows_hermes: false,
             esc_key,
             _subscriptions: subscriptions,
         }
@@ -426,6 +406,22 @@ impl MainWindow {
                 p.open(window, cx)
             }
         });
+    }
+
+    /// Reads what of Hermes's lists failed as the sidebar comes to show
+    /// them: opened, turned to Hermes's side, or back from a search.
+    fn follow_hermes(&mut self, cx: &mut Context<Self>) {
+        let sidebar = self.sidebar.read(cx);
+        let shows = self.layout.read(cx).state.sidebar_visible
+            && !self.stores.chat_list.read(cx).is_searching()
+            && sidebar.areas(cx).contains(&Area::Hermes)
+            && sidebar
+                .shown_history(cx)
+                .is_none_or(|history| history == History::Hermes);
+        if shows && !self.shows_hermes {
+            self.stores.look_at_hermes(cx);
+        }
+        self.shows_hermes = shows;
     }
 
     /// New Chat (⌘N, File › New Chat, the sidebar's button, the palette):
@@ -1532,13 +1528,16 @@ impl Render for MainWindow {
                     )
                 }))
             })
-            // Regenerate: not in a chat a coding agent answers, which takes
-            // only new messages at its end.
-            .when(chat_menu && !self.chat_pane.read(cx).agent_chat(cx), |d| {
-                d.on_action(cx.listener(|this, _: &RegenerateLastAnswer, _, cx| {
-                    this.chat_pane.update(cx, |p, cx| p.regenerate_last(cx));
-                }))
-            })
+            // Regenerate: with an answer to run again, and not in a chat a
+            // coding agent answers, which takes only new messages at its end.
+            .when(
+                chat_menu && self.chat_pane.read(cx).can_regenerate_last(cx),
+                |d| {
+                    d.on_action(cx.listener(|this, _: &RegenerateLastAnswer, _, cx| {
+                        this.chat_pane.update(cx, |p, cx| p.regenerate_last(cx));
+                    }))
+                },
+            )
             // Save Chat: a temporary chat with messages is open.
             .when(self.chat_pane.read(cx).can_save_temporary(cx), |d| {
                 d.on_action(cx.listener(|this, _: &SaveTemporaryChat, window, cx| {
@@ -1675,29 +1674,6 @@ mod control_label_tests {
             control_labels(ChromeStyle::Gnome, &de).restore,
             "Wiederherstellen"
         );
-    }
-}
-
-#[cfg(test)]
-mod material_tests {
-    use super::{MaterialHold, MaterialStep};
-
-    #[test]
-    fn the_material_leaves_only_after_frames_without_the_sidebar() {
-        let mut hold = MaterialHold::default();
-        assert_eq!(hold.step(Some(260.), false), MaterialStep::Sync(Some(260.)));
-        assert_eq!(hold.step(Some(260.), true), MaterialStep::Sync(Some(260.)));
-        // The sidebar went (Reduce Motion's instant hide): kept up while the
-        // frames without it reach the screen, then taken off.
-        for _ in 0..MaterialHold::FRAMES {
-            assert_eq!(hold.step(None, true), MaterialStep::Hold);
-        }
-        assert_eq!(hold.step(None, true), MaterialStep::Sync(None));
-        assert_eq!(hold.step(None, false), MaterialStep::Sync(None));
-        // Back before it left: it stays, and the next hide waits again.
-        assert_eq!(hold.step(None, true), MaterialStep::Hold);
-        assert_eq!(hold.step(Some(260.), true), MaterialStep::Sync(Some(260.)));
-        assert_eq!(hold.step(None, true), MaterialStep::Hold);
     }
 }
 
@@ -2200,6 +2176,32 @@ pub(crate) mod chat_menu_tests {
             vcx.cx.update(|cx| crate::menus::menu_state(cx).full_screen),
             "the View menu still offers Enter Full Screen"
         );
+    }
+
+    /// A link to a thread, clicked: its channel opens in the main window with
+    /// the thread beside it.
+    #[gpui_kit::test]
+    fn a_clicked_link_to_a_thread_opens_it_in_its_channel(cx: &mut TestAppContext) {
+        use conduit_protocol::{ChannelLinkTarget, methods};
+        let daemon = chats();
+        daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {
+            channel_id: Some("c1".into()),
+            thread_id: Some("m7".into()),
+        });
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores, settings, view.clone(), vcx);
+        vcx.cx
+            .update(|cx| crate::views::channels::link::clicked("/channels/c1?thread=m7", true, cx));
+        vcx.run_until_parked();
+        let threads: Vec<_> = daemon
+            .calls::<methods::ChannelsMessages>()
+            .into_iter()
+            .filter(|c| c["parentId"] == "m7" && c["channelId"] == "c1")
+            .collect();
+        assert_eq!(threads.len(), 1);
+        view.read_with(vcx, |v, cx| {
+            assert!(v.area_pane.read(cx).channel.is_some());
+        });
     }
 
     /// `conduit://clipboard`, then a chat link, in one batch: the chat
@@ -3096,6 +3098,43 @@ pub(crate) mod chat_menu_tests {
         );
     }
 
+    /// Chat › Regenerate is greyed while there is no answer to run again: in
+    /// a chat without one, and once the newest may have done its work.
+    #[gpui_kit::test]
+    fn regenerate_is_on_only_with_an_answer_to_run_again(cx: &mut TestAppContext) {
+        use conduit_protocol::{Event, TurnFailed};
+
+        use crate::menus::appkit_enables;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        vcx.cx.update(crate::register_actions);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        // Until its options answer, a chat counts as a coding agent's.
+        offer_everything(&daemon);
+        let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+        list_models_online(&pane, vcx);
+        assert!(!appkit_enables(vcx, &RegenerateLastAnswer), "an empty chat");
+        let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        for (id, kind, on) in [
+            ("a1", "failure.serverProblem", true),
+            ("a2", "failure.hermesUnsure", false),
+        ] {
+            store.update(vcx, |s, cx| {
+                let failed = TurnFailed {
+                    chat_id: "chat-a".into(),
+                    message_id: id.into(),
+                    code: "server.error".into(),
+                    args: [("type".to_string(), kind.to_string())].into(),
+                    partial_text: String::new(),
+                };
+                s.on_event(&Event::TurnFailed(failed), cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(appkit_enables(vcx, &RegenerateLastAnswer), on, "{kind}");
+        }
+    }
+
     /// ⌘I (Chat › Chat Settings…) with the sidebar's keyboard on a row:
     /// a folder whose menu offers its settings opens them; on a chat row
     /// it is the open chat's, so it is off when that chat offers none.
@@ -3290,7 +3329,7 @@ pub(crate) mod chat_menu_tests {
     /// The main window with the app's handlers and keys, as the app runs
     /// it, on a chat whose composer has the keyboard, with Scheduled Tasks
     /// offered.
-    fn bench_on_a_chat<'a>(
+    pub(crate) fn bench_on_a_chat<'a>(
         daemon: &FakeDaemon,
         cx: &'a mut TestAppContext,
     ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
@@ -3964,3 +4003,6 @@ mod terminal_attach_tests;
 
 #[cfg(test)]
 mod channel_front_tests;
+
+#[cfg(test)]
+mod hermes_look_tests;

@@ -26,6 +26,7 @@ import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -700,6 +701,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   Widget? _cachedComposerGlassBackdrop;
   bool _pendingFocus = false;
   bool _isRecording = false;
+  ProviderSubscription<bool>? _autoSendSub;
 
   ComposerRecordingSession? _recordingSession;
   ComposerDraftContext? _transcribingRecordingOwner;
@@ -1162,7 +1164,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Plain text would drop a picked model or skill; the page steps aside
     // for such a draft, and an edit on its way meanwhile is not taken.
     if (_controller.hasMentions) return false;
-    if (_controller.text != text) _controller.replacePlainText(text);
+    if (text.isEmpty) {
+      // The page empties its field as it sends, before the answer is known.
+      _draftBinding?.emptyForNow();
+    } else if (_controller.text != text) {
+      _controller.replacePlainText(text);
+    }
     return true;
   }
 
@@ -1197,6 +1204,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// dictation, so this field is not focused.
   void _startDictationForNativePage() {
     if (!mounted || _isDeactivated || _isRecording || _startingVoice) return;
+    if (!ref.read(dictationAllowedProvider)) {
+      _showComposerNotice(AppLocalizations.of(context)!.voiceInputUnavailable);
+      return;
+    }
     unawaited(_startVoice(focus: false));
   }
 
@@ -5656,9 +5667,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       );
     }
 
-    // VOICE CALL variant when no text is present and voice is available.
+    // VOICE CALL variant when no text is present and the account may call.
     // Otherwise fall back to a muted send button.
-    if (widget.onVoiceCall != null) {
+    if (widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider)) {
       // Not while a reply runs: in a shared chat that is another person's,
       // which leaves no Stop in its place.
       final bool enabledVoiceCall =
@@ -6304,6 +6315,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!widget.enabled || _startingVoice) return;
     _startingVoice = true;
     final generation = ++_voiceStartGeneration;
+    // An account's setting takes a request, and can have been changed on the web
+    // since the last dictation.
+    readDictationAutoSendAnew(ref.invalidate);
+    _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
     final run = _dictation = ComposerDictation(
@@ -6312,6 +6327,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       baseText: _controller.text,
       apply: (owner, expected, next) async =>
           await _draftBinding?.applyDictation(owner, expected, next) == true,
+      target: dictationTarget(ref.read),
     );
     if (mounted) setState(() {});
     try {
@@ -6378,8 +6394,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
+              _autoSend(run);
             },
             onError: (Object error) async {
+              run.noteFailure();
               final saved = await recording.noteFailure(error);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
@@ -6430,6 +6448,38 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (mounted) setState(() {});
     }
   }
+
+  /// Sends what [run] wrote, as Return would, when Auto-Send is on; the native
+  /// page does it while it covers this. It can only a little later: whether it
+  /// still may is asked then.
+  void _autoSend(ComposerDictation run) {
+    if (!_autoSends(run)) return;
+    final page = widget.nativePage;
+    page != null && page.covered
+        ? page.sendDictation(() => _autoSends(run) ? _controller.text : null)
+        : _sendMessage();
+  }
+
+  /// Whether what [run] wrote goes out by itself now. Not while Send is off,
+  /// nor in a channel, where others read it, as on the web, nor under the
+  /// expanded editor, which does not show the words. Nor with a file that is
+  /// not uploaded: Return would queue the two.
+  bool _autoSends(ComposerDictation run) =>
+      mounted &&
+      !_isDeactivated &&
+      _dictation == run &&
+      widget.enabled &&
+      !_expandModalOpen &&
+      widget.onPostDraft == null &&
+      ref
+          .read(attachedFilesProvider)
+          .every((file) => file.status == FileUploadStatus.completed) &&
+      run.sends(
+        dictationTarget(ref.read),
+        text: _controller.text,
+        complete: _voiceInputService.heardToTheEnd,
+        autoSend: ref.read(dictationAutoSendProvider),
+      );
 
   /// The native page's Cancel: nothing of the dictation is kept. No words
   /// come, no audio is sent to be transcribed, the draft goes back to what

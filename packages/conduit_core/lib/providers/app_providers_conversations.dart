@@ -1281,6 +1281,12 @@ class _FolderConversationRefreshTick extends Notifier<int> {
   }
 }
 
+/// One stream for all folders. As a value, so that a folder nobody listens to
+/// still hears it: Riverpod pauses a stream provider then.
+final _chatsBeingMovedChangesProvider = Provider(
+  (ref) => ref.watch(appDatabaseProvider)?.outboxDao.chatsBeingMovedChanges(),
+);
+
 /// Loads folder conversation summaries from the local database
 /// (CDT-RFC-001 Phase 1: per-folder server fetches are gone; pull sync keeps
 /// the rows fresh and `_folderConversationRefreshTickProvider` invalidates
@@ -1307,6 +1313,20 @@ final folderConversationSummariesProvider =
           .firstOrNull;
       final api = ref.watch(apiServiceProvider);
       final isShared = folder?.shared ?? false;
+      final db = ref.watch(appDatabaseProvider);
+      // While a chat's move waits, its folder is the one here, whatever the
+      // server lists. Once one ends, either way, the folder is read again.
+      final outbox = api != null && folder != null ? db?.outboxDao : null;
+      final asked = outbox?.chatsBeingMoved();
+      final changes = outbox == null
+          ? null
+          : ref.watch(_chatsBeingMovedChangesProvider);
+      final moves = changes?.listen((now) async {
+        final same = const MapEquality<String, String?>()
+            .equals(now, await asked);
+        if (!same && ref.mounted) ref.invalidateSelf();
+      });
+      ref.onDispose(() => moves?.cancel());
       List<Conversation> remote = const <Conversation>[];
       if (api != null && folder != null) {
         try {
@@ -1329,7 +1349,7 @@ final folderConversationSummariesProvider =
       }
       if (isShared && api == null) return remote;
 
-      final db = ref.watch(appDatabaseProvider);
+      final moving = await asked ?? const <String, String?>{};
       if (db == null) {
         return remote;
       }
@@ -1337,9 +1357,11 @@ final folderConversationSummariesProvider =
       final entries = await db.chatsDao.getChatsInFolder(folderId);
       final local = [
         // The server lists this user's own chats there too. Only one it does
-        // not have yet is missing.
+        // not have yet, or not there, is missing.
         for (final entry in entries)
-          if (!isShared || isTemporaryChat(entry.id))
+          if (!isShared ||
+              isTemporaryChat(entry.id) ||
+              moving.containsKey(entry.id))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
@@ -1350,7 +1372,7 @@ final folderConversationSummariesProvider =
       return [
         ...local,
         for (final c in remote)
-          if (!localIds.contains(c.id)) c,
+          if (!localIds.contains(c.id) && !moving.containsKey(c.id)) c,
       ];
     });
 
@@ -1381,7 +1403,7 @@ final temporaryChatEnforcedProvider = Provider<bool>((ref) {
   if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
   if (user == null || user.role == 'admin') return false;
-  final chat = ref.watch(userPermissionsProvider).value?['chat'];
+  final chat = ref.watch(accountPermissionsProvider)?['chat'];
   return chat is Map &&
       chat['temporary'] != false &&
       chat['temporary_enforced'] == true;

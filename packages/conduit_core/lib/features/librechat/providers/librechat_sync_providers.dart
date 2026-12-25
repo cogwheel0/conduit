@@ -132,6 +132,8 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     completion: ref.watch(libreChatCompletionRunnerProvider),
     testGate: ref.read(outboxDrainGateProvider),
     onPurged: ref.read(chatPurgesProvider).report,
+    // Read now: a pull can end after another account is in use.
+    serverTitle: ref.read(activeLibreChatAccountProvider)?.serverTitle,
   );
   // Nothing can wait on a dispose: a host that must know the engine's writes
   // have ended (conduitd shutting down) closes it first and waits on that
@@ -194,7 +196,9 @@ final class LibreChatPrimarySync implements PrimarySync {
           error is LibreChatIllegalRequestException) {
         return;
       }
-      if (error.statusCode == null || error.statusCode! >= 500) {
+      final status = error.statusCode;
+      // 401 and 403 can be a proxy's, from before it let the app through.
+      if (status == null || status == 401 || status == 403 || status >= 500) {
         _ref.invalidate(provider);
       }
     }

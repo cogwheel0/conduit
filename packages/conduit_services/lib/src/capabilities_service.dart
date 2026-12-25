@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show appleOnDeviceEnabledProvider, applePccPlatformSupportedProvider;
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
@@ -55,6 +57,10 @@ final class CapabilitiesService {
       libreChatCapabilitiesProvider,
       (_, _) => _updateSoon(),
     );
+    _temporaryOnly = _container.listen<bool>(
+      temporaryChatEnforcedProvider,
+      (_, _) => _updateSoon(),
+    );
     _primary = _container.listen<PrimaryAccountKind>(
       primaryAccountKindProvider,
       (_, _) => _updateSoon(),
@@ -66,6 +72,12 @@ final class CapabilitiesService {
     );
     _appleOn = _container.listen<bool>(
       appleOnDeviceEnabledProvider,
+      (_, _) => _updateSoon(),
+    );
+    // Whether the user can choose where new Direct chats go: no flag, but
+    // windows read the Direct connections again on this.
+    _history = _container.listen<bool>(
+      directChatsReachOpenWebUiProvider,
       (_, _) => _updateSoon(),
     );
     // What the account's Tether devices offer changed: the server's
@@ -87,11 +99,14 @@ final class CapabilitiesService {
   late final ProviderSubscription<AsyncValue<LibreChatCapabilities>>
   _libreChat;
   late final ProviderSubscription<PrimaryAccountKind> _primary;
+  late final ProviderSubscription<bool> _temporaryOnly;
   late final ProviderSubscription<bool> _apple;
   late final ProviderSubscription<bool> _appleOn;
+  late final ProviderSubscription<bool> _history;
   late final ProviderSubscription<int> _devices;
 
   Capabilities _current = Capabilities.none;
+  bool _historyOffered = false;
 
   /// What the active account can use now.
   Capabilities get current => _current;
@@ -106,9 +121,10 @@ final class CapabilitiesService {
   var _disposed = false;
 
   void _update() {
-    final libreChat =
+    final ownedByLibreChat =
         _container.read(primaryAccountKindProvider) ==
-            PrimaryAccountKind.libreChat
+        PrimaryAccountKind.libreChat;
+    final libreChat = ownedByLibreChat
         ? _container.read(libreChatCapabilitiesProvider).asData?.value
         : null;
     final account = capabilitiesOf(
@@ -122,9 +138,14 @@ final class CapabilitiesService {
       appleOnDeviceModels:
           _container.read(applePccPlatformSupportedProvider) &&
           _container.read(appleOnDeviceEnabledProvider),
+      // Not LibreChat's chats, though Open WebUI can be signed in beside it.
+      temporaryChatsOnly:
+          !ownedByLibreChat && _container.read(temporaryChatEnforcedProvider),
       notOffered: _notOffered,
     );
-    if (next == _current) return;
+    final historyOffered = _container.read(directChatsReachOpenWebUiProvider);
+    if (next == _current && historyOffered == _historyOffered) return;
+    _historyOffered = historyOffered;
     _current = next;
     _onChange?.call(next);
     _events?.emit(ConduitEventSpecs.capabilitiesChanged, null);
@@ -137,7 +158,7 @@ final class CapabilitiesService {
   BackendConfig? _activeServersConfig() {
     if (!_container.read(openWebUiAccountAvailableProvider)) return null;
     final active = _container.read(activeServerProvider).asData?.value?.id;
-    final config = _container.read(backendConfigProvider).asData?.value;
+    final config = settledServerAnswer(_container.read(backendConfigProvider));
     if (active == null || config == null || config.serverId != active) {
       return null;
     }
@@ -151,8 +172,10 @@ final class CapabilitiesService {
     _server.close();
     _libreChat.close();
     _primary.close();
+    _temporaryOnly.close();
     _apple.close();
     _appleOn.close();
+    _history.close();
     _devices.close();
   }
 

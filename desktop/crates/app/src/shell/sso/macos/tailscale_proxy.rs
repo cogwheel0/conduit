@@ -183,13 +183,12 @@ fn or_refuse<T>(
 /// `timeout`, or `failed` with why once [`follow`] `refused` it.
 pub(super) async fn cut_short<T>(
     timeout: impl Future<Output = ()>,
-    refused: oneshot::Receiver<String>,
+    refused: impl Future<Output = Result<String, oneshot::Canceled>>,
     timed_out: T,
     failed: impl FnOnce(String) -> T,
 ) -> T {
-    let timeout = timeout.fuse();
-    futures::pin_mut!(timeout);
-    let mut refused = refused.fuse();
+    let (timeout, refused) = (timeout.fuse(), refused.fuse());
+    futures::pin_mut!(timeout, refused);
     futures::select_biased! {
         why = refused => match why {
             Ok(why) => failed(why),

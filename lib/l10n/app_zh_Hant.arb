@@ -44,6 +44,7 @@
   "autoSelect": "伺服器預設",
   "loadingModels": "加載模型中...",
   "failedToLoadModels": "無法加載模型",
+  "attachmentLoadFailed": "無法載入此檔案。",
   "failedToLoadFiles": "無法載入檔案",
   "availableModels": "可用模型",
   "noResults": "無結果",
@@ -308,6 +309,7 @@
   "advancedSettings": "高級設置",
   "customHeaders": "自定義標頭",
   "customHeadersDescription": "爲身份驗證、API 金鑰或特殊伺服器要求添加自定義 HTTP 標頭。",
+  "savedHeadersNotSent": "不會傳送到此伺服器，並會在儲存時移除：{names}。如果需要，請重新新增。",
   "allowSelfSignedCertificates": "信任自簽名證書",
   "@allowSelfSignedCertificates": {
     "description": "允许信任配置服务器的自签名 TLS 证书的切换标签。"
@@ -503,7 +505,9 @@
   "ttsSearchVoices": "搜尋語音",
   "ttsSystemDefault": "系統默認",
   "ttsSelectVoice": "選擇語音",
-  "ttsPreviewText": "這是所選語音的預覽。",
+  "ttsPreviewText": "Conduit 可以用此語音朗讀回覆。",
+  "ttsPlaySample": "播放「{voice}」的範例",
+  "ttsSampleFailed": "目前無法播放此語音。",
   "ttsNoVoicesAvailable": "沒有可用的語音",
   "ttsVoicesForLanguage": "{language} 語音",
   "ttsOtherVoices": "其他語言",
@@ -1368,6 +1372,12 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "頁面",
+  "htmlFileSource": "原始碼",
+  "htmlFileMissingParts": "此頁面使用了外部檔案。這些檔案不會在此處載入，因此部分內容可能缺漏。",
+  "htmlFileTooLong": "此檔案過大，無法顯示為頁面，因此顯示其原始碼。",
+  "htmlFileWebViewTooOld": "此裝置的網頁檢視版本過舊，無法安全顯示該頁面，因此顯示其原始碼。更新 Android System WebView 可能會有幫助。",
+  "webViewTooOldForPage": "此裝置的網頁檢視版本過舊，無法安全顯示此內容。更新 Android System WebView 可能會有幫助。",
   "terminalFeatureDisabled": "此終端機伺服器未提供互動式 shell。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3182,6 +3192,7 @@
   "assistantSummarizePage": "摘要頁面",
   "assistantAskAboutPage": "詢問此頁面",
   "shareImportInterrupted": "分享內容的匯入已中斷。請重新分享這些檔案。",
+  "shareImportTimedOut": "Conduit 已停止等待分享的檔案。它們仍可能稍後送達，請先查看聊天，再決定是否重新分享。",
   "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3365,6 @@
   "directConnectionCredentialsReentryRequired": "變更伺服器時，請重新輸入憑證。",
   "directConnectionApiKeyRequired": "請輸入 API 金鑰，或選擇「無驗證」。",
   "directConnectionHeaderNameRequired": "請輸入標頭名稱，然後新增該標頭。",
-  "directConnectionCredentialTransferTitle": "要在新伺服器上使用憑證嗎？",
-  "directConnectionCredentialTransferMessage": "這會將 API 金鑰和所有自訂標頭傳送到新伺服器。請僅在您信任該伺服器時繼續。",
-  "directConnectionCredentialTransferConfirm": "使用憑證",
   "directConnectionSaveFailed": "無法儲存此連線。",
   "directConnectionSaveConflict": "此連線已在其他位置變更。請重新開啟後再儲存。",
   "directConnectionReachFailed": "無法連線至供應商。",
@@ -3854,6 +3862,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "系統通知設定",
   "proxyAuthSignInAgain": "重新透過代理伺服器登入",
+  "proxySignInEnded": "您的代理伺服器登入已失效。",
   "readOnly": "唯讀",
   "readOnlySharedChat": "這個對話是分享給你的。只有擁有者可以傳送訊息。",
   "reasoningEffortDeep": "深入",
@@ -3939,6 +3948,10 @@
   "personalToolSettingsOwnerChanged": "已登入的帳號已變更，因此未儲存任何內容。請重新開啟設定後繼續。",
   "personalToolSettingsInvalid": "伺服器未接受這些值。",
   "noteReadOnlyNotice": "此筆記為唯讀。您可以閱讀，但無法變更。",
+  "chatChangeRefused": "伺服器未接受對「{title}」的變更，因此變更未儲存到伺服器。",
+  "chatMoveRefused": "伺服器未移動「{title}」。對話已回到原來的位置。",
+  "chatGoneFromServer": "「{title}」已不在伺服器上，因此變更未儲存到伺服器。",
+  "chatChangesRefused": "伺服器未接受對多個對話的變更。",
   "noteDeleteRefused": "Conduit 無法刪除「{title}」。只有可以編輯該筆記的人才能刪除它。",
   "notePages": "頁面",
   "notePagesDescription": "選擇要閱讀或編輯的頁面。新增、重新命名或移動頁面請在網頁版 Open WebUI 中進行。",
@@ -4636,6 +4649,10 @@
   "accountsAddressConfirmTitle": "要檢查此位址嗎？",
   "accountsAddressConfirmMessage": "為確認 {host} 就是這台伺服器，Conduit 會將此裝置上已儲存帳戶的工作階段傳送給它。僅在你信任此位址時繼續。",
   "accountsAddressConfirmAction": "檢查位址",
+  "serverHttpsOfferTitle": "使用 https？",
+  "serverHttpsOfferMessage": "此伺服器透過 {address} 回應。只有使用該位址才能傳送訊息和顯示圖片，而且你的登入資訊會加密傳輸。",
+  "serverHttpsOfferAccept": "使用 https",
+  "serverHttpsOfferDecline": "保留 http",
   "chatHandoffPromptTitle": "切換到 {model}？",
   "chatHandoffPromptMessage": "伺服器建議使用 {model} 在新對話中繼續。建議的訊息會留在輸入框中，直到你傳送。",
   "chatHandoffStartNewChat": "開始新對話",
@@ -5476,6 +5493,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "所選的直接連線無法使用。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "你的帳號無法在此伺服器上進行語音通話。",
   "voiceCallSignInRequired": "登入後即可開始語音通話。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "問 {modelName}",
@@ -5586,6 +5604,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "此聊天僅保留在您的裝置上。請選擇直接連線的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5752,6 +5771,8 @@
   "fileRefusalTooMuchText": "這些檔案的文字過多。請移除一個，或附加較短的檔案。",
   "fileRefusalTooMuchChatPdfText": "此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
+  "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
+  "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",
   "answerErrorUnreachable": "無法連線到 {name}。請檢查網路連線，然後再試一次。",
   "answerErrorTimedOut": "{name} 回應時間過長。請再試一次。",
@@ -5777,6 +5798,8 @@
   "answerErrorHermesTooOld": "此 Hermes 版本過舊，不支援此操作。請更新 Hermes，然後再試一次。",
   "answerErrorHermesSavedMessage": "Hermes 已儲存您的訊息，恢復後會執行。請勿再次傳送。",
   "answerErrorUnknown": "此回答發生問題。請再試一次。",
+  "answerErrorCallCutOff": "通話已中斷。若要繼續，請開始新的通話。",
+  "answerErrorCallRefused": "語音服務未接受通話。請在設定中檢查其各個模型和語音。",
   "answerErrorServerSays": "{name} 表示：「{words}」",
   "labsTitle": "實驗室",
   "labsArchivedChats": "原生已存檔聊天",
@@ -5879,6 +5902,7 @@
   "chatShareUnavailableTemporary": "臨時聊天不會被儲存，因此沒有可分享的連結。",
   "chatShareUnavailableHermes": "Hermes 聊天沒有可分享的連結。",
   "chatShareUnavailableReadOnly": "此聊天屬於其他人，因此你無法分享。",
+  "chatShareUnavailableUnsent": "此聊天尚未儲存到你的伺服器。儲存後即可分享。",
   "chatContextNotTaken": "此模型無法使用筆記、知識或網頁。請將其移除後再傳送。",
   "visualizationFallbackTitle": "視覺化",
   "visualizationDrawingPreview": "正在繪製預覽…",
@@ -5897,6 +5921,7 @@
   "commandLost": "指令連線已中斷",
   "commandNoOutput": "無輸出",
   "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
+  "serverTakesHttpsOnly": "此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",
   "savedServersUnread": "Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。",

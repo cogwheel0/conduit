@@ -42,6 +42,7 @@ use gpui_kit::{
 use super::actions::{MessageAction, RowCommand, RowContext, RunRowCommand};
 use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
+use super::markdown::chat_text_of;
 use super::pace::Pace;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows};
@@ -367,6 +368,7 @@ impl AnswerActions {
             .map(|b| error_text(b, l10n));
         let ab = &flags.abilities;
         let stored = item.stored && !item.streaming;
+        let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
         if error.is_none() {
             available.push(A::Copy);
@@ -374,11 +376,11 @@ impl AnswerActions {
             if pane && !item.streaming && !whole_markdown(item).trim().is_empty() {
                 available.push(A::ReadAloud);
             }
-            if flags.can_regenerate() {
+            if again {
                 available.push(A::Regenerate);
             }
         }
-        if item.retry_without_effort && flags.can_regenerate() {
+        if item.retry_without_effort && again {
             available.push(A::RetryWithoutEffort);
         }
         let mergeable = item.columns.len() > 1 && item.mergeable.len() > 1;
@@ -444,7 +446,7 @@ impl AnswerActions {
         Self {
             available,
             rate: error.is_none() && flags.can_branch && current && !flags.hermes,
-            regenerate_with: error.is_none() && flags.can_regenerate() && !flags.hermes,
+            regenerate_with: error.is_none() && again && !flags.hermes,
             copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
             copy_error: error,
         }
@@ -1353,6 +1355,7 @@ impl AssistantRow {
         let md = item.merged.clone().unwrap_or_default();
         let state = (!md.trim().is_empty()).then(|| self.text_state("merged", &md, window, cx));
         let title = l10n.chat_merged_response_title();
+        let server = item.open_web_ui_links;
         div()
             .id(ElementId::Name(format!("merged-{key}").into()))
             .role(Role::Group)
@@ -1391,7 +1394,7 @@ impl AssistantRow {
                     .text_size(px(m.body))
                     .line_height(relative(m.leading))
                     .text_color(r.text)
-                    .child(super::markdown::chat_text(&state, key.clone().into()))
+                    .child(chat_text_of(&state, key.clone().into(), server))
             }))
             .into_any_element()
     }
@@ -1439,9 +1442,11 @@ impl AssistantRow {
                 role: MessageRole::Assistant,
                 text: col.text.clone(),
                 blocks: col.blocks.clone(),
+                open_web_ui_links: col.open_web_ui_links,
                 model: col.model.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
+                runs_again: col.runs_again(item),
                 ..Default::default()
             };
             let mut flags = self.flags.clone();
@@ -3814,7 +3819,7 @@ impl ColumnOffer {
                     .blocks
                     .iter()
                     .any(|b| b.kind == MessageBlockKind::Error),
-            retries: !of.current && branch && flags.can_regenerate(),
+            retries: !of.current && branch && super::actions::runs_again(flags, item),
             continues: !of.current && branch,
         }
     }
@@ -3962,6 +3967,7 @@ mod activity_tests {
             group_hovered: false,
             turn_running: false,
             server_written: false,
+            runs_again: true,
             context_summary: None,
             usage: None,
             merged: None,
@@ -3974,22 +3980,10 @@ mod activity_tests {
             role: MessageRole::Assistant,
             text: text.into(),
             blocks,
-            files: vec![],
-            sources: vec![],
-            model: None,
-            model_name: None,
-            timestamp_ms: None,
-            streaming: false,
-            rating: None,
-            version: None,
             stored: true,
             last_answer: true,
             continuable: true,
-            stale: false,
-            queued: None,
-            held: false,
-            editing: false,
-            code_runs: 0,
+            ..Default::default()
         }
     }
 
@@ -4210,10 +4204,7 @@ mod activity_tests {
             versions: vec!["b0".into(), "b1".into()],
             version: (2, 2),
         };
-        let stored = RowItem {
-            stored: true,
-            ..Default::default()
-        };
+        let stored = answer(vec![], "");
         assert_eq!(
             ColumnOffer::of(&mine, &stored, &other),
             ColumnOffer {
@@ -4416,6 +4407,7 @@ pub mod rhythm {
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
 
+mod again;
 mod hover;
 
 #[cfg(test)]

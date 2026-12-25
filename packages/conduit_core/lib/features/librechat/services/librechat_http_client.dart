@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -9,6 +10,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show headerSecrets;
 
 /// Request extras the LibreChat interceptor reads.
 abstract final class LibreChatRequestExtra {
@@ -23,6 +26,10 @@ abstract final class LibreChatRequestExtra {
   /// The access token a request went out with, so a refusal renews only past
   /// that token.
   static const String token = 'librechat.token';
+
+  /// What the request is sent with that no error may show
+  /// (`List<String>`), for [libreChatErrorOf].
+  static const String secrets = 'librechat.secrets';
 
   /// Marks the one retry after a renewal.
   static const String retried = 'librechat.retried';
@@ -89,6 +96,14 @@ final class LibreChatHttpClient {
 
   late final Dio dio;
 
+  /// What requests carry that an error must not be shown or stored with: the
+  /// custom headers, and the session's values. Read anew each time it is
+  /// gone through: a session renews while a reply runs.
+  Iterable<String> get sentSecrets sync* {
+    yield* headerSecrets(server.customHeaders.values);
+    yield* session?.sentValues ?? const [];
+  }
+
   void close() => dio.close(force: true);
 
   static const Set<String> _protectedHeaders = {
@@ -135,6 +150,12 @@ final class _LibreChatInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    final cookies = options.extra[LibreChatRequestExtra.cookies];
+    // As it goes out: a session forgets old values while a slow answer comes.
+    void noteSent() => options.extra[LibreChatRequestExtra.secrets] = [
+      ..._client.sentSecrets,
+      if (cookies is LibreChatCookies) ...libreChatCookieSecrets(cookies),
+    ];
     if (!_client.server.owns(options.uri)) {
       return handler.reject(
         DioException(
@@ -151,6 +172,7 @@ final class _LibreChatInterceptor extends Interceptor {
         options,
         options.extra[LibreChatRequestExtra.cookies] as LibreChatCookies?,
       );
+      noteSent();
       return handler.next(options);
     }
     try {
@@ -158,6 +180,7 @@ final class _LibreChatInterceptor extends Interceptor {
       _client._prepare(options, session.cookies);
       options.headers['Authorization'] = 'Bearer ${session.accessToken}';
       options.extra[LibreChatRequestExtra.token] = session.accessToken;
+      noteSent();
       handler.next(options);
     } on LibreChatApiException catch (error) {
       handler.reject(
@@ -251,15 +274,27 @@ LibreChatApiException libreChatErrorOf(
 }) {
   final cause = error.error;
   if (cause is LibreChatApiException) return cause;
+  final sent = libreChatSentWith(error.requestOptions);
   final response = error.response;
   if (response == null) {
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
       cause: cause,
+      reason: switch (error.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
+        _ => AnswerErrorCode.unreachable,
+      },
     );
   }
   return LibreChatApiException.fromResponse(
     response,
     fallback: fallback ?? 'The LibreChat server refused the request.',
+    sent: sent,
   );
 }
+
+/// What [request] carried that no error may show.
+List<String> libreChatSentWith(RequestOptions request) =>
+    request.extra[LibreChatRequestExtra.secrets] as List<String>? ?? const [];

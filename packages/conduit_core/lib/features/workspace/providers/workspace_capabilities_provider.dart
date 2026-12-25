@@ -30,7 +30,12 @@ final workspaceCapabilitiesProvider = FutureProvider<WorkspaceCapabilities>((
   }
 
   try {
-    final permissions = await session.api.getUserPermissions();
+    // Built again after a failure (Riverpod's retry, the pages' Retry), it
+    // asks the server again: the shared answer keeps its failure.
+    if (ref.read(userPermissionsProvider).hasError) {
+      await ref.read(userPermissionsRereadsProvider).changed();
+    }
+    final permissions = await ref.watch(userPermissionsProvider.future);
     session.ensureCurrent(ref);
     return WorkspaceCapabilities.fromPermissions(permissions);
   } catch (error, stackTrace) {

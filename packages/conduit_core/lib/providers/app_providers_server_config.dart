@@ -81,6 +81,7 @@ final class OpenWebUiAccountEntry {
     required this.summary,
     required this.isActive,
     required this.hasSession,
+    this.servers = const [],
   });
 
   final OpenWebUiAccount account;
@@ -93,7 +94,34 @@ final class OpenWebUiAccountEntry {
   /// sign-in was never finished.
   final bool hasSession;
 
+  /// Every saved server, for [serverName].
+  final List<OpenWebUiServer> servers;
+
   String get id => account.id;
+
+  /// What [server] is called, told from the others saved.
+  String get serverName => serverDisplayName(server, others: servers);
+}
+
+/// What to call the server a saved account's [config] reaches: what the
+/// account list calls the server [accounts] file that account under.
+///
+/// [config] keeps the name the server was saved under when an address is
+/// edited, since renaming it would rebuild the connection. Until the account
+/// is listed, the route [config] is on stands for all of the server's.
+String configServerDisplayName(
+  ServerConfig config,
+  List<OpenWebUiAccountEntry>? accounts,
+) {
+  final saved = accounts?.where((entry) => entry.id == config.id).firstOrNull;
+  if (saved != null) return saved.serverName;
+  return serverDisplayName(
+    OpenWebUiServer(
+      id: config.id,
+      name: config.name,
+      endpoints: [OpenWebUiEndpoint(id: config.id, url: config.url)],
+    ),
+  );
 }
 
 /// Every saved Open WebUI account, in the order they were added.
@@ -116,6 +144,7 @@ final openWebUiAccountsProvider = FutureProvider<List<OpenWebUiAccountEntry>>((
           summary: summaries[account.id] ?? const OpenWebUiAccountSummary(),
           isActive: account.id == activeId,
           hasSession: withSession.contains(account.id),
+          servers: registry.servers,
         ),
   ];
 });
@@ -184,7 +213,7 @@ final serverIncompatibleProvider = Provider<bool>((ref) {
 /// a version older than [ServerVersionCompat.markChatUnreadVersion].
 final chatMarkUnreadSupportedProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return true;
   if (config.serverId != activeId) return true;
   return ServerVersionCompat.isAtLeast(
@@ -198,7 +227,7 @@ final chatMarkUnreadSupportedProvider = Provider<bool>((ref) {
 /// [chatMarkUnreadSupportedProvider].
 final continueResponseSupportedProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return true;
   if (config.serverId != activeId) return true;
   return ServerVersionCompat.isAtLeast(
@@ -212,7 +241,7 @@ final continueResponseSupportedProvider = Provider<bool>((ref) {
 /// only then. Off until the server's config says so.
 final contextCompactionEnabledProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null || config.serverId != activeId) {
     return false;
   }
@@ -259,7 +288,7 @@ final temporaryChatNeedsSocketProvider = Provider<bool>((ref) {
 /// to belong to the active server reports such a version.
 final knowledgeLimitsSupportedProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return false;
   if (config.serverId != activeId) return false;
   return ServerVersionCompat.knownAtLeast(
@@ -274,7 +303,7 @@ final knowledgeLimitsSupportedProvider = Provider<bool>((ref) {
 /// it says so.
 final serverTranscribesProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return false;
   return config.serverId == activeId && config.transcribes;
 });
@@ -331,7 +360,7 @@ final systemTerminalPortProxyProvider = Provider<bool>((ref) {
 /// no agents, so asking it would only fetch the model list twice.
 final terminalAgentsSupportedProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return false;
   if (config.serverId != activeId) return false;
   return ServerVersionCompat.knownAtLeast(
@@ -346,7 +375,7 @@ final terminalAgentsSupportedProvider = Provider<bool>((ref) {
 /// active server reports such a version.
 final automationAgentsSupportedProvider = Provider<bool>((ref) {
   final activeId = ref.watch(activeServerProvider).asData?.value?.id;
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   if (activeId == null || config == null) return false;
   if (config.serverId != activeId) return false;
   return ServerVersionCompat.knownAtLeast(

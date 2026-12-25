@@ -10,8 +10,9 @@ import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 /// more it adds for frames), fit the page to its view and hide scroll
 /// bars. An app that opens with a doctype keeps it first, so it is laid out
 /// in standards mode as written; one without stays in quirks mode, as in
-/// the web client.
-String mcpAppPageDocument(OpenWebUiMcpAppResource resource) {
+/// the web client. [head] goes last of the host's tags, before the app's own
+/// page.
+String mcpAppPageDocument(OpenWebUiMcpAppResource resource, {String head = ''}) {
   String csp(String policy) => policy.trim().isEmpty
       ? ''
       : '<meta http-equiv="Content-Security-Policy" '
@@ -25,7 +26,7 @@ String mcpAppPageDocument(OpenWebUiMcpAppResource resource) {
       '${csp(resource.csp)}${csp(resource.additionalCsp)}'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
       '<style>*{scrollbar-width:none}::-webkit-scrollbar{display:none}</style>'
-      '$page';
+      '$head$page';
 }
 
 // Comments may come before the doctype and it still counts, so they move

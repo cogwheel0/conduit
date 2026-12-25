@@ -22,8 +22,9 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     String serverId, {
     required ApiAuthSnapshot authSnapshot,
   }) async {
-    final response = await _dio.get<dynamic>(
-      '/oauth/clients/${Uri.encodeComponent('mcp:$serverId')}/authorize',
+    final response = await _toolSignInAnswer(
+      serverId,
+      'authorize',
       options: _toolSignInOptions(authSnapshot),
     );
     return ToolSignInStart.fromRedirect(
@@ -44,10 +45,45 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     required String query,
     required String cookie,
     required ApiAuthSnapshot authSnapshot,
-  }) => _dio.get<dynamic>(
-    '/oauth/clients/${Uri.encodeComponent('mcp:$serverId')}/callback?$query',
+  }) => _toolSignInAnswer(
+    serverId,
+    'callback',
+    query: '?$query',
     options: _toolSignInOptions(authSnapshot, cookie: cookie),
   );
+
+  /// What Open WebUI answers at [step] of a sign-in to [serverId]'s tool. A
+  /// redirect is that answer, unless it only names the same step elsewhere on
+  /// the server, as a proxy in front of it does: that one is followed, by the
+  /// rules of every other request.
+  Future<Response<dynamic>> _toolSignInAnswer(
+    String serverId,
+    String step, {
+    String query = '',
+    required Options options,
+  }) async {
+    final client = '/oauth/clients/${Uri.encodeComponent('mcp:$serverId')}';
+    var response = await _dio.get<dynamic>(
+      '$client/$step$query',
+      options: options,
+    );
+    while (true) {
+      final next = nextSameOriginRedirectRequest(
+        options: response.requestOptions,
+        response: response,
+      );
+      final path = next?.uri.path.replaceAll(':', '%3A');
+      if (next == null ||
+          !path!.endsWith('$client/$step') &&
+              !path.endsWith('$client/$step/')) {
+        return response;
+      }
+      _authInterceptor.prepareRedirectReplay(next);
+      // Added anew too, from the request's own ([requestCookieExtraKey]).
+      next.headers.removeWhere((name, _) => name.toLowerCase() == 'cookie');
+      response = await _dio.fetch<dynamic>(next);
+    }
+  }
 
   /// Ends the user's own sign-in to a tool, on the server, and answers
   /// whether it says so. A 404 says nothing: the server holds none, or could

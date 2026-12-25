@@ -37,6 +37,9 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -59,6 +62,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -121,6 +125,7 @@ void main() {
     WidgetTester tester, {
     AppDatabase? db,
     bool ordinarySend = false,
+    bool online = true,
     bool modelPicked = true,
     Future<List<Model>>? modelList,
     bool holdDrain = false,
@@ -192,7 +197,7 @@ void main() {
         chatMessagesProvider.overrideWith(() => _Messages(transcript)),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         isChatStreamingProvider.overrideWith((ref) => false),
-        isOnlineProvider.overrideWithValue(true),
+        isOnlineProvider.overrideWithValue(online),
         conversationsProvider.overrideWith(_Conversations.new),
         modelsProvider.overrideWith(() => _Models(modelList)),
         foldersProvider.overrideWith(_Folders.new),
@@ -394,6 +399,7 @@ void main() {
       tester,
       db: db,
       ordinarySend: true,
+      online: false,
       overrides: [
         attachedFilesProvider.overrideWith(() => _Tray([checked])),
       ],
@@ -406,6 +412,7 @@ void main() {
         .firstWhere((message) => message.role == 'user');
     expect(sent.attachmentIds, ['file-checked']);
     expect(container.read(attachedFilesProvider), [same(later)]);
+    expect(find.text(l10n.chatQueuedSnackBar), findsOneWidget);
   });
 
   // With no model picked, the send waits for the model list. What it was asked
@@ -886,9 +893,10 @@ void main() {
 
   // LibreChat cannot use Open WebUI's notes: the core refuses the send before
   // anything is written. The page said nothing, so Send looked dead.
-  testPage('a LibreChat send with a note says why it is not sent, keeping both', (
-    tester,
-  ) async {
+  // The same of a file uploaded elsewhere, a picture's own data too.
+  for (final withNote in [true, false]) {
+  testPage('a LibreChat send with ${withNote ? 'a note' : 'another model\'s picture'} says why it is not sent, keeping both', (tester) async {
+    final image = _dataImageUpload('pond.png');
     final libreChat = libreChatCatalog(
       startupConfig: const <String, dynamic>{},
       endpoints: const <String, dynamic>{
@@ -915,16 +923,24 @@ void main() {
       newChat: true,
       model: libreChat,
       overrides: [
-        contextAttachmentsProvider.overrideWith(_PondNote.new),
+        if (withNote) contextAttachmentsProvider.overrideWith(_PondNote.new),
+        if (!withNote) attachedFilesProvider.overrideWith(() => _Tray([image])),
         libreChatSessionHandleProvider.overrideWithValue(session),
+        libreChatStreamClientProvider.overrideWithValue(LibreChatStreamClient(
+          LibreChatHttpClient(server: const LibreChatServer(baseUrl: 'https://lc.example'), session: session),
+        )),
       ],
     );
 
-    expect(find.text(l10n.chatContextNotTaken), findsOneWidget);
+    final elsewhere = l10n.fileRefusalAttachedForAnotherModel('pond.png');
+    final said = withNote ? l10n.chatContextNotTaken : elsewhere;
+    expect(find.text(said), findsOneWidget);
     expect(composerText(tester), 'compare this');
-    expect(container.read(contextAttachmentsProvider), hasLength(1));
+    expect(container.read(contextAttachmentsProvider), hasLength(withNote ? 1 : 0));
+    expect(container.read(attachedFilesProvider), hasLength(withNote ? 0 : 1));
     expect(container.read(chatMessagesProvider), isEmpty);
   });
+  }
 
   testPage('a stored Direct send clears composer text on turn 2 and retires '
       'attachments when the turn starts', (tester) async {
@@ -946,7 +962,9 @@ void main() {
 
     final container = await compareOnPage(
       tester,
+      db: AppDatabase(NativeDatabase.memory()),
       ordinarySend: true,
+      online: false,
       newChat: true,
       model: model,
       directProfile: profile,
@@ -976,6 +994,8 @@ void main() {
       ..add(const DirectStreamDone());
     await tester.runAsync(adapter.finish);
     await settle(tester);
+    // Answered, so nothing waits in the queue.
+    expect(find.text(l10n.chatQueuedSnackBar), findsNothing);
 
     // Turn 2 on the same stored Direct chat: text must clear and attachment
     // must retire at onTurnStarted and stay retired if the stream fails.

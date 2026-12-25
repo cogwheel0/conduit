@@ -195,6 +195,9 @@ impl MessageList {
 #[derive(Clone, Debug)]
 pub struct Thread {
     pub parent_id: String,
+    /// The message it hangs off, as the daemon last told of it: shown
+    /// while the channel's page does not hold it. One message at most.
+    pub parent: MessageList,
     pub list: MessageList,
     pub loading: bool,
     pub loading_older: bool,
@@ -452,6 +455,15 @@ impl ChannelStore {
                         else {
                             return;
                         };
+                        // The message it hangs off changes by itself, and is
+                        // none of its replies.
+                        if let Some(m) = change.upserts.iter().find(|m| &m.id == parent) {
+                            thread.parent.upsert(m.clone());
+                            return self.changed(cx);
+                        }
+                        if change.removed.contains(parent) {
+                            thread.parent = MessageList::default();
+                        }
                         if thread.list.apply(change) {
                             self.changed(cx);
                         } else {
@@ -485,7 +497,12 @@ impl ChannelStore {
         let thread = self.thread.as_ref();
         self.app_replies.retain(|r| {
             list.get(&r.message_id).is_some()
-                || thread.is_some_and(|t| t.list.get(&r.message_id).is_some())
+                || thread.is_some_and(|t| {
+                    t.list
+                        .get(&r.message_id)
+                        .or(t.parent.get(&r.message_id))
+                        .is_some()
+                })
         });
     }
 
@@ -592,9 +609,18 @@ impl ChannelStore {
 
     /// A message the timeline or the open thread holds.
     pub fn message(&self, id: &str) -> Option<&ChannelMessageDto> {
-        self.list
-            .get(id)
-            .or_else(|| self.thread.as_ref().and_then(|t| t.list.get(id)))
+        self.list.get(id).or_else(|| {
+            let thread = self.thread.as_ref()?;
+            thread.list.get(id).or_else(|| thread.parent.get(id))
+        })
+    }
+
+    /// The version of the open thread's first message.
+    pub fn parent_version(&self, id: &str) -> u64 {
+        match (self.list.get(id), &self.thread) {
+            (None, Some(thread)) => thread.parent.version(id),
+            _ => self.list.version(id),
+        }
     }
 
     pub fn start_editing(&mut self, id: Option<String>, cx: &mut Context<Self>) {
@@ -650,10 +676,12 @@ impl ChannelStore {
     fn patch(&mut self, message: ChannelMessageDto) {
         if self.list.get(&message.id).is_some() {
             self.list.upsert(message);
-        } else if let Some(t) = self.thread.as_mut()
-            && t.list.get(&message.id).is_some()
-        {
-            t.list.upsert(message);
+        } else if let Some(t) = self.thread.as_mut() {
+            if t.list.get(&message.id).is_some() {
+                t.list.upsert(message);
+            } else if t.parent.get(&message.id).is_some() {
+                t.parent.upsert(message);
+            }
         }
     }
 
@@ -804,6 +832,7 @@ impl ChannelStore {
         }
         self.thread = parent_id.map(|parent_id| Thread {
             parent_id,
+            parent: MessageList::default(),
             list: MessageList::default(),
             loading: true,
             loading_older: false,
@@ -865,6 +894,9 @@ impl ChannelStore {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
                             t.list.replace(page.messages, page.has_older);
+                            if let Some(parent) = page.parent {
+                                t.parent.replace(vec![parent], false);
+                            }
                             t.older_failed = false;
                         }
                         Err(e) => {
@@ -927,6 +959,7 @@ pub mod tests {
 
     pub fn page(newest_first: Vec<ChannelMessageDto>, has_older: bool) -> ChannelMessages {
         ChannelMessages {
+            parent: None,
             channel_id: "c1".into(),
             parent_id: None,
             messages: newest_first,
@@ -1218,6 +1251,7 @@ pub mod tests {
         let mut reply = message("r1", 15, "re");
         reply.parent_id = Some("m1".into());
         daemon.once::<methods::ChannelsMessages>(Ok(ChannelMessages {
+            parent: None,
             channel_id: "c1".into(),
             parent_id: Some("m1".into()),
             messages: vec![reply.clone()],
@@ -1245,5 +1279,54 @@ pub mod tests {
         });
         store.update(cx, |s, cx| s.open_thread(None, cx));
         store.read_with(cx, |s, _| assert!(s.thread.is_none()));
+    }
+
+    /// A thread opened by a link can hang off a message older than the
+    /// channel's page: it is shown with that message, which then changes by
+    /// itself, never as one of the replies loaded.
+    #[gpui_kit::test]
+    fn a_threads_first_message_older_than_the_page_shows(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChannelsMessages>(|params| {
+            let page = match params["parentId"].as_str() {
+                Some(_) => ChannelMessages {
+                    parent: Some(message("m1", 1, "Who waters plot B4?")),
+                    ..page(vec![message("r1", 9, "Me")], false)
+                },
+                None => page(vec![message("m9", 9, "Newest")], true),
+            };
+            Ok(serde_json::to_value(page).unwrap())
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.open_thread(Some("m1".into()), cx));
+        cx.run_until_parked();
+        let reads = daemon.calls::<methods::ChannelsMessages>().len();
+        let told = |upserts: Vec<ChannelMessageDto>, removed: Vec<String>| {
+            Event::ChannelsMessage(ChannelMessagesChanged {
+                channel_id: "c1".into(),
+                parent_id: Some("m1".into()),
+                upserts,
+                removed,
+                full: false,
+                has_older: None,
+            })
+        };
+        store.update(cx, |s, cx| {
+            assert_eq!(s.message("m1").unwrap().display, "Who waters plot B4?");
+            let shown = s.parent_version("m1");
+            let mut counted = message("m1", 1, "Who waters it now?");
+            counted.reply_count = 80;
+            s.on_event(&told(vec![counted], vec![]), cx);
+            assert_eq!(s.message("m1").unwrap().reply_count, 80);
+            assert_ne!(s.parent_version("m1"), shown);
+            assert_eq!(s.thread.as_ref().unwrap().list.len(), 1);
+            s.on_event(&told(vec![], vec!["m1".into()]), cx);
+            assert!(s.message("m1").is_none(), "gone from the server");
+            assert_eq!(s.thread.as_ref().unwrap().list.len(), 1);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChannelsMessages>().len(), reads);
     }
 }

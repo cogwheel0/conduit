@@ -4,6 +4,28 @@ part of 'chat_providers.dart';
 /// does, what of its own unfinished answer it keeps, and when the copy ends
 /// the stream.
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
+  /// What stays of [conversation] as the client, the socket or the session is
+  /// replaced. The store brings back a chat the server has; one without a
+  /// server's id is not followed there, and a temporary one is kept nowhere
+  /// else, so its messages stay for as long as the client sends to the same
+  /// account, on whatever address, with the same user signed in. The user
+  /// alone is not enough: a server restored from another's backup has its
+  /// ids. The replaced client's answers have ended.
+  List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
+    final before = _activeOpenWebUiOwner;
+    final now = _readOpenWebUiOwner(_ref, before);
+    _activeOpenWebUiOwner = now;
+    if (now.user == null || now != before) return const [];
+    // The open chat is still the one it was: a change to its settings is
+    // none to its messages.
+    _openWebUiContextChangedSinceConversation = false;
+    if (!isTemporaryChat(conversation?.id)) return const [];
+    return [
+      for (final message in _messages)
+        message.isStreaming ? message.copyWith(isStreaming: false) : message,
+    ];
+  }
+
   /// Database emissions adopt through the exact same protected path as
   /// server snapshots: streaming state is never touched while
   /// [_shouldProtectLocalStreamingState] or [_isResumeStreamingActive] holds,
@@ -626,17 +648,36 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return changed ? List<ChatMessage>.unmodifiable(kept) : serverMessages;
   }
 
+  /// [serverMessages] with what this device read of their documents, which a
+  /// copy straight from the server does not have.
+  List<ChatMessage> _withDeviceText(List<ChatMessage> serverMessages) {
+    final shown = {for (final message in _messages) message.id: message};
+    return [
+      for (final message in serverMessages)
+        if (shown[message.id] case final earlier?)
+          messageWithDeviceText(message, earlier)
+        else
+          message,
+    ];
+  }
+
   /// Whether this device read more in [error] than its text.
   static bool _readHere(ChatMessageError error) =>
       error.relay != null || error.failure != null;
 
+  /// [incomingMessages] with what the messages on screen have and they lack.
+  /// As they are when not [ofShownChat]: another chat, a branch of the one on
+  /// screen perhaps, can have the same message ids.
   List<ChatMessage> _preserveFreshLocalMessageState(
-    List<ChatMessage> incomingMessages,
-  ) {
-    if (_messages.isEmpty || incomingMessages.isEmpty) {
+    List<ChatMessage> incomingMessages, {
+    bool ofShownChat = true,
+  }) {
+    if (!ofShownChat || _messages.isEmpty || incomingMessages.isEmpty) {
       return incomingMessages;
     }
-    final serverMessages = _withLocalTetherRecords(incomingMessages);
+    final serverMessages = _withDeviceText(
+      _withLocalTetherRecords(incomingMessages),
+    );
 
     final localTrailingUserId = _messages
         .where((message) => message.role == 'user')

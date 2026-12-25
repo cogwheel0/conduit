@@ -756,6 +756,25 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
 
     final files = message.files ?? const <Map<String, dynamic>>[];
+    // A PDF goes again as its provider read it. Without the file or that
+    // reading there is nothing to send.
+    for (final file in files) {
+      if (file['source'] != 'direct_openrouter_pdf') continue;
+      final attachmentId = file['url']?.toString() ?? '';
+      if (ephemeralFilePartsByAttachmentId.containsKey(attachmentId) ||
+          replayableOpenRouterPdfIdsAfter[index].contains(attachmentId)) {
+        continue;
+      }
+      if (required) {
+        throw DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.fileUnreadable,
+            name: directShownFileName(file['name']),
+          ),
+        );
+      }
+      omit();
+    }
     final explicitNonImageReferences = <String>{};
     for (final file in files) {
       if (!_isExplicitNonImageFile(file)) continue;
@@ -856,21 +875,6 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     // metadata, but replaying that metadata as model input produces invalid
     // Chat Completions, Responses, and Ollama request shapes.
     if (role == 'user') {
-      for (final file in message.files ?? const <Map<String, dynamic>>[]) {
-        if (file['source'] != 'direct_openrouter_pdf') continue;
-        final attachmentId = file['url']?.toString() ?? '';
-        if (!ephemeralFilePartsByAttachmentId.containsKey(attachmentId) &&
-            !replayableOpenRouterPdfIdsAfter[messageIndex].contains(
-              attachmentId,
-            )) {
-          throw DirectFileRefusedException(
-            FileRefusal(
-              FileRefusalReason.fileUnreadable,
-              name: directShownFileName(file['name']),
-            ),
-          );
-        }
-      }
       parts.addAll(
         attachmentPartsByMessageIndex[messageIndex] ??
             const <DirectContentPart>[],
@@ -933,7 +937,7 @@ String _normalizeDirectFileReference(String candidate) {
       !mediaType.startsWith('image/') ||
       mediaType.contains(RegExp(r'[\r\n\u0000]')) ||
       !dataUrl.toLowerCase().startsWith('data:$mediaType;base64,')) {
-    throw const DirectProviderException(
+    throw const DirectProviderException.unreadable(
       'The provider returned an invalid generated image.',
     );
   }
@@ -948,9 +952,10 @@ String _normalizeDirectFileReference(String candidate) {
     );
   } on DirectFileRefusedException catch (error) {
     if (error.isTooLarge) {
+      // Without a reason: this sentence says more than one would.
       throw const DirectProviderException(_kDirectGeneratedImageLimitMessage);
     }
-    throw const DirectProviderException(
+    throw const DirectProviderException.unreadable(
       'The provider returned an invalid generated image.',
     );
   }

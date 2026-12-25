@@ -44,6 +44,7 @@
   "autoSelect": "Predeterminado del servidor",
   "loadingModels": "Cargando modelos...",
   "failedToLoadModels": "No se pudieron cargar los modelos",
+  "attachmentLoadFailed": "No se pudo cargar este archivo.",
   "failedToLoadFiles": "No se pudieron cargar los archivos",
   "availableModels": "Modelos disponibles",
   "noResults": "Sin resultados",
@@ -308,6 +309,7 @@
   "advancedSettings": "Configuración avanzada",
   "customHeaders": "Encabezados personalizados",
   "customHeadersDescription": "Añade encabezados HTTP personalizados para autenticación, claves API o requisitos especiales del servidor.",
+  "savedHeadersNotSent": "No se envía a este servidor y se elimina al guardar: {names}. Vuelve a añadirlo si lo necesita.",
   "allowSelfSignedCertificates": "Confiar en certificados autofirmados",
   "@allowSelfSignedCertificates": {
     "description": "Etiqueta del interruptor que permite confiar en certificados TLS autofirmados para el servidor configurado."
@@ -503,7 +505,9 @@
   "ttsSearchVoices": "Buscar voces",
   "ttsSystemDefault": "Predeterminado del sistema",
   "ttsSelectVoice": "Seleccionar voz",
-  "ttsPreviewText": "Esta es una vista previa de la voz seleccionada.",
+  "ttsPreviewText": "Conduit puede leer las respuestas en voz alta con esta voz.",
+  "ttsPlaySample": "Reproducir una muestra de {voice}",
+  "ttsSampleFailed": "Esta voz no se puede reproducir en este momento.",
   "ttsNoVoicesAvailable": "No hay voces disponibles",
   "ttsVoicesForLanguage": "Voces de {language}",
   "ttsOtherVoices": "Otros idiomas",
@@ -1368,6 +1372,12 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Página",
+  "htmlFileSource": "Código",
+  "htmlFileMissingParts": "Esta página usa archivos que no contiene. Aquí no se cargan, así que pueden faltar partes.",
+  "htmlFileTooLong": "Este archivo es demasiado grande para mostrarse como página, así que ves su código fuente.",
+  "htmlFileWebViewTooOld": "La vista web de este dispositivo es demasiado antigua para mostrar la página de forma segura, así que ves su código fuente. Actualizar Android System WebView puede ayudar.",
+  "webViewTooOldForPage": "La vista web de este dispositivo es demasiado antigua para mostrar este contenido de forma segura. Actualizar Android System WebView puede ayudar.",
   "terminalFeatureDisabled": "Este servidor de terminal no expone una shell interactiva.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3182,6 +3192,7 @@
   "assistantSummarizePage": "Resumir la página",
   "assistantAskAboutPage": "Preguntar sobre la página",
   "shareImportInterrupted": "Se interrumpió la importación del contenido compartido. Vuelve a compartir los archivos.",
+  "shareImportTimedOut": "Conduit ha dejado de esperar los archivos compartidos. Aún pueden llegar, así que mira el chat antes de volver a compartirlos.",
   "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3365,6 @@
   "directConnectionCredentialsReentryRequired": "Vuelve a introducir las credenciales al cambiar de servidor.",
   "directConnectionApiKeyRequired": "Introduce una clave de API o elige la opción sin autenticación.",
   "directConnectionHeaderNameRequired": "Introduce un nombre y añade el encabezado.",
-  "directConnectionCredentialTransferTitle": "¿Usar las credenciales con el nuevo servidor?",
-  "directConnectionCredentialTransferMessage": "Esto enviará la clave de API y todos los encabezados personalizados al nuevo servidor. Continúa solo si confías en él.",
-  "directConnectionCredentialTransferConfirm": "Usar credenciales",
   "directConnectionSaveFailed": "No se pudo guardar esta conexión.",
   "directConnectionSaveConflict": "Esta conexión se modificó en otro lugar. Vuelve a abrirla antes de guardar.",
   "directConnectionReachFailed": "No se pudo contactar con el proveedor.",
@@ -3854,6 +3862,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Ajustes de notificaciones del sistema",
   "proxyAuthSignInAgain": "Volver a iniciar sesión mediante el proxy",
+  "proxySignInEnded": "Tu inicio de sesión en el proxy ha finalizado.",
   "readOnly": "Solo lectura",
   "readOnlySharedChat": "Este chat se compartió contigo. Solo su propietario puede enviar mensajes.",
   "reasoningEffortDeep": "Profundo",
@@ -3939,6 +3948,10 @@
   "personalToolSettingsOwnerChanged": "La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar.",
   "personalToolSettingsInvalid": "El servidor no aceptó estos valores.",
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
+  "chatChangeRefused": "Tu servidor no aceptó el cambio en «{title}», así que no está guardado allí.",
+  "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
+  "chatGoneFromServer": "«{title}» ya no está en tu servidor, así que el cambio no se guardó allí.",
+  "chatChangesRefused": "Tu servidor no aceptó cambios en varias conversaciones.",
   "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",
   "notePages": "Páginas",
   "notePagesDescription": "Elige una página para leerla o editarla. Añade, renombra o mueve páginas en Open WebUI en la web.",
@@ -4636,6 +4649,10 @@
   "accountsAddressConfirmTitle": "¿Comprobar esta dirección?",
   "accountsAddressConfirmMessage": "Para asegurarse de que {host} es este servidor, Conduit le envía la sesión de una cuenta guardada aquí. Continúa solo si confías en esta dirección.",
   "accountsAddressConfirmAction": "Comprobar dirección",
+  "serverHttpsOfferTitle": "¿Usar https?",
+  "serverHttpsOfferMessage": "Este servidor responde en {address}. Solo ahí se pueden enviar mensajes y mostrar imágenes, y tu inicio de sesión viaja cifrado.",
+  "serverHttpsOfferAccept": "Usar https",
+  "serverHttpsOfferDecline": "Mantener http",
   "chatHandoffPromptTitle": "¿Cambiar a {model}?",
   "chatHandoffPromptMessage": "Tu servidor sugiere continuar en una nueva conversación con {model}. Cualquier mensaje sugerido esperará en el cuadro de texto hasta que lo envíes.",
   "chatHandoffStartNewChat": "Iniciar nueva conversación",
@@ -5476,6 +5493,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "La conexión directa seleccionada no está disponible.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Tu cuenta no puede hacer llamadas de voz en este servidor.",
   "voiceCallSignInRequired": "Inicia sesión para empezar una llamada de voz.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Pregunta a {modelName}",
@@ -5586,6 +5604,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Este chat permanece en tu dispositivo. Elige un modelo de una conexión directa.",
   "chatBackendHermesTurnedOff": "El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5752,6 +5771,8 @@
   "fileRefusalTooMuchText": "Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.",
   "fileRefusalTooMuchChatPdfText": "Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites.",
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
+  "fileRefusalAttachedForAnotherModel": "{name} se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.",
+  "fileRefusalNotSentWithEdit": "{name} no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
@@ -5777,6 +5798,8 @@
   "answerErrorHermesTooOld": "Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.",
   "answerErrorHermesSavedMessage": "Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.",
   "answerErrorUnknown": "Algo salió mal con esta respuesta. Inténtalo de nuevo.",
+  "answerErrorCallCutOff": "La llamada se cortó. Inicia otra para seguir.",
+  "answerErrorCallRefused": "El servicio de voz no aceptó la llamada. Comprueba sus modelos y su voz en Ajustes.",
   "answerErrorServerSays": "{name} dice: «{words}»",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",
@@ -5879,6 +5902,7 @@
   "chatShareUnavailableTemporary": "Un chat temporal no se guarda, así que no tiene un enlace para compartir.",
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
   "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
+  "chatShareUnavailableUnsent": "Este chat aún no está en tu servidor. Podrás compartirlo cuando lo esté.",
   "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar.",
   "visualizationFallbackTitle": "Visualización",
   "visualizationDrawingPreview": "Dibujando vista previa…",
@@ -5897,6 +5921,7 @@
   "commandLost": "Comando perdido",
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
+  "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "savedServersUnread": "Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.",

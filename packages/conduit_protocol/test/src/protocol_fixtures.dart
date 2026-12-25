@@ -420,6 +420,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'webSignInCallback': const WebSignInCallback(
     callbackUrl:
         'http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state',
+    proxyCookies: <String, String>{'oauth2_proxy': 'opaque-session-value'},
   ),
   'webSignInCancel': const WebSignInCancel(
     callbackPrefix: 'http://127.0.0.1:52817',
@@ -589,6 +590,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ArtifactDto(kind: ArtifactKindDto.svg, content: '<svg></svg>'),
     ],
     tasks: <ChatTaskDto>[ChatTaskDto(id: '1', content: 'Read the DAO')],
+    openWebUiLinks: true,
   ),
   'artifactDto': const ArtifactDto(
     kind: ArtifactKindDto.html,
@@ -673,6 +675,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ],
     localHistory: true,
+    historyOffered: true,
     openWebUiAvailable: true,
     openWebUiMovedToTether: true,
     preferred: true,
@@ -1301,6 +1304,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalFileContent': const TerminalFileContent(
     name: 'logo.png',
     contentType: 'image/png',
+    path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
   ),
@@ -2474,6 +2478,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'c1',
     path: '/home/user/guide.pdf',
     page: 3,
+    modelId: 'nova',
   ),
   'terminalWatch': const TerminalWatch(handle: 'h1', path: '/home/ada/'),
   'terminalWatching': const TerminalWatching(live: true),
@@ -2708,6 +2713,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ...queueFixtures,
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
+  'chatChangeRefused': const ChatChangeRefused(
+    refusal: ChatRefusalKind.moved,
+    title: 'Tide tables',
+  ),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
   'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(
@@ -2734,6 +2743,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timestampMs: 1758412800000,
     model: 'llama3.2:1b',
     modelName: 'Llama 3.2 1B',
+    openWebUiLinks: true,
     blocks: <MessageBlockDto>[
       MessageBlockDto(
         kind: MessageBlockKind.text,
@@ -4217,6 +4227,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     slot: 0,
     merged: 'Two coats, a day apart.',
     retryWithoutEffort: true,
+    openWebUiLinks: true,
     usage: ChatUsageDto(
       totalTokens: 15,
       contextLength: 8192,

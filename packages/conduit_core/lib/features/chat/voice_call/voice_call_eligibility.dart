@@ -28,6 +28,9 @@ enum VoiceCallEligibilityReason {
 
   /// The model's backend has no voice calls (LibreChat's chats).
   backendUnsupported,
+
+  /// The server has calls switched off for the account.
+  notAllowed,
 }
 
 /// An open LibreChat chat may have retained a selection from another backend.
@@ -86,8 +89,15 @@ List<Override> chatSessionScopedVoiceCallEligibilityOverrides() => <Override>[
   voiceCallEligibilityProvider.overrideWith(_voiceCallEligibility),
 ];
 
-VoiceCallEligibility _voiceCallEligibility(Ref ref) {
-  final model = ref.watch(selectedModelProvider);
+VoiceCallEligibility _voiceCallEligibility(Ref ref) =>
+    voiceCallEligibilityFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [voiceCallEligibilityProvider] for a given [model]: a window has one of its
+/// own, which need not be the app's selection.
+VoiceCallEligibility voiceCallEligibilityFor(
+  FeatureAvailabilityReader read,
+  Model? model,
+) {
   if (model == null) {
     return const VoiceCallEligibility.blocked(
       reason: VoiceCallEligibilityReason.modelRequired,
@@ -95,19 +105,19 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(reviewerModeProvider)) {
+  if (read(reviewerModeProvider)) {
     return VoiceCallEligibility.eligible(model);
   }
 
   if (isHermesModel(model)) {
-    if (ref.watch(hermesSecretsLoadingProvider)) {
+    if (read(hermesSecretsLoadingProvider)) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendInitializing,
         model: model,
         refusal: VoiceCallRefusal.hermesLoading,
       );
     }
-    if (ref.watch(hermesConfigProvider).isUsable) {
+    if (read(hermesConfigProvider).isUsable) {
       return VoiceCallEligibility.eligible(model);
     }
     return VoiceCallEligibility.blocked(
@@ -120,8 +130,8 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
   if (isLocallyMintedDirectModel(model)) {
     // The registry mutates in place. Discovery is its reactive invalidation
     // signal when a profile is replaced, disabled, or removed.
-    ref.watch(directModelDiscoveryProvider);
-    final binding = ref.watch(directModelRegistryProvider).resolve(model);
+    read(directModelDiscoveryProvider);
+    final binding = read(directModelRegistryProvider).resolve(model);
     if (binding == null) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendUnavailable,
@@ -145,9 +155,15 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(authNavigationStateProvider) ==
+  if (read(authNavigationStateProvider) ==
       AuthNavigationState.authenticated) {
-    return VoiceCallEligibility.eligible(model);
+    return voiceCallAllowedFor(read, model)
+        ? VoiceCallEligibility.eligible(model)
+        : VoiceCallEligibility.blocked(
+            reason: VoiceCallEligibilityReason.notAllowed,
+            model: model,
+            refusal: VoiceCallRefusal.notAllowed,
+          );
   }
 
   return VoiceCallEligibility.blocked(
@@ -253,6 +269,8 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 
     await _resolveDefaultModelIfNeeded(ref, deadline, cancellation);
     cancellation.throwIfRequested();
+    await _resolvePermissionsIfNeeded(ref, deadline, cancellation);
+    cancellation.throwIfRequested();
     final eligibility = ref.read(voiceCallEligibilityProvider);
     if (eligibility.canStart ||
         ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
@@ -335,6 +353,38 @@ Future<void> _resolveDefaultModelIfNeeded(
     rethrow;
   } catch (_) {
     // The eligibility result below provides the user-facing failure.
+  }
+}
+
+/// A call started from outside the app can come before the account's
+/// permissions: waited for, a call the server has switched off is refused with
+/// that reason. Unread in time, they switch nothing off.
+Future<void> _resolvePermissionsIfNeeded(
+  Ref ref,
+  DateTime deadline,
+  _VoiceCallEligibilityCancellation cancellation,
+) async {
+  final model = ref.read(selectedModelProvider);
+  if (model == null ||
+      isLibreChatModel(model) ||
+      !voiceCallUsesOpenWebUiTransport(ref, model) ||
+      ref.read(authNavigationStateProvider) !=
+          AuthNavigationState.authenticated ||
+      ref.read(accountPermissionsProvider) != null) {
+    return;
+  }
+  final remaining = _remainingReadinessTime(deadline);
+  if (remaining == Duration.zero) return;
+  try {
+    await cancellation.wait(
+      ref
+          .read(userPermissionsProvider.future)
+          .timeout(remaining, onTimeout: () => const {}),
+    );
+  } on VoiceCallEligibilityResolutionCancelled {
+    rethrow;
+  } catch (_) {
+    // userPermissions has logged the failure.
   }
 }
 

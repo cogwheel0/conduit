@@ -16,6 +16,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -208,6 +209,7 @@ void main() {
         activeConversationProvider.overrideWith(_Active.new),
         syncEngineProvider.overrideWith(_Sync.new),
         socketServiceProvider.overrideWithValue(null),
+        isOnlineProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);

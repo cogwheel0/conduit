@@ -109,7 +109,7 @@ void main() {
         activeConversationProvider.overrideWith(() => _Active(active)),
         apiServiceProvider.overrideWithValue(api),
         backendConfigProvider.overrideWith(
-          () => _Config(BackendConfig(enableRealtimeCall: realtimeOn)),
+          () => _Config(BackendConfig(serverId: 'server', enableRealtimeCall: realtimeOn)),
         ),
         chatCallPermittedProvider.overrideWith((ref) async => permitted),
         directModelRegistryProvider.overrideWithValue(

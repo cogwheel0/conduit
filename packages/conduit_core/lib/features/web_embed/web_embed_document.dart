@@ -14,6 +14,8 @@ library;
 
 import 'dart:convert';
 
+import 'page_scripts.dart';
+
 // ---------------------------------------------------------------------------
 // Sizes.
 // ---------------------------------------------------------------------------
@@ -96,12 +98,17 @@ String webEmbedInlineArgumentsScript(String argsText) {
 
 /// Whether an embed's page may reach the network: the host's setting.
 enum WebEmbedNetwork {
-  /// The phones: the frame loads what its markup names, from any site.
+  /// An embed on the phones: the frame loads what its markup names, from any
+  /// site.
   allowed,
 
   /// Inline markup fetches nothing: its page allows inline scripts and
-  /// styles and `data:`/`blob:` media only, and its frame inherits that. A
-  /// web page's frame may show only that page's origin.
+  /// styles and `data:`/`blob:` media only, no script but its own
+  /// ([pageScriptPolicy], which takes the host's [pageScriptNoncesScript]),
+  /// and its frame inherits that. A web page's frame may show only that page's
+  /// origin. The policy covers loads alone: that no host is connected to ahead
+  /// of one takes the web view's own rules (`webViewHostRules`), which
+  /// Android's has none of.
   blocked,
 }
 
@@ -198,6 +205,38 @@ const String webEmbedAllFrameBootstrapScript = '''
   })();
 ''';
 
+/// For every frame of a [WebEmbedNetwork.blocked] page, before its own
+/// scripts: WebRTC, which no content policy covers, reaches the network by
+/// itself.
+const String webEmbedBlockedNetworkScript = '''
+  (() => {
+    for (const name of [
+      'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceTransport',
+    ]) {
+      try {
+        Object.defineProperty(window, name, {
+          value: undefined, writable: false, configurable: false,
+        });
+      } catch (_) {}
+    }
+  })();
+''';
+
+/// For every frame of a [WebEmbedNetwork.blocked] page: what a tapped link
+/// does ([pageLinksFunction]). Left to the browser, any would end on an error
+/// page: the policy stops it before the host's navigation rules are asked, and
+/// `#part` is read as an address of the page around the frame.
+///
+/// One that leads out of the page asks for a window, which the host opens or
+/// not by its own rules (`web_embed_policy.dart`).
+final String webEmbedBlockedLinksScript =
+    '''
+(() => {
+  const open = window.open.bind(window);
+  ($pageLinksFunction)((url) => open(url, '_blank'));
+})();
+''';
+
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
 String webEmbedFrameBootstrapScript(String argsText) {
   return '''
@@ -218,7 +257,12 @@ String wrapSandboxedHtmlDocument(
   final encodedSource = escapeHtmlAttribute(sandboxedSource);
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
-    policy: network == WebEmbedNetwork.blocked ? _blockedInlinePolicy : null,
+    policies: [
+      if (network == WebEmbedNetwork.blocked) ...[
+        _blockedInlinePolicy,
+        pageScriptPolicy(),
+      ],
+    ],
     fillAvailableHeight: fillAvailableHeight,
   );
 }
@@ -232,21 +276,22 @@ String wrapSandboxedRemoteDocument(
   final encodedSource = escapeHtmlAttribute(source.toString());
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'src="$encodedSource"',
-    policy: network == WebEmbedNetwork.blocked
-        ? _blockedRemotePolicy(source)
-        : null,
+    policies: [
+      if (network == WebEmbedNetwork.blocked) _blockedRemotePolicy(source),
+    ],
     fillAvailableHeight: fillAvailableHeight,
   );
 }
 
 String _wrapSandboxedFrameDocument({
   required String sourceAttribute,
-  required String? policy,
+  required List<String> policies,
   required bool fillAvailableHeight,
 }) {
-  final policyMeta = policy == null
-      ? ''
-      : '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n';
+  final policyMeta = [
+    for (final policy in policies)
+      '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n',
+  ].join();
   return '''
 <!DOCTYPE html>
 <html>
@@ -269,7 +314,7 @@ $policyMeta    <style>
         background: transparent;
       }
     </style>
-    <script>
+    <script nonce="$kPageScriptNonce">
       (() => {
         const minHeight = $kWebEmbedMinHeight;
         const maxHeight = $kWebEmbedMaxHeight;

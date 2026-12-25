@@ -517,11 +517,17 @@ class UserMemories extends _$UserMemories {
     if (ownership == null) {
       return const <ServerMemory>[];
     }
-    final memories = await _loadMemories(api, ownership);
+    final auth = api.captureAuthSnapshot();
+    // Watched, so that memories allowed later are read then.
+    if (!await ref.watch(memoriesPermittedProvider.future) ||
+        !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+      return const <ServerMemory>[];
+    }
+    final memories = await api.getMemories(authSnapshot: auth);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
       return const <ServerMemory>[];
     }
-    return memories;
+    return _sortedMemories(memories);
   }
 
   Future<void> refresh() async {
@@ -643,7 +649,7 @@ class UserMemories extends _$UserMemories {
       return;
     }
 
-    state = const AsyncData(<ServerMemory>[]);
+    _replaceState(const <ServerMemory>[]);
   }
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ApiService api) {
@@ -724,6 +730,11 @@ class UserMemories extends _$UserMemories {
       state.asData?.value ?? const <ServerMemory>[];
 
   void _replaceState(List<ServerMemory> memories) {
+    // A list on its way was asked for before the change: it is read anew.
+    if (state.isLoading) {
+      ref.invalidateSelf();
+      return;
+    }
     state = AsyncData<List<ServerMemory>>(_sortedMemories(memories));
   }
 

@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "このファイルを読み込めませんでした。",
   "failedToLoadFiles": "ファイルの読み込みに失敗しました",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -1303,6 +1304,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "このサーバーには送信されず、保存すると削除されます: {names}。必要な場合は、もう一度追加してください。",
   "allowSelfSignedCertificates": "自己署名証明書を信頼",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -1785,10 +1787,12 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "これは選択した音声のプレビューです。",
+  "ttsPreviewText": "Conduitはこの音声で回答を読み上げることができます。",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "{voice}のサンプルを再生",
+  "ttsSampleFailed": "この音声は現在再生できません。",
   "ttsNoVoicesAvailable": "利用可能な音声がありません",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -3084,6 +3088,12 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "ページ",
+  "htmlFileSource": "ソース",
+  "htmlFileMissingParts": "このページは外部のファイルを使用しています。ここでは読み込まれないため、一部が表示されないことがあります。",
+  "htmlFileTooLong": "このファイルは大きすぎてページとして表示できないため、ソースを表示しています。",
+  "htmlFileWebViewTooOld": "このデバイスの WebView は古く、ページを安全に表示できないため、ソースを表示しています。Android System WebView を更新すると解決する場合があります。",
+  "webViewTooOldForPage": "このデバイスの WebView は古く、この内容を安全に表示できません。Android System WebView を更新すると解決する場合があります。",
   "terminalFeatureDisabled": "このターミナルサーバーはインタラクティブシェルを公開していません。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -5013,6 +5023,7 @@
   "assistantSummarizePage": "ページを要約",
   "assistantAskAboutPage": "ページについて質問",
   "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
+  "shareImportTimedOut": "共有されたファイルの待機を終了しました。あとから届く場合があるため、もう一度共有する前にチャットを確認してください。",
   "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5185,9 +5196,6 @@
   "directConnectionCredentialsReentryRequired": "サーバーを変更するときは、認証情報を再入力してください。",
   "directConnectionApiKeyRequired": "API キーを入力するか、「認証なし」を選択してください。",
   "directConnectionHeaderNameRequired": "ヘッダー名を入力してから、ヘッダーを追加してください。",
-  "directConnectionCredentialTransferTitle": "新しいサーバーで認証情報を使用しますか？",
-  "directConnectionCredentialTransferMessage": "API キーとすべてのカスタムヘッダーが新しいサーバーに送信されます。信頼できる場合のみ続行してください。",
-  "directConnectionCredentialTransferConfirm": "認証情報を使用",
   "directConnectionSaveFailed": "この接続を保存できませんでした。",
   "directConnectionSaveConflict": "この接続は別の場所で変更されました。保存する前に開き直してください。",
   "directConnectionReachFailed": "プロバイダーに接続できませんでした。",
@@ -5685,6 +5693,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "システムの通知設定",
   "proxyAuthSignInAgain": "プロキシ経由で再度サインイン",
+  "proxySignInEnded": "プロキシへのサインインの有効期限が切れました。",
   "readOnly": "読み取り専用",
   "readOnlySharedChat": "このチャットはあなたに共有されました。メッセージを送信できるのは所有者のみです。",
   "reasoningEffortDeep": "深い",
@@ -5770,6 +5779,10 @@
   "personalToolSettingsOwnerChanged": "ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。",
   "personalToolSettingsInvalid": "サーバーがこれらの値を受け付けませんでした。",
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
+  "chatChangeRefused": "サーバーが「{title}」の変更を受け付けなかったため、変更はサーバーに保存されていません。",
+  "chatMoveRefused": "サーバーが「{title}」を移動しませんでした。チャットは元の場所に戻りました。",
+  "chatGoneFromServer": "「{title}」はサーバーにもうないため、変更はサーバーに保存されませんでした。",
+  "chatChangesRefused": "サーバーが複数のチャットの変更を受け付けませんでした。",
   "noteDeleteRefused": "「{title}」を削除できませんでした。ノートを削除できるのは、編集できる人だけです。",
   "notePages": "ページ",
   "notePagesDescription": "読む・編集するページを選んでください。ページの追加・名前変更・移動はウェブ版の Open WebUI で行えます。",
@@ -6467,6 +6480,10 @@
   "accountsAddressConfirmTitle": "このアドレスを確認しますか？",
   "accountsAddressConfirmMessage": "{host} がこのサーバーであることを確かめるため、Conduit はこのデバイスに保存されたアカウントのセッションをそこへ送信します。このアドレスを信頼できる場合のみ続行してください。",
   "accountsAddressConfirmAction": "アドレスを確認",
+  "serverHttpsOfferTitle": "https を使用しますか？",
+  "serverHttpsOfferMessage": "このサーバーは {address} で応答します。メッセージの送信と画像の表示はこのアドレスでのみ行え、サインイン情報は暗号化されて送信されます。",
+  "serverHttpsOfferAccept": "https を使用",
+  "serverHttpsOfferDecline": "http のままにする",
   "chatHandoffPromptTitle": "{model} に切り替えますか？",
   "chatHandoffPromptMessage": "サーバーが {model} との新しいチャットで続けることを提案しています。提案されたメッセージは、送信するまで入力欄に残ります。",
   "chatHandoffStartNewChat": "新しいチャットを開始",
@@ -7307,6 +7324,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "選択したダイレクト接続を利用できません。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "このサーバーでは、お使いのアカウントで音声通話はできません。",
   "voiceCallSignInRequired": "音声通話を始めるにはサインインしてください。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "{modelName} に質問",
@@ -7417,6 +7435,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "このチャットはこのデバイスにのみ保存されます。ダイレクト接続のモデルを選択してください。",
   "chatBackendHermesTurnedOff": "Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -7583,6 +7602,8 @@
   "fileRefusalTooMuchText": "ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。",
   "fileRefusalTooMuchChatPdfText": "このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。",
   "fileRefusalAttachedElsewhere": "Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。",
+  "fileRefusalAttachedForAnotherModel": "{name} は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。",
+  "fileRefusalNotSentWithEdit": "編集したメッセージでは {name} をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。",
   "fileRefusalNotRegenerated": "「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
@@ -7608,6 +7629,8 @@
   "answerErrorHermesTooOld": "この Hermes は古すぎるため対応していません。Hermes を更新してから、もう一度お試しください。",
   "answerErrorHermesSavedMessage": "Hermes はメッセージを保存しました。復帰後に実行します。もう一度送信しないでください。",
   "answerErrorUnknown": "この回答で問題が発生しました。もう一度お試しください。",
+  "answerErrorCallCutOff": "通話が切れました。続けるには新しい通話を始めてください。",
+  "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定で各モデルと音声を確認してください。",
   "answerErrorServerSays": "{name} からのメッセージ：「{words}」",
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
@@ -7710,6 +7733,7 @@
   "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
+  "chatShareUnavailableUnsent": "このチャットはまだサーバーにありません。サーバーに保存されると共有できます。",
   "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
   "visualizationFallbackTitle": "ビジュアライゼーション",
   "visualizationDrawingPreview": "プレビューを描画中…",
@@ -7728,6 +7752,7 @@
   "commandLost": "コマンドとの接続切れ",
   "commandNoOutput": "出力なし",
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
+  "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",

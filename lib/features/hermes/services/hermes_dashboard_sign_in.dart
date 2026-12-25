@@ -81,10 +81,14 @@ class HermesDashboardSignIn {
           unread = gate.serversUnread();
           return covered = covered && !unread;
         },
-        (url) async {
+        (url, allowed) async {
           // Asked again before the sheet has gone: why it stopped stays.
           if (!covered) return true;
           final stopped = await gate.stopsAddress(url);
+          // So does the reason of one asked at the same time.
+          if (!covered) return true;
+          // Back on the dashboard meanwhile, it is refused, and ends nothing.
+          if (!allowed()) return false;
           unread = gate.serversUnread(stopped: url);
           if (stopped || unread) covered = false;
           return !covered;
@@ -105,7 +109,7 @@ class HermesDashboardSignIn {
     NativeSheetBridge bridge,
     HermesConfig config,
     Future<bool> Function() mayLoad,
-    Future<bool> Function(Uri url) stops,
+    Future<bool> Function(Uri url, bool Function() allowed) stops,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -120,6 +124,14 @@ class HermesDashboardSignIn {
     // the dashboard, it may not leave again.
     var leftDashboard = false;
     var returnedToDashboard = false;
+    ({bool allowed, bool leftDashboard, bool returnedToDashboard}) transitionTo(
+      Uri target,
+    ) => hermesDashboardNavigationTransition(
+      target: target,
+      dashboardRoot: root,
+      leftDashboard: leftDashboard,
+      returnedToDashboard: returnedToDashboard,
+    );
     final l10n = currentAppLocalizations();
     final signedIn = await bridge.presentWebSignIn(
       mayLoad: mayLoad,
@@ -133,13 +145,11 @@ class HermesDashboardSignIn {
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;
-        if (await stops(target)) return null;
-        final transition = hermesDashboardNavigationTransition(
-          target: target,
-          dashboardRoot: root,
-          leftDashboard: leftDashboard,
-          returnedToDashboard: returnedToDashboard,
-        );
+        // A link the dashboard's rule refuses anyway does not end the sign-in.
+        bool allowed() => transitionTo(target).allowed;
+        if (!allowed()) return false;
+        if (await stops(target, allowed)) return null;
+        final transition = transitionTo(target);
         leftDashboard = transition.leftDashboard;
         returnedToDashboard = transition.returnedToDashboard;
         return transition.allowed;

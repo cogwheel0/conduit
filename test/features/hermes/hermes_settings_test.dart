@@ -166,12 +166,13 @@ void main() {
     check(draft.sessionKeyChanged).isTrue();
   });
 
-  test('origin change does not carry access headers to the new server', () {
+  test('origin change does not carry access headers or the session token', () {
     final saved = HermesConfig(
       enabled: true,
       baseUrl: 'https://one.example',
       mode: HermesBackendMode.desktopGateway,
       desktopCredentials: HermesDesktopCredentials(
+        legacyToken: 'old-origin-token',
         accessHeaders: {'CF-Access-Client-Secret': 'old-origin-secret'},
       ),
     );
@@ -185,30 +186,30 @@ void main() {
 
     check(controller.buildDraft(saved).config.accessHeaders).isEmpty();
 
-    controller.setAccessHeaders({'X-New-Origin': 'new-origin-secret'});
+    check(controller.notSent('Token'))
+        .deepEquals(['CF-Access-Client-Secret', 'Token']);
+    // Another sign-in does not use the token, and it is removed all the same.
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
+    check(controller.notSent('Token'))
+        .deepEquals(['CF-Access-Client-Secret', 'Token']);
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.legacyToken);
+    // Neither holds up a save: the new gateway may need none.
+    check(controller.draftIsUsable(saved)).isTrue();
+    check(controller.buildDraft(saved).config.desktopCredentials?.legacyToken)
+        .isNull();
+
+    controller.addAccessHeader('X-New-Origin', 'new-origin-secret');
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-New-Origin': 'new-origin-secret'});
 
-    controller.setAccessHeaders({
-      'CF-Access-Client-Secret': 'old-origin-secret',
+    // Added again on purpose, with the value it had.
+    controller.addAccessHeader('cf-access-client-secret', 'old-origin-secret');
+    controller.desktopLegacyToken.text = 'new-origin-token';
+    check(controller.notSent('Token')).isEmpty();
+    check(controller.buildDraft(saved).config.accessHeaders).deepEquals({
       'X-New-Origin': 'new-origin-secret',
-    });
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
-
-    controller.setAccessHeaders({
       'cf-access-client-secret': 'old-origin-secret',
-      'X-New-Origin': 'new-origin-secret',
     });
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
-
-    controller.setAccessHeaders({
-      'X-Renamed': 'old-origin-secret',
-      'X-New-Origin': 'new-origin-secret',
-    });
-    check(controller.buildDraft(saved).config.accessHeaders)
-        .deepEquals({'X-New-Origin': 'new-origin-secret'});
   });
 
   test('saved headers become the baseline for a later origin change', () async {
@@ -223,13 +224,14 @@ void main() {
       gateway: gateway,
     );
     addTearDown(controller.dispose);
-    controller.setAccessHeaders({'X-One': 'one-secret'});
+    controller.addAccessHeader('X-One', 'one-secret');
     check(await controller.save(saved, messages: _messages)).isTrue();
     saved = gateway.persistedDraft!.config;
 
     controller.url.text = 'https://two.example';
     controller.markUrlChanged();
-    controller.setAccessHeaders({'X-One': 'one-secret', 'X-Two': 'two-secret'});
+    controller.addAccessHeader('X-Two', 'two-secret');
+    check(controller.notSent('Token')).deepEquals(['X-One']);
 
     check(controller.buildDraft(saved).config.accessHeaders)
         .deepEquals({'X-Two': 'two-secret'});

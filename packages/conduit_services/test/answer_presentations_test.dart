@@ -84,6 +84,10 @@ void main() {
             : 'A small seedling.',
         model: row['model'] as String? ?? 'm',
         isStreaming: row['streaming'] == true,
+        error: switch (AnswerErrorCode.parse(row['failure'])) {
+          final code? => ChatMessageError(failure: AnswerFailure(code)),
+          null => null,
+        },
         metadata: {
           if (held) 'completionHeld': true,
           if (row['voice'] == true) 'voice': {'model': 'm'},

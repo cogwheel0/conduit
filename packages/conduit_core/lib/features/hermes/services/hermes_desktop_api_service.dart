@@ -49,12 +49,15 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesSandboxApprovalSummary;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
@@ -611,18 +614,6 @@ List<Map<String, dynamic>> preferLastUsableHermesTranscript(
   List<Map<String, dynamic>> candidate,
 ) => candidate.length < previous.length ? previous : candidate;
 
-/// Whether a request refused with [previous] may go again with [refreshed]:
-/// other tokens, not expired. A renewal Hermes could not answer leaves the
-/// held ones, or expired ones taken up from another client.
-@visibleForTesting
-bool hermesNativeRefreshAllowsRetry(
-  HermesDesktopTokenSet? previous,
-  HermesDesktopTokenSet? refreshed,
-) =>
-    refreshed != null &&
-    !identical(previous, refreshed) &&
-    !refreshed.expiresWithin(Duration.zero);
-
 @visibleForTesting
 bool hermesSlashNeedsCommandDispatch(HermesDesktopRpcException error) =>
     error.code == -32601 || error.code == 4018;
@@ -773,6 +764,7 @@ final class HermesDesktopApiService
   /// without one, a held switch is refused as before.
   final HermesModelSwitchPrompt? _confirmModelSwitch;
   HermesDesktopTokenSet? _nativeTokens;
+  final SentValues _sentTokens = SentValues();
   bool _closed = false;
   final Map<String, HermesSessionBinding> _bindings = {};
   final Map<String, int> _bindingSocketGenerations = {};

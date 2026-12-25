@@ -4,6 +4,10 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -15,6 +19,7 @@ import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dar
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -25,15 +30,23 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -45,7 +58,9 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 import '../../../support/on_fake_time.dart';
+import '../../../support/openwebui_session_tokens.dart';
 
+part 'chat_voice_mode_account_cases.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
@@ -1955,6 +1970,7 @@ void main() {
 
   _replyEchoTests();
   _fillerSoundTests();
+  group('the account a call is in', _accountCases);
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [

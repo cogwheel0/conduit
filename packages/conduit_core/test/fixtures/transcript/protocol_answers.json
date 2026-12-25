@@ -94,6 +94,16 @@
       "enabled": ["copy", "regenerate", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
     },
     {
+      "name": "A Hermes turn that may have run offers no retry",
+      "hermes": true, "failure": "hermesUnsure", "canRegenerate": false,
+      "enabled": ["copy", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "A Hermes turn that failed offers a retry",
+      "hermes": true, "failure": "serverProblem", "canRegenerate": true,
+      "enabled": ["copy", "retry", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
       "name": "Older Hermes page cannot undo the latest turn",
       "hermes": true, "older": true, "canRegenerate": true,
       "enabled": ["copy", "regenerate", "hermes-branch", "share"], "disabled": ["tts"]

@@ -60,6 +60,7 @@ SettingsPage buildChatsPage(
   List<Model> models = const <Model>[],
   List<Tool> tools = const <Tool>[],
   List<ToggleFilter> filters = const <ToggleFilter>[],
+  bool imageGeneration = true,
 }) {
   final messageActions = SettingsRow(
     id: settingsMessageActionsPageId,
@@ -210,7 +211,11 @@ SettingsPage buildChatsPage(
 
   final chosenPills = availableQuickPills(
     settings.quickPills,
-    quickPillCandidates(tools: tools, filters: filters),
+    quickPillCandidates(
+      tools: tools,
+      filters: filters,
+      imageGeneration: imageGeneration,
+    ),
   );
   return SettingsPage(
     id: settingsChatsPageId,
@@ -388,13 +393,16 @@ SettingsPage buildMessageActionsPage(
 }
 
 /// Settings › Chats › Quick Actions: the pills the composer keeps at hand.
-/// [load] is where the server's tools stand.
+/// [load] is where the server's tools stand; without [imageGeneration] the
+/// server has it switched off, and its row is left out (a choice made before
+/// stays stored).
 SettingsPage buildQuickPillsPage(
   CoreStrings strings, {
   required AppSettings settings,
   required SettingsLoad load,
   List<Tool> tools = const <Tool>[],
   List<ToggleFilter> filters = const <ToggleFilter>[],
+  bool imageGeneration = true,
 }) {
   final List<SettingsRow> rows;
   switch (load) {
@@ -410,7 +418,11 @@ SettingsPage buildQuickPillsPage(
     case SettingsLoad.ready:
       final selected = availableQuickPills(
         settings.quickPills,
-        quickPillCandidates(tools: tools, filters: filters),
+        quickPillCandidates(
+          tools: tools,
+          filters: filters,
+          imageGeneration: imageGeneration,
+        ),
       ).toSet();
       rows = [
         settingsToggle(
@@ -419,12 +431,13 @@ SettingsPage buildQuickPillsPage(
           selected.contains(quickPillWebId),
           symbol: SettingsSymbol.magnifyingglass,
         ),
-        settingsToggle(
-          '$_quickPillPrefix$quickPillImageId',
-          strings.imageGen,
-          selected.contains(quickPillImageId),
-          symbol: SettingsSymbol.photo,
-        ),
+        if (imageGeneration)
+          settingsToggle(
+            '$_quickPillPrefix$quickPillImageId',
+            strings.imageGen,
+            selected.contains(quickPillImageId),
+            symbol: SettingsSymbol.photo,
+          ),
         // A tool's or a filter's name is the server's, shown as written.
         for (final tool in tools)
           settingsToggle(
@@ -487,6 +500,7 @@ SettingsPage? chatsSettingsPage(
         models: models.value ?? const <Model>[],
         tools: tools.value ?? const <Tool>[],
         filters: _filtersOf(ref.watch(selectedModelProvider)),
+        imageGeneration: ref.watch(openWebUiImageGenerationSwitchedOnProvider),
       );
     case settingsMessageActionsPageId:
       return buildMessageActionsPage(strings, ref.watch(appSettingsProvider));
@@ -498,6 +512,7 @@ SettingsPage? chatsSettingsPage(
         load: settingsLoadOf(tools),
         tools: tools.value ?? const <Tool>[],
         filters: _filtersOf(ref.watch(selectedModelProvider)),
+        imageGeneration: ref.watch(openWebUiImageGenerationSwitchedOnProvider),
       );
   }
   return null;
@@ -559,7 +574,11 @@ Future<bool> actOnChatsSettingsPage(
       return true;
     case settingsQuickPillsPageId:
       if (rowId == 'quick-pills-clear') {
-        await settings.setQuickPills(const <String>[]);
+        // A chosen Image Generation the server hides now is not cleared unseen.
+        final keepsImage =
+            !ref.read(openWebUiImageGenerationSwitchedOnProvider) &&
+            ref.read(appSettingsProvider).quickPills.contains(quickPillImageId);
+        await settings.setQuickPills([if (keepsImage) quickPillImageId]);
       } else if (rowId.startsWith(_quickPillPrefix) && on != null) {
         final pillId = rowId.substring(_quickPillPrefix.length);
         // Only a pill still on offer: a tool gone from the server since the

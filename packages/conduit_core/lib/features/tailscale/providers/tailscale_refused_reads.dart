@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 
 /// Riverpod's default retries for a host's container, except a read
 /// Tailscale refused (#1860): nothing changes until the router would let it
@@ -12,6 +13,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 /// only hold back the refusal (about 42 s of them).
 Duration? retryUnlessTailscaleRefused(int retryCount, Object error) {
   if (tailscaleRefusalIn(error) != null) return null;
+  if (error is AnswerUnreadable) return null;
   return ProviderContainer.defaultRetry(retryCount, error);
 }
 

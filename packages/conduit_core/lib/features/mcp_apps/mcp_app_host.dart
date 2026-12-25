@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/network/external_link.dart';
 
 /// The MCP Apps protocol version Conduit's host speaks (SEP-1865), the one
 /// Open WebUI 0.13's web client speaks through `@modelcontextprotocol/ext-apps`.
@@ -281,6 +283,13 @@ final class McpAppHost {
         }
       case 'conduit/canvas-rects':
         _canvasRects(params);
+      case 'conduit/open-link':
+        // From the frame's script: a tapped link, or the app's `window.open`.
+        // Asked like any other, as the app could send this itself.
+        final url = parseAllowedExternalLink('${params['url'] ?? ''}');
+        if (url != null && url.userInfo.isEmpty) {
+          unawaited(_askUser(() => openLink(url)));
+        }
     }
   }
 

@@ -7,6 +7,9 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
     show RealtimeCallBlock;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider, selectedModelProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -103,6 +106,7 @@ final class CallsService {
       );
     }
     // Whose call it is, and in which chat, before the first wait.
+    final accounts = chatAccountsNow(_container.read);
     late final int call;
     bool wanted() => _call == call && _state.phase == CallPhase.starting;
     final asked = _turns.ask(request.chatId, wanted: wanted);
@@ -152,6 +156,14 @@ final class CallsService {
     final scope = hold.scope.container;
     final controller = scope.read(chatVoiceModeControllerProvider.notifier);
     _controller = controller;
+    hold.onClosed = () {
+      // Its scope can stay a while, for an answer to stop: the call itself is
+      // over at once. Its microphone closes before the call lets go of it, or
+      // nothing tells the window to.
+      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(_ports.input.stopListening());
+      _ended(call);
+    };
     _watches
       ..add(
         scope.listen<ChatVoiceModeSnapshot>(
@@ -167,7 +179,10 @@ final class CallsService {
       );
     unawaited(
       controller
-          .start(startNewConversation: request.chatId == null)
+          .start(
+            startNewConversation: request.chatId == null,
+            accounts: accounts,
+          )
           .then(
             (result) => _started(call, result),
             onError: (Object error, StackTrace stackTrace) {
@@ -356,11 +371,18 @@ final class CallsService {
         startedAtMs:
             snapshot.startedAt?.millisecondsSinceEpoch ?? _state.startedAtMs,
         errorKind: _errorKindOf(snapshot.errorKind),
-        error: snapshot.refusal == null ? snapshot.errorMessage : null,
+        error: switch (snapshot.refusal) {
+          null => snapshot.errorMessage,
+          // It has no [CallRefusal], so its words are sent, in the app's
+          // language.
+          VoiceCallRefusal.notAllowed =>
+            _container.read(coreStringsProvider).voiceCallNotAllowed,
+          _ => null,
+        },
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
-          null => null,
+          null || VoiceCallRefusal.notAllowed => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,
           VoiceCallRefusal.hermesUnavailable => CallRefusal.hermesUnavailable,
@@ -490,6 +512,8 @@ final class CallsService {
         ChatVoiceModeError.onDeviceSttFailed ||
         ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
+        ChatVoiceModeError.callCutOff => CallErrorKind.callCutOff,
+        ChatVoiceModeError.callRefused => CallErrorKind.callRefused,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,
       };
@@ -1074,7 +1098,9 @@ final class CallPeerLink implements RealtimeWebRtcMediaPort {
       case 'failure':
         _failed(
           decoded['reason'] == 'microphone'
-              ? StateError('The microphone could not be opened.')
+              ? const VoiceInputUnavailableException(
+                  'The microphone could not be opened.',
+                )
               : _PeerFailed('${decoded['message'] ?? 'the peer failed'}'),
         );
     }

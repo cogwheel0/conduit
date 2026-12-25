@@ -3,6 +3,8 @@ import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_s
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_hydration_service.dart'
+    show buildNativeAutoSendItem, nativeAccountAutoSendId;
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/l10n/app_localizations_de.dart';
@@ -48,6 +50,27 @@ void main() {
       'French',
     ]);
     expect(picker.value, 'maple');
+    expect(picker.options.map((option) => option.sampleLabel), [
+      'Play a sample of System Default',
+      'Play a sample of Maple',
+      'Play a sample of Iris',
+    ]);
+  });
+
+  test('Auto-Send is there for either engine, off and dimmed while its state '
+      'is not known', () {
+    for (final engine in SttPreference.values) {
+      for (final on in [null, false, true]) {
+        final row = buildNativeAudioSheetParts(
+          l10n,
+          AppSettings(sttPreference: engine),
+          autoSend: buildNativeAutoSendItem(l10n, (on: on, account: true)),
+        ).mainSections
+            .expand((section) => section.items)
+            .singleWhere((item) => item.id == nativeAccountAutoSendId);
+        expect((row.value, row.disabled), (on ?? false, on == null));
+      }
+    }
   });
 
   test('the native About page links the open source licenses', () {

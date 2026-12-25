@@ -28,6 +28,7 @@
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "questionActions": [
         "copy"
       ],

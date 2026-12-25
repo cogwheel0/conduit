@@ -5,6 +5,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required _ResolvedDirectRoute route,
   required Conversation? expectedConversation,
   required String? expectedConversationId,
+  required Object? draft,
   required ChatMessage userMessage,
   required ChatMessage assistantMessage,
   required List<ChatMessage> allMessages,
@@ -21,8 +22,17 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
+  final rights = active == null && !startsTemporary
+      ? accountRightsForNewChat(ref, route.model, openWebUiAuthSessionEpoch)
+      : null;
+  // Two empty drafts look alike: New Chat, pressed on the way, began another.
+  bool isShown() =>
+      _isDirectSendConversationOwnerActive(ref, expectedConversationId) &&
+      (active != null || identical(_readChatDraft(ref), draft));
+  if (rights != null) await rights;
   final isTemporary = active == null
-      ? startsTemporary || _chatsAreKeptTemporary(ref)
+      ? startsTemporary ||
+            _chatsAreKeptTemporary(ref, session: openWebUiAuthSessionEpoch)
       : isTemporaryChat(active.id) && !storedActive;
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   // A turn without words is named by its files. A server image joins the
@@ -60,7 +70,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       remapEvents: remapEvents,
     );
     if (!bindOwner(owner)) return null;
-    if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+    if (isShown()) {
       final open =
           ref.read(activeConversationProvider) as Conversation? ??
           Conversation(
@@ -212,7 +222,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       // Bind its exact durable owner before the post-commit fence so the
       // caller can settle the streaming placeholder if this check throws.
       _requireDirectOwnerAuthSession(ref, owner);
-      if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+      if (isShown()) {
         ref.read(activeConversationProvider.notifier).set(conversation);
         ref.read(pendingFolderIdProvider.notifier).clear();
       }
@@ -290,7 +300,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     // See the new-chat branch above: cleanup ownership must escape the helper
     // before a post-commit auth failure escapes it.
     _requireDirectOwnerAuthSession(ref, owner);
-    if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+    if (isShown()) {
       final open = ref.read(activeConversationProvider) as Conversation;
       ref
           .read(activeConversationProvider.notifier)
@@ -661,7 +671,7 @@ DirectToolRuntime _withOnDeviceWebTools(
         return webTools.execute(name, arguments);
       }
       if (mcpRuntime == null) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The model requested an unavailable local tool.',
         );
       }
@@ -1143,8 +1153,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       requestApproval: (callId, definition, arguments) {
         final expectedServer = serversById[definition.serverId]!;
         if (!registry.isMcpServerCurrent(expectedServer)) {
-          throw const DirectProviderException(
+          throw DirectProviderException.toolServer(
             'The MCP server changed. Start a new model turn.',
+            definition.serverName,
           );
         }
         return registry.requestMcpApproval(
@@ -1159,8 +1170,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         final expectedServer = toolServersByName[name];
         if (expectedServer == null ||
             !registry.isMcpServerCurrent(expectedServer)) {
-          throw const DirectProviderException(
+          throw DirectProviderException.toolServer(
             'The MCP server changed. Start a new model turn.',
+            expectedServer?.name ?? 'MCP',
           );
         }
         final result = await session.execute(name, arguments);
@@ -1244,7 +1256,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       imageGeneration.restorePick(imageGenerationPickBefore);
     }
     await closeMcpSessionBestEffort();
-    throw _normalizeDirectDispatcherFailure(
+    throw safeDirectProviderError(
       error,
       sensitiveValues: sensitiveProviderValues,
     );
@@ -1397,7 +1409,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           if (!sawTerminalEvent &&
               !cancellationWasSignalled &&
               registry.owns(reservation, run)) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.cutOff(
               'The direct provider stream ended before a terminal event.',
             );
           }
@@ -1466,12 +1478,15 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectStreamError():
             normalizedBudget.add(event.message);
-            normalizedEvent = DirectStreamError(
-              sanitizeDirectProviderErrorMessage(
-                event.message,
+            normalizedEvent = DirectStreamError.of(
+              safeDirectProviderError(
+                DirectProviderException(
+                  event.message,
+                  statusCode: event.statusCode,
+                  failure: event.failure,
+                ),
                 sensitiveValues: sensitiveProviderValues,
               ),
-              statusCode: event.statusCode,
             );
             break;
           case DirectUsageUpdate():
@@ -1531,6 +1546,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             normalizedEvent is DirectStreamDone && !accumulator.hasUsableOutput
             ? const DirectStreamError(
                 'The direct provider returned no usable completion content.',
+                failure: DirectFailure(AnswerErrorCode.unreadable),
               )
             : normalizedEvent;
         if (!identical(projectedEvent, normalizedEvent)) {
@@ -1581,7 +1597,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             notifier.updateMessageById(
               assistantMessageId,
               (current) => current.copyWith(
-                error: ChatMessageError(content: projectedEvent.message),
+                error: _directAnswerError(projectedEvent, route.profile),
               ),
             );
           } else if (projectedEvent is DirectToolCallStarted ||
@@ -1720,7 +1736,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       // current-generation failure is finalized from the accumulator below and
       // then rethrown so the public send/regenerate contract remains intact.
       if (registry.owns(reservation, run)) {
-        terminalFailure = _normalizeDirectDispatcherFailure(
+        terminalFailure = safeDirectProviderError(
           error,
           sensitiveValues: sensitiveProviderValues,
         );
@@ -1838,9 +1854,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       metadata: completedMetadata,
       usage: accumulator.usage,
       error: accumulator.error != null
-          ? ChatMessageError(content: accumulator.error!.message)
+          ? _directAnswerError(accumulator.error!, route.profile)
           : terminalFailure != null && !accumulator.hasGeneratedImages
-          ? chatMessageErrorFor(terminalFailure)
+          ? chatMessageErrorFor(
+              terminalFailure,
+              AnswerSource.direct(route.profile),
+            )
           : base.error,
       isStreaming: false,
     );
@@ -1981,29 +2000,5 @@ Future<void> _announceDirectRunCompletion(
       error: error,
       stackTrace: stackTrace,
     );
-  }
-}
-
-/// The stored title of chat [conversationId] in [database], for the
-/// notification about its reply. The title only names the chat: a lookup
-/// that fails or takes over two seconds answers null, and the reply is
-/// announced without one.
-@visibleForTesting
-Future<String?> directCompletionChatTitle(
-  AppDatabase database,
-  String conversationId,
-) async {
-  try {
-    final row = await database.chatsDao
-        .getChat(conversationId)
-        .timeout(const Duration(seconds: 2));
-    return row?.title;
-  } catch (error) {
-    DebugLogger.warning(
-      'completion-title-lookup-failed',
-      scope: 'direct-connections/chat',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-    return null;
   }
 }

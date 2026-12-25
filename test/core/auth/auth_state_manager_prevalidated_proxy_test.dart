@@ -1195,7 +1195,7 @@ void main() {
     final request = RequestOptions(path: '/api/v1/auths/');
     api.currentUserFailure = DioException(
       requestOptions: request,
-      response: Response<void>(requestOptions: request, statusCode: 401),
+      response: Response(requestOptions: request, statusCode: 401, data: const {'detail': '401 Unauthorized'}),
       type: DioExceptionType.badResponse,
     );
     check(await notifier.recheckSessionAfterRouteChange()).isFalse();
@@ -1491,7 +1491,7 @@ void main() {
     final request = RequestOptions(path: '/api/v1/auths/');
     api.currentUserFailure = DioException(
       requestOptions: request,
-      response: Response<void>(requestOptions: request, statusCode: 401),
+      response: Response(requestOptions: request, statusCode: 401, data: const {'detail': '401 Unauthorized'}),
       type: DioExceptionType.badResponse,
     );
     final gate = api.currentUserGate = Completer<void>();
@@ -2613,7 +2613,7 @@ void main() {
           error: DioException(
             requestOptions: request,
             type: DioExceptionType.badResponse,
-            response: Response<void>(requestOptions: request, statusCode: 401),
+            response: Response(requestOptions: request, statusCode: 401, data: const {'detail': '401 Unauthorized'}),
           ),
           status: AuthStatus.credentialError,
         ),

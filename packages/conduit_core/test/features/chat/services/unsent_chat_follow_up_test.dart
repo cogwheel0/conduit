@@ -64,18 +64,25 @@ void main() {
     return app;
   }
 
-  Future<List<String>> asked(String chatId) async => [
-    for (final row in await db.messagesDao.getForChat(chatId))
-      if (row.role == 'user') row.content,
-  ];
+  Future<List<String>> asked(String chatId) async => questionsTo(
+    (await db.chatsDao.getChat(chatId))!.currentMessageId,
+    {
+      for (final row in await db.messagesDao.getForChat(chatId))
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
 
   List<String> onServer(String chatId) {
     final chat = server.getChatById(chatId)!['chat'] as Map;
-    final messages = (chat['history'] as Map)['messages'] as Map;
-    return [
-      for (final message in messages.values.cast<Map>())
-        if (message['role'] == 'user') message['content'] as String,
-    ];
+    final history = chat['history'] as Map;
+    return questionsTo(history['currentId'], {
+      for (final MapEntry(:key, :value) in (history['messages'] as Map).entries)
+        key: (
+          parent: (value as Map)['parentId'],
+          role: value['role'] as String?,
+          content: '${value['content']}',
+        ),
+    });
   }
 
   test(
@@ -157,6 +164,7 @@ void main() {
                 'childrenIds': ['a1'],
                 'role': 'user',
                 'content': 'Any herons?',
+                'timestamp': 7000,
               },
               'a1': {
                 'id': 'a1',
@@ -165,6 +173,7 @@ void main() {
                 'role': 'assistant',
                 'content': 'Two.',
                 'model': 'model-1',
+                'timestamp': 7000,
               },
             },
           },
@@ -572,37 +581,23 @@ void main() {
       return (app, localId);
     }
 
-    for (final wholeChat in [true, false]) {
-      test('a copy the server made in a try that lost its reply comes with the '
-          'next sync, a ${wholeChat ? 'chat' : 'message'} deleted here since',
-          () async {
-        final (app, localId) = await triedAndLost([
-          'Any herons?',
-          'And egrets?',
-        ]);
-        final copy = server.getChatList().single['id'] as String;
-        if (wholeChat) {
-          await deleteConversation(app.container, localId);
-        } else {
-          await deleteQuestion(app, 'Any herons?');
-        }
-        await app.pull();
-        await app.engine.drainNow();
+    test('a copy the server made in a try that lost its reply comes with the '
+        'next sync, the chat deleted here since', () async {
+      final (app, localId) = await triedAndLost(['Any herons?']);
+      final copy = server.getChatList().single['id'] as String;
+      await deleteConversation(app.container, localId);
+      await app.pull();
+      await app.engine.drainNow();
 
-        check(await db.chatsDao.getChat(copy)).isNotNull();
-        check(client.createChatCalls).equals(wholeChat ? 1 : 2);
-        final chatId = await db.syncMetaDao.getChatRemapTarget(localId);
-        if (wholeChat) {
-          check(chatId).isNull();
-        } else {
-          check(chatId).isNotNull().not((it) => it.equals(copy));
-          check(onServer(chatId!)).deepEquals(['And egrets?']);
-        }
-      });
-    }
+      check(await db.chatsDao.getChat(copy)).isNotNull();
+      check(client.createChatCalls).equals(1);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
+    });
 
-    test('a message deleted while a pull waits to take the copy sent before '
-        'does not come back with it', () async {
+    // The server has the chat already, so the delete goes there. A second chat
+    // without the message would leave the first behind with it.
+    test('a message deleted while a pull waits to take the copy sent before is '
+        'deleted in that copy', () async {
       final (app, localId) = await triedAndLost(['Any herons?']);
       final copy = server.getChatList().single['id'] as String;
       final turn = Completer<void>();
@@ -620,14 +615,14 @@ void main() {
       turn.complete();
       await Future.wait([before, deleting, pulling]);
 
-      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
-      check(await db.messagesDao.getForChat(localId)).isEmpty();
-      check(await waiting()).deepEquals(['createChat']);
-      check(await asked(copy)).deepEquals(['Any herons?']);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(copy);
+      check(await db.messagesDao.getForChat(copy)).isEmpty();
+      check(await waiting()).deepEquals(['deleteMessages']);
 
       await app.engine.drainNow();
-      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
-      check(onServer(chatId)).isEmpty();
+      check(client.createChatCalls).equals(1);
+      check(onServer(copy)).isEmpty();
+      check(await waiting()).isEmpty();
     });
 
     test('a chat emptied here is not taken for another empty chat', () async {

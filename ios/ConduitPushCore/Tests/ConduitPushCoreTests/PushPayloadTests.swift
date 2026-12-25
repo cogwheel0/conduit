@@ -10,6 +10,7 @@ final class PushPayloadTests: XCTestCase {
 
       XCTAssertEqual(payload.json, String(decoding: plaintext, as: UTF8.self), vector.name)
       XCTAssertEqual(payload.appDedupKey(scope: vector.scope), vector.app_dedup_key, vector.name)
+      XCTAssertEqual(payload.replyTime, vector.reply_time, vector.name)
     }
   }
 
@@ -45,6 +46,19 @@ final class PushPayloadTests: XCTestCase {
     XCTAssertEqual(payload.dedupKey, "test:Nn3wq0Xk")
     XCTAssertNil(payload.group)
     XCTAssertEqual(payload.ids, [:])
+  }
+
+  func testOnlyWhatIsReadHasAReplyTime() throws {
+    func replyTime(_ kind: PushPayload.Kind, _ ts: String) throws -> Int? {
+      let json = #"{"v":1,"k":"\#(kind.rawValue)","dk":"x"\#(ts)}"#
+      return try PushPayload.parse(Data(json.utf8)).replyTime
+    }
+    for kind in PushPayload.Kind.allCases {
+      let isRead = [.reply, .replyFailed, .channel].contains(kind)
+      XCTAssertEqual(try replyTime(kind, #","ts":1760000000"#), isRead ? 1_760_000_000 : nil)
+    }
+    XCTAssertNil(try replyTime(.reply, ""))
+    XCTAssertNil(try replyTime(.reply, #","ts":0"#))
   }
 
   func testParsesEveryKind() throws {

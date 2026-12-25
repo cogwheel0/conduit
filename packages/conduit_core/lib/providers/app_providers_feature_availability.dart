@@ -41,16 +41,32 @@ final class StaleUserPermissionsException implements Exception {
 //
 // Riverpod would otherwise retry a throwing provider with backoff while keeping
 // it in the loading state, so an awaiting controller would hang rather than
-// fail closed; the answer for a session is read once, and a new session
-// rebuilds it.
+// fail closed. A new session rebuilds it; [UserPermissionsRereads] brings what
+// changes during one.
 Duration? _doNotRetryUserPermissionsRead(int retryCount, Object error) => null;
 
+/// Stands in for the permissions while there is no client to ask.
+final _notAsked = Map<String, dynamic>.unmodifiable(const {});
+
 @Riverpod(keepAlive: true, retry: _doNotRetryUserPermissionsRead)
-Future<Map<String, dynamic>> userPermissions(Ref ref) async {
+FutureOr<Map<String, dynamic>> userPermissions(Ref ref) {
   final api = ref.watch(apiServiceProvider);
-  if (api == null) return {};
   final epoch = ref.watch(openWebUiAuthSessionEpochProvider);
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
+  final rereads = ref.read(userPermissionsRereadsProvider);
+  // At once, so that nobody sees it load.
+  return rereads._take((api, epoch, userId)) ??
+      _readUserPermissions(ref, api, epoch, userId, rereads);
+}
+
+Future<Map<String, dynamic>> _readUserPermissions(
+  Ref ref,
+  ApiService? api,
+  Object epoch,
+  String? userId,
+  UserPermissionsRereads rereads,
+) async {
+  if (api == null) return _notAsked;
   final authSnapshot = api.captureAuthSnapshot();
 
   try {
@@ -63,12 +79,122 @@ Future<Map<String, dynamic>> userPermissions(Ref ref) async {
         userId != ref.read(currentUserProvider2)?.id) {
       throw const StaleUserPermissionsException();
     }
+    rereads._readBy((api, epoch, userId));
     return permissions;
   } catch (e) {
     DebugLogger.error('permissions-failed', scope: 'permissions', error: e);
     rethrow;
   }
 }
+
+final userPermissionsRereadsProvider = Provider<UserPermissionsRereads>((ref) {
+  final rereads = UserPermissionsRereads._(ref);
+  final lifecycle = ref.watch(appLifecycleProvider).changes.listen((phase) {
+    if (phase == AppLifecyclePhase.resumed) unawaited(rereads.mayHaveChanged());
+  });
+  ref.onDispose(lifecycle.cancel);
+  return rereads;
+});
+
+/// Reads the account's permissions again during a session, as an
+/// administrator can change them.
+///
+/// The answer in use stays until another one is there: [userPermissions]
+/// neither loads nor fails meanwhile, and nobody hears of an equal answer.
+class UserPermissionsRereads {
+  UserPermissionsRereads._(this._ref);
+
+  /// How long an answer is not asked for again without word of a change.
+  static const Duration freshFor = Duration(minutes: 2);
+
+  final Ref _ref;
+  (_PermissionsAsker, DateTime)? _lastRead;
+  (_PermissionsAsker, Map<String, dynamic>)? _next;
+  bool _reading = false;
+
+  /// Whether anybody asked for the permissions yet.
+  bool _inUse = false;
+
+  /// What was asked for during a read: null for nothing, true for [changed].
+  bool? _wanted;
+
+  /// The server says that access changed, or can have said so while its socket
+  /// was gone.
+  Future<void> changed() => _readAgain(true);
+
+  /// The app was away: a change is possible, but nothing points to one.
+  Future<void> mayHaveChanged() => _readAgain(false);
+
+  Future<void> _readAgain(bool changed) async {
+    if (_reading) {
+      _wanted = changed || (_wanted ?? false);
+      return;
+    }
+    _reading = true;
+    try {
+      for (bool? wanted = changed; wanted != null; wanted = _wanted) {
+        _wanted = null;
+        if (wanted || _isDue) await _read();
+        if (!_ref.mounted) return;
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  bool get _isDue {
+    final last = _lastRead;
+    return last == null ||
+        last.$1 != _asker ||
+        clock.now().difference(last.$2) >= freshFor;
+  }
+
+  void _readBy(_PermissionsAsker asker) => _lastRead = (asker, clock.now());
+
+  _PermissionsAsker get _asker => (
+    _ref.read(apiServiceProvider),
+    _ref.read(openWebUiAuthSessionEpochProvider),
+    _ref.read(currentUserProvider2)?.id,
+  );
+
+  Future<void> _read() async {
+    final asker = _asker;
+    final api = asker.$1;
+    // Not in use, the first read is still to come.
+    if (api == null || !_inUse) return;
+    final Map<String, dynamic> answer;
+    try {
+      answer = await api.getUserPermissions(
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+    } catch (e) {
+      DebugLogger.warning(
+        'permissions-reread-failed',
+        scope: 'permissions',
+        data: {'error': e.runtimeType.toString()},
+      );
+      // The answer in use may be out of date: the next return asks again.
+      if (_ref.mounted && asker == _asker) _lastRead = null;
+      return;
+    }
+    if (!_ref.mounted || asker != _asker) return;
+    _readBy(asker);
+    final current = settledServerAnswer(_ref.read(userPermissionsProvider));
+    if (const DeepCollectionEquality().equals(current, answer)) return;
+    _next = (asker, answer);
+    _ref.invalidate(userPermissionsProvider);
+  }
+
+  Map<String, dynamic>? _take(_PermissionsAsker asker) {
+    _inUse = true;
+    final next = _next;
+    _next = null;
+    return next != null && next.$1 == asker ? next.$2 : null;
+  }
+}
+
+/// The client, session and account an answer belongs to.
+typedef _PermissionsAsker = (ApiService?, Object, String?);
 
 /// Whether the signed-in account may use server memories.
 ///
@@ -79,18 +205,22 @@ Future<Map<String, dynamic>> userPermissions(Ref ref) async {
 /// unreadable permission document is treated as allowed and left to the server,
 /// which rejects disallowed requests itself.
 final memoriesPermittedProvider = FutureProvider<bool>((ref) async {
-  final api = ref.watch(apiServiceProvider);
-  ref.watch(openWebUiAuthSessionEpochProvider);
+  if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
-  if (api == null) return false;
+  if (user?.role == 'admin') return true;
 
-  final ownership = captureOpenWebUiCacheOwnership(
-    ref,
-    api: api,
-    requireAuthenticated: false,
+  final Map<String, dynamic> permissions;
+  try {
+    permissions = await ref.watch(userPermissionsProvider.future);
+  } catch (_) {
+    // userPermissions has logged the failure.
+    return true;
+  }
+  return _userCanUseFeature(
+    user: user,
+    permissions: permissions,
+    featureKey: 'memories',
   );
-  if (ownership == null) return false;
-  return _fetchMemoriesPermitted(ref, api, user, ownership);
 });
 
 /// Resolves the memories permission for the account [ownership] was captured
@@ -205,29 +335,109 @@ bool _modelSupportsFeature(Model? model, String featureKey) {
   return true;
 }
 
+/// Reads a provider: `ref.watch` in a build, a container's `read` in a call.
+typedef FeatureAvailabilityReader = T Function<T>(
+  ProviderListenable<T> provider,
+);
+
+/// What the server said, once it is read for this account and session. Null
+/// while it is being read,
+/// also when that is again, or could not be: an account change invalidates the
+/// provider, and the last account's answer stays in it meanwhile. Riverpod
+/// can't tell that from [lastServerAnswerWhileRefreshed]'s case.
+T? settledServerAnswer<T>(AsyncValue<T> answer) =>
+    answer.isLoading || answer.hasError ? null : answer.value;
+
+/// As [settledServerAnswer], but the last answer goes on counting while the
+/// same question is asked again (`invalidate`). Only for a provider that no
+/// account change invalidates: it must watch what tells the accounts apart.
+T? lastServerAnswerWhileRefreshed<T>(AsyncValue<T> answer) =>
+    answer.isReloading || answer.hasError ? null : answer.value;
+
+/// What the server last said this account may do in this session, which is what
+/// decides whether a feature is offered. It counts while it is read again, and
+/// when that fails; null until the first answer. What another account or
+/// session was told never counts.
+final accountPermissionsProvider =
+    NotifierProvider<AccountPermissions, Map<String, dynamic>?>(
+      AccountPermissions.new,
+    );
+
+class AccountPermissions extends Notifier<Map<String, dynamic>?> {
+  Object? _session;
+  Map<String, dynamic>? _said;
+
+  @override
+  Map<String, dynamic>? build() {
+    final session = ref.watch(openWebUiAuthSessionEpochProvider);
+    final answer = settledServerAnswer(ref.watch(userPermissionsProvider));
+    if (answer != null) {
+      _session = session;
+      _said = identical(answer, _notAsked) ? null : answer;
+      return answer;
+    }
+    return identical(_session, session) ? _said : null;
+  }
+}
+
 final imageGenerationAvailableProvider = Provider<bool>(
   _imageGenerationAvailable,
 );
 
-bool _imageGenerationAvailable(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
-  // LibreChat turns carry no Open WebUI feature toggles; its own tools are
-  // offered by the LibreChat tool selection.
-  if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
+bool _imageGenerationAvailable(Ref ref) =>
+    imageGenerationAvailableFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// Whether a composer offers image generation with [selectedModel]: a window
+/// has a model of its own, which need not be the app's selection.
+bool imageGenerationAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () =>
+      _modelSupportsFeature(selectedModel, 'image_generation') &&
+      _openWebUiAllowsImageGeneration(read),
+);
+
+/// Whether Regenerate on a generated picture asks for a picture again. Only
+/// the account's permission refuses it here: with its switch off a server may
+/// still edit the question's picture, and it doesn't hold every model to its
+/// capabilities.
+bool imageRetryAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) => _imageGenerationFor(
+  read,
+  selectedModel,
+  openWebUi: () => _accountMayGenerateImages(read),
+);
+
+/// Whether turns with [model] carry none of Open WebUI's feature switches:
+/// LibreChat has a tool selection of its own, and so has a Hermes agent.
+bool _hasToolsOfItsOwn(Model? model) =>
+    model != null && (isLibreChatModel(model) || isHermesModel(model));
+
+bool _imageGenerationFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel, {
+  required bool Function() openWebUi,
+}) {
+  if (_hasToolsOfItsOwn(selectedModel)) return false;
   final directBinding = selectedModel == null
       ? null
-      : ref.watch(directModelRegistryProvider).resolve(selectedModel);
+      : read(directModelRegistryProvider).resolve(selectedModel);
   if (selectedModel != null && hasReservedDirectIdentity(selectedModel)) {
     return directBinding?.source == DirectModelSource.device &&
         selectedModel.capabilities?['openrouter'] == true &&
         selectedModel.capabilities?['image_generation'] == true;
   }
 
-  return _openWebUiAllowsImageGeneration(ref);
+  return openWebUi();
 }
 
 /// Whether the signed-in Open WebUI account may generate images, whatever
-/// model is selected: the account's `features.image_generation` permission.
+/// model is selected: the server's switch and the account's permission.
 ///
 /// False without a signed-in Open WebUI account (a Direct or Hermes session
 /// has no server to ask), and until the permissions have loaded: unlike the
@@ -238,7 +448,7 @@ final openWebUiImageGenerationAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
       _userPermissionsLoaded(ref) &&
-      _openWebUiAllowsImageGeneration(ref),
+      _openWebUiAllowsImageGeneration(ref.watch),
 );
 
 /// Whether the account's permissions have been read and are settled: not
@@ -251,25 +461,99 @@ bool _userPermissionsLoaded(Ref ref) {
       !permissions.hasError;
 }
 
-bool _openWebUiAllowsImageGeneration(Ref ref) {
-  final perms = ref.watch(userPermissionsProvider);
-  return perms.maybeWhen(
-    data: (data) {
-      final features = data['features'];
-      if (features is Map<String, dynamic>) {
-        final value = features['image_generation'];
-        if (value is bool) return value;
-        if (value is String) return value.toLowerCase() != 'false';
-      }
-      // No explicit permission — default to available. Open WebUI defaults
-      // image_generation to true and the server will ignore the flag if the
-      // feature is not configured.
-      return true;
-    },
-    // Permissions unavailable (loading, error, older server) — assume available.
-    orElse: () => true,
-  );
+/// The Open WebUI server's image generation switch and the account's
+/// permission, whatever model is selected. What the server does not say, or
+/// could not be read, switches nothing off.
+bool _openWebUiAllowsImageGeneration(FeatureAvailabilityReader read) {
+  if (_activeServersConfig(read)?.enableImageGeneration == false) return false;
+  return _accountMayGenerateImages(read);
 }
+
+/// The active server's configuration, null while it isn't known: the one kept
+/// on the device may be another server's until this one has answered.
+BackendConfig? _activeServersConfig(FeatureAvailabilityReader read) {
+  final config = settledServerAnswer(read(backendConfigProvider));
+  return config?.serverId == read(activeServerProvider).asData?.value?.id
+      ? config
+      : null;
+}
+
+bool _accountMayGenerateImages(FeatureAvailabilityReader read) =>
+    _accountHasFeature(read, 'image_generation', read(currentUserProvider2));
+
+/// What the server doesn't say of the account, or hasn't yet, it may.
+bool _accountHasFeature(
+  FeatureAvailabilityReader read,
+  String featureKey,
+  User? user,
+) => _userCanUseFeature(
+  user: user,
+  permissions: read(accountPermissionsProvider) ?? const {},
+  featureKey: featureKey,
+);
+
+/// Whether Image Generation has a place in the app's settings: not while the
+/// server or the account has it switched off.
+final openWebUiImageGenerationSwitchedOnProvider = Provider<bool>(
+  (ref) => _openWebUiAllowsImageGeneration(ref.watch),
+);
+
+/// Whether the selected model's chat may be dictated to: an Open WebUI account
+/// may have dictation (`chat.stt`) switched off. A server without a speech
+/// engine hides nothing, as the device can listen itself.
+final dictationAllowedProvider = Provider<bool>(_dictationAllowed);
+
+bool _dictationAllowed(Ref ref) =>
+    _openWebUiChatAllows(ref.watch, ref.watch(selectedModelProvider), 'stt');
+
+/// Whether the selected model may be called: an Open WebUI account may have
+/// calls (`chat.call`) switched off.
+final voiceCallAllowedProvider = Provider<bool>(_voiceCallAllowed);
+
+bool _voiceCallAllowed(Ref ref) =>
+    voiceCallAllowedFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [voiceCallAllowedProvider] for a given [model].
+bool voiceCallAllowedFor(FeatureAvailabilityReader read, Model? model) =>
+    _openWebUiChatAllows(read, model, 'call');
+
+/// As Open WebUI's composer reads a `chat` permission: an admin has it, and so
+/// does an account of which the server doesn't say otherwise. Every other
+/// backend's chats have no such permission.
+bool _openWebUiChatAllows(
+  FeatureAvailabilityReader read,
+  Model? model,
+  String permission,
+) {
+  if (model == null || !answeredByOpenWebUi(read, model)) return true;
+  return _accountMay(read, permission);
+}
+
+/// Whether [model]'s chats are the Open WebUI account's, and not Hermes's,
+/// LibreChat's, a connection's of this device or an Apple model's.
+bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
+    !isHermesModel(model) &&
+    !isLibreChatModel(model) &&
+    (!hasReservedDirectIdentity(model) ||
+        read(directModelRegistryProvider).resolve(model)?.source ==
+            DirectModelSource.openWebUi);
+
+bool _accountMay(FeatureAvailabilityReader read, String permission) {
+  if (read(currentUserProvider2)?.role == 'admin') return true;
+  final chat = read(accountPermissionsProvider)?['chat'];
+  return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
+}
+
+/// Whether the Open WebUI account may have its server transcribe, whatever
+/// model is selected.
+final openWebUiDictationSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'stt'),
+);
+
+/// Whether the Open WebUI account may make calls, whatever model is selected.
+final openWebUiCallsSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'call'),
+);
 
 /// How the selected Direct model would search the web, or `null` when the
 /// selected model is not a Direct model.
@@ -277,22 +561,33 @@ final selectedDirectWebSearchModeProvider = Provider<DirectWebSearchMode?>(
   _selectedDirectWebSearchMode,
 );
 
-DirectWebSearchMode? _selectedDirectWebSearchMode(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
+DirectWebSearchMode? _selectedDirectWebSearchMode(Ref ref) =>
+    _directWebSearchMode(ref.watch, ref.watch(selectedModelProvider));
+
+DirectWebSearchMode? _directWebSearchMode(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) {
   if (selectedModel == null || !hasReservedDirectIdentity(selectedModel)) {
     return null;
   }
-  final binding = ref.watch(directModelRegistryProvider).resolve(selectedModel);
+  final binding = read(directModelRegistryProvider).resolve(selectedModel);
   if (binding == null) return DirectWebSearchMode.unavailable;
   return directWebSearchModeFor(binding: binding, model: selectedModel);
 }
 
 final webSearchAvailableProvider = Provider<bool>(_webSearchAvailable);
 
-bool _webSearchAvailable(Ref ref) {
-  final selectedModel = ref.watch(selectedModelProvider);
-  if (selectedModel != null && isLibreChatModel(selectedModel)) return false;
-  final directMode = ref.watch(selectedDirectWebSearchModeProvider);
+bool _webSearchAvailable(Ref ref) =>
+    webSearchAvailableFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [webSearchAvailableProvider] for a given model.
+bool webSearchAvailableFor(
+  FeatureAvailabilityReader read,
+  Model? selectedModel,
+) {
+  if (_hasToolsOfItsOwn(selectedModel)) return false;
+  final directMode = _directWebSearchMode(read, selectedModel);
   if (selectedModel != null && directMode != null) {
     // Direct models never fall through to the Open WebUI model checks below:
     // search runs at the provider or on this device, not on the server.
@@ -302,16 +597,16 @@ bool _webSearchAvailable(Ref ref) {
       // A server-configured connection still answers to that server's web
       // search policy, even though the search itself runs on the device.
       DirectWebSearchMode.onDevice =>
-        ref.watch(directModelRegistryProvider).resolve(selectedModel)?.source ==
+        read(directModelRegistryProvider).resolve(selectedModel)?.source ==
                 DirectModelSource.device ||
-            _openWebUiAllowsWebSearch(ref),
+            _openWebUiAllowsWebSearch(read),
     };
   }
 
   if (!_modelSupportsFeature(selectedModel, 'web_search')) {
     return false;
   }
-  return _openWebUiAllowsWebSearch(ref);
+  return _openWebUiAllowsWebSearch(read);
 }
 
 /// Whether the signed-in Open WebUI account may search the web, whatever
@@ -326,31 +621,25 @@ final openWebUiWebSearchAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
       _userPermissionsLoaded(ref) &&
-      _openWebUiAllowsWebSearch(ref),
+      _openWebUiAllowsWebSearch(ref.watch),
 );
 
-/// The Open WebUI server's web search switch and the user's permission.
-bool _openWebUiAllowsWebSearch(Ref ref) {
-  final backendConfig = ref
-      .watch(backendConfigProvider)
-      .maybeWhen(data: (config) => config, orElse: () => null);
-  if (backendConfig?.enableWebSearch == false) {
-    return false;
-  }
+/// As [openWebUiWebSearchAllowedProvider], but not hidden while unknown.
+final openWebUiWebSearchSwitchedOnProvider = Provider<bool>(
+  (ref) => _openWebUiAllowsWebSearch(ref.watch),
+);
 
-  final user = ref
-      .watch(currentUserProvider)
-      .maybeWhen(data: (value) => value, orElse: () => null);
-  final perms = ref.watch(userPermissionsProvider);
-  return perms.maybeWhen(
-    data: (data) => _userCanUseFeature(
-      user: user,
-      permissions: data,
-      featureKey: 'web_search',
-    ),
-    // Permissions unavailable (loading, error, older server) — assume available.
-    orElse: () => true,
-  );
+/// The Open WebUI server's web search switch and the user's permission, known
+/// or not as in [_openWebUiAllowsImageGeneration].
+bool _openWebUiAllowsWebSearch(FeatureAvailabilityReader read) {
+  // The user kept on the device, for a session that doesn't name one yet.
+  final kept = read(currentUserProvider).asData?.value;
+  return _activeServersConfig(read)?.enableWebSearch != false &&
+      _accountHasFeature(
+        read,
+        'web_search',
+        read(currentUserProvider2) ?? kept,
+      );
 }
 
 /// Tracks whether the folders feature is enabled on the server.

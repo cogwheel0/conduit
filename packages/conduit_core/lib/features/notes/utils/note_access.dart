@@ -61,7 +61,8 @@ NoteWriteAccess noteWriteAccess(Note note, {required String? accountId}) =>
       accountId: accountId,
     );
 
-String? _storedOwnerId(Map<String, dynamic> raw) {
+/// The account that created the note [raw], as the server names it.
+String? noteOwnerId(Map<String, dynamic> raw) {
   final user = raw['user'];
   return raw['user_id']?.toString() ??
       (user is Map ? user['id']?.toString() : null);
@@ -75,7 +76,7 @@ NoteWriteAccess noteRowWriteAccess(NoteRow row, {required String? accountId}) {
         ? raw['write_access'] as bool
         : null,
     noteId: row.id,
-    ownerId: _storedOwnerId(raw),
+    ownerId: noteOwnerId(raw),
     accountId: accountId,
   );
 }
@@ -86,7 +87,7 @@ bool noteRowIsOwnedBy(NoteRow row, {required String? accountId}) =>
     resolveNoteWriteAccess(
       writeAccess: null,
       noteId: row.id,
-      ownerId: _storedOwnerId(decodeJsonMap(row.rawExtra)),
+      ownerId: noteOwnerId(decodeJsonMap(row.rawExtra)),
       accountId: accountId,
     ) ==
     NoteWriteAccess.allowed;

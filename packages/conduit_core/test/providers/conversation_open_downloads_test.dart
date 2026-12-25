@@ -437,6 +437,12 @@ void main() {
         check(session.messages.single.content).equals('hello');
         check(pulls).deepEquals(['small']);
         check(cycles).isEmpty();
+
+        // Nor is it about one it has not made yet.
+        await store('local:draft');
+        await container.read(loadConversationProvider('local:draft').future);
+        check(pulls).deepEquals(['small']);
+        check(cycles).isEmpty();
       },
     );
 

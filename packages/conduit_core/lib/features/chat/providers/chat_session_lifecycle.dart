@@ -239,11 +239,35 @@ const _folderDetailWait = Duration(seconds: 4);
 /// and server, still this folder's unopened draft, and the selection still the
 /// object it saw. A pick the user made meanwhile, another folder's draft, an
 /// opened chat or a new account therefore keeps what it has.
-Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
+///
+/// Without [awaitDefault] it ends once the user's own default is asked for, for
+/// a send that then waits for the answer itself, and not without end
+/// ([modelForUnpickedSend]).
+///
+/// The default's lookup is joined while the one that is out is for this draft
+/// ([DefaultModelRestoreGuard.isFor]): begun again with every Send, a slow
+/// server's answer would never be taken. Otherwise it is asked for anew: the
+/// last answer can be another draft's, which came to nothing once that was
+/// gone.
+Future<void> restoreFolderDraftModel(
+  dynamic ref,
+  String folderId, {
+  bool awaitDefault = true,
+}) async {
+  Future<void> restoreDefault([bool Function()? isCurrent]) async {
+    final restored = restoreDefaultModel(
+      ref,
+      isCurrent: isCurrent,
+      folderId: folderId,
+    );
+    if (awaitDefault) return restored;
+    unawaited(restored);
+  }
+
   final owner = captureOpenWebUiConversationSelectionOwner(ref);
   final api = ref.read(apiServiceProvider) as ApiService?;
   if (owner == null || api == null) {
-    await restoreDefaultModel(ref);
+    await restoreDefault();
     return;
   }
 
@@ -260,10 +284,16 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
       identical(ref.read(apiServiceProvider), api) &&
       ref.read(pendingFolderIdProvider) == folderId &&
       ref.read(activeConversationProvider) == null;
-  bool untouched() =>
-      sameDraft() &&
-      !(ref.read(isManualModelSelectionProvider) as bool) &&
-      identical(ref.read(selectedModelProvider), selectedAtStart);
+  bool untouched() {
+    if (!sameDraft() || ref.read(isManualModelSelectionProvider) as bool) {
+      return false;
+    }
+    // Cleared with nothing picked is no edit of the user's: the default's own
+    // resolution drops the last chat's model so.
+    final selected = ref.read(selectedModelProvider);
+    return selected == null || identical(selected, selectedAtStart);
+  }
+
 
   final saved = await _folderSavedModelIds(
     ref,
@@ -274,7 +304,7 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
   );
   if (!untouched()) return;
   if (saved.isEmpty) {
-    await restoreDefaultModel(ref, isCurrent: untouched);
+    await restoreDefault(untouched);
     return;
   }
 
@@ -300,7 +330,7 @@ Future<void> restoreFolderDraftModel(dynamic ref, String folderId) async {
     return;
   }
 
-  await restoreDefaultModel(ref, isCurrent: untouched);
+  await restoreDefault(untouched);
   if (models.isNotEmpty &&
       sameDraft() &&
       !(ref.read(isManualModelSelectionProvider) as bool)) {
@@ -428,10 +458,13 @@ final class FolderDefaultModels {
 ///
 /// [isCurrent], when given, says whether the draft this restore belongs to is
 /// still the one to receive the default. [defaultModelRestoreGuardProvider]
-/// prevents a late answer from replacing a newer draft's selection.
+/// prevents a late answer from replacing a newer draft's selection. For
+/// the draft in [folderId], a restore still out for that same draft is waited
+/// for instead.
 Future<void> restoreDefaultModel(
   dynamic ref, {
   bool Function()? isCurrent,
+  String? folderId,
 }) async {
   bool mounted() => ref is! Ref || ref.mounted;
   if (!mounted() || !(isCurrent?.call() ?? true)) return;
@@ -443,9 +476,13 @@ Future<void> restoreDefaultModel(
   }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority
-  final guard = ref.read(defaultModelRestoreGuardProvider.notifier);
-  guard.set(isCurrent);
-  ref.invalidate(defaultModelProvider);
+  final guard =
+      ref.read(defaultModelRestoreGuardProvider.notifier)
+          as DefaultModelRestoreGuard;
+  if (folderId == null || !guard.isFor(folderId)) {
+    guard.set(isCurrent, folderId: folderId);
+    ref.invalidate(defaultModelProvider);
+  }
 
   try {
     await ref.read(defaultModelProvider.future);

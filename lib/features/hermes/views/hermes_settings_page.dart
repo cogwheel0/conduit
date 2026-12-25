@@ -63,6 +63,9 @@ class HermesSettingsPage extends ConsumerStatefulWidget {
 class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
   HermesConnectionController? _connectionController;
 
+  /// The saved connection this editor opened with.
+  String? _target;
+
   /// Stored settings and secrets of an inactive connection, the baseline its
   /// drafts are built against. The active connection reads the live state.
   HermesConfig? _stored;
@@ -81,13 +84,16 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
   void initState() {
     super.initState();
     final active = ref.read(hermesConfigProvider);
-    final target = widget.isOnboarding
+    final target = _target = widget.isOnboarding
         ? active.connectionId
         : widget.connectionId;
+    final config = target == active.connectionId
+        ? ref.read(hermesConfigProvider.notifier).configWithSecrets
+        : null;
     if (target == null) {
       _attach(widget.isOnboarding ? active : const HermesConfig());
-    } else if (target == active.connectionId) {
-      _attach(active);
+    } else if (config != null) {
+      _attach(config);
     } else {
       unawaited(_loadStored(target));
     }
@@ -112,8 +118,8 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
           .savedConnectionConfig(connectionId);
       if (!mounted) return;
       setState(() {
-        _stored = stored;
         _attach(stored);
+        if (!_editsActive) _stored = stored;
       });
     } catch (error) {
       DebugLogger.warning(
@@ -125,11 +131,11 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
     }
   }
 
-  /// Loads an inactive connection, or the stored baseline of the one being
+  /// Loads a connection, or the stored baseline of the one being
   /// edited, again after reading it failed, retrying a secure-storage outage
   /// first since it blocks every read.
   Future<void> _retryLoad() async {
-    final id = _connectionController?.connectionId ?? widget.connectionId;
+    final id = _connectionController?.connectionId ?? _target;
     if (id == null) return;
     setState(() => _loadFailed = false);
     if (ref.read(hermesSecretsErrorProvider) != null) {
@@ -204,15 +210,9 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
   /// the user has not agreed to send them to. True when they may go.
   Future<bool> _confirmPlainHttp() async {
     if (!_controller.needsPlainHttpConsent(_saved())) return true;
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await ThemedDialogs.confirm(
-      context,
-      title: l10n.directMcpInsecureCredentialsTitle,
-      message: l10n.hermesInsecureCredentialsMessage,
-      confirmText: l10n.directMcpInsecureCredentialsConfirm,
-      barrierDismissible: false,
-    );
-    if (!confirmed || !mounted) return false;
+    if (!await ThemedDialogs.confirmPlainHttp(context) || !mounted) {
+      return false;
+    }
     _controller.grantPlainHttpConsent();
     return true;
   }
@@ -232,7 +232,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
   }
 
   void _leaveOnboarding() {
-    _controller.cancelPendingOnboarding();
+    _connectionController?.cancelPendingOnboarding();
     context.go(Routes.backendChooser);
   }
 
@@ -437,6 +437,11 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final back = UtilityBackNavigation(
+      label: l10n.back,
+      buttonKey: const ValueKey<String>('hermes-onboarding-back-button'),
+      onPressed: _leaveOnboarding,
+    );
     final controller = _connectionController;
     if (controller == null) {
       final loading = [
@@ -455,9 +460,13 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
           children: loading,
         );
       }
-      return UtilityPageScaffold.settings(
-        title: l10n.hermesAgentSettingsTitle,
-        children: loading,
+      return UtilityPageScaffold.auth(
+        title: l10n.backendChooserHermesTitle,
+        backNavigation: back,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: loading,
+        ),
       );
     }
     // An editor whose connection stops being active (switched elsewhere)
@@ -775,11 +784,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
 
     return UtilityPageScaffold.auth(
       title: l10n.backendChooserHermesTitle,
-      backNavigation: UtilityBackNavigation(
-        label: l10n.back,
-        buttonKey: const ValueKey<String>('hermes-onboarding-back-button'),
-        onPressed: _leaveOnboarding,
-      ),
+      backNavigation: back,
       bottomAction: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

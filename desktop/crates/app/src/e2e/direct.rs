@@ -542,7 +542,7 @@ async fn gateway(openai: &str, log: &Path, dir: &Path, cx: &mut AsyncApp) -> boo
         set_text(&value, HEADER_VALUE, window, cx);
         s.form.update(cx, |f, cx| {
             f.headers
-                .push(crate::views::forms::HeaderRow { name, value });
+                .push(crate::views::forms::HeaderRow::new(name, value));
             cx.notify();
         });
     });

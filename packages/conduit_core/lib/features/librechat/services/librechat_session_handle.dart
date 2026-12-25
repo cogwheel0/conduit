@@ -2,10 +2,22 @@ import 'dart:async';
 
 import 'package:synchronized/synchronized.dart';
 
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show SentValues, kLeastSecretCharacters;
+
+/// The values of [cookies] that a server must not be quoted with.
+Iterable<String> libreChatCookieSecrets(LibreChatCookies cookies) => [
+  for (final cookie in cookies.all)
+    // Names a kind of sign-in ("openid"), a word of ordinary sentences.
+    if (cookie.name != LibreChatCookies.tokenProviderName &&
+        cookie.value.length >= kLeastSecretCharacters)
+      cookie.value,
+];
 
 /// Renews [current]'s access token with the server. Throws
 /// [LibreChatSessionExpiredException] when the session is over, and anything
@@ -31,9 +43,21 @@ final class LibreChatSessionHandle {
   }) : _current = session,
        _store = store,
        _renew = renew,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now {
+    _noteSent(session);
+  }
 
   LibreChatSession? _current;
+  final SentValues _sent = SentValues();
+
+  /// The tokens and cookies requests went out with lately, also of a session
+  /// that has ended.
+  List<String> get sentValues => _sent.values;
+
+  void _noteSent(LibreChatSession session) => _sent.use([
+    session.accessToken,
+    ...libreChatCookieSecrets(session.cookies),
+  ]);
   final LibreChatSessionStore _store;
   final LibreChatSessionRenewer _renew;
   final DateTime Function() _clock;
@@ -210,6 +234,7 @@ final class LibreChatSessionHandle {
     }
     if (_current == null) return null;
     _current = next;
+    _noteSent(next);
     if (!identical(next, latest)) _publish(next);
     return next;
   });

@@ -14,6 +14,7 @@ define('location', {origin: 'https://mcp-app-synthetic.invalid'});
 define('navigator', {});
 define('document', {});
 define('MutationObserver', class { observe() {} });
+define('Element', class { attachShadow() {} });
 define('setInterval', () => 0);
 define('MessageEvent', class {
   constructor(type, init) { Object.assign(this, {type, source: null}, init); }

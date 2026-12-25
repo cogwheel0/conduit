@@ -131,6 +131,7 @@ const Map<String, String> iosAppStrings = {
   'carplay.pausedShort': 'voiceCallPaused',
   'carplay.openOnPhone': 'carPlayOpenOnPhone',
   'carplay.unavailable': 'carPlayUnavailable',
+  'carplay.callNotAllowed': 'voiceCallNotAllowed',
   'carplay.start': 'carPlayStart',
   'carplay.pause': 'voiceCallPause',
   'carplay.resume': 'voiceCallResume',

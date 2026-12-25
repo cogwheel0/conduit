@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "Пауза";
 "carplay.openOnPhone" = "Откройте Conduit на iPhone";
 "carplay.unavailable" = "Conduit недоступен";
+"carplay.callNotAllowed" = "Ваша учётная запись не может совершать голосовые звонки на этом сервере.";
 "carplay.start" = "Начать";
 "carplay.pause" = "Пауза";
 "carplay.resume" = "Продолжить";

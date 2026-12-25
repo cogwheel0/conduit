@@ -67,6 +67,7 @@ void main() {
     DirectModelRegistry? registry,
     DirectVoiceProvider? voice,
     Object? hermes,
+    bool mayDictate = true,
   }) {
     final pool = DirectHttpClientPool();
     addTearDown(pool.dispose);
@@ -74,6 +75,7 @@ void main() {
       overrides: [
         selectedModelProvider.overrideWithValue(model),
         apiServiceProvider.overrideWithValue(api),
+        openWebUiDictationSwitchedOnProvider.overrideWithValue(mayDictate),
         directModelRegistryProvider.overrideWithValue(
           registry ?? DirectModelRegistry(),
         ),
@@ -97,6 +99,21 @@ void main() {
       );
 
       check(c.read(serverSpeechProviderProvider)).isA<OpenWebUiServerSpeech>();
+    });
+
+    test('an Open WebUI server transcribes only for an account that may '
+        'dictate', () {
+      for (final (may, model) in [
+        (true, const Model(id: 'llama3', name: 'Llama 3')),
+        (false, const Model(id: 'llama3', name: 'Llama 3')),
+        // Notes dictate with no model selected, too.
+        (false, null),
+      ]) {
+        final c = container(model: model, api: openWebUi(), mayDictate: may);
+        check(c.read(serverSpeechProviderProvider)).isNotNull()
+          ..has((it) => it.canTranscribe, 'transcribes').equals(may)
+          ..has((it) => it.canSynthesize, 'reads aloud').isTrue();
+      }
     });
 
     test('a Direct model uses the Voice provider', () {

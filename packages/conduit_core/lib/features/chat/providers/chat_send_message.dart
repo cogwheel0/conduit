@@ -71,6 +71,7 @@ Future<void> _sendMessageInternal(
       voice: voice,
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       temporary: asked.temporary,
+      states: attachmentStates ?? ref.read(attachedFilesProvider),
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
@@ -232,11 +233,14 @@ Future<void> _sendMessageInternal(
     conversation: currentConversation,
     hasTrustedDirectBinding: directRoute != null,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
 
+  if (!usesHermes && directRoute == null) {
+    _refuseDeviceDocuments(attachments, sentStates);
+  }
   final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
   if (ownContext == null) onContextTaken?.call(contextAttachments);
   if (directRoute != null && contextAttachments.isNotEmpty) {
@@ -432,6 +436,7 @@ Future<void> _sendMessageInternal(
           route: directRoute,
           expectedConversation: currentConversation,
           expectedConversationId: directSendConversationId,
+          draft: sendMutationOwner.draft,
           userMessage: userMessage,
           assistantMessage: assistantPlaceholder,
           allMessages: optimisticTurnMessages,
@@ -684,7 +689,7 @@ Future<void> _sendMessageInternal(
           : null;
       final failed = (visible ?? assistantPlaceholder).copyWith(
         isStreaming: false,
-        error: chatMessageErrorFor(error),
+        error: chatMessageErrorFor(error, _hermesSource(ref)),
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);
@@ -727,6 +732,7 @@ Future<void> _sendMessageInternal(
         route: directRoute,
         expectedConversation: currentConversation,
         expectedConversationId: directSendConversationId,
+        draft: sendMutationOwner.draft,
         userMessage: userMessage,
         assistantMessage: assistantPlaceholder,
         allMessages: optimisticTurnMessages,
@@ -971,7 +977,10 @@ Future<void> _sendMessageInternal(
           assistantPlaceholder;
       final failedSnapshot = failed.copyWith(
         isStreaming: false,
-        error: chatMessageErrorFor(error),
+        error: chatMessageErrorFor(
+          error,
+          AnswerSource.direct(directRoute.profile),
+        ),
       );
       if (ownerIsActive) {
         if (unavailableOwner?.placeholderWasDurablyDeleted == true) {
@@ -1171,11 +1180,16 @@ Future<void> _sendMessageInternal(
 
       if (!reviewerMode) {
         // Try to create on server - use lightweight message without large
-        // base64 image data to avoid timeout (images sent in chat request)
+        // base64 image data to avoid timeout (images sent in chat request).
+        // Files it names by id go along: a newer server answers from the
+        // message saved here and ignores the request's own copy of it.
         try {
           final lightweightMessage = userMessage.copyWith(
             attachmentIds: null,
-            files: null,
+            files: [
+              for (final file in userMessage.files ?? const [])
+                if (!'${file['url']}'.startsWith('data:')) file,
+            ],
             model: serverModelId,
             metadata: <String, dynamic>{
               ...?userMessage.metadata,

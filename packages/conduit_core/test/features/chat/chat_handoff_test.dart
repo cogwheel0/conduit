@@ -11,6 +11,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/chat_handoff.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -301,6 +302,16 @@ void main() {
       check(
         await reply,
       ).deepEquals({'handled': false, 'reason': 'not_active_chat'});
+      check(rig.opened).isEmpty();
+    });
+
+    test('whose model list cannot be read is refused as unavailable', () async {
+      final rig = _Rig()
+        ..lookUp = () async => throw const AnswerUnreadable('a page');
+      check(await _handoff(rig.coordinator())).deepEquals(
+        ChatHandoffRefusal.modelUnavailable.reply,
+      );
+      check(rig.asked).isEmpty();
       check(rig.opened).isEmpty();
     });
 

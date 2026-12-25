@@ -80,6 +80,8 @@ extension UnsentChatDeletes on ChatsDao {
         blobMeta: Value(
           jsonEncode({
             ...jsonDecode(chat.blobMeta) as Map<String, dynamic>,
+            'unmappableMessages': kept.unmappableMessages,
+            'unmappableMessageOrder': kept.unmappableMessageOrder,
             if (rows.blobTitleValue case final String created
                 when named || created == chat.title)
               'blobTitleValue': after(created),
@@ -98,7 +100,15 @@ extension UnsentChatDeletes on ChatsDao {
         },
       );
     }
-    await outbox.requeueCompletionsWithout(chatId, removed);
+    await outbox.requeueCompletionsWithout(
+      chatId,
+      removed,
+      parents: {
+        for (final row in rows.messages) row.id: row.parentId,
+        for (final MapEntry(:key, :value) in rows.unmappableMessages.entries)
+          if (value case {'parentId': final String parent}) key: parent,
+      },
+    );
     final create =
         await (outbox.select(outbox.outboxOps)..where(
               (t) =>

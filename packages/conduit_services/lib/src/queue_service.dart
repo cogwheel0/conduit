@@ -258,9 +258,17 @@ extension TurnsQueue on TurnsService {
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
     final session = _queueSession(request.chatId);
-    final outcome = await session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .sendNow(request.draftId);
+    final before = session.stoppedToSend;
+    session.noteStopToSend();
+    final ChatDraftSendNowOutcome outcome;
+    try {
+      outcome = await session.scope.container
+          .read(chatDraftQueueProvider.notifier)
+          .sendNow(request.draftId);
+    } finally {
+      // Ended by now: held longer, it would keep a whole turn in memory.
+      session.stoppedToSend = before;
+    }
     return QueueSendNowResult(
       outcome: outcome.name,
       queue: session.scope.isDisposed
@@ -395,9 +403,14 @@ extension TurnsQueue on TurnsService {
       },
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
-      refusalArgs: switch (queue.fileRefusal) {
-        final refusal? when queue.admissionFailed => OpenChatSend.fileRefused(
+      refusalArgs: switch (queue) {
+        ChatDraftQueue(admissionFailed: false) => null,
+        ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
+        ).args,
+        ChatDraftQueue(refusal: kDirectChatOtherModelMessage) => backendRefusal(
+          ChatBackendNotReady.directChatOtherModel,
+          model: '',
         ).args,
         _ => null,
       },

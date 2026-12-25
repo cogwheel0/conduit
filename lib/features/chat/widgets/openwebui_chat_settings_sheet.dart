@@ -4,6 +4,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/openwebui_chat_settings_form.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show asItsOwners;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -106,7 +108,8 @@ class _OpenWebUiChatSettingsSheetState
   @override
   void initState() {
     super.initState();
-    _conversation = ref.read(activeConversationProvider);
+    final open = ref.read(activeConversationProvider);
+    _conversation = open == null ? null : asItsOwners(open);
     _owner = captureChatMutationOwner(ref, _conversation);
     _saved = _conversation == null
         ? ref.read(pendingOpenWebUiChatSettingsProvider)

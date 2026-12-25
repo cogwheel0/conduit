@@ -82,6 +82,63 @@ void main() {
     check(await date()).equals(50);
   });
 
+  test('and whose text from another device is awaited still gets it when the '
+      'chat is there again, and is given up when it is not', () async {
+    client.nullChatIds.clear();
+    await pull.run();
+    // A push from here met a message of another device's, which a pull is to
+    // bring; the date of the sync is past it.
+    server.seedChat(
+      id: 'herons',
+      blob: {
+        'title': 'herons',
+        'history': {
+          'currentId': 'm1',
+          'messages': {
+            'm1': {
+              'id': 'm1',
+              'role': 'user',
+              'parentId': null,
+              'childrenIds': <String>[],
+              'content': 'Two by the weir',
+            },
+          },
+        },
+      },
+      createdAt: 100,
+      updatedAt: 250,
+    );
+    await (db.update(db.chats)..where((c) => c.id.equals('herons'))).write(
+      const ChatsCompanion(
+        serverUpdatedAt: Value(250),
+        heldUnread: Value(true),
+        heldTextAt: Value(250),
+      ),
+    );
+    await db.syncMetaDao.setPullWatermark(1000);
+    Future<List<String>> texts() async => [
+      for (final message in await db.messagesDao.getForChat('herons'))
+        message.content,
+    ];
+
+    client.nullChatIds.add('herons');
+    await pull.run();
+    check(await texts()).isEmpty();
+    client.nullChatIds.clear();
+    await pull.run();
+    check(await texts()).deepEquals(['Two by the weir']);
+
+    // Gone for good, it is asked for twice.
+    await db.chatsDao.holdUnreadUntilPulled('herons', 300);
+    client.nullChatIds.add('herons');
+    final asked = client.chatFetchStarts.length;
+    for (var i = 0; i < 4; i++) {
+      await pull.run();
+    }
+    check(client.chatFetchStarts.length - asked).equals(2);
+    check(await date()).equals(1000);
+  });
+
   test('and that is only asked for because its text is awaited does not hold '
       'the date', () async {
     client.nullChatIds.clear();
@@ -99,8 +156,9 @@ void main() {
         updatedAt: 300,
       );
 
+    client.chatFetchStarts.clear();
     await pull.run();
-    check(client.chatFetchStarts.last).isNotNull();
+    check(client.chatFetchStarts).contains('herons');
     check(await date()).equals(300);
   });
 }

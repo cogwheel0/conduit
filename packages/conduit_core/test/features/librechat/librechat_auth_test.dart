@@ -211,12 +211,36 @@ void main() {
 
       for (final (name, response) in [
         (
-          'a 401',
+          'LibreChat\'s own 401',
           () => FakeLibreChatResponse.text(
             'Refresh token expired or not found for this user',
             statusCode: 401,
           ),
         ),
+        (
+          'LibreChat\'s 401 for an OpenID session',
+          () => FakeLibreChatResponse.json({
+            'code': 'OPENID_SESSION_MISSING',
+          }, statusCode: 401),
+        ),
+        (
+          'LibreChat\'s bare 401, which drops its cookie',
+          () => FakeLibreChatResponse(
+            401,
+            body: 'Unauthorized',
+            contentType: 'text/html; charset=utf-8',
+            setCookies: [
+              'session_hint=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+            ],
+          ),
+        ),
+        for (final status in [401, 403])
+          (
+            'LibreChat\'s $status as JSON',
+            () => FakeLibreChatResponse.json({
+              'message': 'Refresh token expired or not found for this user',
+            }, statusCode: status),
+          ),
         (
           'LibreChat\'s own 403',
           () => FakeLibreChatResponse.text(
@@ -238,6 +262,29 @@ void main() {
       }
 
       for (final (name, response) in [
+        (
+          'a proxy\'s bare 401',
+          () => FakeLibreChatResponse(
+            401,
+            body: 'Unauthorized',
+            contentType: 'text/plain; charset=utf-8',
+            setCookies: ['_proxy=; Path=/; Max-Age=0'],
+          ),
+        ),
+        (
+          'a proxy\'s 401 page',
+          () => FakeLibreChatResponse.text(
+            '<html><body>Sign in to the network</body></html>',
+            statusCode: 401,
+          ),
+        ),
+        (
+          'a proxy\'s 401 as JSON',
+          () => FakeLibreChatResponse.json({
+            'code': 'unauthorized',
+            'message': 'Unauthorized',
+          }, statusCode: 401),
+        ),
         (
           'a proxy\'s 403',
           () => FakeLibreChatResponse.text(

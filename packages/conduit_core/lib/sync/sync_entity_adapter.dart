@@ -66,6 +66,13 @@ abstract interface class ParkedOpRecovery {
   Future<bool> rearmRecoverable({required int nowEpochSeconds});
 }
 
+/// An adapter some of whose ops need the server's copy read first.
+abstract interface class ReadsBeforePush {
+  /// Reads what [op] needs, if anything. Whether it did, which may have changed
+  /// or ended the op. Throws when it could not: then the op waits.
+  Future<bool> readBeforePush(OutboxOp op);
+}
+
 /// The honest shared surface of the two real sync entities — chats and notes
 /// (CDT-RFC-001 Phase 5). Extracted AFTER both concrete impls existed, per the
 /// design's "lift from the two real adapters, never speculatively" rule.
@@ -122,12 +129,6 @@ abstract interface class SyncEntityAdapter {
   Future<void> pushOp(OutboxOp op);
 }
 
-/// Optional adapter hook for per-pull snapshots that should be computed once
-/// before the worker pool starts.
-abstract interface class SyncEntityPullPrepare {
-  Future<void> preparePull();
-}
-
 /// Outcome of one generic pull pass over a single adapter's MAIN list.
 class AdapterPullResult {
   const AdapterPullResult({
@@ -164,18 +165,19 @@ const int kAdapterPullFetchConcurrency = 4;
 /// (nanoseconds) clocks NEVER meet — seconds-vs-ns is structurally impossible
 /// here (R-09). Chat-only axes (archived, folders, crash-heal) are NOT here;
 /// the chat orchestrator wraps this call with those as pre/post hooks.
+///
+/// [missing] holds the listed entities the last cycle got no answer for, by
+/// their dates, as `PullFetchMemo.missing` does for chats: each is asked for
+/// once more before the watermark passes it.
 Future<AdapterPullResult> runPullFor(
   SyncEntityAdapter adapter, {
   required AppDatabase db,
   SyncItemProgressCallback? onProgress,
+  Map<String, int>? missing,
 }) async {
   final watermark = await _readWatermark(db, adapter.watermarkKey);
   final threshold = watermark - adapter.pullOverlap;
   var maxSeen = watermark;
-
-  if (adapter is SyncEntityPullPrepare) {
-    await (adapter as SyncEntityPullPrepare).preparePull();
-  }
 
   // Keyed by id; first occurrence wins (list order is newest-first).
   final changed = <String, SyncListItem>{};
@@ -223,6 +225,8 @@ Future<AdapterPullResult> runPullFor(
   var nextIndex = 0;
   var completedFetches = 0;
   var failedFetches = 0;
+  var asksAgain = false;
+  final missingNow = <String, int>{};
   Future<void> worker() async {
     while (true) {
       if (nextIndex >= toFetch.length) return;
@@ -231,7 +235,14 @@ Future<AdapterPullResult> runPullFor(
         final resp = adapter.listEnvelopeIsFullRaw && item.envelope != null
             ? item.envelope
             : await adapter.fetchRaw(item.id);
-        if (resp == null) continue; // server-deleted: reconcile handles purge.
+        if (resp == null) {
+          // Server-deleted, and reconcile handles the purge; or a proxy's 404.
+          missingNow[item.id] = item.updatedAt;
+          if (missing != null && missing[item.id] != item.updatedAt) {
+            asksAgain = true;
+          }
+          continue;
+        }
         await adapter.mergeServer(resp);
       } catch (error, stackTrace) {
         failedFetches++;
@@ -253,21 +264,25 @@ Future<AdapterPullResult> runPullFor(
     for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
   ]);
 
+  missing
+    ?..clear()
+    ..addAll(missingNow);
+
   final success = failedFetches == 0;
-  final watermarkAdvanced = success && maxSeen > watermark;
-  if (success) {
-    await _writeWatermark(
-      db,
-      adapter.watermarkKey,
-      maxSeen,
-      readAt: watermark,
-    );
-  }
+  final advances = success && !asksAgain;
+  final written =
+      advances &&
+      await _writeWatermark(
+        db,
+        adapter.watermarkKey,
+        maxSeen,
+        readAt: watermark,
+      );
   return AdapterPullResult(
     success: success,
     changed: toFetch.length,
     failedFetches: failedFetches,
-    watermarkAdvanced: watermarkAdvanced,
+    watermarkAdvanced: written && maxSeen > watermark,
     maxSeen: maxSeen,
   );
 }
@@ -278,13 +293,14 @@ Future<int> _readWatermark(AppDatabase db, String key) async {
 }
 
 /// Not over one set back since the pull read it ([NotesDao.dropRefusedDelete]):
-/// the next pull is to look back that far.
-Future<void> _writeWatermark(
+/// the next pull is to look back that far. Whether it was written.
+Future<bool> _writeWatermark(
   AppDatabase db,
   String key,
   int value, {
   required int readAt,
 }) => db.transaction(() async {
-  if (await _readWatermark(db, key) < readAt) return;
+  if (await _readWatermark(db, key) < readAt) return false;
   await db.syncMetaDao.setValue(key, '$value');
+  return true;
 });

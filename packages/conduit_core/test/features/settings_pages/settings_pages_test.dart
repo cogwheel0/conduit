@@ -157,6 +157,7 @@ void main() {
     bool enforced = false,
     bool websocket = true,
     ToolSignIns? toolSignIns,
+    bool imageGeneration = true,
   }) {
     final answers = models ?? [Future.value(const <Model>[])];
     final container = ProviderContainer(
@@ -175,8 +176,13 @@ void main() {
           toolSignInProvider.overrideWith(() => toolSignIns),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountAvailableProvider.overrideWithValue(openWebUi),
+        openWebUiImageGenerationSwitchedOnProvider.overrideWithValue(
+          imageGeneration,
+        ),
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
-        openWebUiDirectConnectionsAvailableProvider.overrideWith(
+        // As Open WebUI 0.13.4 and later: no connections kept on the server.
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWith(
           (ref) => ref.watch(_account) != 'user-2',
         ),
         socketTransportOptionsProvider.overrideWithValue(
@@ -279,7 +285,8 @@ void main() {
   );
 
   test(
-    'Data drops history sync and refuses a stale edit when access changes',
+    'Data offers history sync on a server that keeps no connections, and '
+    'refuses a stale edit once its account signs out',
     () async {
       final c = containerWith();
       final seen = follow(c, _page('data'));
@@ -910,6 +917,18 @@ void main() {
         }
       });
     }
+
+    test('Clear keeps an Image Generation the server hides', () async {
+      final container = containerWith(
+        settings: const AppSettings(quickPills: ['web', 'image']),
+        imageGeneration: false,
+      );
+      await container
+          .read(settingsPagesProvider)
+          .act(settingsQuickPillsPageId, 'quick-pills-clear', null);
+      check(container.read(appSettingsProvider).quickPills)
+          .deepEquals(['image']);
+    });
 
     test('the page is answered again with what the row changed', () async {
       final container = containerWith();

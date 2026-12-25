@@ -12,6 +12,8 @@ import 'package:html/parser.dart' as html;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/composed_page.dart';
+
 final _activeApiProvider = NotifierProvider<_ActiveApi, ApiService?>(
   _ActiveApi.new,
 );
@@ -65,7 +67,6 @@ void main() {
         "frame-src 'none'",
         "form-action 'none'",
         "base-uri 'none'",
-        "script-src-attr 'none'",
       ]) {
         expect(policy(frame), contains(directive));
       }
@@ -77,6 +78,9 @@ void main() {
       ]) {
         expect(policy(host), contains(directive));
       }
+      ComposedPage(page).expectOnlyItsScripts(handlers: false);
+      // Those the runtime makes of the content and the libraries too.
+      expect(frame.outerHtml, contains("script.nonce = 'conduit';"));
     });
 
     test('name nothing to load from anywhere', () {

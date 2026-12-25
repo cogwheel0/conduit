@@ -179,13 +179,13 @@ final class AnswerPresentations {
     final actions = assistantFooterActions((
       responseCompleted: chatTurnPhaseShowsCompletedFooter(phase),
       uiStreaming: chatTurnPhaseShowsRunningFooter(phase),
-      rowStreaming: message.isStreaming,
       chatStreaming: _busy,
       readOnly: readOnly,
       voiceReply: voice,
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: terminalAgentChat || _terminal,
         answerModel: message.model,
+        error: message.error,
       ),
       regenerateAvailable: writable && !voice && !temporary,
       copyAvailable: identified && !held,

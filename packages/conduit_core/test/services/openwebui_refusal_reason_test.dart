@@ -5,8 +5,13 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessageErrorFor, chatMessagesProvider;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart'
+    show DirectProviderException;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
+    show HermesApiException;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
@@ -16,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
+import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
 import 'package:dio/dio.dart';
@@ -168,16 +174,164 @@ void main() {
     });
   });
 
-  test('a failed send names the Open WebUI server only when it went there', () {
+  test('a refusal of Hermes keeps no key it quotes', () {
+    final config = HermesConfig(
+      apiKey: _headerKey,
+      desktopCredentials: HermesDesktopCredentials(
+        accessHeaders: const {'X-Gate': 'Bearer $_shortBearer'},
+      ),
+    );
+    for (final key in [_headerKey, _shortBearer]) {
+      final error = chatMessageErrorFor(
+        HermesApiException(
+          requestOptions: RequestOptions(),
+          statusCode: 403,
+          serverMessage: '${'x' * 500} $key.',
+        ),
+        AnswerSource('Hermes', secrets: config.sensitiveValues),
+      );
+      check(error.failure!.words!).startsWith('xxx');
+      check(error.content!).not((it) => it.contains(key.substring(0, 4)));
+      final short = chatMessageErrorFor(
+        HermesApiException(
+          requestOptions: RequestOptions(),
+          statusCode: 403,
+          serverMessage: 'No entry for $key.',
+        ),
+        AnswerSource('Hermes', secrets: config.sensitiveValues),
+      );
+      check(short.failure!.words).equals('No entry for [REDACTED].');
+    }
+  });
+
+  test('a reason read from a synced copy gets its words when shown', () {
+    final failed = parseFullConversationModelWorker(
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'id': 'c1',
+            'title': 'Tides',
+            'chat': {
+              'history': {
+                'currentId': 'a1',
+                'messages': {
+                  'a1': {
+                    'id': 'a1',
+                    'role': 'assistant',
+                    'content': '',
+                    'timestamp': 1767225600,
+                    'error': {
+                      'content': 'No model for $_headerKey.',
+                      'code': 'model_not_found',
+                    },
+                  },
+                },
+              },
+            },
+            'created_at': 1767225600,
+            'updated_at': 1767225600,
+          }),
+        ),
+      ),
+    ).messages.single;
+    check(failed.error!.failure!.words).isNull();
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(_api(_Server(200, const {}))),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      failed.copyWith(
+        versions: [
+          ChatMessageVersion(
+            id: 'v1',
+            content: '',
+            timestamp: DateTime(2026),
+            error: failed.error,
+          ),
+        ],
+      ),
+    ]);
+    final shown = container.read(chatMessagesProvider).single;
+    for (final error in [shown.error!, shown.versions.single.error!]) {
+      check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
+      check(error.failure!.name).equals('Study');
+      check(error.failure!.words).equals('No model for [REDACTED].');
+    }
+  });
+
+  test('what is shown is filtered again, whoever wrote it', () {
+    ChatMessage answer(ChatMessageError error) => ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime(2026),
+      error: error,
+    );
+    final api = _api(_Server(200, const {}));
+    final claimed = answer(
+      ChatMessageError(
+        content: 'Harmless.',
+        failure: AnswerFailure(
+          AnswerErrorCode.refused,
+          name: 'Study $_headerKey',
+          words: 'No entry for $_headerKey.',
+        ),
+      ),
+    );
+    final [words] = shownAnswers([claimed], api);
+    check(words.error!.failure!.words).equals('No entry for [REDACTED].');
+    check(words.error!.failure!.name).equals('Study [REDACTED]');
+    // Too many values to look for: nothing the server said is shown.
+    final many = ApiService(
+      serverConfig: ServerConfig(
+        id: 'study',
+        name: 'Study',
+        url: 'http://localhost:0',
+        customHeaders: {for (var i = 0; i < 200; i++) 'X-$i': 'value-$i-long'},
+      ),
+      workerManager: WorkerManager(),
+    );
+    final [unsafe] = shownAnswers([claimed], many);
+    check(unsafe.error!.failure!.words).isNull();
+    // The answer can be another server's: no name rather than a wrong one.
+    check(unsafe.error!.failure!.name).equals(AnswerSource.genericKind);
+    check(answerErrorText(unsafe.error!)).not((it) => it.contains('No entry'));
+    check(answerErrorText(unsafe.error!)).not((it) => it.contains('Harmless'));
+    // One without a reason has its text alone.
+    final [text] = shownAnswers([
+      answer(const ChatMessageError(content: 'No entry for $_headerKey.')),
+    ], api);
+    check(text.error!.content).equals('No entry for [REDACTED].');
+    // Nothing to take out: the same list, so nothing is drawn again.
+    final clean = [answer(const ChatMessageError(content: 'No.'))];
+    check(shownAnswers(clean, api)).identicalTo(clean);
+  });
+
+  test('what Conduit or Apple says of a Direct run stays as it is', () {
+    const own = DirectProviderException(
+      'OpenRouter web search needs Chat Completions.',
+    );
+    const apple = DirectProviderException.cutOff('Apple On-Device timed out.');
+    check(chatMessageErrorFor(own, const AnswerSource('OpenRouter')))
+        .equals(ChatMessageError(content: own.message));
+    check(chatMessageErrorFor(apple, const AnswerSource('Apple On-Device')))
+        .equals(ChatMessageError(content: apple.message));
+  });
+
+  test('a failed send names the server it went to', () {
     final failure = DioException.connectionError(
       requestOptions: RequestOptions(),
       reason: 'refused',
     );
-    for (final (transport, named) in [
-      (null, true),
-      (kDirectTransport, false),
-      (kHermesTransport, false),
-      (kLibreChatTransport, false),
+    for (final (transport, kind) in [
+      (null, 'Open WebUI'),
+      (kDirectTransport, 'The provider'),
+      (kHermesTransport, 'Hermes'),
+      (kLibreChatTransport, 'LibreChat'),
     ]) {
       final container = ProviderContainer(
         overrides: [
@@ -200,9 +354,8 @@ void main() {
         ])
         ..failLastStreamingAssistant(failure);
       final error = container.read(chatMessagesProvider).single.error!;
-      check(because: '$transport', error.content!.contains('Open WebUI'))
-          .equals(named);
-      check(because: '$transport', error.failure != null).equals(named);
+      check(error.content!).startsWith("$kind couldn't be reached");
+      check(error.failure!.known).equals(AnswerErrorCode.unreachable);
       notifier.clearMessages();
     }
   });

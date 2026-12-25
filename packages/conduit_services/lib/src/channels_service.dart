@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
@@ -14,7 +15,10 @@ import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException;
+    show
+        OpenWebUiAccountChangedException,
+        OpenWebUiNotConnectedException,
+        openWebUiAccountGone;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
@@ -24,6 +28,7 @@ import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -33,6 +38,8 @@ import 'package:riverpod/riverpod.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+
+part 'channels_thread_roots.dart';
 
 /// Implements `channels.*` over the core's channel providers.
 ///
@@ -62,6 +69,13 @@ final class ChannelsService {
       _container.listen<String?>(settledActiveAccountIdProvider, (_, next) {
         // None while an account is signed in again: it keeps its channel.
         if (next != null && next != _focusedAccount) _setFocused(null);
+      }),
+    );
+    _watches.add(
+      // Another account's messages, under what can be the same ids.
+      _container.listen<Object>(openWebUiAuthSessionEpochProvider, (_, _) {
+        _snapshots.clear();
+        _roots.clear();
       }),
     );
     if (events == null) return;
@@ -169,6 +183,11 @@ final class ChannelsService {
   final Map<String, List<ChannelMessage>> _snapshots =
       <String, List<ChannelMessage>>{};
 
+  /// The message each thread read hangs off, by `channelId/parentId`: in no
+  /// list when it is older than the channel's page. [_changeRoot] is the one
+  /// way it changes.
+  final Map<String, ChannelMessage> _roots = <String, ChannelMessage>{};
+
   /// Lists reloaded from scratch (after a reconnect): the next change is
   /// announced whole.
   final Set<String> _reloaded = <String>{};
@@ -224,7 +243,6 @@ final class ChannelsService {
   }
 
   Future<ChannelList> save(ChannelEdit edit) async {
-    final api = _api();
     final session = _session();
     final fields = channelEditFields(edit.name, edit.description);
     if (fields == null) {
@@ -234,18 +252,34 @@ final class ChannelsService {
       );
     }
     final (:name, :description) = fields;
-    final channels = _container.read(channelsListProvider.notifier);
     if (edit.id == null) {
-      // As mobile's New Channel: a group, with its maker as a member.
-      final channel = await createGroupChannel(
-        api,
-        name: name,
-        description: description,
-        isPrivate: edit.private,
-      );
+      // As mobile's New Channel: a group, with its maker as a member. It waits
+      // for a client on its way, and is refused as a new folder is.
+      if (openWebUiAccountGone(_container)) _api();
+      try {
+        await createGroupChannel(
+          _container,
+          session: session,
+          name: name,
+          description: description,
+          isPrivate: edit.private,
+        );
+      } on OpenWebUiAccountChangedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          args: <String, String>{'reason': 'account'},
+          debugMessage: 'the account changed before the channel was made',
+        );
+      } on OpenWebUiNotConnectedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          debugMessage:
+              'the account had no connection before the channel was made',
+        );
+      }
       _sameAccount(session);
-      channels.addChannel(channel);
     } else {
+      final api = _api();
       // Mobile's Edit Channel changes the name and the description only.
       final json = await editChannel(
         api,
@@ -256,7 +290,9 @@ final class ChannelsService {
         description: description ?? '',
       );
       _sameAccount(session);
-      channels.applyEditResponse(Channel.fromJson(json));
+      _container
+          .read(channelsListProvider.notifier)
+          .applyEditResponse(Channel.fromJson(json));
     }
     return list();
   }
@@ -380,6 +416,7 @@ final class ChannelsService {
 
   /// A channel's messages or a thread's, starting to listen to them.
   Future<ChannelMessages> messages(ChannelMessagesQuery query) async {
+    final session = _session();
     final channelId = query.channelId;
     final parentId = query.parentId;
     if (parentId == null) {
@@ -392,6 +429,7 @@ final class ChannelsService {
         await _container.read(provider.notifier).loadMore();
       }
       final messages = await readSettled(_container, provider.future);
+      _sameAccount(session);
       _snapshots[channelId] = messages;
       return ChannelMessages(
         channelId: channelId,
@@ -408,6 +446,7 @@ final class ChannelsService {
       await _container.read(provider.notifier).loadMore();
     }
     final messages = await readSettled(_container, provider.future);
+    _sameAccount(session);
     _snapshots[key] = messages;
     return ChannelMessages(
       channelId: channelId,
@@ -419,6 +458,7 @@ final class ChannelsService {
           if (message.id != parentId) _message(message),
       ],
       hasOlder: _container.read(provider.notifier).hasMore(),
+      parent: query.older ? null : await _threadRoot(channelId, parentId),
     );
   }
 
@@ -491,7 +531,15 @@ final class ChannelsService {
         .read(channelMessagesProvider(edit.channelId).notifier)
         .applyEditResponse(response);
     _forThreads(edit.channelId, (thread) => thread.updateMessage(response));
-    final shown = _find(edit.channelId, edit.messageId) ?? response;
+    _changeRoot(
+      edit.channelId,
+      edit.messageId,
+      (root) => root.withEditResponse(response),
+    );
+    final shown =
+        _find(edit.channelId, edit.messageId) ??
+        _roots['${edit.channelId}/${edit.messageId}'] ??
+        response;
     return _message(shown);
   }
 
@@ -540,6 +588,11 @@ final class ChannelsService {
       _container
           .read(channelMessagesProvider(pin.channelId).notifier)
           .applyPinResponse(response);
+      _changeRoot(
+        pin.channelId,
+        pin.messageId,
+        (root) => root.withPinResponse(response),
+      );
     } else {
       await _refresh(pin.channelId, pin.messageId);
     }
@@ -956,6 +1009,7 @@ final class ChannelsService {
       }
       final envelope = event['data'];
       final type = envelope is Map ? envelope['type'] : null;
+      if (envelope is Map) _onRootEvent(event, type, envelope['data']);
       // A direct message someone started, or a channel the user was added
       // to: the list learns of it.
       if (type == 'channel:created') {
@@ -1125,7 +1179,7 @@ final class ChannelsService {
     }
     final removed = <String>[
       for (final id in previous.keys)
-        if (!present.contains(id)) id,
+        if (!present.contains(id) && id != parentId) id,
     ];
     if (upserts.isEmpty && removed.isEmpty) return;
     events.emit(
@@ -1154,6 +1208,13 @@ final class ChannelsService {
       _container
           .read(channelMessagesProvider(channelId).notifier)
           .updateMessage(message);
+      // The read of one message names a webhook's maker ([readThreadRoot]).
+      final named = message.webhookId == null || message.namesItsWebhook;
+      _changeRoot(
+        channelId,
+        messageId,
+        (root) => named ? message : message.copyWith(user: root.user),
+      );
       return;
     }
     final thread = threadMessagesProvider(channelId, parentId);

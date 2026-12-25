@@ -27,4 +27,6 @@ List<Override> chatSessionScopedAppOverrides() => <Override>[
     _selectedDirectWebSearchMode,
   ),
   webSearchAvailableProvider.overrideWith(_webSearchAvailable),
+  dictationAllowedProvider.overrideWith(_dictationAllowed),
+  voiceCallAllowedProvider.overrideWith(_voiceCallAllowed),
 ];

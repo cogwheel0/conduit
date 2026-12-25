@@ -433,6 +433,65 @@ void main() {
     },
   );
 
+  for (final (where, platform, version) in [
+    ('Android', TargetPlatform.android, 0),
+    ('iOS 25', TargetPlatform.iOS, 25),
+    ('iOS 26', TargetPlatform.iOS, 26),
+  ]) {
+    testWidgets('a screen reader switches the screen and presses the keys on '
+        '$where', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = version;
+      PlatformUiCapabilities.debugNativeIOS26Override = version == 26;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      if (version == 26) stubNativePlatformViews();
+      final service = _Service();
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
+          .thenAnswer(
+            (call) async =>
+                _connection(call.positionalArguments.first as ComputerSurface),
+          );
+      await tester.pumpWidget(_harness(service));
+      await _frames(tester);
+      final web = await _live(tester);
+
+      final title = find.semantics.byLabel('Desktop');
+      expect(
+        title,
+        isSemantics(
+          label: 'Desktop',
+          isButton: true,
+          isFocusable: true,
+          hasTapAction: true,
+        ),
+      );
+      // On iOS 26 the menu and the keyboard's button are the system's own.
+      if (version != 26) {
+        await tester.tap(
+          find.byKey(const ValueKey('computer-keyboard-button')),
+        );
+        await _frames(tester);
+        tester.semantics.tap(find.semantics.byLabel('Escape'));
+        await tester.pump();
+        expect(_commands(web), [
+          {'type': 'shortcut', 'key': 'Escape'},
+        ]);
+        tester.semantics.tap(title);
+        await _frames(tester);
+        tester.semantics.tap(find.semantics.byLabel('Browser'));
+        await _frames(tester);
+        verify(
+          () => service.open(
+            ComputerSurface.browser,
+            proceed: any(named: 'proceed'),
+          ),
+        ).called(1);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
+
   testWidgets('a keystroke the viewer drops does not stop later typing', (
     tester,
   ) async {

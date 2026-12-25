@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -153,6 +154,9 @@ final class LibreChatTurnRefusedException extends LibreChatApiException {
     required super.message,
     super.statusCode,
     super.code,
+    super.said,
+    super.reason,
+    super.sent,
   });
 }
 
@@ -164,6 +168,8 @@ final class LibreChatTurnDeferredException extends LibreChatApiException {
     required super.message,
     super.statusCode,
     super.code,
+    super.said,
+    super.sent,
     this.retryAfter,
   });
 
@@ -216,10 +222,11 @@ final class LibreChatStreamClient {
       throw _startError(error);
     }
     final data = response.data;
-    _throwIfDenied(data);
+    _throwIfDenied(response);
     if (data is! Map) {
       throw const LibreChatApiException(
         message: 'The LibreChat server sent an unexpected reply.',
+        reason: AnswerErrorCode.unreadable,
       );
     }
     final streamId = data['streamId'] ?? data['conversationId'];
@@ -227,6 +234,7 @@ final class LibreChatStreamClient {
     if (streamId is! String || conversationId is! String) {
       throw const LibreChatApiException(
         message: 'The LibreChat server did not start the reply.',
+        reason: AnswerErrorCode.unreadable,
       );
     }
     final createdAt = data['generationCreatedAt'];
@@ -371,6 +379,7 @@ final class LibreChatStreamClient {
       if (data is! Map || data['active'] is! bool) {
         throw const LibreChatApiException(
           message: 'The LibreChat server sent an unexpected reply.',
+          reason: AnswerErrorCode.unreadable,
         );
       }
       return Map<String, dynamic>.from(data);
@@ -403,6 +412,7 @@ final class LibreChatStreamClient {
     }
     throw const LibreChatApiException(
       message: 'The LibreChat server sent an unexpected reply.',
+      reason: AnswerErrorCode.unreadable,
     );
   }
 
@@ -447,14 +457,15 @@ final class LibreChatStreamClient {
     } on DioException catch (error) {
       throw libreChatErrorOf(error);
     }
-    _throwIfDenied(response.data);
+    _throwIfDenied(response);
   }
 
   /// A middleware refused the request and answered in the stream's own
   /// format (LibreChat's denyRequest): moderation, a ban, a limit.
-  static void _throwIfDenied(Object? data) {
+  static void _throwIfDenied(Response<dynamic> response) {
+    final data = response.data;
     if (data is String && data.contains('event:')) {
-      throw LibreChatTurnRefusedException(message: _deniedMessage(data));
+      throw _denied(data, libreChatSentWith(response.requestOptions));
     }
   }
 
@@ -467,6 +478,8 @@ final class LibreChatStreamClient {
         message: base.message,
         statusCode: status,
         code: base.code,
+        said: base.said,
+        sent: base.sent,
         retryAfter: _retryAfter(response?.headers.value('retry-after')),
       );
     }
@@ -481,6 +494,8 @@ final class LibreChatStreamClient {
         message: base.message,
         statusCode: status,
         code: base.code,
+        said: base.said,
+        sent: base.sent,
       );
     }
     return base;
@@ -491,8 +506,9 @@ final class LibreChatStreamClient {
     return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
   }
 
-  /// The readable reason in a denyRequest stream.
-  static String _deniedMessage(String body) {
+  /// The refusal in a denyRequest stream: its reason, a violation's JSON or
+  /// plain words (moderation and other refusals explain themselves).
+  static LibreChatApiException _denied(String body, List<String> sent) {
     final scanner = SseFrameScanner();
     String? text;
     for (final frame in scanner.addChunk('$body\n\n')) {
@@ -508,26 +524,31 @@ final class LibreChatStreamClient {
         text = frame.data;
       }
     }
-    if (text == null) return 'The LibreChat server refused the message.';
+    Object? violation;
     try {
-      final violation = jsonDecode(text);
-      if (violation is Map) {
-        return switch (violation['type']) {
-          'ban' => LibreChatApiException.bannedMessage,
-          'concurrent' =>
-            'Too many replies are running at once. Wait for one to finish.',
-          'message_limit' =>
-            'You sent too many messages. Wait a moment and try again.',
-          _ =>
-            violation['message'] is String
-                ? violation['message'] as String
-                : 'The LibreChat server refused the message.',
-        };
-      }
+      violation = text == null ? null : jsonDecode(text);
     } on FormatException {
-      // Plain text: moderation and other refusals explain themselves.
+      // Plain text.
     }
-    return text;
+    final type = violation is Map ? violation['type'] : null;
+    if (type == 'ban') return const LibreChatBannedException();
+    final said = violation is Map ? violation['message'] : text;
+    return LibreChatTurnRefusedException(
+      message: switch (type) {
+        _ when said is String => said,
+        'concurrent' =>
+          'Too many replies are running at once. Wait for one to finish.',
+        'message_limit' =>
+          'You sent too many messages. Wait a moment and try again.',
+        _ => 'The LibreChat server refused the message.',
+      },
+      code: type is String ? type : null,
+      said: said is String,
+      sent: sent,
+      reason: said is String || type is String
+          ? null
+          : AnswerErrorCode.refused,
+    );
   }
 }
 

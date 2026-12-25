@@ -60,4 +60,24 @@ void main() {
     await tester.pumpAndSettle();
     check(find.text('Draft not saved').evaluate()).isEmpty();
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('clear takes away the notice shown and one behind it '
+        '(${platform.name})', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final context = tester.element(find.byType(SizedBox).first);
+      AdaptiveSnackBar.show(context, message: 'About the herons');
+      AdaptiveSnackBar.show(context, message: 'About the egrets');
+      await tester.pump(const Duration(seconds: 1));
+      check(find.textContaining('About the').evaluate()).isNotEmpty();
+
+      AdaptiveSnackBar.clear(context);
+      await tester.pumpAndSettle();
+      check(find.textContaining('About the').evaluate()).isEmpty();
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
 }

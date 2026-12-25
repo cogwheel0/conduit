@@ -1147,6 +1147,12 @@ void main() {
             'size': 900,
             'content_type': 'application/pdf',
           },
+          // An old copy, which says it by its id alone.
+          <String, dynamic>{
+            'type': 'file',
+            'url': 'hermes-local:heron-notes',
+            'name': 'heron-notes.txt',
+          },
         ]),
         const <ChatFileDto>[
           ChatFileDto(name: 'tides.txt', contentType: 'text/plain'),
@@ -1156,6 +1162,7 @@ void main() {
           ChatFileDto(name: 'heron.png', contentType: 'image/png'),
           ChatFileDto(name: 'tide-table.csv', contentType: 'text/csv'),
           ChatFileDto(name: 'ferry-times.pdf', contentType: 'application/pdf'),
+          ChatFileDto(name: 'heron-notes.txt'),
         ],
       );
     });

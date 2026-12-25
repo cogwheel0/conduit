@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/utils/binary_text.dart';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
@@ -776,27 +777,13 @@ String _decodeUtf8Text(Uint8List bytes, String name) {
     throw _documentFailure(LocalDocumentExtractionError.invalidTextEncoding, name);
   }
 
-  var suspiciousControls = 0;
-  for (final rune in decoded.runes) {
-    if (rune == 0) {
-      throw _documentFailure(
-        _readsAsUtf16(bytes)
-            ? LocalDocumentExtractionError.invalidTextEncoding
-            : LocalDocumentExtractionError.binaryContent,
-        name,
-      );
-    }
-    if ((rune < 0x20 &&
-            rune != 0x09 &&
-            rune != 0x0a &&
-            rune != 0x0c &&
-            rune != 0x0d) ||
-        rune == 0x7f) {
-      suspiciousControls++;
-    }
-  }
-  if (suspiciousControls > 0) {
-    throw _documentFailure(LocalDocumentExtractionError.binaryContent, name);
+  if (holdsBinaryControls(decoded)) {
+    throw _documentFailure(
+      decoded.contains('\x00') && _readsAsUtf16(bytes)
+          ? LocalDocumentExtractionError.invalidTextEncoding
+          : LocalDocumentExtractionError.binaryContent,
+      name,
+    );
   }
   return decoded;
 }

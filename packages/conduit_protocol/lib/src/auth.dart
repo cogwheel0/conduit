@@ -221,15 +221,22 @@ abstract class WebSignInStarted with _$WebSignInStarted {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Its code and state are secret: no description
-/// of it prints them.
+/// caught, exactly as it was. Its code, state and cookies are secret: no
+/// description of it prints them.
 @freezed
 @redactedOutsideDart
 abstract class WebSignInCallback with _$WebSignInCallback {
   const WebSignInCallback._();
 
-  const factory WebSignInCallback({required String callbackUrl}) =
-      _WebSignInCallback;
+  const factory WebSignInCallback({
+    required String callbackUrl,
+
+    /// The cookies the window would send to the account's address as the
+    /// callback came, by name, when it began at a sign-in proxy
+    /// ([WebSignInStart.proxyCookies]), which may have renewed them since.
+    /// Not taken for any other sign-in.
+    Map<String, String>? proxyCookies,
+  }) = _WebSignInCallback;
 
   factory WebSignInCallback.fromJson(Map<String, dynamic> json) =>
       _$WebSignInCallbackFromJson(json);

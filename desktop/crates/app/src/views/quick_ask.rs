@@ -312,6 +312,12 @@ impl QuickAskView {
             .map(|c| c.store.read(cx).chat_id().to_string())
     }
 
+    /// The chat the panel shows on screen.
+    pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
+        self.chat_id(cx)
+            .filter(|_| self.shown && self.window_visible)
+    }
+
     /// Whether the account is set up (Quick Ask can ask).
     pub fn ready(&self, cx: &App) -> bool {
         self.stores.session.read(cx).route(cx) == Route::Main
@@ -349,9 +355,7 @@ impl QuickAskView {
     /// changed (a first message's chat gets its id as it is saved): the core
     /// reads each change of its stored copy while it shows.
     fn report_shown(&mut self, cx: &mut Context<Self>) {
-        let shown = self
-            .chat_id(cx)
-            .filter(|_| self.shown && self.window_visible);
+        let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
         self.shown_report
             .report(shown, &rpc, cx, |panel| &mut panel.shown_report);

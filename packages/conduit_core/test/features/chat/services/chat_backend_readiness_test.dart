@@ -351,6 +351,53 @@ void main() {
       ).equals(ChatBackendNotReady.hermesNotConfigured);
     });
 
+    test('a chat kept on the device goes on with a connection of the device '
+        'alone, whoever is signed in', () {
+      final chat = withChatStorageProvenance(
+        Conversation(
+          id: 'direct-local:tides',
+          title: 'Tides',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+        ChatStorageKind.directLocal,
+      );
+      final registry = DirectModelRegistry();
+      final device = _directModel(registry, DirectModelSource.device);
+      final server = DirectModelRegistry();
+      final throughServer = _directModel(server, DirectModelSource.openWebUi);
+      for (final (model, connections, wanted) in [
+        (device, registry, null),
+        (_openWebUiModel, registry, ChatBackendNotReady.directChatOtherModel),
+        (_libreChatModel, registry, ChatBackendNotReady.directChatOtherModel),
+        (
+          hermesSyntheticModel(),
+          registry,
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+        (throughServer, server, ChatBackendNotReady.directChatOtherModel),
+        (device, DirectModelRegistry(), ChatBackendNotReady.modelUnavailable),
+      ]) {
+        for (final signedIn in [true, false]) {
+          for (final openChatDecides in [true, false]) {
+            check(
+              because: '${model.id}, signed in: $signedIn',
+              chatBackendNotReady(
+                containerWith(
+                  api: signedIn ? _api() : null,
+                  auth: signedIn ? _signedIn : _signedOut,
+                  registry: connections,
+                ),
+                model,
+                conversation: chat,
+                openChatDecides: openChatDecides,
+              ),
+            ).equals(wanted);
+          }
+        }
+      }
+    });
+
     test('LibreChat: signed out or signed in', () {
       check(chatBackendNotReady(containerWith(), _libreChatModel))
           .equals(ChatBackendNotReady.libreChatSignedOut);

@@ -34,6 +34,8 @@ String? voiceModeErrorText(
     ChatVoiceModeError.onDeviceSttFailed => l10n.onDeviceSpeechNotWorking,
     ChatVoiceModeError.onDeviceSttFailedUseServer =>
       l10n.onDeviceSpeechNotWorkingUseServer,
+    ChatVoiceModeError.callCutOff => l10n.answerErrorCallCutOff,
+    ChatVoiceModeError.callRefused => l10n.answerErrorCallRefused,
     ChatVoiceModeError.message when message != null && message.isNotEmpty =>
       message,
     ChatVoiceModeError.message ||
@@ -61,6 +63,7 @@ String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
       VoiceCallRefusal.directUnavailable => l10n.voiceCallDirectUnavailable,
       VoiceCallRefusal.signInRequired => l10n.voiceCallSignInRequired,
       VoiceCallRefusal.backendUnsupported => l10n.voiceCallLibreChatUnavailable,
+      VoiceCallRefusal.notAllowed => l10n.voiceCallNotAllowed,
     };
 
 /// The text a call notice shows, in the user's language.

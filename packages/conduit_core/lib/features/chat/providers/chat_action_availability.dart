@@ -184,10 +184,13 @@ ChatMenuAvailability _chatMenuRule(
     );
   }
   final menu = !temporary && !readOnly && !onDevice;
+  final unsent = !readOnly && isUnsentChat(conversation);
   final serverChat =
       menu && !isNativeHermesConversation(conversation) && apiPresent;
   return ChatMenuAvailability(
-    share: menu,
+    // One the server does not have yet says that it waits for that
+    // ([ShareLinkUnavailable.unsent]).
+    share: menu || unsent,
     duplicate:
         menu &&
         online &&
@@ -197,9 +200,7 @@ ChatMenuAvailability _chatMenuRule(
         chatMutationOwnerScopeForConversation(conversation) ==
             openWebUiChatMutationOwnerScope(conversation.id),
     // The folder of a chat the server does not have yet goes there with it.
-    move:
-        foldersAvailable &&
-        (menu || !readOnly && isUnsentChat(conversation)),
+    move: foldersAvailable && (menu || unsent),
     markUnread: menu && markUnreadSupported,
     generateTitle: serverChat,
     tags: serverChat,
@@ -380,7 +381,8 @@ Future<ChatActionAvailability> chatActionAvailability(
         isTemporary &&
         conversation.messages.isNotEmpty &&
         api != null &&
-        !isNativeHermesConversation(conversation),
+        !isNativeHermesConversation(conversation) &&
+        ref.read(temporaryChatEnforcedProvider) != true,
     compare:
         advanced &&
         durableOpenWebUi &&

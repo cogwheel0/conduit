@@ -13,5 +13,6 @@
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError"
+  "errorCode": "rpc.serverError",
+  "openWebUiLinks": false
 }

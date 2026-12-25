@@ -33,7 +33,6 @@ final class HermesConnectionForm {
     this.sessionKeyDirty = false,
     this.legacyToken = '',
     this.desktopCredentialsDirty = false,
-    this.initialAccessHeaders = const {},
     this.accessHeaders = const {},
     this.accessHeadersDirty = false,
   });
@@ -65,14 +64,18 @@ final class HermesConnectionForm {
   /// The Desktop Gateway's credentials (its legacy token, its access
   /// headers) were edited.
   final bool desktopCredentialsDirty;
-  final Map<String, String> initialAccessHeaders;
+
+  /// The headers to send to [url]; a saved one stays with its own server.
   final Map<String, String> accessHeaders;
   final bool accessHeadersDirty;
 }
 
-bool _originChanged(HermesConfig saved, String nextUrl) =>
-    HermesConfig.connectionOrigin(saved.baseUrl) !=
-    HermesConfig.connectionOrigin(nextUrl);
+/// Whether [url], as typed, names another server than [savedUrl].
+bool hermesServerChanged(String savedUrl, String url) =>
+    !sameNetworkOrigin(
+      HermesConfig.connectionOrigin(savedUrl),
+      HermesConfig.connectionOrigin(networkAddress(url.trim(), saved: savedUrl)),
+    );
 
 /// The draft [form] makes of [saved], the connection as stored: what a test
 /// probes and a save persists.
@@ -81,27 +84,16 @@ HermesConnectionDraft buildHermesConnectionDraft(
   HermesConnectionForm form,
 ) {
   final trimmedUrl = networkAddress(form.url.trim(), saved: saved.baseUrl);
-  final originChanged = _originChanged(saved, trimmedUrl);
+  final originChanged = hermesServerChanged(saved.baseUrl, form.url);
   final trimmedApiKey = form.apiKey.trim();
   final trimmedSessionKey = form.sessionKey.trim();
   final trimmedLegacyToken = form.legacyToken.trim();
   final previousDesktop = saved.desktopCredentials;
-  final initialHeadersByName = {
-    for (final entry in form.initialAccessHeaders.entries)
-      entry.key.toLowerCase(): entry.value,
-  };
-  final initialHeaderValues = form.initialAccessHeaders.values.toSet();
-  final newOriginHeaders = <String, String>{
-    for (final entry in form.accessHeaders.entries)
-      if (initialHeadersByName[entry.key.toLowerCase()] != entry.value &&
-          !initialHeaderValues.contains(entry.value))
-        entry.key: entry.value,
-  };
   final nextDesktop = originChanged
       ? HermesDesktopCredentials(
           legacyToken: trimmedLegacyToken.isEmpty ? null : trimmedLegacyToken,
           accessHeaders: form.accessHeadersDirty
-              ? newOriginHeaders
+              ? form.accessHeaders
               : const {},
         )
       : form.desktopCredentialsDirty

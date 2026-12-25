@@ -87,6 +87,17 @@ void main() {
     );
   });
 
+  test('an answer that is no list is not taken for no notes', () async {
+    for (final answer in [<String, dynamic>{}, '<html></html>']) {
+      adapter.respondWith = answer;
+      await check(api.getNotes()).throws<FormatException>();
+    }
+    adapter.respondWith = <Object>[];
+    final (notes, allowed) = await api.getNotes();
+    check(notes).isEmpty();
+    check(allowed).isTrue();
+  });
+
   group('note access', () {
     test('a write recipient updates the grants; the response carries no write_access', () async {
       // `NoteModel` from the update route: grants, but no detail-only field.

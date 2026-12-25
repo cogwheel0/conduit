@@ -69,6 +69,7 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
         "hermesAwaitsSignIn" => l10n.chat_backend_sign_in_required("Hermes"),
         "hermesNotConfigured" => l10n.chat_backend_hermes_not_set_up(),
         "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
+        "directChatOtherModel" => l10n.chat_stays_on_device_needs_direct_model(),
         _ => return None,
     })
 }
@@ -101,8 +102,10 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
     queue
         .refusal_args
         .as_ref()
-        .filter(|args| args.get("reason").map(String::as_str) == Some("fileRefused"))
-        .and_then(|args| file_refusal_text(args, l10n))
+        .and_then(|args| match args.get("reason").map(String::as_str) {
+            Some("fileRefused") => file_refusal_text(args, l10n),
+            reason => not_ready_text(reason, l10n),
+        })
         .or_else(|| queue.refusal.clone())
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())
 }
@@ -146,6 +149,8 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "tooMuchText" => l10n.file_refusal_too_much_text(),
         "tooMuchChatPdfText" => l10n.file_refusal_too_much_chat_pdf_text(),
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
+        "attachedForAnotherModel" => l10n.file_refusal_attached_for_another_model(&name),
+        "notSentWithEdit" => l10n.file_refusal_not_sent_with_edit(&name),
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
     })
@@ -196,6 +201,21 @@ mod tests {
         };
         assert_eq!(said("settingsUnread"), l10n.settings_unread());
         assert_eq!(said("laterOn"), l10n.desktop_action_failed());
+    }
+
+    /// A chat kept on this computer, asked to go on with a server's model.
+    #[test]
+    fn a_chat_kept_here_says_which_models_it_takes() {
+        let l10n = L10n::new("en");
+        let reason = "directChatOtherModel";
+        let args = BTreeMap::from([("reason".to_string(), reason.to_string())]);
+        for action in [ChatAction::Send, ChatAction::Edit, ChatAction::Regenerate] {
+            assert_eq!(
+                action_failure_text(action, Some(reason), &args, None, &l10n),
+                l10n.chat_stays_on_device_needs_direct_model(),
+                "{action:?}"
+            );
+        }
     }
 
     /// An answer that stopped retrying for the same reason says it in its
@@ -280,5 +300,9 @@ mod tests {
             "Sent as text"
         );
         assert_eq!(said(&[("reason", "aLaterKind")]), "Sent as text");
+        assert_eq!(
+            said(&[("reason", "directChatOtherModel")]),
+            l10n.chat_stays_on_device_needs_direct_model()
+        );
     }
 }

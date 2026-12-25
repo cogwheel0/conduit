@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
 /// explicit `null` (which clears a secret).
@@ -215,7 +217,7 @@ class HermesConfig {
       desktopCredentials!.nativeTokens!.accessToken,
     if (desktopCredentials?.nativeTokens?.refreshToken.isNotEmpty == true)
       desktopCredentials!.nativeTokens!.refreshToken,
-    ...accessHeaders.values.where((value) => value.isNotEmpty),
+    ...headerSecrets(accessHeaders.values.where((value) => value.isNotEmpty)),
   ];
 
   /// Canonical origin used to bind secrets to their intended server.
@@ -252,7 +254,7 @@ class HermesConfig {
   /// stay on this device, or the user agreed for this origin.
   bool get mayUsePlainHttp {
     final origin = plainHttpOrigin(baseUrl);
-    return origin == null || origin == plainHttpConsentOrigin;
+    return origin == null || sameNetworkOrigin(origin, plainHttpConsentOrigin);
   }
 
   /// Canonical request root used to detect endpoint changes.

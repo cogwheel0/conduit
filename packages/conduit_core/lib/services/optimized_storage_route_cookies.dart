@@ -22,17 +22,18 @@ ServerConfig _withSessionHeaders(
   List<ServerConfig> configs,
   String id,
   Map<String, String>? sessionHeaders,
-) => (
-  [
+) {
+  final made = [
     for (final config in configs)
       config.id == id
           ? _withSessionHeaders(config, sessionHeaders).copyWith(isActive: true)
           : config.copyWith(isActive: false),
-  ],
-  needWrite:
-      sessionHeaders != null ||
-      configs.any((config) => config.isActive != (config.id == id)),
-);
+  ];
+  return (
+    made,
+    needWrite: !const ListEquality<ServerConfig>().equals(configs, made),
+  );
+}
 
 /// A route's captured session headers, replaced only by whoever last saw
 /// them: a proxy renewal's every write is one of these.

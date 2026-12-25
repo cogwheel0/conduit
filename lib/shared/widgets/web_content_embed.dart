@@ -16,6 +16,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
+import 'held_web_view.dart';
 import 'web_embed_media_player.dart';
 import 'webview_content_height.dart';
 
@@ -317,9 +318,31 @@ class WebContentFrame extends StatefulWidget {
     this.debugTreatAsSupported,
     this.debugSeedControllerForTesting = false,
     this.debugOnControllerReset,
-  });
+  }) : offline = false;
+
+  /// An untrusted file's page, filling the space it is given and loading
+  /// nothing from the network. On Android it can still have a host looked up
+  /// or connected to ahead of a load, with no request: the web view has no
+  /// setting for that. [document] is the whole page, made ahead
+  /// (`htmlFilePage` in the core): a file's own text is never given here.
+  const WebContentFrame.offline({
+    super.key,
+    required String document,
+    this.debugTreatAsSupported,
+  }) : source = document,
+       offline = true,
+       argsText = '',
+       deferUntilExpanded = false,
+       initiallyExpanded = true,
+       showChrome = false,
+       fillAvailableHeight = true,
+       previewTitle = null,
+       previewDescription = null,
+       debugSeedControllerForTesting = false,
+       debugOnControllerReset = null;
 
   final String source;
+  final bool offline;
   final String argsText;
   final bool deferUntilExpanded;
   final bool initiallyExpanded;
@@ -379,6 +402,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
     };
   }
 
+  /// Whether WebKit's content rules keep an offline page from the network.
+  /// `blockNetworkLoads` is Android's, and the page's policy does not stop
+  /// WebKit from connecting to a host for `<link rel="preconnect">`.
+  bool get _rulesHoldTheNetwork =>
+      widget.offline && webViewTakesHostRules;
+
   bool get _isRemoteUrl => isRemoteWebEmbedSource(widget.source);
 
   Uri? get _resolvedRemoteUri => resolveRemoteWebEmbedUri(widget.source);
@@ -408,6 +437,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
+        oldWidget.offline != widget.offline ||
         oldWidget.argsText != widget.argsText ||
         oldWidget.deferUntilExpanded != widget.deferUntilExpanded ||
         oldWidget.initiallyExpanded != widget.initiallyExpanded ||
@@ -529,7 +559,10 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     if (!reuseCurrentRequestId) _loadRequestId += 1;
     final requestId = _loadRequestId;
-    final mayLoad = await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
+    // An offline page asks for no host, so it needs no rule for any.
+    final mayLoad =
+        widget.offline ||
+        await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;
@@ -568,13 +601,16 @@ class _WebContentFrameState extends State<WebContentFrame> {
     } else {
       _controller = controller;
     }
+    if (_rulesHoldTheNetwork) return;
 
     try {
       final remoteUri = _resolvedRemoteUri;
       if (_isRemoteUrl && remoteUri == null) {
         throw StateError('Invalid embed URL');
       }
-      final document = remoteUri != null
+      final document = widget.offline
+          ? widget.source
+          : remoteUri != null
           ? _wrapRemoteDocument(
               remoteUri,
               fillAvailableHeight: widget.fillAvailableHeight,
@@ -619,7 +655,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     final userActivated = _isUserActivatedNavigation(navigationAction);
     if (!userActivated) {
-      if (!_shouldAllowAutomaticNavigation(targetUrl)) {
+      if (!webEmbedShouldAllowAutomaticNavigation(
+        targetUrl,
+        network: widget.offline
+            ? WebEmbedNetwork.blocked
+            : WebEmbedNetwork.allowed,
+        isForMainFrame: navigationAction.isForMainFrame,
+      )) {
         return NavigationActionPolicy.CANCEL;
       }
       _rememberRemoteFrameDocumentUrl(navigationAction, targetUrl);
@@ -723,6 +765,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       windowId: createWindowAction.windowId,
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: false,
+        blockNetworkLoads: widget.offline,
         allowContentAccess: false,
         allowFileAccess: false,
         allowFileAccessFromFileURLs: false,
@@ -852,77 +895,101 @@ class _WebContentFrameState extends State<WebContentFrame> {
     }
 
     final requestId = _loadRequestId;
+    Widget page([VoidCallback? loading]) => InAppWebView(
+      key: ValueKey<int>(requestId),
+      gestureRecognizers: _gestureRecognizers,
+      initialUserScripts: UnmodifiableListView([
+        UserScript(
+          // This script reaches remote frames too, so it must not contain
+          // tool arguments. Inline srcdoc content receives its private
+          // argument bootstrap from _injectSandboxBootstrap instead.
+          source: _allFrameBootstrapScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: false,
+          allowedOriginRules: const {'*'},
+        ),
+        if (widget.offline) ...[
+          heldNetworkScript(),
+          UserScript(
+            source: webEmbedBlockedLinksScript,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            forMainFrameOnly: false,
+            allowedOriginRules: const {'*'},
+          ),
+        ],
+      ]),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        // Keep script-created popups disabled. onCreateWindow therefore
+        // represents a platform-approved user popup request even when
+        // Android omits its gesture/navigation metadata.
+        javaScriptCanOpenWindowsAutomatically: false,
+        supportMultipleWindows: true,
+        transparentBackground: true,
+        useShouldOverrideUrlLoading: true,
+        blockNetworkLoads: widget.offline,
+        contentBlockers: widget.offline ? heldContentBlockers() : const [],
+      ),
+      // Not loaded from here as below: WebKit reads the rules first, and
+      // a page given with the web view waits for them, or is not loaded
+      // where they can't be set.
+      initialData: _rulesHoldTheNetwork
+          ? InAppWebViewInitialData(
+              data: widget.source,
+              baseUrl: WebUri(kWebEmbedBaseUrl),
+              historyUrl: WebUri(kWebEmbedBaseUrl),
+            )
+          : null,
+      onWebViewCreated: (controller) {
+        unawaited(_handleWebViewCreated(controller, requestId));
+      },
+      onLoadStart: (_, _) => loading?.call(),
+      onLoadStop: (controller, _) async {
+        if (requestId != _loadRequestId) {
+          return;
+        }
+        _scheduleHeightUpdates(controller, requestId);
+      },
+      onReceivedError: (controller, request, error) {
+        if (!_shouldSurfaceLoadFailure(
+          isForMainFrame: request.isForMainFrame ?? false,
+          remoteEmbedUrls: _remoteFrameDocumentUrls,
+          requestUrl: request.url.toString(),
+        )) {
+          return;
+        }
+        _surfaceLoadError(
+          requestId,
+          _EmbedLoadFailure(description: error.description),
+        );
+      },
+      onReceivedHttpError: (controller, request, errorResponse) {
+        if (!_shouldSurfaceLoadFailure(
+          isForMainFrame: request.isForMainFrame ?? false,
+          remoteEmbedUrls: _remoteFrameDocumentUrls,
+          requestUrl: request.url.toString(),
+        )) {
+          return;
+        }
+        _surfaceLoadError(
+          requestId,
+          _EmbedLoadFailure(statusCode: errorResponse.statusCode),
+        );
+      },
+      shouldOverrideUrlLoading: (controller, navigationAction) =>
+          _handleNavigationAction(controller, navigationAction, requestId),
+      onCreateWindow: (controller, createWindowAction) =>
+          _handleCreateWindow(createWindowAction, requestId),
+    );
     final webView = Stack(
       children: [
         Positioned.fill(
-          child: InAppWebView(
-            key: ValueKey<int>(requestId),
-            gestureRecognizers: _gestureRecognizers,
-            initialUserScripts: UnmodifiableListView([
-              UserScript(
-                // This script reaches remote frames too, so it must not contain
-                // tool arguments. Inline srcdoc content receives its private
-                // argument bootstrap from _injectSandboxBootstrap instead.
-                source: _allFrameBootstrapScript,
-                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                forMainFrameOnly: false,
-                allowedOriginRules: const {'*'},
-              ),
-            ]),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              // Keep script-created popups disabled. onCreateWindow therefore
-              // represents a platform-approved user popup request even when
-              // Android omits its gesture/navigation metadata.
-              javaScriptCanOpenWindowsAutomatically: false,
-              supportMultipleWindows: true,
-              transparentBackground: true,
-              useShouldOverrideUrlLoading: true,
-            ),
-            onWebViewCreated: (controller) {
-              unawaited(_handleWebViewCreated(controller, requestId));
-            },
-            onLoadStop: (controller, _) async {
-              if (requestId != _loadRequestId) {
-                return;
-              }
-              _scheduleHeightUpdates(controller, requestId);
-            },
-            onReceivedError: (controller, request, error) {
-              if (!_shouldSurfaceLoadFailure(
-                isForMainFrame: request.isForMainFrame ?? false,
-                remoteEmbedUrls: _remoteFrameDocumentUrls,
-                requestUrl: request.url.toString(),
-              )) {
-                return;
-              }
-              _surfaceLoadError(
-                requestId,
-                _EmbedLoadFailure(description: error.description),
-              );
-            },
-            onReceivedHttpError: (controller, request, errorResponse) {
-              if (!_shouldSurfaceLoadFailure(
-                isForMainFrame: request.isForMainFrame ?? false,
-                remoteEmbedUrls: _remoteFrameDocumentUrls,
-                requestUrl: request.url.toString(),
-              )) {
-                return;
-              }
-              _surfaceLoadError(
-                requestId,
-                _EmbedLoadFailure(statusCode: errorResponse.statusCode),
-              );
-            },
-            shouldOverrideUrlLoading: (controller, navigationAction) =>
-                _handleNavigationAction(
-                  controller,
-                  navigationAction,
-                  requestId,
-                ),
-            onCreateWindow: (controller, createWindowAction) =>
-                _handleCreateWindow(createWindowAction, requestId),
-          ),
+          child: widget.offline
+              ? HeldWebViewTurn(
+                  key: ValueKey<int>(requestId),
+                  builder: (_, loading) => page(loading),
+                )
+              : page(),
         ),
         if (_isLoading)
           const Positioned.fill(

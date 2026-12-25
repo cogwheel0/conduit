@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "Tento súbor sa nepodarilo načítať.",
   "failedToLoadFiles": "Súbory sa nepodarilo načítať",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -1303,6 +1304,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Na tento server sa neodosiela a pri uložení sa odstráni: {names}. Ak to server potrebuje, pridajte to znova.",
   "allowSelfSignedCertificates": "Dôverovať certifikátom podpísaným vlastným podpisom",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -1785,10 +1787,12 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "Toto je ukážka vybraného hlasu.",
+  "ttsPreviewText": "Conduit môže čítať odpovede nahlas týmto hlasom.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Prehrať ukážku hlasu {voice}",
+  "ttsSampleFailed": "Tento hlas sa teraz nedá prehrať.",
   "ttsNoVoicesAvailable": "Nie sú dostupné žiadne hlasy",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -3083,6 +3087,12 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Stránka",
+  "htmlFileSource": "Zdrojový kód",
+  "htmlFileMissingParts": "Táto stránka používa súbory, ktoré nie sú jej súčasťou. Tu sa nenačítavajú, takže niektoré časti môžu chýbať.",
+  "htmlFileTooLong": "Tento súbor je príliš veľký na zobrazenie ako stránka, preto vidíte jeho zdrojový kód.",
+  "htmlFileWebViewTooOld": "Webové zobrazenie v tomto zariadení je príliš staré na to, aby stránku bezpečne zobrazilo, preto vidíte jej zdrojový kód. Môže pomôcť aktualizácia Android System WebView.",
+  "webViewTooOldForPage": "Webové zobrazenie v tomto zariadení je príliš staré na to, aby tento obsah bezpečne zobrazilo. Môže pomôcť aktualizácia Android System WebView.",
   "terminalFeatureDisabled": "Tento terminálový server nesprístupňuje interaktívny shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -5319,6 +5329,7 @@
   "assistantSummarizePage": "Zhrnúť stránku",
   "assistantAskAboutPage": "Opýtať sa na stránku",
   "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportTimedOut": "Conduit prestal čakať na zdieľané súbory. Môžu ešte doraziť, preto pred ďalším zdieľaním skontrolujte chat.",
   "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5491,9 +5502,6 @@
   "directConnectionCredentialsReentryRequired": "Pri zmene servera zadajte prihlasovacie údaje znova.",
   "directConnectionApiKeyRequired": "Zadajte kľúč API alebo zvoľte Bez overenia.",
   "directConnectionHeaderNameRequired": "Zadajte názov hlavičky a potom hlavičku pridajte.",
-  "directConnectionCredentialTransferTitle": "Použiť prihlasovacie údaje s novým serverom?",
-  "directConnectionCredentialTransferMessage": "Kľúč API a všetky vlastné hlavičky sa odošlú na nový server. Pokračujte, iba ak mu dôverujete.",
-  "directConnectionCredentialTransferConfirm": "Použiť prihlasovacie údaje",
   "directConnectionSaveFailed": "Toto pripojenie sa nepodarilo uložiť.",
   "directConnectionSaveConflict": "Toto pripojenie bolo zmenené inde. Pred uložením ho znova otvorte.",
   "directConnectionReachFailed": "Poskytovateľ nie je dostupný.",
@@ -5991,6 +5999,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systémové nastavenia upozornení",
   "proxyAuthSignInAgain": "Znova sa prihlásiť cez proxy",
+  "proxySignInEnded": "Vaše prihlásenie k proxy vypršalo.",
   "readOnly": "Iba na čítanie",
   "readOnlySharedChat": "Tento chat bol zdieľaný s vami. Správy môže posielať iba jeho vlastník.",
   "reasoningEffortDeep": "Hlboké",
@@ -6076,6 +6085,10 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
+  "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
+  "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
+  "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
   "notePagesDescription": "Vyberte stranu na čítanie alebo úpravy. Strany pridáte, premenujete alebo presuniete v Open WebUI na webe.",
@@ -6773,6 +6786,10 @@
   "accountsAddressConfirmTitle": "Overiť túto adresu?",
   "accountsAddressConfirmMessage": "Aby Conduit overil, že {host} je tento server, pošle mu reláciu účtu uloženého v tomto zariadení. Pokračujte, len ak tejto adrese dôverujete.",
   "accountsAddressConfirmAction": "Overiť adresu",
+  "serverHttpsOfferTitle": "Použiť https?",
+  "serverHttpsOfferMessage": "Tento server odpovedá na adrese {address}. Len tam možno odosielať správy a zobrazovať obrázky a vaše prihlásenie sa prenáša šifrovane.",
+  "serverHttpsOfferAccept": "Použiť https",
+  "serverHttpsOfferDecline": "Ponechať http",
   "chatHandoffPromptTitle": "Prepnúť na {model}?",
   "chatHandoffPromptMessage": "Váš server navrhuje pokračovať v novom chate s modelom {model}. Navrhnutá správa počká v poli na písanie, kým ju neodošlete.",
   "chatHandoffStartNewChat": "Začať nový chat",
@@ -7613,6 +7630,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané priame pripojenie nie je k dispozícii.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallNotAllowed": "Váš účet nemôže na tomto serveri začínať hlasové hovory.",
   "voiceCallSignInRequired": "Ak chcete začať hlasový hovor, prihláste sa.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
   "messageHintTextForModel": "Opýtať sa modelu {modelName}",
@@ -7723,6 +7741,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Tento chat zostáva vo vašom zariadení. Vyberte model priameho pripojenia.",
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -7889,6 +7908,8 @@
   "fileRefusalTooMuchText": "Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie.",
   "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.",
+  "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
+  "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
@@ -7914,6 +7935,8 @@
   "answerErrorHermesTooOld": "Tento Hermes je na to príliš starý. Aktualizujte Hermes a skúste to znova.",
   "answerErrorHermesSavedMessage": "Hermes vašu správu uložil a spracuje ju, keď bude späť. Neposielajte ju znova.",
   "answerErrorUnknown": "Pri tejto odpovedi sa niečo pokazilo. Skúste to znova.",
+  "answerErrorCallCutOff": "Hovor sa prerušil. Ak chcete pokračovať, začnite nový.",
+  "answerErrorCallRefused": "Hlasová služba hovor neprijala. Skontrolujte jej modely a hlas v nastaveniach.",
   "answerErrorServerSays": "{name} hlási: „{words}“",
   "labsTitle": "Laboratórium",
   "labsArchivedChats": "Natívne archivované chaty",
@@ -8016,6 +8039,7 @@
   "chatShareUnavailableTemporary": "Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie.",
   "chatShareUnavailableHermes": "Chaty Hermes nemajú odkazy na zdieľanie.",
   "chatShareUnavailableReadOnly": "Tento chat patrí niekomu inému, takže ho nemôžete zdieľať.",
+  "chatShareUnavailableUnsent": "Tento chat ešte nie je na vašom serveri. Zdieľať ho budete môcť, keď tam bude.",
   "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte.",
   "visualizationFallbackTitle": "Vizualizácia",
   "visualizationDrawingPreview": "Kreslí sa ukážka…",
@@ -8034,6 +8058,7 @@
   "commandLost": "Spojenie s príkazom stratené",
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
+  "serverTakesHttpsOnly": "Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.",

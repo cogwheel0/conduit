@@ -128,6 +128,13 @@ void main() {
           (async, db) => queue(async, db, _putOff),
         ),
         (
+          'an update, which has a refused one before it tried again,',
+          (async, db) {
+            queue(async, db, _park);
+            queue(async, db, _putOff);
+          },
+        ),
+        (
           'an update that failed to reach it',
           (async, db) => queue(
             async,
@@ -197,25 +204,18 @@ void main() {
         ('nothing is queued', (_, _) {}),
         ('only a parked op is queued', (async, db) => queue(async, db, _park)),
         (
-          'only an update held up behind a parked op of its chat is queued',
+          'only an answer held up behind a parked op of its chat is queued',
           (async, db) {
             queue(async, db, _park);
-            queue(async, db, _putOff);
-          },
-        ),
-        (
-          'only a delete waiting on an update held up behind a parked op is '
-              'queued',
-          (async, db) {
-            queue(async, db, _park);
-            queue(async, db, _putOff);
             queue(
               async,
               db,
               _putOff,
-              kind: OutboxKind.deleteMessages,
+              kind: OutboxKind.requestCompletion,
               payload: const {
-                kDeleteMessagesIdsKey: ['answer-0'],
+                'assistantMessageId': 'answer-1',
+                'model': 'tide-model',
+                'toolIds': <String>[],
               },
             );
           },

@@ -41,10 +41,13 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
+import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -57,6 +60,7 @@ import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show serverWrittenRows;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
@@ -1983,8 +1987,9 @@ final class ChatsService {
       } on LibreChatApiException catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,
-          args: <String, String>{'detail': error.message},
-          debugMessage: 'the chat could not be duplicated: ${error.message}',
+          args: <String, String>{'detail': libreChatRefusalText(error)},
+          debugMessage:
+              'the chat could not be duplicated: ${libreChatRefusalText(error)}',
         );
       }
     }
@@ -3288,6 +3293,7 @@ final class ChatsService {
     Map<String, AnswerState> states = const <String, AnswerState>{},
     List<core.ChatMessage>? within,
   }) async {
+    messages = shownAnswers(messages, _container.read(apiServiceProvider));
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
     };

@@ -597,6 +597,10 @@ enum ShareLinkUnavailable {
   /// Another user's chat, reached through a shared folder: its server
   /// refuses every change to it.
   readOnly,
+
+  /// A chat its server does not have yet ([isUnsentChat]): it can be shared
+  /// once the server has made it.
+  unsent,
 }
 
 /// What a share sheet knows of a chat's link before it offers anything.
@@ -647,6 +651,9 @@ Future<ChatShareLinkState> lookUpChatShareLink(
   }
   if (isDirectLocalConversation(conversation)) {
     return none(ShareLinkUnavailable.onDevice);
+  }
+  if (!temporary && isUnsentChat(conversation)) {
+    return none(ShareLinkUnavailable.unsent);
   }
   if (temporary || isTemporaryChat(conversation.id)) {
     return none(ShareLinkUnavailable.temporary);

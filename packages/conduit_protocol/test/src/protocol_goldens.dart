@@ -57,6 +57,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -114,6 +115,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -164,6 +166,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -204,6 +207,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -244,6 +248,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -284,6 +289,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -329,6 +335,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -1006,7 +1013,10 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'webSignInCallback': r'''
 {
-  "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state"
+  "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state",
+  "proxyCookies": {
+    "oauth2_proxy": "opaque-session-value"
+  }
 }''',
 
   'webSignInCancel': r'''
@@ -1353,7 +1363,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "content": "Read the DAO",
       "status": "pending"
     }
-  ]
+  ],
+  "openWebUiLinks": true
 }''',
 
   'artifactDto': r'''
@@ -1582,6 +1593,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "localHistory": true,
+  "historyOffered": true,
   "openWebUiAvailable": true,
   "openWebUiMovedToTether": true,
   "preferred": true,
@@ -2653,7 +2665,21 @@ const Map<String, String> protocolGoldens = <String, String>{
       "files": []
     }
   ],
-  "hasOlder": true
+  "hasOlder": true,
+  "parent": {
+    "id": "m1",
+    "channelId": "c1",
+    "content": "",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 0,
+    "reactions": [],
+    "mine": false,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  }
 }''',
 
   'channelPost': r'''
@@ -3796,6 +3822,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "name": "logo.png",
   "contentType": "image/png",
+  "path": "/srv/logo.png",
   "text": "hello",
   "base64": "iVBORw0K"
 }''',
@@ -6246,7 +6273,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "c1",
   "path": "/home/user/guide.pdf",
-  "page": 3
+  "page": 3,
+  "modelId": "nova"
 }''',
 
   'terminalWatch': r'''
@@ -7057,6 +7085,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'chatChangeRefused': r'''
+{
+  "refusal": "moved",
+  "title": "Tide tables"
+}''',
+
   'openChat': r'''
 {
   "chatId": "chat-7c1f0b2a"
@@ -7106,7 +7140,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "artifacts": [],
-  "streaming": false
+  "streaming": false,
+  "openWebUiLinks": true
 }''',
 
   'messageBlockText': r'''
@@ -7922,6 +7957,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "user",
   "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
   "timestampMs": 1758412800000,
+  "openWebUiLinks": false,
   "streaming": false,
   "versions": [],
   "sources": [],
@@ -7996,6 +8032,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "model": "gpt-4o",
   "modelName": "GPT-4o",
+  "openWebUiLinks": false,
   "streaming": true,
   "versions": [],
   "sources": [
@@ -8087,6 +8124,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "questionActions": [
         "copy"
       ],
@@ -8279,6 +8317,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8327,6 +8366,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -8376,6 +8416,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8425,6 +8466,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8583,6 +8625,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "Earlier question",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "streaming": false,
       "versions": [],
       "sources": [],
@@ -10593,6 +10636,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ],
     "moreActionIds": []
   },
+  "openWebUiLinks": true,
   "streaming": false,
   "versions": [
     {
@@ -10604,7 +10648,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "openWebUiLinks": false
     }
   ],
   "sources": [],
@@ -10670,7 +10715,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError"
+  "errorCode": "rpc.serverError",
+  "openWebUiLinks": false
 }''',
 
   'chatAbilities': r'''

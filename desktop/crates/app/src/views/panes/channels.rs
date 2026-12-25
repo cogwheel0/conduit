@@ -10,6 +10,26 @@ use crate::l10n::L10n;
 use crate::stores::navigation::AreaItem;
 use crate::views::channels::ChannelPane;
 
+/// Opens the thread under message `thread` in channel `id`, the item just
+/// selected: its pane is made here if it isn't drawn yet, so nothing waits
+/// for it to be.
+pub fn open_thread(
+    pane: &mut AreaPane,
+    id: &str,
+    thread: String,
+    window: &mut Window,
+    cx: &mut Context<AreaPane>,
+) {
+    let item = AreaItem::Channel(id.to_string());
+    if pane.stores.navigation.read(cx).selected_item() != Some(&item) {
+        return;
+    }
+    sync(pane, Some(&item), window, cx);
+    if let Some(view) = &pane.channel {
+        view.update(cx, |p, cx| p.open_thread(thread, window, cx));
+    }
+}
+
 /// Keeps the area pane's channel pane on the channel shown (`item`), or
 /// closes it.
 pub fn sync(
@@ -86,5 +106,65 @@ pub fn pane(area: &AreaPane, id: &str, title: &str, t: &ConduitTheme, l: &L10n) 
             .child(view.clone())
             .into_any_element(),
         None => super::placeholder(&AreaItem::Channel(id.to_string()), title, t, l),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::methods;
+
+    use super::*;
+    use crate::stores::layout::LayoutStore;
+    use crate::views::sheet::bench::bench;
+
+    /// A link's thread opens in its channel, whether the channel is shown
+    /// already or not, and goes with it: whatever is opened next has none.
+    #[gpui_kit::test]
+    fn a_links_thread_opens_in_its_channel(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let temp = crate::temp_dir_for_test();
+        let layout = vcx.new(|_| LayoutStore::load(temp.path().join("layout.json")));
+        let s = stores.clone();
+        let (area, vcx) =
+            vcx.add_window_view(move |window, cx| AreaPane::new(s, layout, window, cx));
+        let show = |selection: Option<&str>, vcx: &mut gpui_kit::VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| match selection {
+                Some(id) => n.open_item(AreaItem::Channel(id.into()), cx),
+                None => n.open("chat-a", cx),
+            });
+        };
+        let thread = |channel: &str, thread: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                area.update(cx, |p, cx| {
+                    open_thread(p, channel, thread.into(), window, cx)
+                })
+            });
+            vcx.run_until_parked();
+        };
+        let threads = || -> Vec<(String, String)> {
+            daemon
+                .calls::<methods::ChannelsMessages>()
+                .iter()
+                .filter_map(|c| {
+                    let thread = c["parentId"].as_str()?;
+                    Some((c["channelId"].as_str()?.into(), thread.into()))
+                })
+                .collect()
+        };
+        show(Some("c1"), vcx);
+        thread("c1", "m7", vcx);
+        assert_eq!(threads(), [("c1".into(), "m7".into())]);
+        thread("c1", "m8", vcx);
+        assert_eq!(threads().last(), Some(&("c1".into(), "m8".into())));
+
+        // Another channel, or a chat, was opened before the thread could be;
+        // the channel itself later opens without it.
+        for next in [Some("c2"), None] {
+            show(next, vcx);
+            thread("c1", "m9", vcx);
+            show(Some("c1"), vcx);
+            vcx.run_until_parked();
+            assert_eq!(threads().len(), 2, "{next:?}");
+        }
     }
 }

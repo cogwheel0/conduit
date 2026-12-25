@@ -17,15 +17,69 @@ extension _TurnColumns on TurnsService {
       // the stored row while the request goes out.
       (turn.clientOwned || (turn.pending?.sendSettled ?? true));
 
-  /// Whether [answer] ends before [turn] does. The first column with a tool
-  /// call in it ends with the turn: one that waits for the user, or was just
-  /// answered, is written on by the server though it does not look so.
+  /// Whether [answer] ends before [turn] does. The first column whose tools
+  /// may still be written on ([_goesOn]) ends with the turn.
   bool _endsAlone(_Turn turn, ChatMessage answer) =>
       _isOver(turn, answer) &&
       (answer.id != turn.messageId ||
-          !(answer.output ?? const []).any(
-            (item) => item['type'] == 'function_call',
-          ));
+          _stopped(turn, answer) ||
+          !_goesOn(answer));
+
+  /// Whether [turn]'s own [answer] was stopped by itself, and does not go on
+  /// under another task. One adopted from the server may name none.
+  static bool _stopped(_Turn turn, ChatMessage answer) =>
+      turn.stoppedTask != null &&
+      (answer.metadata?['taskId'] ?? turn.stoppedTask) == turn.stoppedTask;
+
+  /// Whether the server may write on in [answer] though it does not look so: a
+  /// tool call in it waits for the user, or was just answered. Open WebUI says
+  /// `done` only at the end of an answer, never as one waits, and the core
+  /// takes that back when the call is answered. A copy read from the server
+  /// comes without that word: there the end is a completed message behind the
+  /// last call (`tool_approval.py` puts an `in_progress` one as it goes on).
+  static bool _goesOn(ChatMessage answer) {
+    final output = answer.output ?? const <Map<String, dynamic>>[];
+    if (!output.any((item) => item['type'] == 'function_call')) return false;
+    final last = output.last;
+    return answer.metadata?['responseDone'] != true &&
+        answer.metadata?['tasksCancelled'] != true &&
+        !(last['type'] == 'message' && last['status'] == 'completed');
+  }
+
+  /// The blocks [turn]'s answer was last read as.
+  TurnBlocks _lastBlocks(_ChatSession session, _Turn turn) => TurnBlocks(
+    chatId: turn.chatId,
+    messageId: turn.messageId,
+    openWebUiLinks: _openWebUiLinks(session, turn),
+    blocks: turn.lastBlocks,
+    artifacts: turn.lastArtifacts,
+    tasks: _tasksOf(session),
+  );
+
+  /// The same for its companion [id].
+  TurnBlocks _lastCompanionBlocks(
+    _ChatSession session,
+    _Turn turn,
+    String id,
+  ) {
+    final companion = turn.companions[id]!;
+    return TurnBlocks(
+      chatId: turn.chatId,
+      messageId: id,
+      openWebUiLinks: _openWebUiLinks(session, turn, id),
+      blocks: companion.lastBlocks,
+      artifacts: companion.lastArtifacts,
+    );
+  }
+
+  /// Whose the links in one of [turn]'s answers are ([answerLinksAreOpenWebUi]);
+  /// null once that answer can't be read.
+  bool? _openWebUiLinks(_ChatSession session, _Turn turn, [String? id]) {
+    final answer = TurnsService._answerOf(session, turn, id);
+    return answer == null
+        ? null
+        : answerLinksAreOpenWebUi(session.scope.conversation, answer);
+  }
 
   /// [turn]'s start, for the windows there now or one that comes later, with
   /// the answers that are over: a window did not wait for those.
@@ -68,7 +122,8 @@ extension _TurnColumns on TurnsService {
     final told = turn.told;
     // Over by itself before the turn was: a stop or a loss is the others'.
     if (told != null && (answer == null || answer.isStreaming)) return told;
-    final error = (told == null ? failure : null) ?? answer?.error?.content;
+    final error =
+        TurnsService._shownError(answer) ?? (told == null ? failure : null);
     final failed = error != null || answer?.error != null;
     final from = (
       answer?.content,

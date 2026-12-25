@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -146,7 +147,49 @@ void main() {
     expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
   });
 
+  test('a file read for the last account is not given to the next', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final hold = server.readHold = Completer<void>();
+
+    final read = terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
+    );
+    await server.readAsked.future;
+    switchAccount();
+    hold.complete();
+
+    // One asked for after the change is told the same.
+    final late = terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
+    );
+    await [
+      for (final asked in [read, late])
+        check(asked).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        ),
+    ].wait;
+  });
+
   group('live terminal watches', () {
+    /// A window's bus, and what the watches tell it.
+    (EventBus, Stream<void>) watchedPorts() {
+      final ports = StreamController<void>.broadcast();
+      addTearDown(ports.close);
+      final events = EventBus()
+        ..attach('window', (e) {
+          if (e.event == ConduitEvents.terminalChanged) ports.add(null);
+        })
+        ..subscribe(
+          'window',
+          EventSubscription(events: <String>[ConduitEvents.terminalChanged]),
+        );
+      return (events, ports.stream);
+    }
+
     test('go through the sign-in proxy with its header and cookie', () async {
       final events = EventBus();
       final changed = Completer<TerminalChanged>();
@@ -181,9 +224,44 @@ void main() {
           .equals(8080);
     });
 
-    test('one that could not be opened starts over once the settings are put '
-        'right', () async {
-      final terminals = TerminalsService(container);
+    test('go on with the server\'s settings as they are now', () async {
+      final (events, ports) = watchedPorts();
+      final terminals = TerminalsService(container, events: events);
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'box'),
+      );
+      var live = ports.first;
+      terminals.watch(TerminalWatch(handle: attached.handle, path: '/srv'));
+      await live;
+      await server.subscribed(2);
+      check(server.socketGates).deepEquals(['open', 'open']);
+
+      // The proxy asks for another header now, and the account has it.
+      final changed = ApiService(
+        serverConfig: api.serverConfig.copyWith(
+          customHeaders: {'X-Gate': 'renewed', 'Cookie': 'gate=pass'},
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'token-a',
+      );
+      addTearDown(changed.dispose);
+      server.gate = 'renewed';
+      live = ports.first;
+      signedIn = changed;
+      container
+        ..invalidate(apiServiceProvider)
+        ..read(terminalServiceProvider);
+      await live;
+      await server.subscribed(4);
+      check(server.socketGates.skip(2)).deepEquals(['renewed', 'renewed']);
+      check(await server.eventsClosed.stream.take(2).length).equals(2);
+    });
+
+    /// A watch asked for with a client certificate that can't be read.
+    Future<(TerminalsService, TerminalWatch, Stream<void>)> unopened() async {
+      final (events, ports) = watchedPorts();
+      final terminals = TerminalsService(container, events: events);
       addTearDown(terminals.dispose);
       final attached = await terminals.attach(
         const TerminalAttach(serverId: 'box'),
@@ -202,11 +280,83 @@ void main() {
       signedIn = broken;
       container.invalidate(apiServiceProvider);
       check(terminals.watch(watch).live).isFalse();
+      check(server.socketGates).isEmpty();
+      return (terminals, watch, ports);
+    }
 
+    test('one that could not be opened starts over once the settings are put '
+        'right', () async {
+      final (terminals, watch, ports) = await unopened();
+      final live = ports.first;
+      signedIn = api;
+      container
+        ..invalidate(apiServiceProvider)
+        ..read(terminalServiceProvider);
+      // The window does not ask again.
+      await live;
+      await server.subscribed(2);
+      check(terminals.watch(watch).live).isTrue();
+      check(server.socketGates).length.equals(2);
+    });
+
+    test('one asked for in the moment the settings are put right is opened '
+        'once', () async {
+      final (terminals, watch, _) = await unopened();
       signedIn = api;
       container.invalidate(apiServiceProvider);
       check(terminals.watch(watch).live).isTrue();
+      await server.subscribed(2);
+      terminals.dispose();
+      // Both end, and no more than those were there to end.
+      check(await server.eventsClosed.stream.take(2).length).equals(2);
+      check(server.socketGates).length.equals(2);
     });
+
+    for (final (what, touches)
+        in <(String, void Function(TerminalsService, TerminalWatch))>[
+          (
+            'a watch asked for',
+            (terminals, watch) =>
+                check(() => terminals.watch(watch))
+                    .throws<RpcError>()
+                    .has((e) => e.code, 'code')
+                    .equals(ConduitErrorCodes.notFound),
+          ),
+          ('new settings', (_, _) => container.read(terminalServiceProvider)),
+        ]) {
+      test(
+        '$what in the moment the account changes opens none for the terminals '
+        'of the one before',
+        () async {
+          final (next, away) = await awayAccount();
+          final terminals = TerminalsService(container);
+          addTearDown(terminals.dispose);
+          late TerminalWatch watch;
+          for (var i = 0; i < 2; i++) {
+            final attached = await terminals.attach(
+              const TerminalAttach(serverId: 'box'),
+            );
+            watch = TerminalWatch(handle: attached.handle, path: '/srv');
+            terminals.watch(watch);
+          }
+          await server.subscribed(4);
+
+          // Nobody has read either yet.
+          signedIn = next;
+          account = Object();
+          container
+            ..invalidate(apiServiceProvider)
+            ..invalidate(openWebUiAuthSessionEpochProvider);
+          touches(terminals, watch);
+
+          check(await server.eventsClosed.stream.take(4).length).equals(4);
+          await pumpEventQueue();
+          check(terminals.knows(watch.handle)).isFalse();
+          check(away.socketGates).isEmpty();
+          check(server.socketGates).length.equals(4);
+        },
+      );
+    }
   });
 
   group(
@@ -798,9 +948,10 @@ final class _Box extends SelectedTerminalId {
 /// Open WebUI behind a sign-in proxy: every request, sockets included, must
 /// carry the proxy's header and cookie, or the proxy answers 401.
 final class _GatedServer {
-  _GatedServer._(this._server, this._gate, this._cookie);
+  _GatedServer._(this._server, this.gate, this._cookie);
 
-  final String _gate;
+  /// The header the proxy asks for.
+  String gate;
   final String _cookie;
 
   /// The proxy header every socket handshake came with (or null).
@@ -812,9 +963,20 @@ final class _GatedServer {
   final Completer<void> sessionAsked = Completer<void>();
   final Completer<void> settingsAsked = Completer<void>();
   Completer<void>? sessionHold;
+  final Completer<void> readAsked = Completer<void>();
+  Completer<void>? readHold;
   Completer<void>? settingsHold;
   final Completer<void> perModelConfigAsked = Completer<void>();
   Completer<void>? perModelConfigHold;
+
+  /// Done once [count] events sockets have subscribed.
+  Future<void> subscribed(int count) =>
+      (_subscribed[count] ??= Completer<void>()).future;
+  final Map<int, Completer<void>> _subscribed = <int, Completer<void>>{};
+  int _subscriptions = 0;
+
+  /// An events socket that ended, kept for a test that asks later.
+  final StreamController<void> eventsClosed = StreamController<void>();
 
   final HttpServer _server;
   final Completer<void> refusedSocket = Completer<void>();
@@ -847,7 +1009,7 @@ final class _GatedServer {
   Future<void> close() => _server.close(force: true);
 
   bool _let(HttpRequest request) =>
-      request.headers.value('x-gate') == _gate &&
+      request.headers.value('x-gate') == gate &&
       request.cookies.any((c) => c.name == 'gate' && c.value == _cookie);
 
   Future<void> _handle(HttpRequest request) async {
@@ -865,7 +1027,9 @@ final class _GatedServer {
       final ws = await WebSocketTransformer.upgrade(request);
       ws.listen((message) {
         final frame = jsonDecode(message as String) as Map<String, dynamic>;
-        if (frame['type'] == 'subscribe' && frame['ports'] == true) {
+        if (frame['type'] != 'subscribe') return;
+        (_subscribed[++_subscriptions] ??= Completer<void>()).complete();
+        if (frame['ports'] == true) {
           ws.add(
             jsonEncode(<String, dynamic>{
               'type': 'ports:change',
@@ -875,7 +1039,7 @@ final class _GatedServer {
             }),
           );
         }
-      });
+      }, onDone: () => eventsClosed.add(null));
       return;
     }
     if (socket && path.startsWith('/api/v1/terminals/box/api/terminals/')) {
@@ -949,6 +1113,10 @@ final class _GatedServer {
         body = <String, dynamic>{
           'features': <String, dynamic>{'terminal': false, 'events': true},
         };
+      case ('GET', '/api/v1/terminals/box/files/read'):
+        if (!readAsked.isCompleted) readAsked.complete();
+        await readHold?.future;
+        body = <String, dynamic>{'content': 'High water'};
       case ('GET', '/api/v1/terminals/box/desktop'):
         if (!desktopAsked.isCompleted) desktopAsked.complete();
         await desktopHold?.future;

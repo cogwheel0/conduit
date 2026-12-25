@@ -44,10 +44,17 @@ void main() {
 
   // From 0.14.2 the window's token is its own browser session, which the
   // app cannot renew; before it, the token is the account's session.
-  for (final (version, adopted) in [('0.14.3', false), ('0.14.1', true)]) {
+  // Renewed over the chat, the account stays signed in throughout: the router
+  // would take the chat away for a sign-in under way.
+  for (final (version, adopted, overChat) in [
+    ('0.14.3', false, false),
+    ('0.14.1', true, false),
+    ('0.14.1', true, true),
+  ]) {
     test(
       'on $version the captured token '
-      '${adopted ? 'is adopted' : 'is ignored and the kept session goes on'}',
+      '${adopted ? 'is adopted' : 'is ignored and the kept session goes on'}'
+      '${overChat ? ', with the account signed in throughout' : ''}',
       () async {
         final asked = <String?>[];
         final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -70,18 +77,37 @@ void main() {
         OpenWebUiServerVersions.heard(local.url, version);
         await device.twoAccounts(a: kept, aServer: local);
         final process = await device.start();
+        if (!overChat) {
         process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+        }
+        final signedIn = <bool>[];
+        process.container.listen(
+          authStateManagerProvider,
+          (_, now) => signedIn.add(now.value?.isAuthenticated ?? false),
+        );
 
-        await renewProxySessionInPlace(
+        // As the app asks, whether the session its window opened for is still
+        // the one in use: not of the session this very renewal brings.
+        final renewed = await renewProxySessionInPlace(
           process.container,
           activeServer: local,
           capture: ProxyAuthCapture(
             cookies: const {'proxy_session': 'renewed'},
             token: captured,
           ),
+          canCommit: sessionStillInUse(process.container),
         );
+        check(renewed).isTrue();
+        check((await device.secure.readAll())['auth_token_v2'])
+            .equals(adopted ? captured : kept);
+        check(
+          (await device.storage.getServerConfigsStrict())
+              .singleWhere((it) => it.id == local.id)
+              .customHeaders['Cookie'],
+        ).equals('proxy_session=renewed');
 
         final after = await process.settled();
+        if (overChat) check(signedIn).every((it) => it.isTrue());
         check(after.status).equals(AuthStatus.authenticated);
         check(after.token).equals(adopted ? captured : kept);
         check(asked).isNotEmpty();

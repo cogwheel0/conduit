@@ -185,7 +185,7 @@ void main() {
   test('tags, and a client certificate known only by its file name', () async {
     final current = (await direct.list()).connections.single;
     final id = current.id;
-    // At the address it has now: moving it drops TLS material by design.
+    // At the address it has now: moving it leaves saved TLS material behind.
     final here = edit.copyWith(baseUrl: current.baseUrl);
     const pem =
         '-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n';
@@ -211,6 +211,20 @@ void main() {
       here.copyWith(id: id, apiKey: null, certificatePem: ''),
     );
     expect(cleared.connections.single.certificateLabel, isNull);
+
+    // Picked together with another server's address, it is saved for it.
+    final moved = await direct.save(
+      here.copyWith(
+        id: id,
+        baseUrl: 'https://elsewhere.example.net/v1',
+        apiKey: null,
+        customHeaders: null,
+        certificatePem: pem,
+        certificateLabel: 'moved.pem',
+      ),
+    );
+    expect(moved.connections.single.certificateLabel, 'moved.pem');
+    expect(moved.connections.single.hasApiKey, isFalse);
   });
 
   test('disable, remove, and where history is kept', () async {
@@ -298,6 +312,18 @@ void main() {
       );
       expect(certificateOnly.apiKey, isNull);
       expect(certificateOnly.customHeaders, isEmpty);
+      // It goes along itself, and a file picked alone takes no saved one.
+      expect(certificateOnly.hasMutualTlsCredentials, isTrue);
+      final certificateAlone = DirectService.apply(
+        stored.copyWith(
+          baseUrl: 'https://third.example.net/v1',
+          certificatePem: '-----BEGIN CERTIFICATE-----\nnewer\n',
+          certificateLabel: 'newer.pem',
+        ),
+        certificateOnly,
+      );
+      expect(certificateAlone.mtlsCertificateLabel, 'newer.pem');
+      expect(certificateAlone.mtlsPrivateKeyPem, isNull);
 
       // Nor is an empty set of headers: it types nothing.
       final noHeaders = DirectService.apply(
@@ -415,6 +441,7 @@ void main() {
     final profileLoadStarted = Completer<void>();
     final container = ProviderContainer(
       overrides: [
+        ...signedOut,
         directModelRegistryProvider.overrideWithValue(registry),
         directConnectionProfilesProvider.overrideWith(
           () => _ReloadingDirectProfiles(reload.future, profileLoadStarted),

@@ -13,6 +13,7 @@ import 'package:conduit_core/features/integrations/personal_connection_settings.
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
+import 'package:conduit_core/utils/binary_text.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
@@ -229,8 +230,9 @@ String _terminalPathOf(String value) {
   return normalized;
 }
 
+/// [value], a folder as the machine names it, ending in a `/`.
 String ensureTerminalDirectoryPath(String value) {
-  final normalized = normalizeTerminalPath(value);
+  final normalized = _terminalPathOf(value);
   return normalized.endsWith('/') ? normalized : '$normalized/';
 }
 
@@ -735,8 +737,9 @@ class TerminalService {
             sessionScopeId: sessionScopeId,
           );
     final data = _coerceStringKeyedMap(response.data);
-    final cwd = _stringValue(data['cwd']);
-    return cwd.isEmpty ? null : normalizeTerminalPath(cwd);
+    // As the machine names it: a space at either end is part of the name.
+    final cwd = data['cwd']?.toString() ?? '';
+    return cwd.trim().isEmpty ? null : _terminalPathOf(cwd);
   }
 
   Future<void> setCwd(
@@ -849,12 +852,25 @@ class TerminalService {
     Future<TerminalFileReadResult> preview(String route) =>
         _previewFile(server, route, filePath, known, sessionScopeId);
 
-    final named = filePath.toLowerCase().endsWith('.pdf');
-    if (named) {
+    if (filePath.toLowerCase().endsWith('.pdf')) {
       final file = await preview('view');
       final bytes = file.bytes;
-      // Anything can be saved under a PDF's name: a text is shown as one.
       if (bytes == null || _isPdf(bytes)) return file;
+      // Anything can be saved under a PDF's name: a text is shown as one.
+      // Told by its bytes: `/files/read` answers 500 for what is neither.
+      String? text;
+      try {
+        text = utf8.decode(bytes);
+        if (holdsBinaryControls(text)) text = null;
+      } on FormatException {
+        // No viewer shows it.
+      }
+      return TerminalFileReadResult(
+        fileName: file.fileName,
+        contentType: text == null ? 'application/octet-stream' : 'text/plain',
+        path: known,
+        text: text,
+      );
     }
     try {
       final file = await preview('read');
@@ -870,15 +886,7 @@ class TerminalService {
         text: decoded['content']?.toString() ?? '',
       );
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      if (named && status != null) {
-        return TerminalFileReadResult(
-          fileName: p.basename(filePath),
-          contentType: 'application/octet-stream',
-          path: known,
-        );
-      }
-      if (status != 415) rethrow;
+      if (error.response?.statusCode != 415) rethrow;
     }
     return preview('view');
   }

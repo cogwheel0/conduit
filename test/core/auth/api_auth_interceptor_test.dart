@@ -661,6 +661,7 @@ void main() {
         int statusCode, {
         Map<String, List<String>> headers = const {},
         Map<String, String> customHeaders = const {},
+        Object? data,
       }) async {
         final kinds = <AuthFailureKind>[];
         final interceptor = ApiAuthInterceptor(
@@ -682,6 +683,7 @@ void main() {
             response: Response<dynamic>(
               requestOptions: dispatched,
               statusCode: statusCode,
+              data: data,
               headers: Headers.fromMap(headers),
             ),
             type: DioExceptionType.badResponse,
@@ -698,10 +700,17 @@ void main() {
       const page = {
         'content-type': ['text/html; charset=utf-8'],
       };
-      expect(await failures(401, headers: json), [
+      const refused = {'detail': '401 Unauthorized'};
+      expect(await failures(401, headers: json, data: refused), [
         AuthFailureKind.sessionRejected,
       ]);
-      expect(await failures(403), [AuthFailureKind.sessionRejected]);
+      expect(await failures(403, data: refused), [
+        AuthFailureKind.sessionRejected,
+      ]);
+      expect(await failures(401, headers: json, data: const {}), [
+        AuthFailureKind.proxyPage,
+      ]);
+      expect(await failures(403), [AuthFailureKind.proxyPage]);
       expect(await failures(401, headers: page), [AuthFailureKind.proxyPage]);
       expect(await failures(403, headers: page), [AuthFailureKind.proxyPage]);
       expect(

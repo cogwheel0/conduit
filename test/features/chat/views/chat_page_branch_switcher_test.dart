@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -124,6 +127,7 @@ void main() {
     WidgetTester tester, {
     required List<ChatMessage> messages,
     Map<String, List<String>> siblings = const {},
+    bool signedIn = false,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -147,7 +151,7 @@ void main() {
         appSettingsProvider.overrideWith(_Settings.new),
         apiServiceProvider.overrideWithValue(_api()),
         appDatabaseProvider.overrideWith((ref) => null),
-        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
         reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWith(_SelectedModel.new),
         activeConversationProvider.overrideWith(() => _Active(chat)),
@@ -290,4 +294,47 @@ void main() {
     // later, unedited one is not wrapped at all.
     expect(find.byType(ChatBranchSwitcher), findsOneWidget);
   });
+
+  // The page dropped the refusal, so Regenerate looked dead. Under another
+  // page it is not said: that page is not about the chat.
+  for (final under in [false, true]) {
+  testWidgets('Regenerate ${under ? 'under another page is silent' : 'says why'} when a question has a document of this '
+      'device', (tester) async {
+    await mountPage(
+      tester,
+      signedIn: true,
+      messages: [
+        _user('u1').copyWith(attachmentIds: const ['direct-local:tides']),
+        _assistant('a1', parent: 'u1'),
+      ],
+    );
+
+    final regenerate = tester
+        .widget<AssistantMessageWidget>(find.byType(AssistantMessageWidget))
+        .onRegenerate!;
+    if (under) {
+      unawaited(
+        Navigator.of(tester.element(find.byType(ChatPage))).push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    regenerate();
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    expect(
+      find.text(AppLocalizationsEn().fileRefusalNotRegenerated),
+      under ? findsNothing : findsOneWidget,
+    );
+    expect(
+      find.text('answer a1', skipOffstage: false),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 10));
+  });
+  }
 }

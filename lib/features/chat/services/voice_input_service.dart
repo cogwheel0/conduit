@@ -15,6 +15,8 @@ import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
+import 'package:conduit_core/providers/app_providers.dart'
+    show dictationAllowedProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/voice/voice_events.dart'
     show VoiceInputSpeechRefusedException;
@@ -222,6 +224,7 @@ final voiceInputServiceProvider = Provider<VoiceInputService>((ref) {
 Future<bool> voiceInputAvailable(Ref ref) async {
   final service = ref.watch(voiceInputServiceProvider);
   if (!service.isSupportedPlatform) return false;
+  if (!ref.watch(dictationAllowedProvider)) return false;
 
   // IMPORTANT:
   // Do NOT initialize STT or request microphone/speech permissions here.

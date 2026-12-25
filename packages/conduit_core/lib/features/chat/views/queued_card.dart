@@ -13,6 +13,9 @@ enum QueuedCardLine {
   tailscaleNotConnected,
   savedServersUnread,
   settingsUnread,
+
+  /// The server takes messages at its https address only.
+  httpsOnly,
   failed,
   offline,
   pending,
@@ -26,6 +29,7 @@ enum QueuedCardLine {
   required bool parentGone,
   required bool offline,
   required bool settingsUnread,
+  required bool httpsOnly,
   required TailscaleRefusalReason? alwaysRefused,
 }) {
   if (parentGone) {
@@ -48,6 +52,7 @@ enum QueuedCardLine {
         QueuedCardLine.savedServersUnread,
       _? => QueuedCardLine.tailscaleNotConnected,
       null when offline => QueuedCardLine.offline,
+      null when httpsOnly => QueuedCardLine.httpsOnly,
       null when settingsUnread => QueuedCardLine.settingsUnread,
       null => QueuedCardLine.pending,
     },

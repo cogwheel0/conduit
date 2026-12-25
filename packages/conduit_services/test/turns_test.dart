@@ -801,7 +801,11 @@ void main() {
     expect(failed.chatId, accepted.chatId);
     expect(failed.messageId, accepted.assistantMessageId);
     expect(failed.code, ConduitErrorCodes.serverError);
-    expect(failed.args['detail'], contains('scripted refusal'));
+    // As the banner says it, never the stored text.
+    expect(
+      failed.args['detail'],
+      allOf(startsWith('Scripted has a problem'), contains('scripted refusal')),
+    );
     expect(of('fails', ConduitEvents.turnCompleted), isEmpty);
   });
 
@@ -942,12 +946,14 @@ void main() {
     scope.container.read(terminalDisplayFileProvider.notifier).handleEvent(
       'terminal:display_file',
       const {'path': '/work/notes.md'},
+      modelId: 'otter',
     );
     final shown = TerminalDisplayFile.fromJson(
       of('prompted', ConduitEvents.terminalDisplayFile).single.payload,
     );
     expect(shown.chatId, accepted.chatId);
     expect(shown.path, '/work/notes.md');
+    expect(shown.modelId, 'otter');
 
     provider.release('prompt');
     await until(() => ended('prompted', accepted.assistantMessageId));

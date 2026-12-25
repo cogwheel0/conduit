@@ -581,7 +581,7 @@ impl McpServerSheet {
     fn add_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = forms::input("X-Custom-Header", false, window, cx);
         let value = forms::input("", true, window, cx);
-        self.headers.push(HeaderRow { name, value });
+        self.headers.push(HeaderRow::new(name, value));
         cx.notify();
     }
 

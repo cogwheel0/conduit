@@ -34,3 +34,14 @@ void showSendFileRefused(BuildContext context, FileRefusal refusal) {
     type: AdaptiveSnackBarType.error,
   );
 }
+
+/// Says why a message's files were refused, if that is what [error] is.
+bool showFilesRefused(BuildContext context, Object error) {
+  if (error is HermesFilesRefusedException) {
+    showHermesFilesRefused(context, error.reason);
+    return true;
+  }
+  final refusal = fileRefusalOf(error);
+  if (refusal != null) showSendFileRefused(context, refusal);
+  return refusal != null;
+}

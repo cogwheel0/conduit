@@ -383,6 +383,44 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
     ).deepEquals(['cargo', 'check', '--workspace', '--all-targets', '--locked']);
   });
 
+  test('many changed test files of a package run in parts, each file once, and '
+      'those of the app in one', () {
+    List<String> files(String member, int count) => [
+      for (var i = 0; i < count; i++)
+        '${member}test/part_${'$i'.padLeft(2, '0')}_test.dart',
+    ];
+    List<Step> tests(List<String> changed) => [
+      for (final step
+          in planChecks(
+            changed,
+            workspace: _workspace,
+            exists: (_) => true,
+            base: 'abc123',
+          ).steps)
+        if (step.command.length > 1 && step.command[1] == 'test') step,
+    ];
+
+    final core = tests(files('packages/conduit_core/', 45));
+    check(core.map((step) => step.command.length - 2)).deepEquals([20, 20, 5]);
+    check(core.expand((step) => step.command.skip(2))).deepEquals(files('', 45));
+    check(core.map((step) => step.name)).deepEquals([
+      for (final part in [1, 2, 3])
+        'Test conduit_core (45 files, part $part)',
+    ]);
+    check(tests(files('packages/conduit_core/', 20)).single.name)
+        .equals('Test conduit_core (20 files)');
+    check(tests(files('', 45)).single.command).length.equals(47);
+    // A changed file with no test gives no run, never a bare one.
+    check(
+      planChecks(
+        ['packages/conduit_core/lib/lonely.dart'],
+        workspace: _workspace,
+        exists: (_) => false,
+        base: 'abc123',
+      ).steps.where((step) => step.command.contains('test')),
+    ).isEmpty();
+  });
+
   test('importGraph selects transitively affected tests across packages', () {
     final graph = ImportGraph.fromSources(
       {

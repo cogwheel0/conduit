@@ -413,6 +413,13 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
+    /// The chat on screen, in the account it was shown for.
+    pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
+        self.open_chat_id(cx).filter(|_| {
+            self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
+        })
+    }
+
     pub fn new(
         stores: Stores,
         layout: Entity<LayoutStore>,
@@ -1458,13 +1465,7 @@ impl ChatPane {
     /// core reads each change of its stored copy while it shows. Only the
     /// account it showed the chat for has it on screen.
     fn report_shown(&mut self, cx: &mut Context<Self>) {
-        let shown = self
-            .chat
-            .as_ref()
-            .filter(|_| {
-                self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
-            })
-            .map(|c| c.store.read(cx).chat_id().to_string());
+        let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
         self.shown_report
             .report(shown, &rpc, cx, |pane| &mut pane.shown_report);
@@ -1733,6 +1734,9 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
+                        if matches!(event.as_ref(), Event::AccountsChanged(_)) {
+                            crate::views::terminal::chat::forget_handles(cx);
+                        }
                         self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
@@ -1759,10 +1763,13 @@ impl ChatPane {
                             .try_global::<crate::AppState>()
                             .and_then(|s| s.main_window)
                         {
+                            let mut request = request.clone();
+                            let picked = self.composer_store.read(cx).selected_model();
+                            request.model_id = request.model_id.or(picked.map(|m| m.id.clone()));
                             crate::views::terminal::chat::display_file(
                                 self.stores.clone(),
                                 window,
-                                request.clone(),
+                                request,
                                 cx,
                             );
                         }
@@ -2843,6 +2850,15 @@ impl ChatPane {
     /// no answer is run again and no message edited.
     pub fn agent_chat(&self, cx: &App) -> bool {
         self.composer_store.read(cx).agent_chat()
+    }
+
+    /// There is an answer Chat › Regenerate can run again.
+    pub fn can_regenerate_last(&self, cx: &App) -> bool {
+        !self.agent_chat(cx)
+            && self.chat.as_ref().is_some_and(|chat| {
+                let store = chat.store.read(cx);
+                store.last_answer_to_regenerate().is_some()
+            })
     }
 
     /// Chat › Regenerate: the newest answer again.
@@ -8341,6 +8357,7 @@ mod tests {
                 s.on_event(&turn_started("chat-a", "a1", &[]), cx);
                 s.on_event(
                     &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                        open_web_ui_links: None,
                         artifacts: vec![],
                         chat_id: "chat-a".into(),
                         message_id: "a1".into(),

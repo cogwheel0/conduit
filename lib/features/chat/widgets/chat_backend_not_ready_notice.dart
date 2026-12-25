@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +28,8 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.hermesNotConfigured => l10n.chatBackendHermesNotSetUp,
   ChatBackendNotReady.hermesTurnedOff => l10n.chatBackendHermesTurnedOff,
   ChatBackendNotReady.modelUnavailable => l10n.chatBackendModelUnavailable,
+  ChatBackendNotReady.directChatOtherModel =>
+    l10n.chatStaysOnDeviceNeedsDirectModel,
   ChatBackendNotReady.modelsUnread => l10n.errorMessage,
 };
 
@@ -37,6 +40,24 @@ void showChatContextNotTaken(BuildContext context) {
   AdaptiveSnackBar.show(
     context,
     message: AppLocalizations.of(context)!.chatContextNotTaken,
+    type: AdaptiveSnackBarType.error,
+  );
+}
+
+/// Says a message was not sent because no model is chosen; the draft stays.
+void showNoModelToSendWith(BuildContext context) {
+  final l10n = AppLocalizations.of(context)!;
+  final models = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(modelsProvider);
+  AdaptiveSnackBar.show(
+    context,
+    message: models.hasError
+        ? l10n.failedToLoadModels
+        : models.value?.isNotEmpty ?? false
+        ? l10n.noModelSelected
+        : l10n.noModelsAvailable,
     type: AdaptiveSnackBarType.error,
   );
 }

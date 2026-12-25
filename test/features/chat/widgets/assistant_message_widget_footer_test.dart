@@ -81,9 +81,8 @@ class _RecordingTextToSpeechController extends TextToSpeechController {
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
-  }) async {
-    onToggle();
-  }
+    ({String? voice})? sample,
+  }) async => onToggle();
 }
 
 /// Runs worker tasks inline so the TTS plain-text pass resolves within a pump.
@@ -111,9 +110,8 @@ class _CapturingTextToSpeechController extends TextToSpeechController {
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
-  }) async {
-    onToggle(text);
-  }
+    ({String? voice})? sample,
+  }) async => onToggle(text);
 }
 
 final class _PendingImageProvider extends ImageProvider<_PendingImageProvider> {
@@ -2095,8 +2093,7 @@ void main() {
           isStreaming: true,
           isChatStreaming: true,
           showFollowUps: true,
-          onCopy: () {},
-          onRegenerate: () {},
+          onRegenerate: () => fail('refused while the stream closes'),
         ),
       );
       await tester.pumpAndSettle();
@@ -2105,6 +2102,7 @@ void main() {
       // appear even though the transport `isStreaming` flag has not flipped yet.
       expect(find.byKey(const ValueKey('actions')), findsOneWidget);
       expect(find.byType(FollowUpSuggestionBar), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.refresh), warnIfMissed: false);
     },
   );
 

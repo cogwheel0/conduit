@@ -1,0 +1,110 @@
+/// An HTML file (one a model wrote in a terminal, say) drawn as a page: which
+/// files are, up to what length, and whether a page is missing anything when
+/// it may load nothing. The page itself is [wrapSandboxedHtmlDocument]'s with
+/// [WebEmbedNetwork.blocked]; its text is untrusted.
+library;
+
+import 'html_tags.dart';
+import 'web_embed_document.dart';
+
+/// The longest text drawn as a page. A chart exported with its library inside
+/// is 4 to 5 MB, and the web view gets the text escaped, in one piece: what
+/// may be read to be shown as text is far too much for it.
+const int kHtmlFilePageMaxLength = 5 * 1024 * 1024;
+
+/// Whether a file is HTML by its name or its type. The type alone does not
+/// tell: a terminal gives any text as `text/plain`.
+bool isHtmlFile({required String name, required String contentType}) =>
+    _htmlName.hasMatch(name) ||
+    contentType.split(';').first.trim().toLowerCase() == 'text/html';
+
+/// A file's text as the page a web view shows, and whether it is missing
+/// something there ([htmlFileLoadsOtherFiles]).
+typedef HtmlFilePage = ({String document, bool loadsOtherFiles});
+
+/// The page for the text [html], also when it is an address: a file's words
+/// never become another site. Near [kHtmlFilePageMaxLength] this takes longer
+/// than a frame: run it on a worker.
+HtmlFilePage htmlFilePage(String html) => (
+  document: wrapSandboxedHtmlDocument(
+    html,
+    network: WebEmbedNetwork.blocked,
+    fillAvailableHeight: true,
+  ),
+  loadsOtherFiles: htmlFileLoadsOtherFiles(html),
+);
+
+final _htmlName = RegExp(r'\.html?$', caseSensitive: false);
+
+/// Whether the page [html] loads something it does not hold itself: a script,
+/// a stylesheet, a picture, a frame or the like, from a site or beside the
+/// file. An address it only links to is none.
+///
+/// Read by its markup alone: what a script puts together is not seen. The
+/// time grows with the length alone, whatever the text holds: it may be long,
+/// and written to be slow to read.
+bool htmlFileLoadsOtherFiles(String html) => htmlTags(html).any(
+  (tag) =>
+      _tagLoads(tag.name, tag.attributes) ||
+      tag.name == 'style' && _styleLoads(tag.text) ||
+      tag.name == 'script' &&
+          _scriptLoads(
+            tag.text,
+            module: tag.attributes['type']?.toLowerCase() == 'module',
+          ),
+);
+
+bool _tagLoads(String name, Map<String, String> attributes) {
+  if (_styleLoads(attributes['style'] ?? '')) return true;
+  if (name == 'link' &&
+      !(attributes['rel'] ?? '')
+          .toLowerCase()
+          .split(RegExp(r'\s'))
+          .contains('stylesheet')) {
+    return false;
+  }
+  final loading = switch (name) {
+    'script' || 'img' || 'iframe' || 'embed' || 'source' || 'track' ||
+    'audio' || 'input' => const ['src', 'srcset'],
+    'video' => const ['src', 'poster'],
+    'link' => const ['href'],
+    'object' => const ['data'],
+    'image' => const ['href', 'xlink:href'],
+    _ => const <String>[],
+  };
+  return loading.any((key) => _isOutside(attributes[key] ?? '', 0));
+}
+
+bool _styleLoads(String css) => _styleAddress.allMatches(css).any((match) {
+  final at = match.end;
+  final quoted = at < css.length && (css[at] == '"' || css[at] == "'");
+  return _isOutside(css, quoted ? at + 1 : at);
+});
+
+/// `from` and an `import` without brackets mean a file only in a [module]:
+/// elsewhere they are words like any other.
+bool _scriptLoads(String script, {required bool module}) =>
+    _scriptAddress.allMatches(script).any((match) {
+      final called = match[2] != null;
+      final loads = switch (match[1]!) {
+        'from' => module && !called,
+        'import' => module || called,
+        _ => called,
+      };
+      return loads && _isOutside(script, match.end);
+    });
+
+/// Whether the address at [at] is outside the file. One that a script fills
+/// in there is not known to be.
+bool _isOutside(String text, int at) =>
+    at < text.length && _notOutside.matchAsPrefix(text, at) == null;
+
+final _styleAddress = RegExp(r'(?:url\(|@import\b)\s*', caseSensitive: false);
+final _scriptAddress = RegExp(
+  '\\b(import|from|fetch|importScripts)\\s*(?:(\\()\\s*)?["\'`]',
+);
+// The last ones: no address at all, or one of its own after `@import`.
+final _notOutside = RegExp(
+  '(?:data|blob|about|javascript):|#|\\\$\\{|["\'`)\\s]|url\\(',
+  caseSensitive: false,
+);

@@ -151,8 +151,9 @@ abstract class QueueState with _$QueueState {
     String? refusal,
 
     /// The same reason for a UI to say in its own language, as the `args` of
-    /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
-    /// (which file reason) and the `name` and `limit` its sentence takes.
+    /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
+    /// (which file reason) and the `name` and `limit` its sentence takes, or
+    /// `reason` `directChatOtherModel` alone.
     /// Null where there is none; [refusal] is for one a UI does not know.
     Map<String, String>? refusalArgs,
 

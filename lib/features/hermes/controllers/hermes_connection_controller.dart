@@ -6,6 +6,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/form_headers.dart';
 
 export 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 export 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
@@ -37,8 +38,8 @@ final class HermesConnectionController extends HermesConnectionWorkflow
        _allowSelfSignedCertificates = initialConfig.allowSelfSignedCertificates,
        _tailscaleRouting = initialConfig.tailscaleRouting,
        _plainHttpConsentOrigin = initialConfig.plainHttpConsentOrigin,
-       _initialAccessHeaders = Map.of(initialConfig.accessHeaders),
-       _accessHeaders = Map.of(initialConfig.accessHeaders),
+       _saved = initialConfig,
+       _headers = FormHeaders(initialConfig.accessHeaders),
        super(connectionId: initialConfig.connectionId);
 
   final TextEditingController name;
@@ -58,8 +59,8 @@ final class HermesConnectionController extends HermesConnectionWorkflow
 
   /// The origin the user agreed to send credentials to unencrypted.
   String? _plainHttpConsentOrigin;
-  Map<String, String> _initialAccessHeaders;
-  Map<String, String> _accessHeaders;
+  HermesConfig _saved;
+  FormHeaders _headers;
 
   HermesConnectionNameSource get nameSource => _nameSource;
   HermesBackendMode get mode => _mode;
@@ -67,7 +68,21 @@ final class HermesConnectionController extends HermesConnectionWorkflow
   String get desktopProfile => _desktopProfile;
   bool get allowSelfSignedCertificates => _allowSelfSignedCertificates;
   ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
-  Map<String, String> get accessHeaders => Map.unmodifiable(_accessHeaders);
+  bool get _anotherServer => hermesServerChanged(_saved.baseUrl, url.text);
+
+  /// The access headers that go to the address typed.
+  Map<String, String> get accessHeaders =>
+      _headers.toSend(anotherServer: _anotherServer);
+
+  /// The saved ones that don't, and [token], the name of the session token's
+  /// field, when one is saved: it goes whichever sign-in is chosen now.
+  List<String> notSent(String token) => [
+    ..._headers.notSent(anotherServer: _anotherServer),
+    if (_anotherServer &&
+        (_saved.desktopCredentials?.legacyToken ?? '').isNotEmpty &&
+        desktopLegacyToken.text.trim().isEmpty)
+      token,
+  ];
 
   /// Records the user's agreement to send credentials unencrypted to the
   /// draft URL's origin; editing the URL to another one asks again.
@@ -95,8 +110,7 @@ final class HermesConnectionController extends HermesConnectionWorkflow
     sessionKeyDirty: sessionKeyDirty,
     legacyToken: desktopLegacyToken.text,
     desktopCredentialsDirty: desktopCredentialsDirty,
-    initialAccessHeaders: _initialAccessHeaders,
-    accessHeaders: _accessHeaders,
+    accessHeaders: accessHeaders,
     accessHeadersDirty: accessHeadersDirty,
   );
 
@@ -157,12 +171,26 @@ final class HermesConnectionController extends HermesConnectionWorkflow
     markDraftChanged();
   }
 
-  String? setAccessHeaders(Map<String, String> value) {
-    final error = HermesConfig.validateAccessHeaders(value);
+  String? addAccessHeader(String name, String value) {
+    final error = HermesConfig.validateAccessHeaders({
+      ...accessHeaders,
+      name: value,
+    });
     if (error != null) return error;
-    _accessHeaders = Map.of(value);
+    _headers.add(name, value, anotherServer: _anotherServer);
     markDraftChanged(desktopCredentialsDirty: true, accessHeadersDirty: true);
     return null;
+  }
+
+  void removeAccessHeader(String name) {
+    _headers.remove(name, anotherServer: _anotherServer);
+    markDraftChanged(desktopCredentialsDirty: true, accessHeadersDirty: true);
+  }
+
+  /// Takes [config] as what is saved, and leaves what was typed.
+  void savedChanged(HermesConfig config) {
+    _saved = config;
+    _headers.replaceSaved(config.accessHeaders);
   }
 
   @override
@@ -173,8 +201,8 @@ final class HermesConnectionController extends HermesConnectionWorkflow
 
   @override
   void resetPersistedFields(HermesConfig config) {
-    _accessHeaders = Map.of(config.accessHeaders);
-    _initialAccessHeaders = Map.of(config.accessHeaders);
+    _saved = config;
+    _headers = FormHeaders(config.accessHeaders);
     apiKey.clear();
     sessionKey.clear();
     desktopLegacyToken.clear();
