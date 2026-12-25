@@ -325,6 +325,8 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         PingedOut,
         Exit,
         Refused,
+        /// The daemon took the terminal back: another account is in use.
+        TakenBack,
     }
     use {End::*, Heard::*};
     for (heard, connects) in [
@@ -333,6 +335,7 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         (vec![Back, Shell(PingedOut)], 1),
         (vec![Back, Shell(Lost), Shell(Lost)], 1),
         (vec![Back, Shell(Exit)], 0),
+        (vec![Back, Shell(TakenBack)], 0),
         (vec![Shell(Lost)], 0),
         (vec![Shell(Exit), Back], 0),
         (vec![Shell(Refused), Back], 1),
@@ -377,6 +380,7 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
                         PingedOut => TerminalEnd::Closed(Some(1001)),
                         Exit => TerminalEnd::Closed(None),
                         Refused => TerminalEnd::Closed(Some(4502)),
+                        TakenBack => TerminalEnd::Closed(Some(4404)),
                     };
                     c.link_opened(cx);
                     c.link_ended(end, cx)
