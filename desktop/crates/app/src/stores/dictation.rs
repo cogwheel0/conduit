@@ -926,6 +926,8 @@ impl DictationStore {
         });
         let rpc = self.rpc.clone();
         let reference = self.reference(&id);
+        let mut saved = self.recordings.iter();
+        let noted = saved.find(|r| r.id == id).and_then(|r| r.failure_noted);
         let model = self.target.model_id.clone();
         let http = self.http(cx);
         self._busy = Some(
@@ -954,7 +956,7 @@ impl DictationStore {
                     match result {
                         Ok(text) if !text.trim().is_empty() => {
                             if here {
-                                s.transcribed_here(&id);
+                                s.transcribed_here(&id, noted, cx);
                             }
                             cx.emit(DictationEvent::Transcribed(text.trim().to_string()));
                         }
@@ -966,6 +968,9 @@ impl DictationStore {
                             // A new failure, whatever was dismissed before.
                             s.dismissed_failures.remove(&id);
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
+                            // The daemon may have noted it: a retry here has
+                            // to name it.
+                            s.refresh_recordings(cx);
                         }
                     }
                     cx.notify();

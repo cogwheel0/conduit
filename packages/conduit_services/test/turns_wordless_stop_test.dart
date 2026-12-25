@@ -298,12 +298,6 @@ void main() {
     },
   );
 
-  /// The stopped answer's text in the save the chat's next message sent.
-  Object? savedOfStopped(Map<String, dynamic> save) =>
-      ((save['history'] as Map)['messages'] as Map).values
-          .cast<Map<String, dynamic>>()
-          .firstWhere((message) => message['role'] == 'assistant')['content'];
-
   for (final (:saved, :late, :once) in [
     (saved: 'saved with', late: false, once: false),
     (saved: 'readable only once, saved with', late: false, once: true),
@@ -323,6 +317,8 @@ void main() {
           ..dropHeldChats = true
           ..holdChatReads = (Completer<void>()..complete());
       }
+      final asking = chats.admissionAsked = Completer<void>();
+      final admitted = chats.holdAdmission = Completer<void>();
       final answered = chats.holdStop = Completer<void>();
       final stopping = clock.during(turns.stop(chatId));
       await until(() => !turns.queueGet(chatId).answering);
@@ -337,9 +333,23 @@ void main() {
       );
       answered.complete();
       await stopping;
+      await clock.during(asking.future);
+      // As the next message is asked: here, and in the chat on the server
+      // that it is answered from.
+      final question = chats.completions.last['user_message'] as Map;
+      final db = runtime.container.read(appDatabaseProvider)!;
+      final here = (await db.messagesDao.getForChat(chatId))
+          .singleWhere((message) => message.id == question['parentId']);
+      final there =
+          ((chats.stored[chatId]!['chat'] as Map)['history'] as Map)['messages']
+              as Map;
+      expect(
+        (here.content, (there[question['parentId']] as Map)['content']),
+        ('The', 'The'),
+      );
+      admitted.complete();
       await sending;
       await until(() => !turns.isRunning(chatId) && asked().length == 2);
-      expect(savedOfStopped(chats.lastSave!), 'The');
     });
   }
 

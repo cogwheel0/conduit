@@ -826,6 +826,7 @@
   "reasoningOptions": "ReasoningOptions",
   "recordingChunk": "RecordingChunk",
   "recordingDto": "RecordingDto",
+  "recordingFailureRef": "RecordingFailureRef",
   "recordingList": "RecordingList",
   "recordingRef": "RecordingRef",
   "recordingSaved": "RecordingSaved",

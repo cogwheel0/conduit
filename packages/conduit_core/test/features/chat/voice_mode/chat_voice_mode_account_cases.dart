@@ -160,6 +160,7 @@ final class _AccountCall {
       ),
       realtimePcmAudioFactoryProvider.overrideWithValue(() => audio),
       realtimeWebRtcMediaFactoryProvider.overrideWithValue(() => voice),
+      hermesConfigProvider.overrideWithBuild((_, _) => _voiceGatewayConfig),
       realtimeCallRouteResolverProvider.overrideWithValue(
         (_, {newChat = false}) async => switch (call) {
           _CallKind.ordinary => (
