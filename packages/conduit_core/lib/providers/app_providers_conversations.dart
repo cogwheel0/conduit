@@ -1377,7 +1377,8 @@ final folderConversationSummariesProvider =
     });
 
 /// True when [conversation] belongs to another user (reached through a shared
-/// folder), or is one its server keeps for itself ([isUnlistedChat]). Such
+/// folder), is one its server keeps for itself ([isUnlistedChat]), or was
+/// opened from a share's link, whoever made it ([isSharedLinkChatId]). Such
 /// chats are viewable but every write is rejected or not offered. Fails closed: a known owner with the signed-in user not yet resolved reads
 /// as read-only (the auth manager never publishes `authenticated` without a
 /// user, so this only bites during hydration).
@@ -1386,6 +1387,7 @@ bool isReadOnlySharedConversation(
   String? currentUserId,
 ) =>
     isUnlistedChat(conversation) ||
+    isSharedLinkChatId(conversation?.id) ||
     isReadOnlySharedOwner(conversation?.userId, currentUserId);
 
 /// [isReadOnlySharedConversation] for a chat's owner id, so a raw response's
@@ -1456,3 +1458,8 @@ bool openChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
 /// its server has not made yet. For a chat at hand, [isUnstoredChat] tells the
 /// two apart.
 bool isTemporaryChat(String? id) => id != null && id.startsWith('local:');
+
+/// Whether no server and no database here knows [id]: there is no row to read
+/// again, mark as read or follow ([isTemporaryChat], [isSharedLinkChatId]).
+bool isChatIdOnlyHere(String? id) =>
+    isTemporaryChat(id) || isSharedLinkChatId(id);

@@ -1,0 +1,92 @@
+import 'dart:async';
+
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/utils/external_link_launcher.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/themed_dialogs.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show SharedChatLink, parseSharedChatLink;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Opens [url] here when it is a shared chat's link on a server of the
+/// user's ([openSharedChat]). False when it is any other link, which the
+/// caller opens as it opens links: any site may have an `/s/` path.
+Future<bool> openTappedSharedLink(
+  BuildContext context,
+  String url, {
+  required String scope,
+}) async {
+  final link = parseSharedChatLink(url);
+  return link != null && await openSharedChat(context, link, scope: scope);
+}
+
+/// Opens [link]'s shared chat on the chat page, or says why it does not open.
+/// False when no saved account is on its server: nothing was asked of it, and
+/// what becomes of the link is the caller's.
+///
+/// Another page opened meanwhile stays: the chat neither opens nor says
+/// anything over it.
+Future<bool> openSharedChat(
+  BuildContext context,
+  SharedChatLink link, {
+  required String scope,
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final selection = container.read(conversationSelectionProvider.notifier);
+  final stopWatching = NavigationService.watchLeaving(selection.cancelShared);
+  final SharedLinkOpening opening;
+  try {
+    opening = await selection.selectShared(link);
+  } finally {
+    stopWatching();
+  }
+  if (opening == SharedLinkOpening.noAccount) return false;
+  if (opening == SharedLinkOpening.opened) {
+    NavigationService.router.go(Routes.chat);
+    return true;
+  }
+  if (opening == SharedLinkOpening.canceled) return true;
+  // The row the link was tapped in can be gone by now.
+  final page = context.mounted ? context : NavigationService.context;
+  if (page == null || !page.mounted) return true;
+  final l10n = AppLocalizations.of(page)!;
+  final server = link.server.host;
+  void say(String message, {bool retry = false}) => AdaptiveSnackBar.show(
+    page,
+    message: message,
+    type: AdaptiveSnackBarType.error,
+    action: retry ? l10n.retry : null,
+    onActionPressed: retry
+        ? () {
+            final again = NavigationService.context;
+            if (again == null) return;
+            unawaited(openSharedChat(again, link, scope: scope));
+          }
+        : null,
+  );
+  switch (opening) {
+    case SharedLinkOpening.otherAccount:
+      final browser = await ThemedDialogs.confirm(
+        page,
+        title: l10n.sharedLinkOtherAccountTitle,
+        message: l10n.sharedLinkOtherAccountMessage(server),
+        confirmText: l10n.videoOpenInBrowser,
+      );
+      if (browser) await launchExternalLink('${link.url}', scope: scope);
+    case SharedLinkOpening.unavailable:
+      say(l10n.sharedLinkUnavailable);
+    case SharedLinkOpening.signedOut:
+      say(l10n.answerErrorSignedOut(server));
+    case SharedLinkOpening.offline:
+      say(l10n.answerErrorUnreachable(server), retry: true);
+    case SharedLinkOpening.failed:
+      say(l10n.errorMessage, retry: true);
+    case SharedLinkOpening.opened ||
+        SharedLinkOpening.canceled ||
+        SharedLinkOpening.noAccount:
+  }
+  return true;
+}

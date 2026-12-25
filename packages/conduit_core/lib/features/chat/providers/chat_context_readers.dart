@@ -27,8 +27,9 @@ Object? _readApiServiceOrNull(dynamic ref) {
 
 Object? _readChatDraft(dynamic ref) {
   try {
-    return (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
-        .conversation;
+    return (ref.read(
+      chatPicksSessionProvider.notifier,
+    ) as ChatPicksSession).conversation;
   } catch (_) {
     return null;
   }
@@ -137,7 +138,7 @@ bool _openWebUiContextTupleIsCoherent(
 }
 
 bool _conversationUsesOpenWebUiContext(Conversation? conversation) {
-  if (conversation == null) return false;
+  if (conversation == null || isSharedLinkChatId(conversation.id)) return false;
   final storage = chatStorageKindOf(conversation);
   // Explicit storage provenance is authoritative. The conversation-level
   // backend marker describes the transport used by a turn and may legitimately
