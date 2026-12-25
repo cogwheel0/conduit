@@ -520,12 +520,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     // the new one it starts.
     final openChat = ref.read(activeConversationProvider);
     final callChatId = startNewConversation ? null : openChat?.id;
-    bool cancellationRequested() =>
-        _disposed || stopGenerationAtRequest != _stopRequestGeneration;
-
-    var result = ChatVoiceModeStartResult.failed;
-    // From the request on: an account that goes while the call starts ends it.
     late final VoiceCallAccount account;
+    bool cancellationRequested() =>
+        _disposed ||
+        stopGenerationAtRequest != _stopRequestGeneration ||
+        account.look();
+
+    // Unless it gets its turn: the provider can go before.
+    var result = ChatVoiceModeStartResult.cancelled;
+    final readinessCancellation = admittedModel == null
+        ? Completer<void>()
+        : null;
+    // From the request on: an account that goes while the call starts ends it.
     account = VoiceCallAccount(
       ref,
       chat: startNewConversation ? null : openChat,
@@ -533,21 +539,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       accounts: accounts,
       model: admittedModel,
       temporary: temporary,
-      onGone: () => _accountGone(account),
+      onGone: () => _accountGone(account, readinessCancellation),
     );
     _starting.add(account);
     account.look();
     var keepsAccount = false;
     await _enqueue(() async {
-      if (cancellationRequested()) {
-        result = ChatVoiceModeStartResult.cancelled;
-        return;
-      }
+      if (cancellationRequested()) return;
+      result = ChatVoiceModeStartResult.failed;
 
       int? token;
-      final readinessCancellation = admittedModel == null
-          ? Completer<void>()
-          : null;
 
       try {
         await _serviceLifecycleGate.runExclusive(() async {
@@ -615,7 +616,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
           void cancelIfRequested() {
             if (cancellationRequested() ||
-                account.look() ||
                 (shouldStart != null && !shouldStart())) {
               throw const _ChatVoiceModeStartCancelled();
             }
@@ -1045,12 +1045,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool get isWaitingForStartReadiness =>
       _pendingStartReadinessCancellation != null;
 
-  /// An account of the call or of a start went ([VoiceCallAccount]), or all
-  /// of them. A start that waits while another call is on leaves that alone:
-  /// it goes no further itself.
-  void _accountGone(VoiceCallAccount account) {
-    if (state.isActive && !identical(account, _account)) return;
-    unawaited(stop());
+  /// An account of the call went ([VoiceCallAccount]), or all of them: the call
+  /// ends. A start that has not become the call yet only ends itself, as it
+  /// asks its account at each step; [readiness] ends what it may wait for.
+  void _accountGone(VoiceCallAccount account, Completer<void>? readiness) {
+    if (identical(account, _account)) {
+      unawaited(stop());
+    } else if (readiness != null && !readiness.isCompleted) {
+      readiness.complete();
+    }
   }
 
   Future<void> stop() {
