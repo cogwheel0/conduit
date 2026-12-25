@@ -5771,6 +5771,7 @@
   "fileRefusalTooMuchText": "Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.",
   "fileRefusalTooMuchChatPdfText": "Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites.",
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
+  "queuedFileForAnotherModel": "{name} se adjuntó para otro modelo. Vuelve a elegir ese modelo o quita el archivo.",
   "fileRefusalAttachedForAnotherModel": "{name} se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.",
   "fileRefusalNotSentWithEdit": "{name} no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",

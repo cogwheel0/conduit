@@ -125,6 +125,31 @@ extension _UploadExecution on MediaUploadCoordinator {
       ? null
       : _ref.read(directModelRegistryProvider).resolve(model)?.source;
 
+  /// Where a file attached now for [model] goes.
+  AttachedFor _placeFor(Model? model) {
+    if (model != null && isHermesModel(model)) {
+      return const AttachedFor(AttachmentDestination.hermes);
+    }
+    if (model != null && isLibreChatModel(model)) {
+      return AttachedFor(
+        AttachmentDestination.libreChat,
+        account: _ref.read(activeLibreChatAccountProvider)?.id,
+      );
+    }
+    if (model != null &&
+        hasReservedDirectIdentity(model) &&
+        _directSourceOf(model) != DirectModelSource.openWebUi) {
+      return const AttachedFor(AttachmentDestination.device);
+    }
+    return AttachedFor(
+      AttachmentDestination.openWebUi,
+      account: (
+        _ref.read(apiServiceProvider)?.serverConfig.id,
+        _ref.read(openWebUiSessionKeyProvider),
+      ),
+    );
+  }
+
   Future<void> _uploadInner({
     required String filePath,
     required String fileName,
@@ -145,6 +170,10 @@ extension _UploadExecution on MediaUploadCoordinator {
     final asked = nativeShareIdentity?.model ?? chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
+    final place = _placeFor(selectedModel);
+    if ((inflight.attachedFor ??= place) != place) {
+      throw OtherModelFileException(fileName);
+    }
     if (nativeShareIdentity != null &&
         nativeShareOwnership(
               selectedModel,
@@ -238,8 +267,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     // chosen while it waits: one attached for a model of this device is never
     // uploaded. The send refuses what its model cannot read.
     if (selectedModel != null &&
-        hasReservedDirectIdentity(selectedModel) &&
-        _directSourceOf(selectedModel) != DirectModelSource.openWebUi) {
+        place.destination == AttachmentDestination.device) {
       await _localAttachmentPreparationLock.synchronized(() async {
         _throwIfOperationNotActive(filePath, inflight);
         final directBinding = _ref

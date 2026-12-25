@@ -5770,6 +5770,7 @@
   "fileRefusalTooMuchText": "Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe.",
   "fileRefusalTooMuchChatPdfText": "Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt.",
   "fileRefusalAttachedElsewhere": "Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.",
+  "queuedFileForAnotherModel": "{name} is toegevoegd voor een ander model. Kies dat model opnieuw of verwijder het bestand.",
   "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
   "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",

@@ -12,6 +12,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
@@ -28,6 +29,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -253,7 +255,6 @@ Future<_Rig> _pump(
   List<Override> overrides = const [],
   VoidCallback? onVoiceCall,
   Model model = const Model(id: 'model-1', name: 'Model 1'),
-  ChatStorageKind storage = ChatStorageKind.openWebUi,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   _openDatabases.add(db);
@@ -292,7 +293,7 @@ Future<_Rig> _pump(
                 updatedAt: DateTime.utc(2026, 10, 6),
                 messages: messages,
               ),
-              storage,
+              ChatStorageKind.openWebUi,
             ),
           ),
         ),
@@ -773,9 +774,9 @@ void main() {
 
   // An upload is tried again where it went; a file kept on the device went
   // nowhere, so it is not.
-  for (final (where, storage, retries) in [
-    ('an upload', ChatStorageKind.openWebUi, true),
-    ('a file kept on the device', ChatStorageKind.directLocal, false),
+  for (final (where, place, retries) in [
+    ('an upload', AttachmentDestination.openWebUi, true),
+    ('a file kept on the device', AttachmentDestination.device, false),
   ]) {
     testQueue('a failed file of $where '
         '${retries ? 'can' : 'cannot'} be uploaded again from its own draft', (
@@ -784,7 +785,6 @@ void main() {
       late _RecordingUploads uploads;
       final rig = await _pump(
         tester,
-        storage: storage,
         overrides: [
           mediaUploadControllerProvider.overrideWith(
             (ref) => uploads = _RecordingUploads(ref),
@@ -817,6 +817,7 @@ void main() {
               status: FileUploadStatus.failed,
               error: 'failed',
               isImage: false,
+              attachedFor: AttachedFor(place),
             ),
           );
       await openQueue(tester);
@@ -831,6 +832,32 @@ void main() {
       await tester.tap(retry);
       await tester.pump();
       expect(uploads.retried, [(held.queueId, held.id)]);
+
+      // Its message would go elsewhere now: it says so, and can be tried again
+      // once the model is chosen again.
+      final files = rig.container.read(queuedDraftAttachmentsProvider.notifier);
+      files.replaceUpload(
+        rig.container.read(queuedDraftAttachmentsProvider).single.upload,
+        FileUploadState(
+          file: picked,
+          fileName: 'shared.txt',
+          fileSize: 1,
+          progress: 0,
+          status: FileUploadStatus.failed,
+          refusal: const FileRefusal(
+            FileRefusalReason.attachedForAnotherModel,
+            name: 'shared.txt',
+          ),
+          isImage: false,
+          attachedFor: AttachedFor(place),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text(en.queuedFileForAnotherModel('shared.txt')),
+        findsOneWidget,
+      );
+      expect(retry, findsOneWidget);
     });
   }
 

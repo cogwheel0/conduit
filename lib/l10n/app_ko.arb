@@ -5543,6 +5543,7 @@
   "fileRefusalTooMuchText": "파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요.",
   "fileRefusalTooMuchChatPdfText": "이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요.",
   "fileRefusalAttachedElsewhere": "Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.",
+  "queuedFileForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 그 모델을 다시 선택하거나 파일을 제거하세요.",
   "fileRefusalAttachedForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.",
   "fileRefusalNotSentWithEdit": "수정한 메시지로는 {name} 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.",
   "fileRefusalNotRegenerated": "재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.",

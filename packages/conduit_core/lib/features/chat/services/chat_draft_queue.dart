@@ -31,8 +31,6 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
-import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show isHermesDesktopComposer;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -40,7 +38,6 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
-import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
@@ -402,14 +399,12 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final queueId = existing?.id ?? const Uuid().v4();
     // Each file is captured for this queue under an id of its own, so it stays
     // this draft's file however its upload is later replaced.
-    final filesTo = _filesTo(kind);
     final held = [
       for (final file in tray)
         QueuedDraftAttachment(
           id: const Uuid().v4(),
           queueId: queueId,
           upload: file,
-          destination: filesTo,
         ),
     ];
     final draft = QueuedChatDraft(
@@ -591,7 +586,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           id: held.id,
           queueId: queueId,
           upload: held.upload,
-          destination: held.destination,
         ),
     ]);
     _scheduleDrain();
@@ -777,26 +771,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       taken: (id) => !isDeviceDocumentId(id),
       states: states,
     );
-  }
-
-  /// Where a [kind] chat's files went when attached: a Direct model's (in an
-  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do. One
-  /// reached through Open WebUI has its documents there.
-  AttachmentDestination _filesTo(ChatDraftQueueChat kind) {
-    final model = ref.read(selectedModelProvider);
-    final binding = model == null
-        ? null
-        : ref.read(directModelRegistryProvider).resolve(model);
-    final direct = binding == null
-        ? model != null && hasReservedDirectIdentity(model)
-        : binding.source == DirectModelSource.device;
-    return switch (kind) {
-      ChatDraftQueueChat.libreChat => AttachmentDestination.libreChat,
-      ChatDraftQueueChat.hermes => AttachmentDestination.hermes,
-      ChatDraftQueueChat.device => AttachmentDestination.device,
-      ChatDraftQueueChat.openWebUi when direct => AttachmentDestination.device,
-      ChatDraftQueueChat.openWebUi => AttachmentDestination.openWebUi,
-    };
   }
 
   /// Whether the answer Send Now stops in [queue]'s chat is its Open WebUI

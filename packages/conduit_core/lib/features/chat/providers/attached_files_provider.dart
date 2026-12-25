@@ -14,7 +14,7 @@ import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
+    show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/models/file_info.dart';
 
@@ -127,6 +127,10 @@ class FileUploadState {
   /// This matches web client behavior where images are not uploaded to server.
   final String? base64DataUrl;
 
+  /// Where it was going when it was attached; null until its upload has asked,
+  /// which then sets it, once.
+  AttachedFor? attachedFor;
+
   FileUploadState({
     required this.file,
     required this.fileName,
@@ -138,6 +142,7 @@ class FileUploadState {
     this.refusal,
     this.isImage,
     this.base64DataUrl,
+    this.attachedFor,
   });
 
   /// Whether this attachment references a previously uploaded server file.
@@ -332,29 +337,21 @@ final class QueuedDraftAttachment {
     required this.id,
     required this.queueId,
     required this.upload,
-    this.destination = AttachmentDestination.openWebUi,
   });
 
   final String id;
   final String queueId;
   final FileUploadState upload;
 
-  /// Where the file was going when its draft was queued.
-  final AttachmentDestination destination;
-
   /// Whether a failed upload of it can be tried again: only where it was
   /// uploaded. A file kept on this device went nowhere.
-  bool get retriesUpload =>
-      destination == AttachmentDestination.openWebUi ||
-      destination == AttachmentDestination.libreChat;
+  bool get retriesUpload => switch (upload.attachedFor?.destination) {
+    AttachmentDestination.openWebUi || AttachmentDestination.libreChat => true,
+    _ => false,
+  };
 
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
-      QueuedDraftAttachment(
-        id: id,
-        queueId: queueId,
-        upload: next,
-        destination: destination,
-      );
+      QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
 }
 
 bool _isUnfinished(FileUploadState upload) =>

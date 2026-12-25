@@ -12,6 +12,9 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show openWebUiSessionKeyProvider;
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -23,7 +26,7 @@ import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
+    show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show attachmentRouteForChat, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -755,7 +758,9 @@ class MediaUploadCoordinator {
     final inflight = UploadAttempt(generation: generation);
     _inflight[filePath] = inflight;
     if (attachment != null) {
-      inflight.captureAttachment(attachment);
+      inflight
+        ..captureAttachment(attachment)
+        ..attachedFor = attachment.attachedFor;
     } else {
       _captureCurrentAttachment(filePath, inflight);
     }
@@ -1058,6 +1063,13 @@ class MediaUploadCoordinator {
             joined.status != FileUploadStatus.uploading)) {
       return;
     }
+    AttachedFor? place;
+    try {
+      final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
+      if (asked is! Future<Model?>) place = _placeFor(asked);
+    } catch (_) {
+      // Not known: it is not tried again, only taken off.
+    }
 
     void fail() {
       try {
@@ -1071,6 +1083,7 @@ class MediaUploadCoordinator {
           error: _joinedUploadError,
           isImage: joined.isImage,
           base64DataUrl: joined.base64DataUrl,
+          attachedFor: place,
         );
         if (_heldByQueuedDraft(joined)) {
           _ref
@@ -1103,9 +1116,11 @@ class MediaUploadCoordinator {
   }
 
   /// Retries the failed upload of a file held by a queued draft as an upload of
-  /// its own, reporting into that draft's file. Does nothing while another
-  /// upload still runs at the same pathname; the file stays failed and can be
-  /// retried once that upload settles.
+  /// its own, reporting into that draft's file. It goes where the file was
+  /// attached for, and is refused ([OtherModelFileException]) while its message
+  /// would go elsewhere. Does nothing while another upload still runs at the
+  /// same pathname; the file stays failed and can be retried once that upload
+  /// settles.
   Future<void> retryQueuedAttachment({
     required String queueId,
     required String id,
@@ -1115,7 +1130,9 @@ class MediaUploadCoordinator {
         .where((entry) => entry.queueId == queueId && entry.id == id)
         .firstOrNull;
     final failed = held?.upload;
-    if (failed == null) return Future<void>.value();
+    if (held == null || failed == null || !held.retriesUpload) {
+      return Future<void>.value();
+    }
     final filePath = failed.file.path;
     if (!canRetryQueuedUpload(failed, _inflight[filePath])) {
       return Future<void>.value();
@@ -1129,6 +1146,7 @@ class MediaUploadCoordinator {
       status: FileUploadStatus.pending,
       isImage: failed.isImage,
       base64DataUrl: failed.base64DataUrl,
+      attachedFor: failed.attachedFor,
     );
     if (!_ref
         .read(queuedDraftAttachmentsProvider.notifier)
@@ -1165,6 +1183,7 @@ class MediaUploadCoordinator {
   ) {
     final owned = _ownedAttachment(filePath, inflight);
     if (owned == null) return false;
+    newState.attachedFor ??= inflight.attachedFor;
     _throwIfOperationNotActive(filePath, inflight);
     if (newState.status == FileUploadStatus.completed ||
         newState.status == FileUploadStatus.failed) {
@@ -1230,6 +1249,9 @@ final class UploadAttempt {
   final Completer<_UploadAcceptance> _acceptance =
       Completer<_UploadAcceptance>();
   FileUploadState? _attachmentOwner;
+
+  /// Where the file goes, once that is known: a retry begins with it.
+  AttachedFor? attachedFor;
   AttachmentUploadQueue? _queueOwner;
   String? _queueItemId;
   String? _nativeReceiptKey;

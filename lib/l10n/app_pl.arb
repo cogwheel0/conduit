@@ -10629,6 +10629,7 @@
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
   "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
+  "queuedFileForAnotherModel": "Plik {name} załączono dla innego modelu. Wybierz ponownie ten model lub usuń plik.",
   "fileRefusalAttachedForAnotherModel": "Plik {name} załączono dla innego modelu. Usuń go, a następnie załącz ponownie.",
   "@fileRefusalAttachedForAnotherModel": {
     "placeholders": {

@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart'
@@ -110,12 +111,19 @@ String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
     queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
     ? l10n.chatContextNotTaken
     : switch (queue.fileRefusal) {
-        final refusal? => fileRefusalText(l10n, refusal),
+        final refusal? => _fileRefusalWords(l10n, refusal),
         null => switch (queue.backendRefusal) {
           final reason? => chatBackendNotReadyMessage(l10n, reason),
           null => queue.refusal,
         },
       };
+
+/// As [fileRefusalText], for a file of a queued message, to which nothing can
+/// be attached again.
+String _fileRefusalWords(AppLocalizations l10n, FileRefusal refusal) =>
+    refusal.reason == FileRefusalReason.attachedForAnotherModel
+    ? l10n.queuedFileForAnotherModel(refusal.name ?? l10n.attachmentLabel)
+    : fileRefusalText(l10n, refusal);
 
 /// The "N queued messages" row above the composer, opening its sheet.
 Widget _queueRow(
@@ -731,6 +739,12 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
         file != null &&
         (file.status == FileUploadStatus.pending ||
             file.status == FileUploadStatus.uploading);
+    final forOther = switch (file?.refusal) {
+      final refusal?
+          when refusal.reason == FileRefusalReason.attachedForAnotherModel =>
+        _fileRefusalWords(AppLocalizations.of(context)!, refusal),
+      _ => null,
+    };
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.xs),
       child: Row(
@@ -749,12 +763,14 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
           const SizedBox(width: Spacing.xs),
           Expanded(
             child: Text(
-              file?.fileName ?? AppLocalizations.of(context)!.fileRemoved,
+              forOther ??
+                  file?.fileName ??
+                  AppLocalizations.of(context)!.fileRemoved,
               style: theme.bodySmall?.copyWith(
                 color: failed ? theme.error : theme.textSecondary,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: forOther == null ? 1 : null,
+              overflow: forOther == null ? TextOverflow.ellipsis : null,
             ),
           ),
           if (held != null &&
