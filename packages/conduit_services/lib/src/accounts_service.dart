@@ -124,6 +124,12 @@ final class AccountsService {
             previous != next) {
           _container.read(contextAttachmentsProvider.notifier).clear();
         }
+        final owner = _owner;
+        if (owner != null &&
+            next.id != null &&
+            (next.id != owner.id || next.kind.name != owner.primary.name)) {
+          _tookOver = true;
+        }
         _announceSoon();
       }),
       // Where a change ended: on its way it names nobody new.
@@ -164,6 +170,10 @@ final class AccountsService {
   /// Who was in charge when last asked, and what windows know it under
   /// ([AccountList.inCharge]).
   _InCharge? _owner;
+
+  /// Whether another account than [_owner] was in charge since, also if it is
+  /// not any more: there and back is two changes.
+  bool _tookOver = false;
   String _inCharge = '';
 
   /// Whether the services share an app's container. Its own listeners then
@@ -323,24 +333,34 @@ final class AccountsService {
   }
 
   /// The windows' word for [now], null where it can't be told. The word stays
-  /// over what can't be told, and while an account is changed: what is in
-  /// between, such as nobody in charge, is part of the one change, or of none.
+  /// over what can't be told, and over an account that is being left: nobody in
+  /// charge on the way is part of the one change, or of none.
   String _nameInCharge(_InCharge? now) {
     final before = _owner;
+    final changing = _container.read(accountChangeUnderWayProvider);
     if (before != null &&
-        (now == null || _container.read(accountChangeUnderWayProvider))) {
+        (now == null ||
+            changing &&
+                (now.id == null ||
+                    now.primary == before.primary && now.id == before.id))) {
       return _inCharge;
     }
     if (now == null) return '';
+    if (changing) {
+      // Its sign-in is still being taken up.
+      now = (primary: now.primary, id: now.id, hasSession: null, session: null);
+    }
     bool stays(Object? was, Object? isNow) =>
         was == null || isNow == null || was == isNow;
     final same =
+        !_tookOver &&
         before != null &&
         before.primary == now.primary &&
         before.id == now.id &&
         stays(before.hasSession, now.hasSession) &&
         stays(before.session, now.session);
     if (!same) _inCharge = _uuid.v4();
+    _tookOver = false;
     _owner = (
       primary: now.primary,
       id: now.id,

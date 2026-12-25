@@ -27,18 +27,27 @@ import 'support/fake_owui_auth_server.dart';
 
 /// Two signed-in accounts on each side, [_Switch.from] in charge.
 final class _Bench {
-  _Bench(this.container, this.accounts, this.auth, this.owui, this._store);
+  _Bench(
+    this.container,
+    this.accounts,
+    this.auth,
+    this.owui,
+    this.libreChatServer,
+    this._store,
+  );
 
   final ProviderContainer container;
   final AccountsService accounts;
   final AuthService auth;
   final FakeOwuiAuthServer owui;
+  final FakeLibreChatServer libreChatServer;
   final _Store _store;
   late final List<String> libreChat;
   late final List<String> openWebUi;
 
-  /// What a window knows who is in charge under, as it heard.
-  final words = <String>[];
+  /// Who is in charge as a window heard it, and as it read it.
+  final heard = <String>[];
+  final read = <String>[];
 
   /// What the switch wrote, in order.
   final steps = <String>[];
@@ -70,11 +79,12 @@ final class _Bench {
       accounts,
       AuthService(container),
       owui,
+      fake,
       store,
     );
     events.attach('window', (event) {
       if (event.event == ConduitEvents.accountsChanged) {
-        bench.words.add(AccountsChanged.fromJson(event.payload).inCharge);
+        bench.heard.add(AccountsChanged.fromJson(event.payload).inCharge);
       }
     });
     final server = LibreChatServer(baseUrl: fake.baseUrl);
@@ -140,23 +150,26 @@ final class _Bench {
         );
 
   /// Runs [change]; a window asks at each thing it writes, and the one
-  /// numbered [failing] fails. How often the word changed, and whether the
-  /// owner did.
-  Future<({int changes, bool moved})> run(
+  /// numbered [failing] fails. How often the word changed for a window that
+  /// asks and for one that only hears, whether the last it heard is the one it
+  /// would read, and whether another owner has the chats.
+  Future<({int read, int heard, bool told, bool moved})> run(
     Future<Object?> Function() change, {
     int? failing,
   }) async {
     final before = await settled();
     final had = owner(before);
-    words
-      ..clear()
-      ..add(before.inCharge);
+    for (final words in [heard, read]) {
+      words
+        ..clear()
+        ..add(before.inCharge);
+    }
     final reads = <Future<void>>[];
     Future<bool> step(String what) async {
       steps.add(what);
       final fails = steps.length - 1 == failing;
       // Not waited for to its end: it can need a lock this write is under.
-      reads.add(accounts.list().then((list) => words.add(list.inCharge)));
+      reads.add(accounts.list().then((list) => read.add(list.inCharge)));
       await pumpEventQueue(times: 30);
       return fails;
     }
@@ -178,13 +191,16 @@ final class _Bench {
     }
     await Future.wait(reads);
     final after = await settled();
-    words.add(after.inCharge);
+    read.add(after.inCharge);
     final has = owner(after);
+    int changes(List<String> words) => [
+      for (var i = 1; i < words.length; i++)
+        if (words[i] != words[i - 1]) i,
+    ].length;
     return (
-      changes: [
-        for (var i = 1; i < words.length; i++)
-          if (words[i] != words[i - 1]) i,
-      ].length,
+      read: changes(read),
+      heard: changes(heard),
+      told: heard.last == after.inCharge,
       moved:
           had.id != has.id ||
           had.hasSession != has.hasSession ||
@@ -292,6 +308,28 @@ final _switches = <_Switch>[
     changes: 1,
   ),
   (
+    name: 'an account is added from Open WebUI',
+    from: (b) => b.openWebUi.first,
+    prepared: null,
+    change: (b) => b.accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Loom', url: b.owui.url),
+      ),
+    ),
+    changes: 1,
+  ),
+  (
+    name: 'the account added from Open WebUI is cancelled',
+    from: (b) => b.openWebUi.first,
+    prepared: (b) => b.accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Loom', url: b.owui.url),
+      ),
+    ),
+    change: (b) => b.accounts.cancelAdd(),
+    changes: 1,
+  ),
+  (
     name: 'an account added from LibreChat signs in',
     from: (b) => b.libreChat.first,
     prepared: (b) => b.accounts.add(
@@ -347,6 +385,70 @@ void main() {
     expect((await bench.settled()).inCharge, before.inCharge);
   });
 
+  // Its server is slow to answer while other accounts are picked.
+  for (final (name, from, leaves, picks) in [
+    ('a LibreChat account not in charge', 'L0', 'L1', ['O0', 'L0']),
+    ('an Open WebUI account not in charge', 'O0', 'O1', ['L0']),
+    ('the LibreChat account in charge', 'L0', 'L0', ['O0', 'L1']),
+    ('the Open WebUI account in charge', 'O0', 'O0', ['L0']),
+  ]) {
+    test('over a slow sign-out of $name, each account picked is another in '
+        'charge at once', () async {
+      final bench = await _Bench.start();
+      String id(String at) =>
+          (at[0] == 'L' ? bench.libreChat : bench.openWebUi)[int.parse(at[1])];
+      await bench.pick(id(from));
+      final words = [(await bench.settled()).inCharge];
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      bench.libreChatServer.beforeAnswer = (request) async {
+        if (!request.path.endsWith('/logout')) return;
+        asked.complete();
+        await answer.future;
+      };
+      if (leaves[0] == 'O') {
+        bench.owui
+          ..hold = answer.future
+          ..onHeld = asked;
+      }
+      final leaving = bench.accounts.remove(
+        AccountRef(accountId: id(leaves), force: true),
+      );
+      await asked.future;
+      bench.owui.hold = null;
+      for (final pick in picks) {
+        final list =
+            (await bench.pick(id(pick)) as AccountChangeResult).accounts;
+        expect(bench.owner(list).id, id(pick));
+        expect(words, isNot(contains(list.inCharge)));
+        await pumpEventQueue(times: 50);
+        expect(bench.heard.last, list.inCharge);
+        words.add(list.inCharge);
+      }
+      answer.complete();
+      await leaving;
+      expect((await bench.settled()).inCharge, words.last);
+      expect(bench.heard.last, words.last);
+    });
+  }
+
+  test(
+    'there and back, picked at once: another is in charge all the same',
+    () async {
+      final bench = await _Bench.start();
+      await bench.pick(bench.libreChat.first);
+      final before = await bench.settled();
+      await Future.wait([
+        bench.pick(bench.libreChat.last),
+        bench.pick(bench.libreChat.first),
+      ]);
+      final after = await bench.settled();
+      expect(bench.owner(after), bench.owner(before));
+      expect(after.inCharge, isNot(before.inCharge));
+      expect(bench.heard.last, after.inCharge);
+    },
+  );
+
   for (final at in _switches) {
     test(
       '${at.name}: ${at.changes == 0 ? 'the same is' : 'one change of who '
@@ -354,11 +456,13 @@ void main() {
       () async {
         final bench = await _ready(at);
         final run = await bench.run(() => at.change(bench));
-        printOnFailure(
-          '$run ${bench.steps}\n${bench.words}\n${bench.owner(await bench.settled())}',
-        );
-        expect(run.moved, at.changes == 1);
-        expect(run.changes, at.changes);
+        printOnFailure('$run ${bench.steps}\n${bench.read}\n${bench.heard}');
+        expect(run, (
+          read: at.changes,
+          heard: at.changes,
+          told: true,
+          moved: at.changes == 1,
+        ));
       },
     );
 
@@ -369,8 +473,9 @@ void main() {
         final bench = await _ready(at);
         final run = await bench.run(() => at.change(bench), failing: n);
         if (n >= bench.steps.length) break;
-        if (run.changes != (run.moved ? 1 : 0)) {
-          wrong.add('$n ${bench.steps[n]}: $run ${bench.words}');
+        final changes = run.moved ? 1 : 0;
+        if (run.read != changes || run.heard != changes || !run.told) {
+          wrong.add('$n ${bench.steps[n]}: $run');
         }
       }
       expect(wrong, isEmpty);

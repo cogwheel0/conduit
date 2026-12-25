@@ -619,9 +619,13 @@ final class PrimaryAccountSwitcher {
 Future<bool> signOutOfLibreChatAndHandOver(
   ProviderContainer container,
   String accountId,
-) => container
-    .read(accountChangeUnderWayProvider.notifier)
-    .during(() => _signOutOfLibreChatAndHandOver(container, accountId));
+) =>
+    container.read(primaryAccountProvider) ==
+        PrimaryAccountRef(PrimaryAccountKind.libreChat, accountId)
+    ? container
+          .read(accountChangeUnderWayProvider.notifier)
+          .during(() => _signOutOfLibreChatAndHandOver(container, accountId))
+    : _signOutOfLibreChatAndHandOver(container, accountId);
 
 Future<bool> _signOutOfLibreChatAndHandOver(
   ProviderContainer container,
