@@ -50,6 +50,8 @@ pub mod quick_ask;
 pub mod release_notes;
 pub mod server_files;
 pub mod server_form;
+#[cfg(test)]
+mod server_name_tests;
 pub mod settings;
 pub mod setup_window;
 pub mod shared_link;
