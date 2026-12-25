@@ -404,8 +404,11 @@ void main() {
       expect(list.activeLibreChatAccountId, first);
       expect(list.addingAccount, isFalse);
     },
-    'the picked account signed out of meanwhile: the pick is refused, and '
-        'Cancel still goes back': (bench, adding) async {
+    'the picked account signed out of after it: the pick ends the addition, '
+        'and the account used before it is back in charge': (
+      bench,
+      adding,
+    ) async {
       final [first, second, _] = bench.libreChat;
       final (leaving, leave) = bench.secrets.hold();
       final pick = bench.pick(second);
@@ -416,13 +419,18 @@ void main() {
       await removed;
       expect(
         await pick,
-        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
+        isA<AccountChangeResult>().having(
+          (r) => r.outcome,
+          'outcome',
+          AccountChangeOutcome.done,
+        ),
       );
 
       final list = await bench.settled();
+      expect(list.primary, PrimaryAccount.libreChat);
       expect(list.activeLibreChatAccountId, first);
-      expect(list.activeAccountId, adding);
-      await bench.expectCancelGoesBackTo(first);
+      expect(list.activeAccountId, isNull);
+      expect(list.addingAccount, isFalse);
     },
     'the credential store refuses to let the new account go: the addition is '
         'still open, and Cancel goes back': (bench, adding) async {

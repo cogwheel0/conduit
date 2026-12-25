@@ -381,9 +381,12 @@ class AdaptiveAuthHarness {
         ),
         if (authState case final state?)
           authStateManagerProvider.overrideWith(() => _AuthStateAs(state)),
-        if (addingAccountFrom != null)
+        // Only an addition's own sign-in can be abandoned.
+        if (addingAccountFrom ??
+                (abandonablePendingSignIn ? 'ada-account' : null)
+            case final from?)
           accountAdditionOriginProvider.overrideWith(
-            () => _AddingAccountFrom(addingAccountFrom!),
+            () => _AddingAccountFrom(from),
           ),
         // Answered here, not read from the mocked storage: a read that fails
         // keeps the connection page from leaving an addition.

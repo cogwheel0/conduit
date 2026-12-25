@@ -157,6 +157,7 @@ final class AnswerPresentations {
                   isUnconfirmedLibreChatMessage(reply) ||
                   transcriptRowIsSkipped(reply))),
       deletable: abilities.deleteMessages,
+      editPermitted: abilities.editMessages,
       currentUserId: currentUserId,
     );
     return actions?.map((action) => action.name).toList(growable: false);
@@ -198,11 +199,13 @@ final class AnswerPresentations {
       chatStreaming: _busy,
       readOnly: readOnly,
       voiceReply: voice,
-      allowsRegenerate: assistantAllowsRegenerate(
-        terminalAgentChat: terminalAgentChat || _terminal,
-        answerModel: message.model,
-        error: message.error,
-      ),
+      allowsRegenerate:
+          abilities.regenerate &&
+          assistantAllowsRegenerate(
+            terminalAgentChat: terminalAgentChat || _terminal,
+            answerModel: message.model,
+            error: message.error,
+          ),
       regenerateAvailable: writable && !voice && !temporary,
       copyAvailable: identified && !held,
       deleteAvailable: idle && abilities.deleteMessages,
@@ -210,6 +213,7 @@ final class AnswerPresentations {
       hasText: message.content.trim().isNotEmpty,
       textLooksLikeError: assistantContentLooksLikeError(message.content),
       hasMessageId: identified,
+      readAloudPermitted: abilities.readAloud,
       // Neither protocol host supplies a playback engine or its state.
       ttsInitialized: true,
       ttsAvailable: false,

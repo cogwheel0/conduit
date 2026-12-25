@@ -22,6 +22,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import 'hermes_desktop_connection_section.dart';
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
@@ -359,11 +360,13 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
       await container.read(hermesConfigProvider.notifier).deleteConnection(id);
       // With nothing left to connect to, a Hermes-only install goes back to
       // the backend chooser instead of keeping a stale preference.
-      if (container.read(hermesConnectionsProvider).isEmpty &&
-          container.read(preferredBackendProvider) == PreferredBackend.hermes) {
+      if (container.read(hermesConnectionsProvider).isEmpty) {
         await container
-            .read(preferredBackendProvider.notifier)
-            .set(PreferredBackend.unset);
+            .read(primaryAccountSwitcherProvider)
+            .chooseBackend(
+              PreferredBackend.unset,
+              from: PreferredBackend.hermes,
+            );
       }
       if (mounted) widget.onFinished?.call();
     } catch (error) {
@@ -398,11 +401,9 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
     final container = ProviderScope.containerOf(context, listen: false);
     try {
       await container.read(hermesConfigProvider.notifier).setEnabled(true);
-      if (container.read(preferredBackendProvider) == PreferredBackend.unset) {
-        await container
-            .read(preferredBackendProvider.notifier)
-            .set(PreferredBackend.hermes);
-      }
+      await container
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
     } catch (error) {
       DebugLogger.warning(
         'connection-enable-failed',

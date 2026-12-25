@@ -6003,7 +6003,7 @@ pub struct ChatSummary {
 /// (the phone's conversation menu rules), as loaded when it was listed: a
 /// permission still loading reads as not allowed, and the list is sent
 /// again once it loads. A window leaves out what is false.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMenuAbilities {
     /// Share Chat… (a LibreChat chat where its server allows links).
@@ -6027,6 +6027,30 @@ pub struct ChatMenuAbilities {
     /// Tags… (an Open WebUI chat the server holds).
     #[serde(default)]
     pub tags: bool,
+    /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
+    /// selection, the archive. False for another user's chat, and where the
+    /// Open WebUI account may not delete chats (its server refuses it).
+    #[serde(default = "default_chat_menu_abilities_delete")]
+    pub delete: bool,
+}
+
+impl Default for ChatMenuAbilities {
+    fn default() -> Self {
+        Self {
+            share: Default::default(),
+            duplicate: Default::default(),
+            r#move: Default::default(),
+            mark_unread: Default::default(),
+            generate_title: Default::default(),
+            export: Default::default(),
+            tags: Default::default(),
+            delete: default_chat_menu_abilities_delete(),
+        }
+    }
+}
+
+fn default_chat_menu_abilities_delete() -> bool {
+    true
 }
 
 /// A folder as the sidebar shows it.
@@ -6474,7 +6498,7 @@ pub struct ChatDetail {
 /// What one open chat offers right now, from the core's own rules (the
 /// account, the server's permissions, the backend). A window hides what is
 /// false rather than offering something the daemon would refuse.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatAbilities {
     /// Fork Chat: a new chat from a message (Open WebUI's fork, which needs
@@ -6507,6 +6531,23 @@ pub struct ChatAbilities {
     /// Deleting messages.
     #[serde(default)]
     pub delete_messages: bool,
+    /// False where the Open WebUI account may not edit questions and answers.
+    /// An editor already open may still be sent. The rules a message has of
+    /// its own come on top, for this and the next two.
+    #[serde(default = "default_chat_abilities_edit_messages")]
+    pub edit_messages: bool,
+    /// False where the account may not have an answer written again
+    /// (Regenerate, Retry, Regenerate With).
+    #[serde(default = "default_chat_abilities_regenerate")]
+    pub regenerate: bool,
+    /// False where the account may not have answers read aloud, in the
+    /// server's voice or the device's. One being read can still be stopped.
+    #[serde(default = "default_chat_abilities_read_aloud")]
+    pub read_aloud: bool,
+    /// Rating an answer: the account's own stored Open WebUI chat, where the
+    /// server takes ratings and the account may give them.
+    #[serde(default)]
+    pub rate: bool,
     /// Mark as Unread (the server keeps read state).
     #[serde(default)]
     pub mark_unread: bool,
@@ -6559,6 +6600,50 @@ pub struct ChatAbilities {
     /// on a server with context compaction on. Refused while it answers.
     #[serde(default)]
     pub compact: bool,
+}
+
+impl Default for ChatAbilities {
+    fn default() -> Self {
+        Self {
+            fork: Default::default(),
+            open_web_ui: Default::default(),
+            export: Default::default(),
+            export_json_only: Default::default(),
+            rollback: Default::default(),
+            merge: Default::default(),
+            branch: Default::default(),
+            delete_messages: Default::default(),
+            edit_messages: default_chat_abilities_edit_messages(),
+            regenerate: default_chat_abilities_regenerate(),
+            read_aloud: default_chat_abilities_read_aloud(),
+            rate: Default::default(),
+            mark_unread: Default::default(),
+            generate_title: Default::default(),
+            share: Default::default(),
+            save_temporary: Default::default(),
+            compare: Default::default(),
+            stop_answer: Default::default(),
+            branch_from_here: Default::default(),
+            undo_last_turn: Default::default(),
+            hermes_work: Default::default(),
+            hermes_context: Default::default(),
+            continue_response: Default::default(),
+            run_code: Default::default(),
+            compact: Default::default(),
+        }
+    }
+}
+
+fn default_chat_abilities_edit_messages() -> bool {
+    true
+}
+
+fn default_chat_abilities_regenerate() -> bool {
+    true
+}
+
+fn default_chat_abilities_read_aloud() -> bool {
+    true
 }
 
 /// Params for `chats.runCode`: a code block of `chatId` to run on the
@@ -33716,7 +33801,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0xb97d647b5cb1, // dto ChatAbilities
+    0x1a7168a42986, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -33730,7 +33815,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xd288bd07e677, // dto ChatMenuAbilities
+    0xca103a1dd194, // dto ChatMenuAbilities
     0x9814f10d4214, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
