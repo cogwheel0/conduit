@@ -20,6 +20,8 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show webEmbedBlockedNetworkScript;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/tailscale_service.dart';
@@ -187,6 +189,7 @@ void main() {
     check(proxy.username).equals('u');
     check(proxy.password).equals('p');
     check(proxy.excludedDomains).contains('headscale.example.com');
+    check(proxy.pageScript).isEmpty();
 
     // A sign-in that starts on a public server can still be sent on to a
     // tailnet one, so the window gets the node's rules; a server saved as
@@ -204,6 +207,7 @@ void main() {
     check(fromPublic.excludedDomains).contains('lab.demo.ts.net');
     // A redirect can land on a server saved as Always.
     check(fromPublic.matchDomains).contains('ai.internal.lan');
+    check(fromPublic.pageScript).contains('ai.internal.lan');
 
     // A tailnet address written short is named as the web view loads it.
     final short = await service.webviewProxy(
@@ -245,6 +249,7 @@ void main() {
         );
     final added = await draft('https://draft.internal.lan/', 'always');
     check(added.matchDomains).contains('draft.internal.lan');
+    check(added.pageScript).equals(webEmbedBlockedNetworkScript);
     // Also once a check of it has found no route: left out, the window would
     // reach it over the ordinary network.
     TailscaleRouter.instance.attachNode(

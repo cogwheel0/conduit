@@ -1,3 +1,5 @@
+import 'reserved_prefixes.dart';
+
 /// Canonical RPC method names.
 ///
 /// Both peers reference these constants instead of string literals, so a
@@ -114,11 +116,12 @@ abstract final class ConduitMethods {
   static const String serversAddressesReorder = 'servers.addresses.reorder';
 
   /// Live state of the active server: capabilities, version, reachability.
-  ///
-  /// Distinct from `accounts.list`, which reports stored configuration. This
-  /// one is about what the server is doing right now, and is what the version
-  /// gate and the connection-issue page both read.
+  /// `accounts.list` reports what is stored; this asks the server.
   static const String serversStatus = 'servers.status';
+
+  /// Puts `ServerStatus.versionNotice` away for one server and version.
+  static const String serversDismissVersionNotice =
+      'servers.dismissVersionNotice';
 
   /// The current session, without a token.
   static const String authStatus = 'auth.status';
@@ -420,12 +423,14 @@ abstract final class ConduitMethods {
   /// Every model the server offers, and which one is selected.
   static const String modelsList = 'models.list';
 
+  /// Reads the lists behind `models.list` again ([RefreshModels]).
+  static const String modelsRefresh = 'models.refresh';
+
   /// Chooses the model new turns use. Persisted with the account, so the
   /// choice survives a restart and agrees with the mobile app.
   static const String modelsSelect = 'models.select';
 
-  /// Pins a model to the top of the picker, or unpins it, in the account's
-  /// settings (as mobile's picker does).
+  /// Pins a model in the account's settings, or unpins it, as mobile does.
   static const String modelsSetPinned = 'models.setPinned';
 
   /// The picker's extras for one model: reasoning effort (an Ollama
@@ -443,8 +448,7 @@ abstract final class ConduitMethods {
   /// reasoning effort or service tier), with the option that applies now.
   static const String modelsControls = 'models.controls';
 
-  /// Picks an option of a model's control, or clears the pick, in the
-  /// account's Open WebUI settings.
+  /// Picks or clears an option of a model's control, for the account.
   static const String modelsSetControl = 'models.setControl';
 
   // ---------------------------------------------------------------------
@@ -2053,66 +2057,7 @@ abstract final class ConduitMethods {
 
   /// Every namespace the protocol reserves. A method outside these prefixes
   /// is a typo, and the daemon's fallback handler says so.
-  static const Set<String> reservedPrefixes = {
-    'system.',
-    'events.',
-    'ui.',
-    accountsPrefix,
-    serversPrefix,
-    authPrefix,
-    chatsPrefix,
-    foldersPrefix,
-    turnsPrefix,
-    composerPrefix,
-    modelsPrefix,
-    capabilitiesPrefix,
-    filesPrefix,
-    draftsPrefix,
-    queuePrefix,
-    mentionsPrefix,
-    skillsPrefix,
-    contextPrefix,
-    knowledgePrefix,
-    notesPrefix,
-    channelsPrefix,
-    workspacePrefix,
-    directPrefix,
-    mcpPrefix,
-    hermesPrefix,
-    terminalPrefix,
-    computerPrefix,
-    voicePrefix,
-    dictationPrefix,
-    recordingsPrefix,
-    librechatPrefix,
-    intentsPrefix,
-    settingsPrefix,
-    settingsPagesPrefix,
-    syncPrefix,
-    socketPrefix,
-    profilePrefix,
-    memoriesPrefix,
-    releaseNotesPrefix,
-    dataPrefix,
-    chatSettingsPrefix,
-    valvesPrefix,
-    accessPrefix,
-    messagesPrefix,
-    handoffPrefix,
-    notificationsPrefix,
-    webhooksPrefix,
-    integrationsPrefix,
-    chatPromptsPrefix,
-    mcpAppsPrefix,
-    embedsPrefix,
-    diagramsPrefix,
-    speechPrefix,
-    calendarPrefix,
-    automationsPrefix,
-    adminPrefix,
-    applePrefix,
-    locationPrefix,
-  };
+  static const Set<String> reservedPrefixes = reservedMethodPrefixes;
 
   /// Whether [method] sits in a namespace this protocol version defines.
   static bool isReserved(String method) =>

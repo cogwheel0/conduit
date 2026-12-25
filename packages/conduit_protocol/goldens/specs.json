@@ -127,6 +127,11 @@
       "result": "ServerStatus"
     },
     {
+      "name": "servers.dismissVersionNotice",
+      "params": "ServerVersionRef",
+      "result": "OkResult"
+    },
+    {
       "name": "auth.status",
       "params": null,
       "result": "AuthSnapshot"
@@ -825,6 +830,11 @@
       "name": "models.list",
       "params": "ModelListQuery",
       "result": "ModelList"
+    },
+    {
+      "name": "models.refresh",
+      "params": "RefreshModels",
+      "result": null
     },
     {
       "name": "models.select",

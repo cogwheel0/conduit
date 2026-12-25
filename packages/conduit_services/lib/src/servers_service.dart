@@ -16,6 +16,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show addressChangeReplyGuardProvider, addressChangeStopRepliesProvider;
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
     show OpenWebUiRouteStatus, openWebUiRouteResolverProvider;
+import 'package:conduit_core/providers/server_version_warning_controller.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/services/api_service.dart'
     show ApiService, HealthCheckResult;
@@ -963,9 +964,33 @@ final class ServersService {
       reachability: ServerReachability.reachable,
       version: config.version,
       isVersionSupported: config.isVersionSupported,
+      versionNotice:
+          !config.isVersionSupported &&
+          !_container
+              .read(serverVersionWarningDismissedProvider)
+              .contains(
+                serverVersionWarningToken(
+                  serverId: activeId,
+                  version: config.version,
+                ),
+              ),
       maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
       takesPastedToken: ServerVersionCompat.takesPastedToken(config.version),
     );
+  }
+
+  /// The notice about a newer server is put away, as the phone's card is: for
+  /// this server and version, in the same place.
+  Future<OkResult> dismissVersionNotice(ServerVersionRef notice) async {
+    await _container
+        .read(serverVersionWarningDismissedProvider.notifier)
+        .dismiss(
+          serverVersionWarningToken(
+            serverId: notice.serverId,
+            version: notice.version,
+          ),
+        );
+    return const OkResult(ok: true);
   }
 
   /// A signed-in account whose server sits behind a sign-in proxy, which now

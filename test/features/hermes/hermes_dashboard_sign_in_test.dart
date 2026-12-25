@@ -97,6 +97,7 @@ void main() {
           ) async {
             final request =
                 (message! as List).single as PlatformWebSignInRequest;
+            check(request.pageScript).contains('"ai.internal.lan"');
             for (final url in [
               'https://hermes.example/login',
               'https://idp.example.org/authorize',
@@ -346,6 +347,7 @@ void main() {
       mayLoad: () async => true,
       title: 'Sign in',
       url: 'https://hermes.example/login',
+      pageScript: () => '',
       checkScript: 'return true;',
       checkUrl: 'https://hermes.example/api/status',
       loadFailedMessage: 'Could not load',
@@ -374,6 +376,7 @@ void main() {
           mayLoad: mayLoad,
           title: 'Sign in',
           url: 'https://hermes.example/login',
+          pageScript: () => '',
           checkScript: 'return true;',
           checkUrl: 'https://hermes.example/api/status',
           loadFailedMessage: 'Could not load',

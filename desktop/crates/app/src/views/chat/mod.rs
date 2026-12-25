@@ -8,6 +8,7 @@ pub mod blocks;
 pub mod branches;
 pub mod call;
 pub mod code_runs;
+mod column_read;
 pub mod compaction;
 pub mod composer;
 pub mod composer_notices;

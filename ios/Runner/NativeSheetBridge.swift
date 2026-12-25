@@ -10130,6 +10130,8 @@ final class NativeWebSignInViewController: UIViewController,
         // The default store: the app reads the session's cookies there.
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: request.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self

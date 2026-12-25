@@ -2005,7 +2005,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "localhost",
     "127.0.0.1",
     "::1"
-  ]
+  ],
+  "pageScript": ""
 }''',
 
   'settingsValueFlag': r'''
@@ -3869,7 +3870,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "http://127.0.0.1:41234/k1",
   "scripts": [
     "addEventListener(1)"
-  ]
+  ],
+  "server": "https://terminal.example.com"
 }''',
 
   'hermesSettings': r'''
@@ -8365,6 +8367,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unknown",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8415,6 +8418,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.11.3",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8464,6 +8468,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unreachable",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
@@ -8515,9 +8520,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.99.0",
   "isVersionSupported": false,
+  "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
+}''',
+
+  'serverVersionRef': r'''
+{
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "version": "99.0.0"
 }''',
 
   'appPreferencesDefault': r'''
@@ -9540,7 +9552,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
-  "baseUrl": "https://embed.conduit.local/"
+  "baseUrl": "https://embed.conduit.local/",
+  "pageScript": ""
 }''',
 
   'madeArtifact': r'''
@@ -10410,6 +10423,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ids": [
     "agent-1"
   ]
+}''',
+
+  'refreshModels': r'''
+{
+  "asked": true
 }''',
 
   'setModelPinned': r'''
