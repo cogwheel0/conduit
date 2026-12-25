@@ -164,6 +164,27 @@ void main() {
     check(opened).deepEquals(['live', 'new-1']);
   });
 
+  test('a joined shell that does not say what is old gives way to a new one',
+      () async {
+    final shell = await open();
+    final heard = <(Object, bool)>[];
+    shell.output.listen((o) => heard.add((o.data, o.replay)));
+
+    channels['live']!.incoming
+      ..add('{"type":"pong"}')
+      ..add(bytes('old \x1b[6n'))
+      ..add(bytes('more'));
+    await pumpEventQueue();
+    check(heard).isEmpty();
+    check(opened).deepEquals(['live', 'new-1']);
+    check(shell.session.sessionId).equals('new-1');
+
+    final now = bytes('now');
+    channels['new-1']!.incoming.add(now);
+    await pumpEventQueue();
+    check(heard).deepEquals([(now, false)]);
+  });
+
   test('a joined shell that ends later is not replaced', () async {
     final shell = await open();
     var ended = false;

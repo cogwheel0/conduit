@@ -512,25 +512,32 @@ void main() {
 
     test('its live shells are asked for only where they are the account\'s own',
         () async {
-      // Without the flag the terminal may be one that lists everyone's.
-      for (final events in [true, false]) {
+      for (final (target, events, asks) in [
+        (server, true, true),
+        // It may be one that lists everyone's.
+        (server, false, false),
+        // One key for all who use it: it can't tell them apart.
+        (direct, true, false),
+      ]) {
         final service = _MockTerminalService();
         final harness = syncedHarness(
           service,
-          direct,
+          target,
           features: TerminalServerFeatures(events: events),
         );
-        when(() => service.newestLiveShell(direct, sessionScopeId: 'scope'))
+        when(() => service.newestLiveShell(target, sessionScopeId: 'scope'))
             .thenAnswer((_) async => null);
-        when(() => service.createSession(direct, sessionScopeId: 'scope'))
+        when(() => service.createSession(target, sessionScopeId: 'scope'))
             .thenThrow(StateError('no shell in this test'));
 
         await harness.context.sync(force: true);
         await harness.context.connect();
 
-        Future<TerminalSessionInfo?> asks() =>
-            service.newestLiveShell(direct, sessionScopeId: 'scope');
-        events ? verify(asks).called(greaterThan(0)) : verifyNever(asks);
+        Future<TerminalSessionInfo?> list() =>
+            service.newestLiveShell(target, sessionScopeId: 'scope');
+        asks ? verify(list).called(greaterThan(0)) : verifyNever(list);
+        verify(() => service.createSession(target, sessionScopeId: 'scope'))
+            .called(greaterThan(0));
         harness.dispose();
       }
     });

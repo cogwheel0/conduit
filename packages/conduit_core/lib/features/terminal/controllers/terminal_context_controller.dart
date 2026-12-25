@@ -106,7 +106,7 @@ final class TerminalContextController with TerminalChangeNotifier {
         return;
       }
       _setTerminalSupported(features.terminal);
-      _mayJoinShell = features.events;
+      _mayJoinShell = selectedServer.listsOwnShells(features);
       _browserController.setFeatures(selectedServer, sessionScopeId, features);
 
       final cwd = await service.getCwd(

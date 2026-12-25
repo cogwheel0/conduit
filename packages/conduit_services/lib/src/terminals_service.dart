@@ -650,7 +650,7 @@ final class TerminalsService {
         service: link.service,
         server: h.server,
         sessionScopeId: h.scopeId,
-        mayJoin: h.features.events,
+        mayJoin: h.server.listsOwnShells(h.features),
         openChannel: (uri) => _connect(h.server, uri, link),
         // A renewal of that session may have landed during the waits.
         token: () => latestOfSession(opened, _token(h.server)),

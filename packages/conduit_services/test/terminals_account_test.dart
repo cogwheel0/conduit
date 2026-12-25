@@ -426,6 +426,58 @@ void main() {
         check(await closed).equals(4502);
       });
 
+      test('a direct terminal, whose key several people may use, gives a page '
+          'its own new shell', () async {
+        final asked = <String>[];
+        final machine = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => machine.close(force: true));
+        machine.listen((request) async {
+          if (WebSocketTransformer.isUpgradeRequest(request)) {
+            asked.add('join ${request.uri.pathSegments.last}');
+            final ws = await WebSocketTransformer.upgrade(request);
+            ws.listen((_) {});
+            ws.add(utf8.encode('now'));
+            return;
+          }
+          final shells = request.uri.path == '/api/terminals';
+          if (shells) asked.add(request.method);
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode(switch (request.uri.path) {
+              '/api/config' => {
+                'features': {'terminal': true, 'events': true},
+              },
+              '/files/cwd' => {'cwd': '/home/bench'},
+              _ when shells && request.method == 'GET' => [
+                {'id': "somebody's", 'created_at': '2026-12-25T09:00:00Z'},
+              ],
+              _ when shells => {'id': 'mine'},
+              _ => <String, Object>{},
+            }),
+          );
+          await request.response.close();
+        });
+        final url = 'http://127.0.0.1:${machine.port}';
+        server.settings = {
+          'ui': {
+            'terminalServers': [
+              {'url': url, 'key': 'shared', 'name': 'Bench', 'enabled': true},
+            ],
+          },
+        };
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        final attached = await terminals.attach(TerminalAttach(serverId: url));
+        for (var visit = 1; visit <= 2; visit++) {
+          final window = StreamChannelController<dynamic>();
+          final told = window.local.stream.first;
+          unawaited(terminals.tunnel(attached.handle, window.foreign));
+          check(utf8.decode(await told as List<int>)).equals('now');
+          await window.local.sink.close();
+        }
+        check(asked).deepEquals(['POST', 'join mine', 'POST', 'join mine']);
+      });
+
       for (final (what, events, live, refuses, lists, joins, marked) in [
         (
           'its newest live shell',
@@ -1097,6 +1149,7 @@ final class _GatedServer {
   final List<String?> listed = <String?>[];
   final List<(String, bool)> joined = <(String, bool)>[];
   final Completer<void> settingsAsked = Completer<void>();
+  Map<String, dynamic> settings = <String, dynamic>{};
   Completer<void>? sessionHold;
   final Completer<void> readAsked = Completer<void>();
   Completer<void>? readHold;
@@ -1258,7 +1311,7 @@ final class _GatedServer {
       case ('GET', '/api/v1/users/user/settings'):
         if (!settingsAsked.isCompleted) settingsAsked.complete();
         await settingsHold?.future;
-        body = <String, dynamic>{};
+        body = settings;
       case ('POST', '/api/v1/terminals/box/api/terminals'):
         if (!sessionAsked.isCompleted) sessionAsked.complete();
         await sessionHold?.future;

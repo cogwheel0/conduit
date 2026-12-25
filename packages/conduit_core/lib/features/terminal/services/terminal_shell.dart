@@ -174,15 +174,24 @@ final class TerminalShell {
 
   void _onMessage(dynamic message) {
     if (message is! Object) return;
-    if (_joined && !_heard) {
-      _heard = true;
-      _output.add((data: utf8.encode(resetScreen), replay: true));
-    }
     if (_joined && message is String) {
       if (_piece(message) case final length?) {
         _lastPiece = length < _replayPiece;
+        if (!_heard) {
+          _heard = true;
+          _output.add((data: utf8.encode(resetScreen), replay: true));
+        }
         return;
       }
+    }
+    if (_joined && !_heard) {
+      if (message is String && message.startsWith('{')) return;
+      // Open WebUI before 0.13.1 doesn't pass `resume` on, so nothing says
+      // what of this is old: this shell can't be shown.
+      unawaited(_subscription?.cancel() ?? Future<void>.value());
+      final channel = _channel;
+      unawaited(channel?.sink.close() ?? Future<void>.value());
+      return _onDone();
     }
     _output.add((data: message, replay: _replaying));
     if (_lastPiece) _replaying = false;
@@ -191,7 +200,8 @@ final class TerminalShell {
   void _onDone() {
     _channel = null;
     if (_closed) return;
-    // Refused: another window has it, or it ended since it was listed.
+    // Refused: another window has it, it ended since it was listed, or it
+    // doesn't say what of its output is old.
     if (_joined && !_heard) {
       _joinFailed('closed');
       _joined = false;

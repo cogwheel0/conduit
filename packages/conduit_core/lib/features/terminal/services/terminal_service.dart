@@ -630,8 +630,7 @@ class TerminalService {
   /// The newest shell the server says is live for this account and
   /// [sessionScopeId]; null when there is none, or it doesn't say.
   ///
-  /// Only for a server with [TerminalServerFeatures.events] (Open Terminal
-  /// 0.15.0): one before 0.12.4 lists everyone's shells.
+  /// Only for a server that [TerminalServerInfo.listsOwnShells].
   Future<TerminalSessionInfo?> newestLiveShell(
     TerminalServerInfo server, {
     required String sessionScopeId,
