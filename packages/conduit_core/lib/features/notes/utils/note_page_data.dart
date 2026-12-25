@@ -138,6 +138,23 @@ String notePageMarkdown(Map<String, dynamic> data, String pageId) {
   return md is String ? md : '';
 }
 
+/// Whether [patch] is nothing but the text that page [pageId] of [data] (by
+/// default its only page) has already, as plain Markdown.
+bool noteDataSays(
+  Map<String, dynamic> data,
+  Map<String, dynamic> patch, {
+  String? pageId,
+}) {
+  final page = pageId ?? noteSinglePageId(data);
+  if (page == null || patch.length != 1) return false;
+  final Object? content = patch['content'];
+  return content is Map &&
+      content['json'] == null &&
+      (content['html'] ?? '') == '' &&
+      content['md'] is String &&
+      content['md'] == notePageContent(data, page)?['md'];
+}
+
 /// [existing] note data with [patch] applied, the patch's `content` going to
 /// page [pageId].
 ///
