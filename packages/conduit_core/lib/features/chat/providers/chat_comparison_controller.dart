@@ -70,10 +70,7 @@ final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
       !ref.watch(reviewerModeProvider) &&
-      !isHermesModel(model) &&
-      !isLibreChatModel(model) &&
-      !hasReservedDirectIdentity(model) &&
-      ref.watch(directModelRegistryProvider).resolve(model) == null,
+      _comparisonTakes(ref.watch, model),
 );
 
 /// Whether a comparison is not for the chat on show, [active], or the new one
@@ -179,19 +176,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     );
   }
   final db = _readAppDatabaseOrNull(ref);
-  final directRegistry = ref.read(directModelRegistryProvider);
   if (db == null ||
       ref.read(reviewerModeProvider) ||
       _comparisonWouldBeTemporary(ref.read, activeAtSendStart) ||
       (activeAtSendStart != null &&
           !conversationUsesOpenWebUiStorage(activeAtSendStart)) ||
-      models.any(
-        (model) =>
-            isHermesModel(model) ||
-            isLibreChatModel(model) ||
-            hasReservedDirectIdentity(model) ||
-            directRegistry.resolve(model) != null,
-      )) {
+      models.any((model) => !_comparisonTakes(ref.read, model))) {
     throw const ComparisonAdmissionException(
       ComparisonAdmissionFailure.unavailable,
     );
@@ -199,19 +189,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
   // A slot whose model the server does not list is refused up front, so a
   // stale picker entry can never become a placeholder that nothing answers.
-  final listed =
-      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value;
-  if (listed != null) {
-    final missing = [
-      for (final model in models)
-        if (!listed.any((candidate) => candidate.id == model.id)) model.id,
-    ];
-    if (missing.isNotEmpty) {
-      throw ComparisonAdmissionException(
-        ComparisonAdmissionFailure.modelUnavailable,
-        modelIds: missing,
-      );
-    }
+  final missing = _comparisonUnlisted(ref.read, models);
+  if (missing.isNotEmpty) {
+    throw ComparisonAdmissionException(
+      ComparisonAdmissionFailure.modelUnavailable,
+      modelIds: missing,
+    );
   }
 
   // The single request carries one terminal id and one interpreter flag for

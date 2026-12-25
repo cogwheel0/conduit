@@ -268,7 +268,8 @@ abstract class ComparisonQuery with _$ComparisonQuery {
     @Default(false) bool openChat,
 
     /// A new chat's own settings, as it would be sent with
-    /// (`SendTurn.chatParams`). Not read for a stored chat, nor with [openChat].
+    /// (`SendTurn.chatParams`). Not read for a stored chat. With [openChat]
+    /// and none here, the ones that chat keeps.
     Map<String, dynamic>? chatParams,
   }) = _ComparisonQuery;
 

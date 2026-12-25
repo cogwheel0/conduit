@@ -430,11 +430,14 @@ final class ComposerService {
         models.indexed.any((entry) => entry.$2?.id != query.models[entry.$1])) {
       return const ComparisonFeaturesDto();
     }
+    // In the app's new chat the send puts the settings it carries, if any,
+    // over the ones kept there.
+    final own = query.chatParams ?? const <String, dynamic>{};
     final (:webSearch, :images) = await comparisonFeaturesFor(
       _container,
       models.nonNulls.toList(),
       chat: read?.chat,
-      newChatParams: query.openChat ? null : query.chatParams ?? const {},
+      newChatParams: query.openChat && own.isEmpty ? null : own,
     );
     account.require('the comparison is answered');
     bool shows(ProviderListenable<bool> on) =>

@@ -18327,7 +18327,8 @@ public struct ComparisonQuery: Codable, Equatable, Sendable {
   /// for that one.
   public var openChat: Bool
   /// A new chat's own settings, as it would be sent with
-  /// (`SendTurn.chatParams`). Not read for a stored chat, nor with [openChat].
+  /// (`SendTurn.chatParams`). Not read for a stored chat. With [openChat]
+  /// and none here, the ones that chat keeps.
   public var chatParams: [String: JSONValue]?
 
   public init(

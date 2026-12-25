@@ -310,6 +310,7 @@ void main() {
           name: id,
           capabilities: {'web_search': searches, 'image_generation': draws},
         );
+    final hermes = hermesSyntheticModel();
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
@@ -319,6 +320,7 @@ void main() {
             model('tide'),
             model('pebble', searches: false),
             model('reed', searches: false, draws: false),
+            hermes,
           ],
         ),
         userPermissionsProvider.overrideWith((ref) async => const {}),
@@ -337,6 +339,9 @@ void main() {
       (['pebble', 'reed'], const <String>[], ['pebble']),
       (['tide', 'tide'], const <String>[], const <String>[]),
       (['tide', 'gone'], const <String>[], const <String>[]),
+      // Not the account's own: the send refuses the whole selection.
+      ([hermes.id, 'tide', 'reed'], const <String>[], const <String>[]),
+      (['tide', 'reed', hermes.id], const <String>[], const <String>[]),
     ]) {
       expect(
         await composer.comparison(
@@ -347,12 +352,17 @@ void main() {
       );
     }
 
-    // The app's open chat goes by the app's own switches.
-    const open = ComparisonQuery(
-      models: ['tide', 'reed'],
-      openChat: true,
-      chatParams: native,
+    // Selected still, though the server no longer lists it.
+    container.read(selectedModelProvider.notifier).set(model('gone'));
+    expect(
+      await composer.comparison(
+        const ComparisonQuery(models: ['gone', 'reed'], chatParams: native),
+      ),
+      const ComparisonFeaturesDto(),
     );
+
+    // The app's open chat goes by the app's own switches.
+    const open = ComparisonQuery(models: ['tide', 'reed'], openChat: true);
     container.read(webSearchEnabledProvider.notifier).set(true);
     expect(await composer.comparison(open), const ComparisonFeaturesDto());
     container
@@ -361,6 +371,13 @@ void main() {
     expect(
       await composer.comparison(open),
       const ComparisonFeaturesDto(webSearch: ['tide']),
+    );
+    // What the send would carry comes first, as it does there.
+    expect(
+      await composer.comparison(
+        open.copyWith(chatParams: const {'function_calling': 'legacy'}),
+      ),
+      const ComparisonFeaturesDto(),
     );
     // Nor is the app's new chat a window's.
     expect(

@@ -7962,7 +7962,8 @@ pub struct ComparisonQuery {
     #[serde(default)]
     pub open_chat: bool,
     /// A new chat's own settings, as it would be sent with
-    /// (`SendTurn.chatParams`). Not read for a stored chat, nor with `openChat`.
+    /// (`SendTurn.chatParams`). Not read for a stored chat. With `openChat`
+    /// and none here, the ones that chat keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_params: Option<serde_json::Value>,
 }

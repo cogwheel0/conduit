@@ -11,7 +11,6 @@ row.
 | --- | --- |
 | App Store builds | Carry no native screens. |
 | iPad | Not offered native screens. |
-| Which of the compared models search the web or make pictures | `composer.comparison`, #2414 | A line in Compare Models' setup once every model is chosen, asked with `openChat`: only the models named for a switch search the web, or make pictures. An empty list means that there is no difference to tell: all of them do, none can, or it isn't known. |
 | The window | A Swift root holds Flutter's view, always attached, with the native chat page, a pushed screen (Archived chats) and the drawer as its children. Flutter's view is still in the window under them all. |
 
 ## Screens
@@ -42,6 +41,7 @@ yet.
 | --- | --- | --- |
 | A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The native chat page to say so and to offer Sign In to Proxy Again, with the chat still open. Until then the connection issue page takes the chat's place where the native page is on: turn it on there too (`proxySignInShownByFlutter`). |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |
+| Which of the compared models search the web or make pictures | `composer.comparison`, #2414 | A line in Compare Models' setup once every model is chosen, asked with `openChat`: only the models named for a switch search the web, or make pictures. An empty list means that there is no difference to tell: all of them do, none can, or it isn't known. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Where an attached file goes, decided by the core | #1544 | When the composer attaches files: show the core's verdict for each backend (destination, refusal, Direct limits), with the files held in the app's tray. |
 | Settings › Chats and every page under it (Message Actions, Quick Actions, Default Model, Default Image Generation Model, Prompt Overrides and each model's prompt), described by the core | #1548, #1553 | The native sheet to read the core's description of these pages itself, over the protocol, instead of through Flutter, which today maps it into the sheet's form. |

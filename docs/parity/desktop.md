@@ -5,11 +5,11 @@ pull request that lands one removes its row. An empty table is not a claim
 that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
-| Which of the compared models search the web or make pictures | `composer.comparison`, #2414 | A line at the composer once the models are chosen, for each switch that is on and named there: only these search the web, only these make pictures. Send a new chat's own settings along (`chatParams`). An empty list means that there is no difference to tell: all of them do, none can, or it isn't known. |
 | --- | --- | --- |
 | A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The daemon tells it by a check of `/health` of its own (`_noteProxySession`), which puts the connection issue in place of the chats. Carry the core's state to the window, offer Sign In to Proxy Again beside the chat, and keep stored chats and notes open. |
 | Image generation model setting | `models.list` | Use `showImageGenerationModel` instead of repeating the capability test. |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |
+| Which of the compared models search the web or make pictures | `composer.comparison`, #2414 | A line at the composer once the models are chosen, for each switch that is on and named there: only these search the web, only these make pictures. Send a new chat's own settings along (`chatParams`). An empty list means that there is no difference to tell: all of them do, none can, or it isn't known. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Folder knowledge search | `composer.knowledge` | Let Add Knowledge search and load later pages independently of Workspace. The menu currently takes only the first results. |
 | A folder's saved comparison | `folders.draftModel` | The composer takes only the first default. Show both models and send to both when `compare` is true, even with Advanced off. Explain a partial fallback when `comparisonFallback` is true. |
