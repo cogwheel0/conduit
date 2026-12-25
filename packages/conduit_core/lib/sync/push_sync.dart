@@ -40,6 +40,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 
 part 'push_sync_prints.dart';
 part 'push_sync_stop.dart';
+part 'push_sync_waiting.dart';
 
 const int _sqliteVariableBatchSize = 900;
 
@@ -320,14 +321,13 @@ class PushSync {
       }
       final messages = await _db.messagesDao.getForChat(chatId);
       final capturedMessageIds = [for (final m in messages) m.id];
+      final waiting = await _answersToCome(chatId, messages);
       // A held turn's empty answers never go back: Open WebUI answers a held
       // message only while nothing answers it. One whose delete landed may
-      // still be here, its settle unfinished. Nor does the answer of a turn
-      // that will ask to be held: the server would move its question below
-      // it. A pull keeps it while the turn is queued.
+      // still be here, its settle unfinished.
       final heldAnswers = {
         ...await _db.outboxDao.unsentMessageDeletes(chatId),
-        ...await _db.outboxDao.answersKeptForQueue(chatId),
+        ...waiting.all,
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
       };
@@ -626,7 +626,8 @@ class PushSync {
       // lock span, but defensively) stays dirty.
       final sent = [
         for (final id in capturedMessageIds)
-          if (!stop.unsent.contains(id) && !kept.contains(id)) id,
+          if (![stop.unsent, kept, waiting.below].any((s) => s.contains(id)))
+            id,
       ];
       final taken = {
         for (final message in rows.messages)

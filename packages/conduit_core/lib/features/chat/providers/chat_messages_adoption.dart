@@ -39,10 +39,13 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     bool onlyIfItGoesOn = false,
   }) async {
     final conversationId = watchedConversation.id;
+    bool answerIsWritten() =>
+        this._shouldProtectLocalStreamingState || _isResumeStreamingActive;
+    // Then only what ended before it is taken.
+    final onlyEarlier = answerIsWritten();
     if (_disposed ||
         generation != _dbMessagesGeneration ||
-        this._shouldProtectLocalStreamingState ||
-        _isResumeStreamingActive) {
+        onlyEarlier && _earlierAnswersEnded(rows).isEmpty) {
       return;
     }
     if (openWebUiOwner != null &&
@@ -77,8 +80,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       if (_disposed ||
           !_ref.mounted ||
           generation != _dbMessagesGeneration ||
-          this._shouldProtectLocalStreamingState ||
-          _isResumeStreamingActive) {
+          !onlyEarlier && answerIsWritten()) {
         return;
       }
       if (openWebUiOwner != null &&
@@ -98,6 +100,18 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
           chatStorageKindOf(watchedConversation) == ChatStorageKind.libreChat
           ? stampLibreChatProvenance(conversation)
           : conversation;
+      if (onlyEarlier) {
+        final ended = _earlierAnswersEnded(rows);
+        final stored = {
+          for (final message in adopted.messages)
+            if (ended.contains(message.id)) message.id: message,
+        };
+        if (stored.isEmpty) return;
+        _messages = [
+          for (final message in _messages) stored[message.id] ?? message,
+        ];
+        return;
+      }
       if (onlyIfItGoesOn) {
         final shown = _messages.lastOrNull?.id;
         final index = adopted.messages.indexWhere((m) => m.id == shown);
@@ -113,6 +127,28 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
         data: {'conversationId': conversationId},
       );
     }
+  }
+
+  /// The answers before the last that the page still shows as to come and that
+  /// [rows] has finished: of messages that waited one behind the other, each but
+  /// the last is written with no stream here. They are taken even while a later
+  /// answer is written, and nothing else is.
+  Set<String> _earlierAnswersEnded(List<MessageRow> rows) {
+    final waiting = {
+      for (final message in _messages.reversed.skip(1))
+        if (message.role == 'assistant' &&
+            message.isStreaming &&
+            message.content.isEmpty &&
+            !_slotTransports.containsKey(message.id))
+          message.id,
+    };
+    return {
+      if (waiting.isNotEmpty)
+        for (final row in rows)
+          if (waiting.contains(row.id) &&
+              decodeJsonMap(row.payload)['done'] == true)
+            row.id,
+    };
   }
 
   /// Keeps the open [chat]'s settings as they are stored: a sync can change
