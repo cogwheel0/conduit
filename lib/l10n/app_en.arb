@@ -4302,7 +4302,7 @@
   "personalizationSubtitle": "Personal prompt and memories",
   "defaultImageGenerationModel": "Default Image Generation Model",
   "defaultImageGenerationModelDescription": "Enter an OpenRouter image model ID. Leave blank to use OpenRouter's default.",
-  "openRouterDefaultImageGenerationModel": "OpenRouter Default (openai/gpt-5-image)",
+  "openRouterDefaultImageGenerationModel": "OpenRouter Default (openai/gpt-5.4-image-2)",
   "@defaultImageGenerationModel": {
     "description": "Label for choosing the default image generation model."
   },
@@ -13803,6 +13803,15 @@
   "answerErrorModelUnavailable": "This model isn't available on {name}. Pick another model.",
   "@answerErrorModelUnavailable": {
     "description": "Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorImageModelUnavailable": "{name} doesn't have this image generation model. Choose another one in Settings, under Default Image Generation Model.",
+  "@answerErrorImageModelUnavailable": {
+    "description": "Shown under an answer that failed. A picture was asked for, and the server does not have the model that was to make it. {name} is the name the person gave the connection, such as 'My OpenRouter', or its kind, 'OpenRouter'. The end is the setting's own title (defaultImageGenerationModel): keep the two the same.",
     "placeholders": {
       "name": {
         "type": "String"

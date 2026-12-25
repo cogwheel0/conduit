@@ -14863,6 +14863,15 @@ pub struct NoteDetail {
     /// server; `notes.get` takes the old one too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflict_copy_id: Option<String>,
+    /// When `conflictCopyId` was last filled, in the order this device filled
+    /// conflict copies: made, or given a newer text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_copy_fill: Option<i64>,
+    /// The last such fill of any copy, also of one that is gone. A window that
+    /// keeps the one it was told first knows by a higher `conflictCopyFill`
+    /// that a text went into the copy since. Null when the answer doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_fills: Option<i64>,
 }
 
 fn default_note_detail_page_id() -> String {
@@ -34184,7 +34193,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55254dcaab, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
     0x1ae7c0b62dd4, // dto NoteDetach
-    0x8a462f44da77, // dto NoteDetail
+    0x482cdef270c6, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
     0xee8e2c20dc1e, // dto NoteOpen

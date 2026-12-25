@@ -3464,7 +3464,7 @@
   "personalizationSubtitle": "Výchozí model, osobní prompt a paměti",
   "defaultImageGenerationModel": "Výchozí model generování obrázků",
   "defaultImageGenerationModelDescription": "Zadejte ID obrázkového modelu OpenRouter. Ponechte prázdné pro použití výchozího modelu OpenRouter.",
-  "openRouterDefaultImageGenerationModel": "Výchozí model OpenRouter (openai/gpt-5-image)",
+  "openRouterDefaultImageGenerationModel": "Výchozí model OpenRouter (openai/gpt-5.4-image-2)",
   "@personalizationSubtitle": {
     "description": "Subtitle for the personalization hub tile."
   },
@@ -7964,6 +7964,7 @@
   "answerErrorServerProblem": "{name} má právě potíže. Zkuste to později.",
   "answerErrorRefused": "{name} tuto zprávu nepřijal. Zkuste to znovu nebo vyberte jiný model.",
   "answerErrorModelUnavailable": "Tento model není na {name} dostupný. Vyberte jiný model.",
+  "answerErrorImageModelUnavailable": "{name} tento model pro generování obrázků nemá. Vyberte jiný v Nastavení, v části „Výchozí model generování obrázků“.",
   "answerErrorChatTooLong": "Tento chat je pro model příliš dlouhý. Začněte nový chat nebo vyberte jiný model.",
   "answerErrorDeclined": "{name} na to odmítl odpovědět. Změňte zprávu a zkuste to znovu.",
   "answerErrorUnreadable": "Odpověď od {name} se nepodařilo přečíst. Zkuste to znovu nebo vyberte jiný model.",

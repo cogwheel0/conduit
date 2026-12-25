@@ -35449,6 +35449,13 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// alone, until another is filled. Its id can change as it reaches the
   /// server; `notes.get` takes the old one too.
   public var conflictCopyId: String?
+  /// When [conflictCopyId] was last filled, in the order this device filled
+  /// conflict copies: made, or given a newer text.
+  public var conflictCopyFill: Int?
+  /// The last such fill of any copy, also of one that is gone. A window that
+  /// keeps the one it was told first knows by a higher [conflictCopyFill]
+  /// that a text went into the copy since. Null when the answer doesn't say.
+  public var conflictFills: Int?
 
   public init(
     summary: NoteSummary,
@@ -35458,7 +35465,9 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     pageId: String = "main",
     markdown: String = "",
     recoveredFrom: String? = nil,
-    conflictCopyId: String? = nil
+    conflictCopyId: String? = nil,
+    conflictCopyFill: Int? = nil,
+    conflictFills: Int? = nil
   ) {
     self.summary = summary
     self.ops = ops
@@ -35468,6 +35477,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = markdown
     self.recoveredFrom = recoveredFrom
     self.conflictCopyId = conflictCopyId
+    self.conflictCopyFill = conflictCopyFill
+    self.conflictFills = conflictFills
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35479,6 +35490,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case markdown
     case recoveredFrom
     case conflictCopyId
+    case conflictCopyFill
+    case conflictFills
   }
 
   public init(from decoder: Decoder) throws {
@@ -35491,6 +35504,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown) ?? ""
     self.recoveredFrom = try container.decodeIfPresent(String.self, forKey: .recoveredFrom)
     self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
+    self.conflictCopyFill = try container.decodeIfPresent(Int.self, forKey: .conflictCopyFill)
+    self.conflictFills = try container.decodeIfPresent(Int.self, forKey: .conflictFills)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35503,6 +35518,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encode(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.recoveredFrom, forKey: .recoveredFrom)
     try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
+    try container.encodeIfPresent(self.conflictCopyFill, forKey: .conflictCopyFill)
+    try container.encodeIfPresent(self.conflictFills, forKey: .conflictFills)
   }
 }
 
@@ -59434,7 +59451,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0x8a462f44da77, // dto NoteDetail
+  0x482cdef270c6, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen

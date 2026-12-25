@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "正在生成标题…",
   "desktopNoteLoadFailed": "无法打开此笔记。",
   "desktopNoteMissingMessage": "它可能已在其他设备上删除。",
+  "desktopNoteCopyKept": "此笔记在两处被更改。另一个版本保存在冲突副本中。",
+  "desktopNoteOpenCopy": "打开副本",
   "desktopNoteRecovered": "此笔记已在其他设备上删除。你的更改已保留为一条新笔记。",
   "desktopNoteUnsavedTitle": "保留对“{title}”的更改？",
   "desktopNoteUnsavedMessage": "这些更改已无法存储到此笔记。你可以将其保留为自己的笔记。",

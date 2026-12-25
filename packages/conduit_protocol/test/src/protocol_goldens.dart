@@ -2529,7 +2529,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pageId": "p2",
   "markdown": "- [ ] Sow beans",
   "recoveredFrom": "n0",
-  "conflictCopyId": "n3"
+  "conflictCopyId": "n3",
+  "conflictCopyFill": 4,
+  "conflictFills": 5
 }''',
 
   'noteOpen': r'''
@@ -8857,7 +8859,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "citationBackground": false,
   "advancedFeaturesEnabled": true,
   "defaultModel": "fake-model",
-  "openRouterImageGenerationModel": "openai/gpt-5-image",
+  "openRouterImageGenerationModel": "openai/gpt-5.4-image-2",
   "socketTransportMode": "polling",
   "voiceCallMode": "standard",
   "sttPreference": "serverOnly",
