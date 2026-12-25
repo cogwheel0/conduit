@@ -170,6 +170,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   Future<void> _mutationQueue = Future<void>.value();
   Future<void>? _secretsHydration;
+  bool _secretsUnread = false;
   _HermesSessionKeyRequest? _sessionKeyRequest;
   bool _runAdmissionBlocked = false;
   bool _appDataClearBlocked = false;
@@ -221,6 +222,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         PreferencesStore.getBool(PreferenceKeys.hermesEnabled) ?? false;
     final active = _restoreProfiles();
     // Secrets load asynchronously and patch the state in once available.
+    _secretsUnread = true;
     final hydration = _loadSecrets(epoch, active?.id);
     _secretsHydration = hydration;
     unawaited(hydration);
@@ -314,6 +316,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         sessionKey: secrets.sessionKey,
         desktopCredentials: desktopCredentials,
       );
+      _secretsUnread = false;
       if (transportCredentialsChanged) {
         ref.read(hermesConnectionGenerationProvider.notifier).bump();
       }
@@ -482,8 +485,14 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   /// Waits until the current secure-storage read has settled and surfaces any
   /// hydration failure before callers snapshot credential-bearing state.
-  Future<void> waitForSecretsHydration() async {
-    await _secretsHydration;
+  Future<void> waitForSecretsHydration() => _settledSecrets();
+
+  Future<void> _settledSecrets() async {
+    // A read replaced by a later one ends without installing anything.
+    Future<void>? read;
+    do {
+      await (read = _secretsHydration);
+    } while (!identical(read, _secretsHydration));
     _throwIfSecretsUnavailable();
   }
 
@@ -521,8 +530,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     HermesConfig connection,
   ) {
     return _serializeMutation(() async {
-      await _secretsHydration;
-      _throwIfSecretsUnavailable();
+      await _settledSecrets();
       final connectionId = state.connectionId;
       if (epoch != _connectionMutationEpoch ||
           connectionId == null ||
@@ -587,8 +595,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
     /// The connection as stored, while it is still [connection]'s.
     Future<({HermesConfig stored, bool active})> storedConnection() async {
-      await _secretsHydration;
-      _throwIfSecretsUnavailable();
+      await _settledSecrets();
       final profile = _profile(connectionId);
       if (connectionId == null ||
           profile == null ||
@@ -739,8 +746,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   Future<void> signOutDesktop() => _serializeMutation(() async {
-    await _secretsHydration;
-    _throwIfSecretsUnavailable();
+    await _settledSecrets();
     final connectionId = state.connectionId;
     if (connectionId == null) return;
     await _withRunAdmissionBlocked(() async {
@@ -817,8 +823,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       // Resolve the one cold-start read before applying edits. This prevents a
       // same-origin save from accidentally replacing not-yet-hydrated secrets
       // with null, while the serialized queue prevents write reordering.
-      await _secretsHydration;
-      _throwIfSecretsUnavailable();
+      await _settledSecrets();
       if (targetId != null && _profile(targetId) == null) {
         throw StateError('This Hermes connection no longer exists.');
       }
@@ -874,8 +879,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
     String? created;
     await _serializeMutation(() async {
-      await _secretsHydration;
-      _throwIfSecretsUnavailable();
+      await _settledSecrets();
       if (_profiles.length >= kMaxHermesConnections) {
         throw StateError('Too many saved Hermes connections.');
       }
@@ -1323,8 +1327,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     String connectionId, {
     bool Function()? wanted,
   }) => _serializeMutation(() async {
-    await _secretsHydration;
-    _throwIfSecretsUnavailable();
+    await _settledSecrets();
     final target = _profile(connectionId);
     if (target == null) {
       throw StateError('This Hermes connection no longer exists.');
@@ -1382,8 +1385,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   Future<void> _deleteConnection(String connectionId) => _serializeMutation(
     () async {
-      await _secretsHydration;
-      _throwIfSecretsUnavailable();
+      await _settledSecrets();
       final target = _profile(connectionId);
       if (target == null) return;
       final remaining = [
@@ -1648,11 +1650,14 @@ class HermesConfigController extends Notifier<HermesConfig> {
     );
   }
 
+  /// The live state, or null while its secrets are not read: a form filled
+  /// from it then would save them as removed. [savedConnectionConfig] waits.
+  HermesConfig? get configWithSecrets => _secretsUnread ? null : state;
+
   /// A saved connection with its secrets, for editing it. The active one is
   /// the live state.
   Future<HermesConfig> savedConnectionConfig(String connectionId) async {
-    await _secretsHydration;
-    _throwIfSecretsUnavailable();
+    await _settledSecrets();
     while (true) {
       if (connectionId == state.connectionId) return state;
       final profile = _profile(connectionId);
@@ -2072,9 +2077,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     _HermesSessionKeyRequest request,
   ) async {
     try {
-      await _secretsHydration;
+      await _settledSecrets();
       if (request.interrupted) return;
-      _throwIfSecretsUnavailable();
 
       final hydrated = state.sessionKey;
       if (hydrated != null && hydrated.isNotEmpty) {

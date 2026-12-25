@@ -29,6 +29,11 @@ final class FormHeaders {
     if (!anotherServer) _saved.removeWhere((key, _) => _named(name)(key));
   }
 
+  /// [saved] in place of the saved ones, once they changed beside the form.
+  void replaceSaved(Map<String, String> saved) => _saved
+    ..clear()
+    ..addAll(saved);
+
   static bool Function(String) _named(String name) =>
       (other) => other.toLowerCase() == name.toLowerCase();
 }
