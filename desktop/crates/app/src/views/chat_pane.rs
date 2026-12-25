@@ -1857,7 +1857,7 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
-                        self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+                        self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),
@@ -9371,6 +9371,11 @@ mod tests {
             pane.update_in(vcx, |p, window, cx| p.open_model_picker(window, cx));
             vcx.run_until_parked();
             assert_eq!(shown(vcx).as_deref(), Some("off"));
+            // And the servers' lists, where the daemon finds them old.
+            assert_eq!(
+                daemon.calls::<methods::ModelsRefresh>(),
+                [serde_json::json!({"asked": false})]
+            );
         }
 
         /// `/stop` stops the running answer even while another is read
