@@ -450,6 +450,26 @@ void main() {
       check(on()).isTrue();
     });
 
+    test('follows again after a saved chat was on show', () async {
+      c.read(temporaryChatEnabledProvider.notifier).set(false);
+      final active = c.read(activeConversationProvider.notifier);
+      active.set(
+        Conversation(
+          id: 'chat-1',
+          title: 'Saved',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
+      await c.pump();
+      check(on()).isFalse();
+      // Deleted, say.
+      active.clear();
+      pick(_direct(DirectModelSource.device));
+      await c.pump();
+      check(on()).isTrue();
+    });
+
     test('stays as the user set it when the box is emptied', () async {
       c.read(temporaryChatEnabledProvider.notifier).set(true);
       box.text = 'H';

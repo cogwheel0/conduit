@@ -46,6 +46,7 @@ void main() {
   late DirectModelRegistry registry;
   late Directory directory;
   late List<String> uploaded;
+  void Function()? whileDefaultSettles;
 
   /// A box with the server's model and the switch on, as it stays when it was
   /// turned on with a model of this device.
@@ -55,6 +56,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('refused_temporary_');
     addTearDown(() => directory.delete(recursive: true));
     uploaded = [];
+    whileDefaultSettles = null;
     final queue = AttachmentUploadQueue();
     await queue.initialize(
       onUpload: (_, fileName, {cancelToken}) async {
@@ -72,6 +74,12 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         directModelRegistryProvider.overrideWithValue(registry),
         selectedModelProvider.overrideWith(_Selected.new),
+        defaultModelProvider.overrideWith((_) async {
+          // Once the new chat that asks for it is made.
+          await Future<void>.value();
+          whileDefaultSettles?.call();
+          return _servers;
+        }),
         temporaryChatAllowedProvider.overrideWithValue(false),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
@@ -172,60 +180,69 @@ void main() {
     check(tray()).isEmpty();
   });
 
-  test('are left out of a share, which names them and is over', () async {
-    await open();
-    const id = '11111111-2222-4333-8444-555555555555';
-    container.read(isManualModelSelectionProvider.notifier).set(true);
-    container
-        .read(sharedAttachmentImportStatusProvider.notifier)
-        .set(
-          const SharedAttachmentImportStatus(
-            id: id,
-            expectedFileCount: 2,
-            isInProgress: false,
-            preparedComposer: true,
-          ),
-        );
-    // As the native side stages them.
-    final staging = Directory('${directory.path}/$shareStagingDirectoryName')
-      ..createSync();
-    final files = [
-      for (final (i, name) in ['tides.txt', 'reeds.txt'].indexed)
-        File('${staging.path}/$id-$id-$i-$name')..writeAsStringSync('Hi!'),
-    ];
-    final share = IncomingShare(
-      id: id,
-      text: 'Which first?',
-      filePaths: [for (final file in files) file.path],
-    );
-    final imports = container.read(shareImportProvider);
-    final named = <List<String>>[];
-    final result = await imports.process(
-      share,
-      attachmentsAvailable: () => true,
-      nativeStagingRootResolver: () async => staging,
-      uploads: () => container.read(_coordinator),
-      onTemporaryChatNotAllowed: named.add,
-    );
-    check(result).equals(SharedPayloadProcessResult.processed);
-    check(named).deepEquals([
-      ['tides.txt', 'reeds.txt'],
-    ]);
-    check(tray()).isEmpty();
-    check(container.read(prefilledInputTextProvider)).equals('Which first?');
-    check(uploaded).isEmpty();
-
-    // Until the native side has let go of the share, it needs every file.
-    List<bool> there() => [for (final file in files) file.existsSync()];
-    Future<bool> acknowledge(bool taken) => imports.acknowledge(
-      payload: share,
-      result: result,
-      send: (_) async => taken,
-      release: (_) async {},
-    );
-    check(await acknowledge(false)).isFalse();
-    check(there()).deepEquals([true, true]);
-    check(await acknowledge(true)).isTrue();
-    check(there()).deepEquals([false, false]);
-  });
+  for (final id in [null, '11111111-2222-4333-8444-555555555555']) {
+    test('are left out of a share, which names them and is over '
+        '(${id == null ? "the plugin's" : 'native'})', () async {
+      await open();
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      container
+          .read(sharedAttachmentImportStatusProvider.notifier)
+          .set(
+            SharedAttachmentImportStatus(
+              id: id,
+              expectedFileCount: 2,
+              isInProgress: false,
+              preparedComposer: true,
+            ),
+          );
+      // As the native side stages them.
+      final staging = Directory('${directory.path}/$shareStagingDirectoryName')
+        ..createSync();
+      final prefix = id == null ? '' : '$id-$id-0-';
+      final files = [
+        for (final name in ['tides.txt', 'reeds.txt'])
+          File('${staging.path}/$prefix$name')..writeAsStringSync('Hi!'),
+      ];
+      final copies = <String>[];
+      final named = <List<String>>[];
+      final imports = container.read(shareImportProvider);
+      final share = IncomingShare(
+        id: id,
+        text: 'Which first?',
+        filePaths: [for (final file in files) file.path],
+      );
+      // The plugin's opens its new chat here; the switch is on by then.
+      whileDefaultSettles = () =>
+          container.read(temporaryChatEnabledProvider.notifier).set(true);
+      final result = await imports.process(
+        share,
+        attachmentsAvailable: () => true,
+        nativeStagingRootResolver: () async => staging,
+        incomingFileStager: id != null
+            ? null
+            : (path) async {
+                copies.add('$path.copy');
+                return (file: await File(path).copy(copies.last), copied: true);
+              },
+        stagedFileRollback: (path) async {
+          await File(path).delete();
+          return ShareStagingFileCleanupResult.removed;
+        },
+        uploads: () => container.read(_coordinator),
+        onTemporaryChatNotAllowed: named.add,
+      );
+      check(result).equals(SharedPayloadProcessResult.processed);
+      check(named).deepEquals([
+        ['tides.txt', 'reeds.txt'],
+      ]);
+      check(tray()).isEmpty();
+      check(container.read(prefilledInputTextProvider)).equals('Which first?');
+      check(uploaded).isEmpty();
+      // An upload of an earlier attempt may need what was shared.
+      check([
+        for (final file in files) file.existsSync(),
+      ]).deepEquals([true, true]);
+      check(copies.where((path) => File(path).existsSync())).isEmpty();
+    });
+  }
 }

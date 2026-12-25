@@ -7,8 +7,6 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/chat/services/chat_send_route.dart'
-    show ChatSendRefusal;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
 import 'package:conduit_core/models/model.dart';
@@ -408,11 +406,6 @@ final class ShareImport {
   final _rollbackRegistry = _DeferredSharedRollbackRegistry();
   final _receipts = _NativeShareReceiptRegistry();
 
-  /// Clears the files left out of a share, by its id. Not before the native
-  /// side has let go of it: until then it hands over the whole share again, or
-  /// none of it where a file is missing. Nothing else clears them.
-  final _clearLeftOut = <String, Future<void> Function()>{};
-
   /// The server's model a native share went to the queue for, until all of its
   /// files are in: a retry sends the rest there too, while the same account
   /// ([openWebUiAuthSessionEpochProvider]) is signed in.
@@ -468,7 +461,6 @@ final class ShareImport {
       return false;
     }
     final id = payload.id!;
-    await _clearLeftOut.remove(id)?.call();
     final keys = _receipts.keysFor(id);
     if (keys.isEmpty) return true;
     try {
@@ -619,8 +611,23 @@ final class ShareImport {
               .resolve(model)
               ?.source,
         );
+        if (ref.read(activeConversationProvider) == null &&
+            refusedAsTemporary(ref.read, model)) {
+          // No upload would take them, now or at another attempt. Only the
+          // copies made here go: what was shared may be in the queue still, from
+          // an attempt before the right went.
+          if (attachmentBatch!.hasRollbackArtifacts &&
+              !await _rollbackSharedAttachmentBatchForRetry(attachmentBatch)) {
+            _rollbackRegistry.retain(payload, attachmentBatch);
+            return SharedPayloadProcessResult.retry;
+          }
+          await attachmentBatch.commit();
+          onTemporaryChatNotAllowed?.call([
+            for (final attachment in attachments) attachment.displayName,
+          ]);
+        }
         // Plugin shares have no exact-ID record to deduplicate after restart.
-        if (nativePayloadId == null ||
+        else if (nativePayloadId == null ||
             ownership == NativeShareOwnership.composer) {
           ref.read(attachedFilesProvider.notifier).addFiles(attachments);
           // Each upload reads the model as it starts, so all start before
@@ -651,7 +658,6 @@ final class ShareImport {
           }
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
-          final refused = <LocalAttachment>[];
           for (
             var index = 0;
             index < attachmentBatch!.prepared.length;
@@ -663,27 +669,17 @@ final class ShareImport {
             }
             final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
-            final NativeShareUploadAcceptance acceptance;
-            try {
-              acceptance = await mediaUpload.enqueueNativeShareUpload(
-                filePath: attachment.file.path,
-                fileName: attachment.displayName,
-                fileSize: prepared.fileSize,
-                identity: NativeShareUploadIdentity(
-                  payloadId: nativePayloadId,
-                  itemOrdinal: index,
-                  model: model,
-                ),
-                publishAttachment: attachment,
-              );
-            } on AttachmentRouteRefusedException catch (error) {
-              if (error.refusal != ChatSendRefusal.temporaryChatNotAllowed) {
-                rethrow;
-              }
-              // Another attempt would not change it.
-              refused.add(attachment);
-              continue;
-            }
+            final acceptance = await mediaUpload.enqueueNativeShareUpload(
+              filePath: attachment.file.path,
+              fileName: attachment.displayName,
+              fileSize: prepared.fileSize,
+              identity: NativeShareUploadIdentity(
+                payloadId: nativePayloadId,
+                itemOrdinal: index,
+                model: model,
+              ),
+              publishAttachment: attachment,
+            );
             receiptKeys.add(acceptance.receiptKey);
             if (acceptance.providedPathOwned) {
               // A later item may still fail. Transfer only this accepted copy so
@@ -709,19 +705,6 @@ final class ShareImport {
           await attachmentBatch.commit();
           _receipts.retain(nativePayloadId, receiptKeys);
           _queuedFor.remove(nativePayloadId);
-          if (refused.isNotEmpty) {
-            _clearLeftOut[nativePayloadId] = () async {
-              for (final LocalAttachment(:file) in refused) {
-                await deleteShareStagingFileWithResult(
-                  file.path,
-                  nativeStagingRootResolver: nativeStagingRootResolver,
-                );
-              }
-            };
-            onTemporaryChatNotAllowed?.call([
-              for (final attachment in refused) attachment.displayName,
-            ]);
-          }
         }
       }
 

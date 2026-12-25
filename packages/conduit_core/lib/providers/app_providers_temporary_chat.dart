@@ -42,6 +42,13 @@ bool mayStartTemporaryChat(
     model != null && (isHermesModel(model) || isLibreChatModel(model)) ||
     read(temporaryChatAllowedProvider);
 
+/// Whether a new chat with [model], as the switch is now, would be a temporary
+/// one the account may not have: its message is refused, and so are its files.
+bool refusedAsTemporary(
+  T Function<T>(ProviderListenable<T>) read,
+  Model? model,
+) => !mayStartTemporaryChat(read, model) && read(temporaryChatEnabledProvider);
+
 /// Whether a new chat with [model] starts as a temporary one: the server
 /// enforces it, or the user's setting asks for it where it may be one.
 bool newChatStartsTemporary(
@@ -60,7 +67,7 @@ bool newChatStartsTemporary(
 /// temporary chats ([newChatStartsTemporary]).
 @riverpod
 class TemporaryChatEnabled extends _$TemporaryChatEnabled {
-  /// The switch is the user's own in this chat: it follows nothing.
+  /// The switch is the user's own in this new chat: it follows nothing.
   bool _moved = false;
 
   /// Whether anything of the user's is in the new chat now.
@@ -91,6 +98,10 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     }
 
     ref
+      // Another chat on show ends that one.
+      ..listen(activeConversationProvider, (_, chat) {
+        if (chat != null) _moved = false;
+      })
       ..listen(temporaryChatAllowedProvider, (_, _) => follow())
       ..listen(selectedModelProvider, (_, _) => follow())
       ..listen(attachedFilesProvider, (_, _) => follow())
