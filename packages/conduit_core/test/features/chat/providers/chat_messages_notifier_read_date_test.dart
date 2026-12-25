@@ -28,8 +28,12 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// The chat as the server has it at [updatedAt]: its [messages] one after
-/// another, a question first.
-ChatRows _copy(int updatedAt, List<String> messages) =>
+/// another, a question first, and its settings.
+ChatRows _copy(
+  int updatedAt,
+  List<String> messages, {
+  Map<String, dynamic>? params,
+}) =>
     ChatBlobMapper.blobToRows(
       chatId: 'c1',
       title: 'Birds',
@@ -37,6 +41,7 @@ ChatRows _copy(int updatedAt, List<String> messages) =>
       updatedAt: updatedAt,
       blob: {
         'title': 'Birds',
+        'params': ?params,
         'history': {
           'currentId': 'm${messages.length - 1}',
           'messages': {
@@ -148,6 +153,8 @@ void _failFilters(ProviderContainer container) =>
     (container.read(selectedFilterIdsProvider.notifier) as _FailingFilters)
         .fail();
 
+const _said = ['Robin?', 'robin'];
+
 // The page takes newer messages from the store, which the open chat's own
 // list does not follow. A change beside the messages carries that list on.
 void main() {
@@ -210,6 +217,75 @@ void main() {
       check(page()).deepEquals(stored);
     });
   }
+
+  /// The chat 'c1', open, with the effort Low, and what its effort is.
+  Future<(AppDatabase, ActiveConversationNotifier, Object? Function())>
+  openedWithLow() async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.mergeServerChat(
+      server: _copy(10, _said, params: {'reasoning_effort': 'low'}),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        currentUserProvider2.overrideWithValue(
+          const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+        ),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(chatMessagesProvider, (_, _) {});
+    final chat = container.read(activeConversationProvider.notifier);
+    chat.set(
+      withChatStorageProvenance(
+        assembleConversation(
+          (await db.chatsDao.getChat('c1'))!,
+          await db.messagesDao.getForChat('c1'),
+        ),
+        ChatStorageKind.openWebUi,
+      ),
+    );
+    await pumpEventQueue();
+    return (
+      db,
+      chat,
+      () => container
+          .read(activeConversationProvider)!
+          .chatParams['reasoning_effort'],
+    );
+  }
+
+  test('the open chat takes settings that another device changed', () async {
+    final (db, _, effort) = await openedWithLow();
+    check(effort()).equals('low');
+    await db.chatsDao.mergeServerChat(
+      server: _copy(20, _said, params: {'reasoning_effort': 'high'}),
+    );
+    await pumpEventQueue(times: 100);
+    check(effort()).equals('high');
+  });
+
+  test('settings saved here while such a copy is read stay, whenever that is',
+      () async {
+    for (var moment = 0; moment < 30; moment++) {
+      final (db, chat, effort) = await openedWithLow();
+      await db.chatsDao.mergeServerChat(
+        server: _copy(20, _said, params: {'reasoning_effort': 'high'}),
+      );
+      await pumpEventQueue(times: moment);
+      final saved = await db.chatsDao.patchChatParamsWithOutbox(
+        'c1',
+        set: {'reasoning_effort': 'minimal'},
+        updatedAt: 30,
+      );
+      chat.set(chat.state!.copyWith(chatParams: saved!));
+      await pumpEventQueue(times: 100);
+      check(because: 'after $moment turns', effort()).equals('minimal');
+    }
+  });
 
   // Regenerate and an edit take messages off the page before they are ready to
   // send. Whoever took them off puts them back when nothing goes out.

@@ -60,7 +60,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::Selection;
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
@@ -81,7 +81,7 @@ pub struct OpenChat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewChatTicket {
     selection: crate::stores::navigation::Selection,
-    composition: crate::stores::composer::CompositionTicket,
+    content: crate::stores::composer::RequestTicket,
     /// The request set Send waiting for its content: only it ends the wait,
     /// never a plain request that shares its composition.
     awaits: bool,
@@ -92,12 +92,6 @@ pub struct NewChatTicket {
 pub struct NewChatContent {
     /// The message box's text.
     pub text: Option<String>,
-    /// Its request started a new composition as it came in
-    /// ([`ChatPane::take_new_chat_ticket`]), and the content replaces what
-    /// is shown, the text included (the phone's Send to Conduit, Send Link,
-    /// Send Image and widget Clipboard reset it); else the text goes in and
-    /// an unsent draft is kept, as New Chat keeps it.
-    pub fresh: bool,
     /// Files a plan accepted off the UI thread, each with the size it found:
     /// uploaded as the composer's Attach Files uploads them, with no look at
     /// the disk here.
@@ -462,6 +456,16 @@ impl ChatPane {
                 },
             ),
             cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
+            // New Chat where one is shown already: what came from outside
+            // gives way to the draft.
+            cx.subscribe(
+                &stores.navigation,
+                |this, _, e: &crate::stores::navigation::OpenRequested, cx| {
+                    if e.already_open && matches!(e.selection, Selection::New { .. }) {
+                        this.end_outside(true, cx);
+                    }
+                },
+            ),
             // However the main window comes back (Show, the palette, a link,
             // the Dock), it is made active, which a hidden window never is.
             cx.observe_window_activation(window, |this, window, cx| {
@@ -645,6 +649,7 @@ impl ChatPane {
                     // menu (`choose_compare_model`).
                     ChatComposerEvent::CompareModels => {}
                     ChatComposerEvent::StartCall => this.start_call(cx),
+                    ChatComposerEvent::OutsideEmptied => this.end_outside(false, cx),
                 },
             ),
             // The voice call: its strip or capsule, the composer's call
@@ -921,18 +926,51 @@ impl ChatPane {
         let prompt = prompt.filter(|p| !p.is_empty());
         cx.spawn_in(window, async move |this, cx| {
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Some(model) = model {
-                    this.composer_store
-                        .update(cx, |c, cx| c.select_model(&model, cx));
-                }
-                if let Some(prompt) = prompt {
-                    this.composer
-                        .update(cx, |c, cx| c.give_text(&prompt, window, cx));
-                }
+                let Some(prompt) = prompt else {
+                    if let Some(model) = model {
+                        this.composer_store
+                            .update(cx, |c, cx| c.select_model(&model, cx));
+                    }
+                    this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                    return;
+                };
+                let alone = this.start_outside(&prompt, window, cx);
+                this.composer_store.update(cx, |c, cx| {
+                    if let Some(model) = model {
+                        c.suggest_model(&model, cx);
+                    }
+                    if alone {
+                        c.outside_landed(&prompt);
+                    }
+                });
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
         })
         .detach();
+    }
+
+    /// [`ChatComposer::start_outside`], apart from a first message on its way:
+    /// neither this nor what was typed since goes to the chat that one makes.
+    fn start_outside(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.first_send_pending(cx) && self.composer_store.read(cx).from_outside() {
+            self.composer_store.update(cx, |c, _| c.new_round());
+        }
+        self.composer
+            .update(cx, |c, cx| c.start_outside(text, window, cx))
+    }
+
+    /// What came from outside gives way to the draft: it was emptied, or New
+    /// Chat was asked for (`new_chat`) and nobody changed it. Not while its
+    /// message is on its way.
+    fn end_outside(&mut self, new_chat: bool, cx: &mut Context<Self>) {
+        let composer = self.composer.read(cx);
+        let text = composer.text(cx);
+        if !composer.filling(cx)
+            && !self.first_send_pending(cx)
+            && self.composer_store.read(cx).outside_ends(new_chat, &text)
+        {
+            self.composer_store.update(cx, |c, cx| c.end_outside(cx));
+        }
     }
 
     /// The open chat's branches can be shown (its detail has loaded, with
@@ -2505,6 +2543,7 @@ impl ChatPane {
             markdown: Some(text.trim_end().to_string()),
             page_id: None,
             base_ops: None,
+            base_title: None,
             // Made under the account the words were written under, or
             // refused (a switch conduitd heard of first).
             account_id: self.stores.accounts.read(cx).active().map(|a| a.id.clone()),
@@ -2629,8 +2668,10 @@ impl ChatPane {
                 let l10n = cx.l10n().clone();
                 match result {
                     Ok(_) => {
-                        this.composer
-                            .update(cx, |c, cx| c.recordings_taken(held, cx));
+                        this.composer.update(cx, |c, cx| {
+                            c.recordings_taken(held, cx);
+                            c.outside_emptied(cx);
+                        });
                         this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx)
                     }
                     Err(e) => {
@@ -2650,6 +2691,10 @@ impl ChatPane {
     /// the chat kept loaded behind another area's pane. Without an answer
     /// yet it reads nothing.
     pub fn can_read_aloud(&self, cx: &App) -> bool {
+        crate::shell::speech_engine::speaks() && self.shows_chat(cx)
+    }
+
+    fn shows_chat(&self, cx: &App) -> bool {
         self.chat.is_some()
             && self
                 .stores
@@ -2706,7 +2751,7 @@ impl ChatPane {
     /// Chat › Ask Conduit has a composer to give the selection to, in a
     /// chat the window shows.
     pub fn can_ask_conduit(&self, cx: &App) -> bool {
-        self.can_read_aloud(cx) && self.has_composer(cx)
+        self.shows_chat(cx) && self.has_composer(cx)
     }
 
     /// Chat › Read Aloud: the newest answer, or Stop Speaking while it is
@@ -2922,11 +2967,9 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.composer_store.read(cx).holds(ticket) {
-            return;
-        }
+        let given = Given::AtCaret(text.to_string());
         self.composer
-            .update(cx, |c, cx| c.give_text(text, window, cx));
+            .update(cx, |c, cx| c.give_for(ticket, given, window, cx));
     }
 
     /// A coding agent answers the open chat (`ComposerOptions.agentChat`):
@@ -3043,14 +3086,14 @@ impl ChatPane {
         // Landed or dropped, the request that set Send waiting is done with.
         if ticket.awaits {
             self.composer_store
-                .update(cx, |c, cx| c.stop_awaiting(ticket.composition, cx));
+                .update(cx, |c, cx| c.stop_awaiting(ticket.content, cx));
         }
         // The new chat its request opened, still shown, and its draft, in
         // that account: another chat or area (Notes), another draft, a
         // fresh one over it, another account, or a send since, and the
         // content belongs nowhere here.
         if self.stores.navigation.read(cx).selection() != &ticket.selection
-            || !self.composer_store.read(cx).holds(ticket.composition)
+            || self.composer_store.read(cx).request_ticket() != ticket.content
         {
             log::info!("new chat: the draft it was for is gone; dropped");
             return false;
@@ -3066,22 +3109,23 @@ impl ChatPane {
         }
         let NewChatContent {
             text,
-            fresh,
             paths,
             images,
             context,
             carried,
             owner: _,
         } = content;
-        if fresh {
-            let text = text.as_deref().unwrap_or_default();
-            self.composer
-                .update(cx, |c, cx| c.start_fresh(text, window, cx));
-        } else if let Some(text) = &text {
-            // Given as a prefill is: after the new chat's draft, once read.
-            let ticket = self.composer_store.read(cx).ticket();
-            self.take_given_text(ticket, text, window, cx);
+        let text = text.unwrap_or_default();
+        let nothing = text.is_empty()
+            && paths.is_empty()
+            && images.is_empty()
+            && context.is_empty()
+            && carried.is_empty();
+        if nothing {
+            self.focus_composer(window, cx);
+            return true;
         }
+        let alone = self.start_outside(&text, window, cx);
         if !paths.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.add_checked_files(&paths, cx));
@@ -3098,6 +3142,10 @@ impl ChatPane {
             self.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(carried, cx));
         }
+        if alone {
+            self.composer_store
+                .update(cx, |c, _| c.outside_landed(&text));
+        }
         self.focus_composer(window, cx);
         true
     }
@@ -3107,7 +3155,7 @@ impl ChatPane {
     pub fn new_chat_ticket(&self, cx: &App) -> NewChatTicket {
         NewChatTicket {
             selection: self.stores.navigation.read(cx).selection().clone(),
-            composition: self.composer_store.read(cx).ticket(),
+            content: self.composer_store.read(cx).request_ticket(),
             awaits: false,
         }
     }
@@ -3701,6 +3749,7 @@ impl ChatPane {
                         && progress.message_id.as_deref() == Some(message_id.as_str())))
         });
         if interface.response_auto_playback
+            && crate::shell::speech_engine::speaks()
             && !being_read
             && !self.playback.waiting.iter().any(same)
         {
@@ -5917,6 +5966,7 @@ mod tests {
     mod pane {
         mod chat_menu;
         mod live_escape;
+        mod outside_text;
         mod picker;
         mod reading_order;
         mod waiting_answer;
@@ -6165,10 +6215,10 @@ mod tests {
         }
 
         /// A handoff with a suggested model, taken while chat A is open: the
-        /// model is picked for the new chat (New Chat, no chat id) once the
-        /// composer is on it, never for chat A, and the new chat shows it.
+        /// new chat shows it, and it is picked neither for chat A nor for New
+        /// Chat, whose own model comes back with its draft.
         #[gpui_kit::test]
-        fn a_handoffs_model_is_picked_for_the_new_chat_not_the_open_one(cx: &mut TestAppContext) {
+        fn a_handoffs_model_is_for_its_message_alone(cx: &mut TestAppContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
             let summary = |id: &str| serde_json::json!({"id": id, "name": id, "pinned": false, "capabilities": []});
             daemon.on::<methods::ModelsSelect>(move |q| {
@@ -6196,12 +6246,7 @@ mod tests {
             });
             vcx.run_until_parked();
             let picks = daemon.calls::<methods::ModelsSelect>();
-            assert_eq!(picks.len(), 1, "{picks:?}");
-            assert_eq!(picks[0]["id"], "suggested");
-            assert!(
-                picks[0].get("chatId").is_none_or(|c| c.is_null()),
-                "the handoff's model was picked for chat A: {picks:?}"
-            );
+            assert!(picks.is_empty(), "{picks:?}");
             pane.read_with(vcx, |p, cx| {
                 let c = p.composer_store.read(cx);
                 assert_eq!(c.selected_model().map(|m| m.id.as_str()), Some("suggested"));
@@ -6218,7 +6263,6 @@ mod tests {
             let (_daemon, stores, pane, vcx) = bench(cx);
             let content = || NewChatContent {
                 text: Some("Copied packing list".into()),
-                fresh: true,
                 ..NewChatContent::default()
             };
             stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
@@ -6316,7 +6360,6 @@ mod tests {
             );
             let shared = NewChatContent {
                 text: Some("Shared note".into()),
-                fresh: true,
                 ..NewChatContent::default()
             };
             assert!(pane.update_in(vcx, |p, window, cx| {
@@ -6358,7 +6401,6 @@ mod tests {
                 });
                 let content = NewChatContent {
                     text: Some("Later".into()),
-                    fresh,
                     owner,
                     ..NewChatContent::default()
                 };
@@ -6373,7 +6415,6 @@ mod tests {
                 );
                 let note = NewChatContent {
                     text: Some("Shared note".into()),
-                    fresh: true,
                     ..NewChatContent::default()
                 };
                 assert!(pane.update_in(vcx, |p, window, cx| {
@@ -6451,7 +6492,6 @@ mod tests {
             let second = open_with_request(&stores, &pane, true, vcx);
             let shared = NewChatContent {
                 text: Some("Shared note".into()),
-                fresh: true,
                 ..NewChatContent::default()
             };
             assert!(pane.update_in(vcx, |p, window, cx| {
@@ -6512,7 +6552,6 @@ mod tests {
             let ticket = pane.read_with(vcx, |p, cx| p.new_chat_ticket(cx));
             let page = |owner: &str| NewChatContent {
                 text: Some("Summarize this page".into()),
-                fresh: true,
                 owner: Some(crate::shell::deep_link::ReadUnder(Some(owner.into()))),
                 ..NewChatContent::default()
             };
@@ -6544,7 +6583,6 @@ mod tests {
             let (_daemon, stores, pane, vcx) = bench(cx);
             let page = || NewChatContent {
                 text: Some("Summarize this page".into()),
-                fresh: true,
                 owner: Some(ReadUnder(None)),
                 ..NewChatContent::default()
             };
@@ -6632,7 +6670,7 @@ mod tests {
             pane.update_in(vcx, |p, window, cx| {
                 let ticket = p.composer_store.update(cx, |s, cx| s.await_content(cx));
                 p.composer.update(cx, |c, cx| {
-                    c.start_fresh("Shared from Shortcuts", window, cx)
+                    c.start_outside("Shared from Shortcuts", window, cx)
                 });
                 p.composer_store
                     .update(cx, |s, cx| s.stop_awaiting(ticket, cx));
@@ -7306,13 +7344,15 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
-        /// Review (4873416462): a fresh request's content replaces the
-        /// composition, and the daemon lets go of the files it held for the
-        /// one it replaced.
+        /// Review (4873416462): a fresh request's content takes the place of
+        /// the last one's, untouched since, and the daemon lets go of the
+        /// files it held for that.
         #[gpui_kit::test]
         fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
             let (daemon, _stores, pane, vcx) = bench(cx);
             pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.start_outside("Shared words", window, cx));
                 p.composer_store.update(cx, |s, _| {
                     s.attachments
                         .push(crate::stores::composer::Attachment::held_for_test(
@@ -7320,9 +7360,10 @@ mod tests {
                             "Tide table.txt",
                             "direct-local:held-7",
                         ));
+                    s.outside_landed("Shared words");
                 });
                 p.composer
-                    .update(cx, |c, cx| c.start_fresh("Fresh words", window, cx));
+                    .update(cx, |c, cx| c.start_outside("Fresh words", window, cx));
             });
             vcx.run_until_parked();
             let released: Vec<_> = daemon
@@ -9436,8 +9477,9 @@ mod tests {
             vcx.run_until_parked();
             pane.update_in(vcx, |p, window, cx| {
                 let ticket = p.composer_store.update(cx, |s, cx| s.await_content(cx));
-                p.composer
-                    .update(cx, |c, cx| c.start_fresh("Copied packing list", window, cx));
+                p.composer.update(cx, |c, cx| {
+                    c.start_outside("Copied packing list", window, cx)
+                });
                 p.composer_store
                     .update(cx, |s, cx| s.stop_awaiting(ticket, cx));
             });

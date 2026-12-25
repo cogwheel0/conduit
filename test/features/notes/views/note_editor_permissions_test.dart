@@ -1667,6 +1667,13 @@ void main() {
       noteMarkdownFromDocument(contentController(tester).document),
       contains(link),
     );
+    expect(await db.select(db.notes).get(), hasLength(1));
+
+    // Another text is kept too, beside the one in the editor.
+    await storeLocally(_noteJson(writeAccess: true, md: 'from there'));
+    typeInto(tester, 'and ');
+    await letAutosaveRun(tester);
+    expect(await db.select(db.notes).get(), hasLength(2));
   });
 
   testWidgets('a file link removed in the editor stays removed', (

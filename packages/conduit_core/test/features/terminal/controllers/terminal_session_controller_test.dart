@@ -6,6 +6,7 @@ import 'package:conduit_core/features/terminal/controllers/terminal_controller_g
 import 'package:conduit_core/features/terminal/controllers/terminal_session_controller.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -49,12 +50,13 @@ void main() {
 
   tearDown(() => session.dispose());
 
-  Future<void> connect() => session.connect(
+  Future<void> connect({bool mayJoin = false}) => session.connect(
     service,
     server,
     sessionScopeId: 'scope',
     disconnectedLabel: 'Disconnected',
     onFailure: () => fail('connect failed'),
+    mayJoin: mayJoin,
   );
 
   test('connects, authenticates, then reports the grid size', () async {
@@ -105,6 +107,36 @@ void main() {
     await pumpEventQueue();
 
     check(screen.written.toString()).equals('\x1b[31mred\x1b[0m bytes');
+  });
+
+  test('what a joined shell said before is shown, and what it asked then is '
+      'not answered', () async {
+    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
+        .thenAnswer(
+          (_) async => const TerminalSessionInfo(
+            serverSelectionId: 'http://127.0.0.1:8000',
+            sessionId: 'abc',
+            sessionScopeId: 'scope',
+          ),
+        );
+    // An emulator answers while it reads.
+    screen.answers = {'\x1b[6n': '\x1b[1;1R'};
+    await connect(mayJoin: true);
+    gateway.channel.sent.clear();
+
+    gateway.channel.incoming
+      ..add('{"type":"output","start":0,"end":9,"truncated":false}')
+      ..add(utf8.encode('old \x1b[6n'));
+    await pumpEventQueue();
+    check(gateway.channel.sent).isEmpty();
+    check(screen.written.toString())
+        .equals('${TerminalShell.resetScreen}old \x1b[6n');
+
+    gateway.channel.incoming
+      ..add('{"type":"output","start":9,"end":17,"truncated":false}')
+      ..add(utf8.encode('new \x1b[6n'));
+    await pumpEventQueue();
+    check(gateway.channel.sent).deepEquals([utf8.encode('\x1b[1;1R')]);
   });
 
   test('a closed socket disconnects and writes the banner', () async {

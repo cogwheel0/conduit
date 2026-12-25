@@ -1,4 +1,3 @@
-import CryptoKit
 import Flutter
 import ImageIO
 import PhotosUI
@@ -435,7 +434,7 @@ private enum NativeSheetURLFormatting {
     }
 }
 
-private struct NativeModelSelectorOption {
+private struct NativeModelSelectorOption: Equatable {
     let id: String
     let name: String
     let subtitle: String?
@@ -1438,9 +1437,11 @@ private final class NativeSheetPresentationDelegate:
 func applyNativeSheetModelUpdateSynchronouslyOnMain(
     presentationId: String,
     activePresentationId: @escaping () -> String?,
+    held: NativeSheetHeldUpdates? = nil,
     update: @escaping () -> Void
 ) {
     let applyUpdate = {
+        if held?.hold(update, for: presentationId) == true { return }
         guard activePresentationId() == presentationId else { return }
         update()
     }
@@ -1507,6 +1508,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     private weak var activeTextEditorController: NativeTextEditorViewController?
     private weak var activeModelSelectorController: NativeModelSelectorTableViewController?
     private var activeModelSelectorPresentationId: String?
+    private let heldModelSelectorUpdates = NativeSheetHeldUpdates()
 
     private var host: ConduitBridgeHost?
 
@@ -1652,8 +1654,17 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         request: PlatformNativeSheetModelSelectorRequest,
         completion: @escaping (Result<String?, Error>) -> Void
     ) {
+        let presentationId = request.presentationId
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        heldModelSelectorUpdates.begin(presentationId)
         whenModalChainIdle { [weak self] in
             guard let self else { return }
+            defer {
+                self.heldModelSelectorUpdates.end(
+                    presentationId,
+                    isUp: self.activeModelSelectorPresentationId == presentationId
+                )
+            }
             guard let configuration = NativeModelSelectorConfiguration(request.asPayload())
             else {
                 completion(.failure(PigeonError(
@@ -1682,6 +1693,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         applyNativeSheetModelUpdateSynchronouslyOnMain(
             presentationId: normalizedPresentationId,
             activePresentationId: { self.activeModelSelectorPresentationId },
+            held: heldModelSelectorUpdates,
             update: {
                 self.activeModelSelectorController?.updateModels(hydratedModels)
             }
@@ -1701,6 +1713,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         applyNativeSheetModelUpdateSynchronouslyOnMain(
             presentationId: normalizedPresentationId,
             activePresentationId: { self.activeModelSelectorPresentationId },
+            held: heldModelSelectorUpdates,
             update: {
                 self.activeModelSelectorController?.updateReasoningEffort(
                     value: value,
@@ -1723,6 +1736,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         applyNativeSheetModelUpdateSynchronouslyOnMain(
             presentationId: normalizedPresentationId,
             activePresentationId: { self.activeModelSelectorPresentationId },
+            held: heldModelSelectorUpdates,
             update: {
                 self.activeModelSelectorController?.updateModelControls(options)
             }
@@ -8104,7 +8118,9 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
         guard !updatedModels.isEmpty else { return }
         var updatesById: [String: NativeModelSelectorOption] = [:]
         updatedModels.forEach { updatesById[$0.id] = $0 }
-        models = models.map { updatesById[$0.id] ?? $0 }
+        let updated = models.map { updatesById[$0.id] ?? $0 }
+        guard updated != models else { return }
+        models = updated
         refreshModelPartitions()
         moreModelsController?.updateModels(moreModels)
         if isViewLoaded { tableView.reloadData() }
@@ -8115,7 +8131,10 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
         options: [String],
         allowsCustom: Bool
     ) {
-        guard let normalized = normalizedEffort(value) else { return }
+        guard let normalized = normalizedEffort(value),
+              normalized != reasoningEffortValue || options != reasoningEffortOptions
+                || allowsCustom != allowsCustomReasoningEffort
+        else { return }
         reasoningEffortValue = normalized
         reasoningEffortOptions = options
         allowsCustomReasoningEffort = allowsCustom
@@ -8453,6 +8472,7 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
     }
 
     func updateModels(_ updated: [NativeModelSelectorOption]) {
+        guard updated != models else { return }
         models = updated
         applyFilter()
     }
@@ -8663,53 +8683,6 @@ private final class NativeModelSelectorTableViewCell: UITableViewCell {
             pinWidthConstraint!,
         ])
     }
-}
-
-func nativeSheetImageCacheKey(
-    rawUrl: String,
-    headers: [String: String]
-) -> NSString {
-    guard !headers.isEmpty else {
-        return NSString(string: rawUrl)
-    }
-
-    let canonicalHeaders = headers
-        .map { ($0.key.lowercased(), $0.value) }
-        .sorted {
-            if $0.0 == $1.0 { return $0.1 < $1.1 }
-            return $0.0 < $1.0
-        }
-    var digestInput = Data()
-
-    func appendComponent(_ value: String) {
-        var byteCount = UInt64(value.utf8.count).bigEndian
-        withUnsafeBytes(of: &byteCount) { digestInput.append(contentsOf: $0) }
-        digestInput.append(contentsOf: value.utf8)
-    }
-
-    appendComponent(rawUrl)
-    for (key, value) in canonicalHeaders {
-        appendComponent(key)
-        appendComponent(value)
-    }
-
-    let fingerprint = SHA256.hash(data: digestInput)
-        .map { String(format: "%02x", $0) }
-        .joined()
-    return NSString(string: "\(rawUrl)#headers=\(fingerprint)")
-}
-
-func nativeSheetAvatarDataCacheKey(
-    cacheIdentifier: String,
-    data: Data,
-    targetPixelSize: Int
-) -> NSString {
-    let fingerprint = SHA256.hash(data: data)
-        .map { String(format: "%02x", $0) }
-        .joined()
-    return NSString(
-        string: "data:\(cacheIdentifier)#sha256=\(fingerprint)#px=\(targetPixelSize)"
-    )
 }
 
 func nativeSheetImageSessionConfiguration() -> URLSessionConfiguration {
@@ -9086,6 +9059,7 @@ enum NativeSheetImageLoader {
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
+    private static let decodedImages = NativeSheetDecodedImages()
     private static let stateLock = NSLock()
     private static var inFlight: [NSString: InFlightRequest] = [:]
     private static var avatarHashExecutionObserver: ((Bool) -> Void)?
@@ -9179,10 +9153,19 @@ enum NativeSheetImageLoader {
         data: Data,
         cacheIdentifier: String? = nil,
         targetPixelSize: Int,
-        completion: @escaping (UIImage) -> Void
+        completion onImage: @escaping (UIImage) -> Void
     ) -> NativeSheetImageLoadToken {
         let token = NativeSheetImageLoadToken()
         guard !data.isEmpty, data.count <= maxEncodedBytes else { return token }
+        let row = cacheIdentifier.map { "\($0)#px=\(targetPixelSize)" }
+        if let row, let shown = decodedImages.image(for: data, row: row) {
+            deliver(shown, token: token, completion: onImage)
+            return token
+        }
+        let completion: (UIImage) -> Void = { image in
+            if let row { decodedImages.keep(image, for: data, row: row) }
+            onImage(image)
+        }
         processingQueue.async {
             guard !token.isCancelled else { return }
             stateLock.lock()

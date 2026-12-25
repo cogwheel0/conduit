@@ -312,6 +312,22 @@ final class TranscriptCompareTests: XCTestCase {
     XCTAssertEqual(failed, ["notMergeable"])
   }
 
+  /// A restart cut the comparison short: the stored copy goes on saying that
+  /// its second answer is being written, and the app knows better.
+  func testAnAnswerCutShortIsNotShownAsStillWritten() async {
+    let model = await shown([Self.question, Self.folded(secondStreaming: true)])
+    XCTAssertEqual(model.rows[1].columns?.columns.map(\.status), [nil, .responding])
+    model.messageFacts = MessageFacts(answering: false, chatId: "c1")
+    XCTAssertEqual(model.rows[1].columns?.columns.map(\.status), [nil, nil])
+    model.showColumn(of: "a1", answer: "a2")
+    XCTAssertTrue(model.rows[1].finished)
+
+    // Written again, by the app's word or by its frames.
+    model.messageFacts = MessageFacts(answering: true, chatId: "c1")
+    XCTAssertEqual(model.rows[1].columns?.columns.map(\.status), [nil, .responding])
+    XCTAssertFalse(model.rows[1].finished)
+  }
+
   func testMergeIsNotOfferedWithoutTheChatsLeaveOrTwoAnswers() async {
     let model = await shown([Self.question, Self.folded(secondStreaming: true)], abilities: ChatAbilities(merge: true))
     XCTAssertFalse(actions(model.rows[1]).contains(.merge), "one answer a merge may read")
