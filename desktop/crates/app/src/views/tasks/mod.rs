@@ -159,9 +159,7 @@ pub struct TasksPane {
 
 impl TasksPane {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let l = cx.l10n().clone();
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(l.scheduled_tasks_search_hint()));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let mut account = stores.accounts.read(cx).active().map(|a| a.id.clone());
         let subscriptions = vec![
             cx.observe(&stores.tasks, |_, _, cx| cx.notify()),
@@ -1469,6 +1467,8 @@ impl Render for TasksPane {
         if !self.asked {
             self.show(cx);
         }
+        let hint = l.scheduled_tasks_search_hint();
+        crate::views::forms::follow_placeholder(&self.search, hint, window, cx);
         let header = self.list_header(window, cx);
         let body = self.list_body(cx);
         let detail = self.detail_column(window, cx);

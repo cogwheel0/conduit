@@ -229,6 +229,18 @@ class TerminalListeningPort {
   final String? process;
 }
 
+/// A shell that runs on a terminal server, whether or not a page shows it.
+class TerminalLiveShell {
+  const TerminalLiveShell({required this.id, this.startedAt, this.program});
+
+  final String id;
+  final DateTime? startedAt;
+
+  /// What runs in it now, such as `vim`, where the server says (Open
+  /// Terminal 0.18.8).
+  final String? program;
+}
+
 /// What a terminal server says it can do, from its `/api/config`.
 ///
 /// A flag the server leaves out is off, so an older server is never sent to

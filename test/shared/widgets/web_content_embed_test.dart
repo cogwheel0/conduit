@@ -301,25 +301,28 @@ void main() {
     ).isFalse();
   });
 
-  test('resolves platform-approved popups whose URL Android omits', () {
-    check(
-      WebContentEmbed.debugShouldResolveMissingPopupUrl(
-        requestIsCurrent: true,
-        targetUrl: null,
-      ),
-    ).isTrue();
-    check(
-      WebContentEmbed.debugShouldResolveMissingPopupUrl(
-        requestIsCurrent: true,
-        targetUrl: 'https://example.com/story',
-      ),
-    ).isFalse();
-    check(
-      WebContentEmbed.debugShouldResolveMissingPopupUrl(
-        requestIsCurrent: false,
-        targetUrl: null,
-      ),
-    ).isFalse();
+  test('finds out where a popup goes itself: any on Android, and one without '
+      'an address elsewhere', () {
+    for (final (url, android, resolves) in [
+      (null, true, true),
+      ('', true, true),
+      ('harbour@example.test', true, true),
+      ('https://example.com/story', true, true),
+      (null, false, true),
+      ('https://example.com/story', false, false),
+      ('javascript:alert(1)', false, false),
+    ]) {
+      for (final current in [true, false]) {
+        check(
+          because: '$url, Android: $android, current: $current',
+          WebContentEmbed.debugShouldResolvePopupUrl(
+            requestIsCurrent: current,
+            targetUrl: url,
+            android: android,
+          ),
+        ).equals(current && resolves);
+      }
+    }
   });
 
   test('rejects disallowed embed links before invoking the launcher', () async {
