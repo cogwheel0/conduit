@@ -58,6 +58,8 @@ final class _History extends DirectHistoryPolicyController {
 
   @override
   DirectHistoryPolicy build() => policy;
+
+  void set(DirectHistoryPolicy next) => state = next;
 }
 
 /// A Direct model of the device's own connections, or of the account's, which
@@ -95,6 +97,7 @@ final class _AccountCall {
     this.directHistory = DirectHistoryPolicy.localOnly,
     this.certifies = true,
     this.token = 'token-heron',
+    this.chats,
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
@@ -106,6 +109,7 @@ final class _AccountCall {
   /// Whether the account's database opens.
   final bool certifies;
   final String token;
+  final ChatDatabaseRepository? chats;
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
   final input = _FakeVoiceInputService();
@@ -128,6 +132,8 @@ final class _AccountCall {
       apiServiceProvider.overrideWithValue(null),
       libreChatSessionProvider.overrideWith(_LibreChat.new),
       appDatabaseProvider.overrideWithValue(null),
+      if (chats case final chats?)
+        chatDatabaseRepositoryProvider.overrideWithValue(chats),
       socketServiceProvider.overrideWithValue(null),
       selectedModelProvider.overrideWith(_NullSelectedModel.new),
       authStateManagerProvider.overrideWith(() => _Session(token)),

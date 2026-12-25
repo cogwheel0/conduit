@@ -45,6 +45,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../providers/text_to_speech_provider.dart';
 import '../services/message_link_opener.dart';
+import '../services/shared_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/views/queued_card.dart';
@@ -1977,8 +1978,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             versionIndex: _activeVersionIndex,
           )
           ? openMessageLink(context, ref, url, scope: scope)
-          : launchExternalLink(url, scope: scope),
+          : _openWebLink(url, scope: scope),
     );
+  }
+
+  /// A shared chat's link opens here whichever backend answered.
+  Future<void> _openWebLink(String url, {required String scope}) async {
+    if (await openTappedSharedLink(context, url, scope: scope)) return;
+    await launchExternalLink(url, scope: scope);
   }
 
   Widget _buildEnhancedMarkdownContent(
