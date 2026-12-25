@@ -54,7 +54,7 @@ impl HermesConnectionSheet {
         let kept = self.header_saved.iter().flatten();
         let key = saved.has_api_key && self.key_edit(cx).is_none();
         let token = saved.has_legacy_token && self.token_edit(cx).is_none();
-        let mut names = forms::headers_left_behind(kept, &self.headers, cx);
+        let mut names = forms::headers_left_behind(kept, &self.headers, forms::raw, cx);
         names.extend(key.then(|| l.hermes_api_key_title()));
         names.extend(token.then(|| l.hermes_legacy_session_token()));
         names

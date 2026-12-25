@@ -297,12 +297,14 @@ pub fn is_dashboard_session_cookie(name: &str) -> bool {
 /// `hermes.dashboard.start`): a browser window at its `/login`; each page
 /// back on the dashboard with a session cookie hands its cookies to the
 /// daemon for connection `connection_id`, until the daemon accepts them.
+/// Leaving `attempt` ends it.
 pub fn run_hermes_dashboard(
     plan: conduit_protocol::HermesDashboardPlan,
     connection_id: String,
     connection: Option<String>,
     title: String,
     rpc: crate::stores::rpc::Rpc,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<DashboardOutcome> {
     if origin_of(&plan.login_url).is_none() {
@@ -312,11 +314,11 @@ pub fn run_hermes_dashboard(
     }
     #[cfg(target_os = "macos")]
     {
-        macos::run_hermes_dashboard(plan, connection_id, connection, title, rpc, cx)
+        macos::run_hermes_dashboard(plan, connection_id, connection, title, rpc, attempt, cx)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (plan, connection_id, connection, title, rpc, cx);
+        let _ = (plan, connection_id, connection, title, rpc, attempt, cx);
         Task::ready(DashboardOutcome::Failed("needs macOS for now".into()))
     }
 }
@@ -378,6 +380,7 @@ pub fn librechat_nav(url: &str, origins: &[String], base_path: &str) -> LibreCha
 pub fn run_librechat_sso(
     plan: conduit_protocol::LibreChatSsoPlan,
     title: String,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<SsoOutcome> {
     if origin_of(&plan.start_url).is_none() {
@@ -385,11 +388,11 @@ pub fn run_librechat_sso(
     }
     #[cfg(target_os = "macos")]
     {
-        macos::run_librechat(plan, title, cx)
+        macos::run_librechat(plan, title, attempt, cx)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (plan, title, cx);
+        let _ = (plan, title, attempt, cx);
         Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
     }
 }
@@ -771,13 +774,15 @@ mod macos {
     pub fn run_librechat(
         plan: conduit_protocol::LibreChatSsoPlan,
         title: String,
+        attempt: super::Attempt,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
-        tailscale_proxy::with_current_rule(
+        attempt.clone().open(
             plan.start_url.clone(),
             None,
+            SsoOutcome::Cancelled,
             cx,
-            move |rule, cx| run_librechat_with_proxy(plan, title, rule, cx),
+            move |rule, cx| run_librechat_with_proxy(plan, title, attempt, rule, cx),
             SsoOutcome::Failed,
         )
     }
@@ -785,6 +790,7 @@ mod macos {
     fn run_librechat_with_proxy(
         plan: conduit_protocol::LibreChatSsoPlan,
         title: String,
+        attempt: super::Attempt,
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
@@ -868,6 +874,7 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(SsoOutcome::Failed(e.to_string())),
         };
+        attempt.opened(handle);
         let view = view.downgrade();
         let cookie_url = plan.cookie_url.clone();
         let origin = plan
@@ -965,11 +972,13 @@ mod macos {
         connection: Option<String>,
         title: String,
         rpc: crate::stores::rpc::Rpc,
+        left: super::Attempt,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
-        tailscale_proxy::with_current_rule(
+        left.clone().open(
             plan.login_url.clone(),
             None,
+            DashboardOutcome::Cancelled,
             cx,
             move |rule, cx| {
                 run_hermes_dashboard_with_proxy(
@@ -978,6 +987,7 @@ mod macos {
                     connection,
                     title,
                     rpc,
+                    left,
                     rule,
                     cx,
                 )
@@ -986,12 +996,14 @@ mod macos {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_hermes_dashboard_with_proxy(
         plan: conduit_protocol::HermesDashboardPlan,
         connection_id: String,
         connection: Option<String>,
         title: String,
         rpc: crate::stores::rpc::Rpc,
+        left: super::Attempt,
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
@@ -1071,6 +1083,7 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(DashboardOutcome::Failed(e.to_string())),
         };
+        left.opened(handle);
         let view = view.downgrade();
         let host = url::Url::parse(&origin)
             .ok()

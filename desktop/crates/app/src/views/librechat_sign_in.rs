@@ -42,6 +42,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
+use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
@@ -92,6 +93,10 @@ pub struct LibreChatSignInView {
     /// Bumped each time the form starts over: an answer to an earlier
     /// start (a probe, a sign-in) is dropped, never applied to this one.
     round: u64,
+    /// The account in charge, and the single sign-on's window, which another
+    /// one leaves behind.
+    in_charge: InCharge,
+    pub attempt: Attempt,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,7 +129,15 @@ impl LibreChatSignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&code, window, on_input),
             cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
+            // Its window goes with the form, and with the account in charge.
+            cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
+            cx.observe(&stores.accounts, |this, accounts, cx| {
+                if this.in_charge.changed(accounts.read(cx)) {
+                    this.attempt.form_gone(cx);
+                }
+            }),
         ];
+        let in_charge = InCharge::new(stores.accounts.read(cx));
         Self {
             stores,
             step: Step::Server,
@@ -141,6 +154,8 @@ impl LibreChatSignInView {
             sheet: false,
             ended: None,
             round: 0,
+            in_charge,
+            attempt: Attempt::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -159,6 +174,7 @@ impl LibreChatSignInView {
         self.error = None;
         self.ended = None;
         self.round += 1;
+        self.attempt.form_gone(cx);
         cx.notify();
     }
 
@@ -353,6 +369,8 @@ impl LibreChatSignInView {
         });
         let title = l10n.desktop_sso_window_title(&server.title);
         let round = self.round;
+        self.attempt = Attempt::default();
+        let attempt = self.attempt.clone();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -382,12 +400,21 @@ impl LibreChatSignInView {
                 // The start these cookies belong to: conduitd completes only
                 // the single sign-on it started last.
                 let start_id = plan.start_id.clone();
-                let Ok(outcome) = cx.update(|_, cx| run_librechat_sso(plan, title, cx)) else {
+                let window = attempt.clone();
+                let Ok(outcome) = cx.update(|_, cx| run_librechat_sso(plan, title, window, cx))
+                else {
                     return;
                 };
-                let outcome = outcome.await;
+                let outcome = match outcome.await {
+                    _ if attempt.ended() => SsoOutcome::Cancelled,
+                    outcome => outcome,
+                };
                 let cookies = match outcome {
-                    SsoOutcome::Captured { cookies, .. } => cookies,
+                    SsoOutcome::Captured { cookies, .. } => {
+                        // Signing in puts the account in charge: no leaving.
+                        attempt.answered();
+                        cookies
+                    }
                     other => {
                         let _ = this.update(cx, |s, cx| {
                             if s.round != round {
@@ -650,22 +677,22 @@ pub fn probe_error(outcome: LibreChatProbeOutcome, l10n: &L10n) -> String {
     }
 }
 
-/// An SSO provider's button label: the admin's name for it, else the
-/// provider's own.
-pub fn provider_name(kind: &str, label: Option<&str>) -> String {
+/// What an SSO provider's button says: the admin's label as it is, which is
+/// the whole text in LibreChat too, else "Continue with" the provider's name.
+fn provider_button(kind: &str, label: Option<&str>, l10n: &L10n) -> String {
     if let Some(label) = label.filter(|l| !l.trim().is_empty()) {
         return label.to_string();
     }
-    match kind {
-        "openid" => "OpenID".into(),
-        "github" => "GitHub".into(),
-        "google" => "Google".into(),
-        "facebook" => "Facebook".into(),
-        "discord" => "Discord".into(),
-        "saml" => "SAML".into(),
-        "apple" => "Apple".into(),
-        other => other.to_string(),
-    }
+    l10n.continue_with_provider(match kind {
+        "openid" => "OpenID",
+        "github" => "GitHub",
+        "google" => "Google",
+        "facebook" => "Facebook",
+        "discord" => "Discord",
+        "saml" => "SAML",
+        "apple" => "Apple",
+        other => other,
+    })
 }
 
 impl Render for LibreChatSignInView {
@@ -854,7 +881,6 @@ impl Render for LibreChatSignInView {
                         .flex_col()
                         .gap(px(8.));
                     for (i, provider) in server.sso_providers.iter().enumerate() {
-                        let name = provider_name(&provider.kind, provider.label.as_deref());
                         let kind = provider.kind.clone();
                         let this = this.clone();
                         buttons = buttons.child(
@@ -863,7 +889,11 @@ impl Render for LibreChatSignInView {
                                 if self.sso {
                                     l10n.desktop_signing_in()
                                 } else {
-                                    l10n.continue_with_provider(&name)
+                                    provider_button(
+                                        &provider.kind,
+                                        provider.label.as_deref(),
+                                        &l10n,
+                                    )
                                 },
                             )
                             .full_width()
@@ -1325,11 +1355,19 @@ mod tests {
         says(vcx, "librechat.completeSso");
     }
 
+    /// The admin's label is the whole of the button: LibreChat's own default
+    /// is "Continue with OpenID".
     #[test]
-    fn providers_are_named_by_the_admin_first() {
-        assert_eq!(provider_name("openid", Some("Harbour ID")), "Harbour ID");
-        assert_eq!(provider_name("openid", Some("  ")), "OpenID");
-        assert_eq!(provider_name("github", None), "GitHub");
-        assert_eq!(provider_name("custom", None), "custom");
+    fn a_providers_button_says_the_admins_label_and_nothing_more() {
+        let l10n = L10n::new("en");
+        let says = |kind: &str, label: Option<&str>| provider_button(kind, label, &l10n);
+        assert_eq!(
+            says("openid", Some("Continue with Harbour")),
+            "Continue with Harbour"
+        );
+        assert_eq!(says("saml", Some("Harbour ID")), "Harbour ID");
+        assert_eq!(says("openid", Some("  ")), "Continue with OpenID");
+        assert_eq!(says("github", None), "Continue with GitHub");
+        assert_eq!(says("custom", None), "Continue with custom");
     }
 }
