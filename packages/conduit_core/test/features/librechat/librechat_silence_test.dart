@@ -212,7 +212,8 @@ void main() {
     (
       'every lost try',
       (FakeAsync async) {
-        while (asked == 0) {
+        // The first stream, and the five that are opened after it.
+        for (var i = 0; i < 6; i++) {
           streams.last.close();
           async.elapse(minute);
         }

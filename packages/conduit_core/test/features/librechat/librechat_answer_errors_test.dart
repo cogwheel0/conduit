@@ -110,10 +110,11 @@ void main() {
     const header = 'tide-table-9f3k2';
     const token = 'tide-access-7c1x4q8z';
     const cookie = 'tide-refresh-5m2w9r6t';
+    const escaped = r'tide"table\8d2m6';
     final client = LibreChatHttpClient(
       server: const LibreChatServer(
         baseUrl: 'http://localhost:0',
-        customHeaders: {'X-Gate': 'Bearer $header'},
+        customHeaders: {'X-Gate': 'Bearer $header', 'X-Pier': escaped},
       ),
       session: LibreChatSessionHandle(
         session: LibreChatSession(
@@ -131,14 +132,15 @@ void main() {
     addTearDown(client.close);
     final source = libreChatSource(LibreChatApiService(client));
     check(source.secrets).not((it) => it.contains('librechat'));
-    // Across the cut too.
-    for (final (key, lead) in [
+    for (final text in [
       for (final key in [header, token, cookie]) ...[
-        (key, ''),
-        (key, '${'x' * 490} '),
+        'No entry for $key.',
+        // Across the cut too.
+        '${'x' * 490} No entry for $key.',
       ],
+      // Spelled as JSON spells it.
+      jsonEncode({'message': 'No entry for $escaped.'}),
     ]) {
-      final text = '${lead}No entry for $key.';
       final payload = LibreChatMessageMapper.messagePayload(
         LibreChatMessage.fromJson({
           'messageId': 'a1',
@@ -154,28 +156,6 @@ void main() {
       check(live.content!).not((it) => it.contains('tide'));
       check((payload['error'] as Map)['content']).equals(live.content);
       check(jsonEncode(payload)).not((it) => it.contains('tide'));
-    }
-  });
-
-  test('a secret spelled with escapes in JSON is taken out of the saved copy',
-      () {
-    const secret = r'tide"table\9f3k2';
-    const source = AnswerSource('LibreChat', secrets: [secret]);
-    final text = jsonEncode({'message': 'No entry for $secret.'});
-    final payload = LibreChatMessageMapper.messagePayload(
-      LibreChatMessage.fromJson({
-        'messageId': 'a1',
-        'conversationId': 'c1',
-        'isCreatedByUser': false,
-        'error': true,
-        'text': text,
-      })!,
-      source: source,
-    );
-    check((payload['error'] as Map)['content'])
-        .equals(libreChatReplyError(text, source).content);
-    for (final kept in [jsonEncode(payload), '${payload['content']}']) {
-      check(kept).not((it) => it.contains('9f3k2'));
     }
   });
 

@@ -2312,7 +2312,7 @@ class DirectModelDiscoveryController
     // new profile list. Hide models whose exact binding is no longer current
     // before waiting for the remaining profiles to finish rediscovery; an
     // unrelated slow provider must not keep a removed/disabled model visible.
-    _pruneStaleDiscoveryState(activeIds, registry);
+    _pruneStaleDiscoveryState(activeIds, registry, profiles);
 
     final outcomes = await Future.wait([
       for (final profile in profiles)
@@ -2469,7 +2469,7 @@ class DirectModelDiscoveryController
         .toSet();
     final registry = ref.read(directModelRegistryProvider)
       ..retainProfiles(activeIds);
-    _pruneStaleDiscoveryState(activeIds, registry);
+    _pruneStaleDiscoveryState(activeIds, registry, profiles);
     final models = <model.Model>[];
     for (final profile in profiles) {
       final remoteModels = profile.manualModelIds.isNotEmpty
@@ -2529,7 +2529,14 @@ class DirectModelDiscoveryController
   void _pruneStaleDiscoveryState(
     Set<String> activeIds,
     DirectModelRegistry registry,
+    List<DirectConnectionProfile> profiles,
   ) {
+    // A refusal is of the profile as it was asked then.
+    final asAsked = <String>{
+      for (final profile in profiles)
+        if (_profileSignatures[profile.id] == _profileSignature(profile))
+          profile.id,
+    };
     _cache.removeWhere((id, _) => !activeIds.contains(id));
     _profileSignatures.removeWhere((id, _) => !activeIds.contains(id));
     _mintedModels.removeWhere((id, _) => !activeIds.contains(id));
@@ -2544,8 +2551,13 @@ class DirectModelDiscoveryController
       for (final entry in previous.errorsByProfile.entries)
         if (activeIds.contains(entry.key)) entry.key: entry.value,
     };
+    final retainedRefusals = <String, TailscaleRefusalReason>{
+      for (final MapEntry(:key, :value) in previous.alwaysRefused.entries)
+        if (asAsked.contains(key)) key: value,
+    };
     if (retainedModels.length == previous.models.length &&
-        retainedErrors.length == previous.errorsByProfile.length) {
+        retainedErrors.length == previous.errorsByProfile.length &&
+        retainedRefusals.length == previous.alwaysRefused.length) {
       return;
     }
     if (!ref.mounted) return;
@@ -2553,10 +2565,7 @@ class DirectModelDiscoveryController
       DirectModelDiscoveryState._withStableModels(
         models: List<model.Model>.unmodifiable(retainedModels),
         errorsByProfile: retainedErrors,
-        alwaysRefused: {
-          for (final MapEntry(:key, :value) in previous.alwaysRefused.entries)
-            if (activeIds.contains(key)) key: value,
-        },
+        alwaysRefused: retainedRefusals,
         isRefreshing: true,
       ),
     );
