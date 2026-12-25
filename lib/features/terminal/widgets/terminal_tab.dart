@@ -29,6 +29,7 @@ import 'computer_page.dart';
 import 'terminal_console_section.dart';
 import 'terminal_files_section.dart';
 import 'terminal_fullscreen_page.dart';
+import 'terminal_shells_sheet.dart';
 import 'terminal_port_preview_page.dart';
 
 class TerminalTab extends ConsumerStatefulWidget {
@@ -66,6 +67,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
       isActive: () => mounted && widget.isActive,
       disconnectedLabel: () =>
           AppLocalizations.of(context)!.terminalDisconnectedStatus,
+      shellGoesOnLabel: () =>
+          AppLocalizations.of(context)!.terminalShellStillRuns,
       onBrowserFailure: _handleBrowserFailure,
       onContextFailure: _handleContextFailure,
       platformGateway: DefaultTerminalBrowserPlatformGateway(
@@ -352,6 +355,11 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                       : () => unawaited(_coordinator.connect()),
                   onDisconnect: () => unawaited(_coordinator.disconnect()),
                   onOpenFullscreen: () => unawaited(_openFullscreen()),
+                  onShowShells: _coordinator.shellsPage == null
+                      ? null
+                      : () => unawaited(
+                          showTerminalShellsSheet(context, _coordinator),
+                        ),
                   onOpenPort: _coordinator.canOpenPorts
                       ? (port) => unawaited(_coordinator.openPort(port))
                       : null,
