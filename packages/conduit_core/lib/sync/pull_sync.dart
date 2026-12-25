@@ -29,6 +29,7 @@ import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
+import 'package:conduit_core/sync/chat_merger.dart' show MergeOutcome;
 import 'package:conduit_core/sync/server_print.dart';
 import 'package:meta/meta.dart';
 
@@ -1220,7 +1221,13 @@ class PullSync {
             (titlesAtFetch != null &&
                 _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
       );
-      if (write.stored) await _db.messagesDao.noteServerCopy(id, prints);
+      if (write.stored) {
+        await _db.messagesDao.noteServerCopy(
+          id,
+          prints,
+          rowsKept: write.outcome == MergeOutcome.noRemoteChange,
+        );
+      }
       // The answer and the end of its request show together.
       final settled =
           write.stored &&

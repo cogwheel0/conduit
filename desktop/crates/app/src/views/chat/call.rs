@@ -137,6 +137,7 @@ fn takes_turns(reason: Option<CallStandardReason>) -> bool {
                 | CallStandardReason::CallNotPermitted
                 | CallStandardReason::NoSessionToken
                 | CallStandardReason::HermesVoiceLiveOff
+                | CallStandardReason::HermesOtherConnection
                 | CallStandardReason::NoAudio
         )
     )

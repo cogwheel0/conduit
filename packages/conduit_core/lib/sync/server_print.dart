@@ -47,9 +47,15 @@ const _ownMarks = {
 
 /// Tells one copy of a message from another ([Messages.serverPrint]): by what
 /// it says to the server, and what it follows. Its replies are not in it: the
-/// server lists them itself.
-String messagePrint(Map<String, dynamic> message, String? parentId) =>
-    '${sentMessageHash(asSent(message))} ${parentId ?? ''}';
+/// server lists them itself. Nor is who wrote it, which the server adds to each
+/// message it is sent, so that one saved here and the server's copy are the
+/// same.
+String messagePrint(Map<String, dynamic> message, String? parentId) {
+  final sent = asSent(message)
+    ..remove('user')
+    ..remove('user_id');
+  return '${sentMessageHash(sent)} ${parentId ?? ''}';
+}
 
 /// A stored message as a worker takes it: its text is shared, not copied.
 typedef StoredMessage = ({String id, String payload, String? parentId});

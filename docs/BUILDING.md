@@ -12,7 +12,7 @@ instead.
 | --- | --- |
 | Flutter SDK | Flutter `3.47.0` or newer, with Dart `3.13.0` or newer |
 | Android | Java 17+, AGP 9.1.0, KGP 2.4.0, Gradle 9.3.1, Android SDK 36, Android 7.0+ (API 24) at runtime |
-| iOS | Xcode with an iOS 16.0+ deployment target |
+| iOS | Xcode with an iOS 16.0+ deployment target. Build an app you ship with Flutter `3.50.3` or newer: with an older one VoiceOver can lose everything on the screen |
 | Go (optional) | Go 1.27.4+ (matching `native/tailscale/go.mod`) to compile the inbuilt Tailscale library (`native/tailscale/build.sh`). Without it the app builds without inbuilt Tailscale. Both builds rebuild the library when its sources change: on iOS the Runner scheme runs `native/tailscale/ensure_ios.sh` before each build, which logs to `ios/Frameworks/ConduitTailscale.log`. `CONDUIT_SKIP_TAILSCALE=1` builds iOS without it |
 | Backend | An Open WebUI instance, a LibreChat server, an OpenAI-compatible API, an Ollama endpoint, or a Hermes server |
 
