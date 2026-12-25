@@ -114,14 +114,18 @@ extension ComposerRules {
   /// The core's `composerBusyActions`, held to its shared cases
   /// (`busy_composer.json`): `typed` words, `files` in the tray, one of them
   /// `uploading` (or failed), `sendingDraft`, the words on screen being
-  /// sent themselves, and `voiceCall`, the chat offers a call from the box.
+  /// sent themselves, `voiceCall`, the chat offers a call from the box, and
+  /// `ownModels`, the message has models picked for it alone (never here).
   public static func busyActions(
     _ facts: BusyFacts, typed: Bool, files: Bool = false, uploading: Bool = false, sendingDraft: Bool = false,
-    voiceCall: Bool = false
+    voiceCall: Bool = false, ownModels: Bool = false
   ) -> BusyActions {
     let draft = typed || files
+    let waits = ownModels && (facts.answering || facts.queue || facts.hermes != .none)
     let returnKey: BusyReturn =
-      if facts.queue && draft {
+      if waits {
+        .nothing
+      } else if facts.queue && draft {
         .queue
       } else if !draft || uploading {
         .nothing
@@ -134,8 +138,8 @@ extension ComposerRules {
       }
     return BusyActions(
       stop: facts.answering && facts.stop,
-      queue: draft && facts.answering && !sendingDraft && facts.queue,
-      steer: typed && facts.hermes == .steer,
+      queue: draft && facts.answering && !sendingDraft && facts.queue && !waits,
+      steer: typed && facts.hermes == .steer && !waits,
       returnKey: returnKey,
       voiceCall: voiceCall && !draft && !facts.answering)
   }

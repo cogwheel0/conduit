@@ -9,7 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openWebUiChatSettingsAccessProvider;
+    show chatMessagesProvider, openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -17,6 +17,10 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesSyntheticModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show libreChatCatalog;
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -26,6 +30,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -125,6 +130,16 @@ final class _HermesOff extends HermesConfigController {
   @override
   HermesConfig build() =>
       const HermesConfig(baseUrl: 'https://hermes.example', apiKey: 'synthetic');
+}
+
+/// Set up, at an address where nothing answers.
+final class _HermesOn extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'http://127.0.0.1:9',
+    apiKey: 'synthetic',
+  );
 }
 
 final class _OpenChat extends ActiveConversationNotifier {
@@ -607,7 +622,8 @@ void main() {
             .then<void>((_) {}, onError: (Object error) => refusal = error),
       );
       time.flushMicrotasks();
-      check(listed?.models.map((m) => m.id)).isNotNull().deepEquals(['harbor']);
+      // Harbor is another service's, which this chat never takes.
+      check(listed?.models).isNotNull().isEmpty();
       check(refusal)
           .isA<RpcError>()
           .has((e) => e.args['reason'], 'reason')
@@ -788,6 +804,109 @@ void main() {
         }),
     );
   });
+
+  for (final inLibreChat in [false, true]) {
+    test('another service\'s model cannot answer in a '
+        '${inLibreChat ? 'LibreChat' : 'Hermes'} chat: a message and '
+        'Regenerate say so, and the chat stays as it was', () async {
+      final now = DateTime.utc(2026);
+      late final Conversation shown;
+      final libreChat = libreChatCatalog(
+        endpoints: const {'openAI': <String, dynamic>{}},
+        startupConfig: const {},
+        models: const {
+          'openAI': ['harbor'],
+        },
+      ).single;
+      final registry = DirectModelRegistry();
+      final direct = registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'cloud',
+          name: 'cloud',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://cloud.example',
+        ),
+        [DirectRemoteModel(id: 'sample')],
+      ).single;
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          openWebUiAccountAvailableProvider.overrideWithValue(false),
+          libreChatSessionHandleProvider.overrideWithValue(_signedIn()),
+          libreChatModelCatalogProvider.overrideWith((ref) async => [libreChat]),
+          modelsProvider.overrideWith(() => _Listed([direct, libreChat])),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery([direct])),
+          activeConversationProvider.overrideWith(_OpenChat.new),
+          defaultModelProvider.overrideWith((ref) async => null),
+          hermesConfigProvider.overrideWith(_HermesOn.new),
+          loadConversationProvider.overrideWith((ref, _) async => shown),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final id = inLibreChat ? 'lc' : '${kHermesSessionConversationIdPrefix}s1';
+      final open = Conversation(
+        id: id,
+        title: 'Harbour',
+        createdAt: now,
+        updatedAt: now,
+        model: inLibreChat ? libreChat.id : null,
+        metadata: inLibreChat
+            ? const {}
+            : const {'backend': 'hermes', 'hermesSessionId': 's1'},
+        messages: [
+          for (final (id, role) in [('u1', 'user'), ('a1', 'assistant')])
+            ChatMessage(id: id, role: role, content: id, timestamp: now),
+        ],
+      );
+      shown = inLibreChat
+          ? withChatStorageProvenance(open, ChatStorageKind.libreChat)
+          : markNativeHermesConversation(open);
+      container.read(activeConversationProvider.notifier).set(shown);
+      container.listen(chatMessagesProvider, (_, _) {});
+      final turns = TurnsService(container, EventBus(), followsAppChat: true);
+      addTearDown(turns.dispose);
+      final model = inLibreChat ? direct.id : libreChat.id;
+      for (final (what, turn) in [
+        (
+          'a message',
+          () => turns.send(
+            SendTurn(chatId: id, model: model, text: 'And you?', openChat: true),
+          ),
+        ),
+        (
+          'Regenerate',
+          () => turns.regenerate(
+            RegenerateTurn(chatId: id, messageId: 'a1', model: model),
+          ),
+        ),
+      ]) {
+        await check(because: what, turn()).throws<RpcError>(
+          (it) => it
+            ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
+            ..has((e) => e.args, 'args')
+                .deepEquals({'reason': 'modelCannotAnswer'}),
+        );
+        check(because: what, container.read(chatMessagesProvider))
+            .length
+            .equals(2);
+      }
+      // Nor is it offered there, as it is for a new chat.
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      Future<List<String>> offered(String? chatId) async => [
+        for (final model
+            in (await models.list(ModelListQuery(chatId: chatId))).models)
+          model.id,
+      ];
+      check(await offered(id))
+          .deepEquals([inLibreChat ? libreChat.id : direct.id]);
+      check(await offered(null)).deepEquals([direct.id, libreChat.id]);
+    });
+  }
 
   group('beside the app\'s open chat', () {
     const own = core.Model(id: 'own', name: 'Own');

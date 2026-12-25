@@ -270,11 +270,8 @@ fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
         // A model that is there, but not for this chat, is not gone.
         (
             ChatAction::Regenerate,
-            refusal(
-                "unsupported",
-                &[("model", "k"), ("reason", "modelCannotAnswer")],
-            ),
-            l10n.desktop_action_failed(),
+            refusal("unsupported", &[("reason", "modelCannotAnswer")]),
+            l10n.chat_model_cannot_answer(),
         ),
         (
             ChatAction::Fork,
