@@ -172,14 +172,20 @@ String mcpAppFrameScript() =>
     const text = isLight(getComputedStyle(body).color);
     port.postMessage({reads: ground === text ? null : ground ? 'light' : 'dark'});
   };
-  // Once nothing has changed for a while: a script may do it at every frame. By
-  // a timer, as a page off screen may draw none.
-  let lookAt;
+  // Once nothing has changed for a while, or a second after the first change: a
+  // script may do it at every frame. By a timer, as a page off screen may draw
+  // none.
+  let lookAt = null;
+  let since;
   const lookSoon = () => {
+    const now = performance.now();
+    if (lookAt === null) since = now;
+    else if (now - since > 900) return;
     clearTimeout(lookAt);
-    lookAt = setTimeout(look, 100);
+    lookAt = setTimeout(() => { lookAt = null; look(); }, 100);
   };
-  addEventListener('load', lookSoon);
+  // A stylesheet's own too, which doesn't bubble.
+  addEventListener('load', lookSoon, true);
   const ofThePage = (node) => node === document.documentElement ||
     node === document.body;
   for (const type of ['transitionend', 'transitioncancel', 'animationend',

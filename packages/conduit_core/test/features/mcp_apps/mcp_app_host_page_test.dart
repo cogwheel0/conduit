@@ -284,8 +284,13 @@ define('setTimeout', (run, wait = 0, ...of) => {
   timers.push(timer);
   return timer;
 });
+define('performance', {now: () => now});
 define('clearTimeout', (timer) => { timers = timers.filter((other) => other !== timer); });
-define('addEventListener', (type, run) => { hears[type] = run; });
+const caught = {};
+define('addEventListener', (type, run, options) => {
+  hears[type] = run;
+  caught[type] = options === true || options?.capture === true;
+});
 define('dispatchEvent', () => {});
 define('MessageEvent', class {});
 define('Element', class { attachShadow() {} });
@@ -349,18 +354,23 @@ moving = ['opacity'];
 hears.transitionend({target: body});
 after(100);
 said.push('| every frame');
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 120; i++) {
   change('white', i % 2 ? 'white' : 'black', {target: body});
   after(16);
 }
-change('white', 'black', {target: body});
+said.push('| then');
+change('white', 'white', {target: body});
+after(100);
+said.push('| late stylesheet');
+Object.assign(style, {root: 'white', body: 'black'});
+if (caught.load) hears.load({target: {localName: 'link'}});
 after(100);
 said.join(' ')''');
     if (said == null) return;
     expect(
       said,
       'waits light dark null null | styles light null | theme waits light '
-      '| moving null | every frame light',
+      '| moving null | every frame light | then null | late stylesheet light',
     );
   });
 }

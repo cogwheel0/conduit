@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../widgets/themed_dialogs.dart';
+import '../widgets/themed_sheets.dart';
 
 import 'package:conduit_core/navigation/routes.dart';
 
@@ -70,6 +71,18 @@ class NavigationService {
 
   /// A route opened or closed on the root navigator, by its observer.
   static void rootRoutesChanged() => _pageChanges.value++;
+
+  /// Whether a sheet of the app's lies over the page, whichever navigator it
+  /// opened on, or a dialog or a menu on the root navigator.
+  static bool get isUnderPopup {
+    if (ThemedSheets.hasActiveSheet) return true;
+    Route<dynamic>? top;
+    navigator?.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top is PopupRoute;
+  }
 
   static void _handleRouteChanged() {
     final route = _router?.routeInformationProvider.value.uri.toString();
