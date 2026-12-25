@@ -7,6 +7,11 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        isManualModelSelectionProvider,
+        modelsProvider,
+        selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -281,6 +286,55 @@ void main() {
     );
     check(asked()).deepEquals(before);
     check(await agreement()).not((it) => it.equals(early));
+  });
+
+  test('a message that waited is refused with what to ask, and goes out after '
+      'a yes to its Send', () async {
+    final chatId = await begunWith(_By.direct);
+    final running = await turns.send(
+      SendTurn(model: models[_By.direct], text: 'hold:owls Two', chatId: chatId),
+    );
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future)).firstWhere(
+      (model) => model.id == models[_By.openWebUi],
+    );
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    final before = owui.chats.completions.length;
+    provider.release('owls');
+    await endOf(running.assistantMessageId).future;
+    // The batch goes once the chat has settled after the answer.
+    for (var i = 0; i < 100 && !turns.queueGet(chatId).admissionFailed; i++) {
+      await pumpEventQueue();
+    }
+    final waiting = turns.queueGet(chatId);
+    check(waiting.drafts.single.text).equals('Egrets?');
+    check(waiting.refusalArgs).isNotNull()['reason']
+        .equals('earlierMessagesNotSent');
+    late final String agreement;
+    await check(turns.queueRetry(QueueRetry(id: chatId))).throws<RpcError>(
+      (it) => it
+          .has((e) => agreement = e.args['agreement']!, 'agreement')
+          .equals(waiting.refusalArgs!['agreement']!),
+    );
+    check(owui.chats.completions).length.equals(before);
+
+    final gone = await turns.queueRetry(
+      QueueRetry(id: chatId, earlierMessages: agreement),
+    );
+    check(gone.chatId).not((it) => it.equals(chatId));
+    for (
+      var i = 0;
+      i < 100 && turns.queueGet(gone.chatId).drafts.isNotEmpty;
+      i++
+    ) {
+      await pumpEventQueue();
+    }
+    check(_wordsOf(owui.chats.completions.last['messages'])).last
+        .equals('Egrets?');
+    check(turns.queueGet(gone.chatId).drafts).isEmpty();
+    await turns.settled(gone.chatId);
   });
 
   test('a call in it asks too, and after a yes the chat is the account\'s '

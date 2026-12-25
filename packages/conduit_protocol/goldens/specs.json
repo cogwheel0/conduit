@@ -978,7 +978,7 @@
     },
     {
       "name": "queue.retry",
-      "params": "ChatRef",
+      "params": "QueueRetry",
       "result": "QueueState"
     },
     {

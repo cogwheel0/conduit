@@ -1423,10 +1423,11 @@ impl ChatStore {
     }
 
     pub fn queue_retry(&mut self, cx: &mut Context<Self>) -> Task<bool> {
-        let chat = ChatRef {
+        let retry = conduit_protocol::QueueRetry {
             id: self.chat_id.clone(),
+            earlier_messages: None,
         };
-        self.queue_call::<methods::QueueRetry>(chat, cx)
+        self.queue_call::<methods::QueueRetry>(retry, cx)
     }
 
     /// Stops the running answer and sends one queued message now. The task

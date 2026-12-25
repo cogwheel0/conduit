@@ -15669,7 +15669,8 @@ pub struct QueueState {
     /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
     /// (which file reason) and the `name` and `limit` its sentence takes, or
     /// why the chat's backend took no turn (`backend` and `reason`, `reason`
-    /// alone, or `model` alone for a model that is gone).
+    /// alone, or `model` alone for a model that is gone), or what to ask first
+    /// (`earlierMessagesNotSent`, `SendTurn.earlierMessages`).
     /// Null where there is none; `refusal` is for one a UI does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_args: Option<BTreeMap<String, String>>,
@@ -15760,6 +15761,18 @@ pub struct QueueAdd {
 pub struct QueueDraftRef {
     pub chat_id: String,
     pub draft_id: String,
+}
+
+/// Params for `queue.retry`: chat `id`'s queue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueRetry {
+    pub id: String,
+    /// As `SendTurn.earlierMessages`: messages that wait in a temporary chat a
+    /// Direct or Apple model was asked in last, for a model of the account's.
+    /// Refused without it, they stay as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its
@@ -19040,8 +19053,9 @@ pub struct SendTurn {
     /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
     /// would go to that account's server, which has not been sent it. The
     /// refusal's args are what to ask the person: `server`, its saved name;
-    /// `serverHost`, where another account has that name too; `model`; and
-    /// `documents`, where the chat has some, whose text stays on this device.
+    /// `serverHost`, where another account has that name too; `model`;
+    /// `documents`, where the chat has some, whose text stays on this device;
+    /// and `onlyTemporary`, where every chat of the account is temporary.
     ///
     /// After a yes, the same message with this set to the refusal's
     /// `agreement`. The chat goes on as another temporary chat, the account's:
@@ -23616,13 +23630,13 @@ pub mod methods {
 
     /// Lets a queue whose last batch was refused try again.
     ///
-    /// `queue.retry`: ChatRef -> QueueState.
+    /// `queue.retry`: QueueRetry -> QueueState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct QueueRetry;
 
     impl RpcMethod for QueueRetry {
         const NAME: &'static str = "queue.retry";
-        type Params = super::ChatRef;
+        type Params = super::QueueRetry;
         type Result = super::QueueState;
     }
 
@@ -28681,7 +28695,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "queue.retry",
-        params: Some("ChatRef"),
+        params: Some("QueueRetry"),
         result: Some("QueueState"),
     },
     MethodSpec {
@@ -32006,6 +32020,7 @@ pub mod conformance {
         "QueueDraftRef",
         "QueueEdit",
         "QueueFileRef",
+        "QueueRetry",
         "QueueSendNowResult",
         "QueueState",
         "QueuedAttachmentDto",
@@ -32883,6 +32898,7 @@ pub mod conformance {
             "QueueDraftRef" => roundtrip::<super::QueueDraftRef>(json),
             "QueueEdit" => roundtrip::<super::QueueEdit>(json),
             "QueueFileRef" => roundtrip::<super::QueueFileRef>(json),
+            "QueueRetry" => roundtrip::<super::QueueRetry>(json),
             "QueueSendNowResult" => roundtrip::<super::QueueSendNowResult>(json),
             "QueueState" => roundtrip::<super::QueueState>(json),
             "QueuedAttachmentDto" => roundtrip::<super::QueuedAttachmentDto>(json),
@@ -33753,6 +33769,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
+    0xf914f1564f20, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
@@ -34592,7 +34609,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd809cc594d51, // method queue.remove
     0xfc891f5389bc, // method queue.removeFile
     0x5acc06c42e64, // method queue.restore
-    0x4fe571990e43, // method queue.retry
+    0x55a9722b892b, // method queue.retry
     0x320dc86ce008, // method queue.sendNow
     0xaec6e858e574, // method recordings.append
     0x943f6082c91b, // method recordings.begin

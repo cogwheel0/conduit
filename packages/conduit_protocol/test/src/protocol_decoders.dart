@@ -569,6 +569,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'composerInsertText': ComposerInsertText.fromJson,
       'queueAdd': QueueAdd.fromJson,
       'queueDraftRef': QueueDraftRef.fromJson,
+      'queueRetryAgreed': QueueRetry.fromJson,
       'queueEdit': QueueEdit.fromJson,
       'queueSendNowResult': QueueSendNowResult.fromJson,
       'queuedAttachmentDto': QueuedAttachmentDto.fromJson,

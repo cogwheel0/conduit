@@ -5119,6 +5119,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'callStateIdle': const CallState(),
   'callStart': const CallStart(chatId: 'chat-harbour'),
+  'queueRetryAgreed': const QueueRetry(
+    id: 'local:harbour',
+    earlierMessages: 'account local:harbour msg-1',
+  ),
   'callStartAgreed': const CallStart(
     chatId: 'local:harbour',
     earlierMessages: 'account local:harbour msg-1',

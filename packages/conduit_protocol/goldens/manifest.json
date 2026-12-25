@@ -799,6 +799,7 @@
   "queueDraftRef": "QueueDraftRef",
   "queueEdit": "QueueEdit",
   "queueFileRef": "QueueFileRef",
+  "queueRetryAgreed": "QueueRetry",
   "queueSendNowResult": "QueueSendNowResult",
   "queueState": "QueueState",
   "queueStateBusy": "QueueState",

@@ -6802,7 +6802,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   RpcError _rpcErrorFor(Object error) {
     if (error is EarlierMessagesNotSent) {
-      return EarlierMessagesTurns._notAgreed(error.earlier);
+      return _notAgreed(error.earlier);
     }
     if (_toldRefusal(error) case final told?) return told;
     if (fileRefusalOf(error) case final refusal?) {

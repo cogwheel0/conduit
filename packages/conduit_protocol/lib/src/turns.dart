@@ -111,8 +111,9 @@ abstract class SendTurn with _$SendTurn {
     /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
     /// would go to that account's server, which has not been sent it. The
     /// refusal's args are what to ask the person: `server`, its saved name;
-    /// `serverHost`, where another account has that name too; `model`; and
-    /// `documents`, where the chat has some, whose text stays on this device.
+    /// `serverHost`, where another account has that name too; `model`;
+    /// `documents`, where the chat has some, whose text stays on this device;
+    /// and `onlyTemporary`, where every chat of the account is temporary.
     ///
     /// After a yes, the same message with this set to the refusal's
     /// `agreement`. The chat goes on as another temporary chat, the account's:

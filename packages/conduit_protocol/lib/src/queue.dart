@@ -154,7 +154,8 @@ abstract class QueueState with _$QueueState {
     /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
     /// (which file reason) and the `name` and `limit` its sentence takes, or
     /// why the chat's backend took no turn (`backend` and `reason`, `reason`
-    /// alone, or `model` alone for a model that is gone).
+    /// alone, or `model` alone for a model that is gone), or what to ask first
+    /// (`earlierMessagesNotSent`, [SendTurn.earlierMessages]).
     /// Null where there is none; [refusal] is for one a UI does not know.
     Map<String, String>? refusalArgs,
 
@@ -246,6 +247,22 @@ abstract class QueueDraftRef with _$QueueDraftRef {
 
   factory QueueDraftRef.fromJson(Map<String, dynamic> json) =>
       _$QueueDraftRefFromJson(json);
+}
+
+/// Params for `queue.retry`: chat [id]'s queue.
+@freezed
+abstract class QueueRetry with _$QueueRetry {
+  const factory QueueRetry({
+    required String id,
+
+    /// As [SendTurn.earlierMessages]: messages that wait in a temporary chat a
+    /// Direct or Apple model was asked in last, for a model of the account's.
+    /// Refused without it, they stay as they are.
+    String? earlierMessages,
+  }) = _QueueRetry;
+
+  factory QueueRetry.fromJson(Map<String, dynamic> json) =>
+      _$QueueRetryFromJson(json);
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its

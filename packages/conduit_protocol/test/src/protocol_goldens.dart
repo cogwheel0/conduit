@@ -12410,6 +12410,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false
 }''',
 
+  'queueRetryAgreed': r'''
+{
+  "id": "local:harbour",
+  "earlierMessages": "account local:harbour msg-1"
+}''',
+
   'callStartAgreed': r'''
 {
   "chatId": "local:harbour",

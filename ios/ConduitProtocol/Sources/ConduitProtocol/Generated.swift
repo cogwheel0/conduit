@@ -37601,7 +37601,8 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
   /// (which file reason) and the `name` and `limit` its sentence takes, or
   /// why the chat's backend took no turn (`backend` and `reason`, `reason`
-  /// alone, or `model` alone for a model that is gone).
+  /// alone, or `model` alone for a model that is gone), or what to ask first
+  /// (`earlierMessagesNotSent`, [SendTurn.earlierMessages]).
   /// Null where there is none; [refusal] is for one a UI does not know.
   public var refusalArgs: [String: String]?
   /// The answer the queue waited for failed: the queued messages hold
@@ -37821,6 +37822,40 @@ public struct QueueDraftRef: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.draftId, forKey: .draftId)
+  }
+}
+
+/// Params for `queue.retry`: chat [id]'s queue.
+public struct QueueRetry: Codable, Equatable, Sendable {
+  public var id: String
+  /// As [SendTurn.earlierMessages]: messages that wait in a temporary chat a
+  /// Direct or Apple model was asked in last, for a model of the account's.
+  /// Refused without it, they stay as they are.
+  public var earlierMessages: String?
+
+  public init(
+    id: String,
+    earlierMessages: String? = nil
+  ) {
+    self.id = id
+    self.earlierMessages = earlierMessages
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case earlierMessages
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -44996,8 +45031,9 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
   /// would go to that account's server, which has not been sent it. The
   /// refusal's args are what to ask the person: `server`, its saved name;
-  /// `serverHost`, where another account has that name too; `model`; and
-  /// `documents`, where the chat has some, whose text stays on this device.
+  /// `serverHost`, where another account has that name too; `model`;
+  /// `documents`, where the chat has some, whose text stays on this device;
+  /// and `onlyTemporary`, where every chat of the account is temporary.
   ///
   /// After a yes, the same message with this set to the refusal's
   /// `agreement`. The chat goes on as another temporary chat, the account's:
@@ -52060,10 +52096,10 @@ public enum Methods {
 
   /// Lets a queue whose last batch was refused try again.
   ///
-  /// `queue.retry`: ChatRef -> QueueState.
+  /// `queue.retry`: QueueRetry -> QueueState.
   public enum QueueRetry: ConduitMethod {
     public static let name = "queue.retry"
-    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Params = ConduitProtocol.QueueRetry
     public typealias Result = ConduitProtocol.QueueState
   }
 
@@ -55340,7 +55376,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "queue.edit", params: "QueueEdit", result: "QueueState"),
   MethodSpec(name: "queue.remove", params: "QueueDraftRef", result: "QueueState"),
   MethodSpec(name: "queue.sendNow", params: "QueueDraftRef", result: "QueueSendNowResult"),
-  MethodSpec(name: "queue.retry", params: "ChatRef", result: "QueueState"),
+  MethodSpec(name: "queue.retry", params: "QueueRetry", result: "QueueState"),
   MethodSpec(name: "queue.restore", params: "QueueDraftRef", result: "QueueState"),
   MethodSpec(name: "queue.removeFile", params: "QueueFileRef", result: "QueueState"),
   MethodSpec(name: "mentions.search", params: "ComposerSearch", result: "MentionList"),
@@ -57047,6 +57083,7 @@ public enum Conformance {
     "QueueDraftRef",
     "QueueEdit",
     "QueueFileRef",
+    "QueueRetry",
     "QueueSendNowResult",
     "QueueState",
     "QueuedAttachmentDto",
@@ -57904,6 +57941,7 @@ public enum Conformance {
     case "QueueDraftRef": return try json.roundTrip(QueueDraftRef.self)
     case "QueueEdit": return try json.roundTrip(QueueEdit.self)
     case "QueueFileRef": return try json.roundTrip(QueueFileRef.self)
+    case "QueueRetry": return try json.roundTrip(QueueRetry.self)
     case "QueueSendNowResult": return try json.roundTrip(QueueSendNowResult.self)
     case "QueueState": return try json.roundTrip(QueueState.self)
     case "QueuedAttachmentDto": return try json.roundTrip(QueuedAttachmentDto.self)
@@ -58772,6 +58810,7 @@ let wireEntries: [UInt64] = [
   0x719a6ac36156, // dto QueueDraftRef
   0xe887a3347085, // dto QueueEdit
   0x5c4d7891dabc, // dto QueueFileRef
+  0xf914f1564f20, // dto QueueRetry
   0x6e8ea836d008, // dto QueueSendNowResult
   0x7b6026350f3f, // dto QueueState
   0x03f13ed876a7, // dto QueuedAttachmentDto
@@ -59611,7 +59650,7 @@ let wireEntries: [UInt64] = [
   0xd809cc594d51, // method queue.remove
   0xfc891f5389bc, // method queue.removeFile
   0x5acc06c42e64, // method queue.restore
-  0x4fe571990e43, // method queue.retry
+  0x55a9722b892b, // method queue.retry
   0x320dc86ce008, // method queue.sendNow
   0xaec6e858e574, // method recordings.append
   0x943f6082c91b, // method recordings.begin

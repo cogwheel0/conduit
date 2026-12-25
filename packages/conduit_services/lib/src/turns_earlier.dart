@@ -52,7 +52,7 @@ extension EarlierMessagesTurns on TurnsService {
     return to;
   }
 
-  static RpcError _notAgreed(EarlierMessages earlier) => RpcError(
+  RpcError _notAgreed(EarlierMessages earlier) => RpcError(
     code: ConduitErrorCodes.conflict,
     args: <String, String>{
       'reason': 'earlierMessagesNotSent',
@@ -61,6 +61,8 @@ extension EarlierMessagesTurns on TurnsService {
       'serverHost': ?earlier.serverHost,
       'model': earlier.model,
       if (earlier.hasDocuments) 'documents': 'true',
+      if (_container.read(temporaryChatEnforcedProvider))
+        'onlyTemporary': 'true',
     },
     debugMessage:
         'the chat\'s earlier messages have not been to the account\'s server',
