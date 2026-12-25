@@ -192,11 +192,20 @@ void requireEarlierMessagesSent(dynamic ref) {
 }
 
 /// The waits of a handover, before the last checks of what starts: null where
-/// none is agreed to. Throws as a send does when the account cannot take the
+/// none is agreed to, or they are done. Throws as a send does when the account cannot take the
 /// turn, its server included: nothing moves for one that can't be reached.
 Future<void>? readyToTakeEarlierMessages(dynamic ref) {
   final yes = ref.read(earlierMessagesYesProvider) as AgreedEarlierMessages?;
   if (yes == null || earlierMessagesNotSent(ref) == null) return null;
+  if (yes.ready case final ready?
+      when identical(_readApiServiceOrNull(ref), ready.api) &&
+          identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
+          _connectedSocketSessionId(
+                _readOpenWebUiSocketForApi(ref, ready.api),
+              ) ==
+              ready.socket) {
+    return null;
+  }
   return () async {
     final asked = ref.read(selectedModelProvider) as Model?;
     final api = _readApiServiceOrNull(ref);
