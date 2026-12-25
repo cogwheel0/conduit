@@ -13,7 +13,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show userPermissionsProvider;
+    show userPermissionsProvider, userPermissionsRereadsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -545,5 +545,72 @@ void main() {
           it.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
     );
     check(owui.chats.completions).isEmpty();
+  });
+
+  test('what is taken from the account while its chat is open leaves the '
+      'chat, and the windows are told', () async {
+    await signIn();
+    await answeredChat();
+    Future<(ChatAbilities, ChatMenuAbilities, List<String>)> offered() async {
+      final chat = (await chats.get(chatId))!;
+      return (
+        chat.abilities,
+        chat.summary.menu,
+        [
+          for (final action in chat.messages.last.answer!.footerActions)
+            action.id,
+        ],
+      );
+    }
+
+    final (before, menu, actions) = await offered();
+    check([
+      before.editMessages,
+      before.regenerate,
+      before.readAloud,
+      before.rate,
+      before.deleteMessages,
+      menu.delete,
+      menu.share,
+    ]).every((it) => it.isTrue());
+    check(actions)
+        .deepEquals(['copy', 'tts', 'regenerate', 'fork', 'share', 'delete']);
+
+    final heard = Completer<void>();
+    events.attach('list', (envelope) {
+      if (envelope.event == ConduitEvents.chatsChanged &&
+          envelope.payload['chatId'] == null &&
+          !heard.isCompleted) {
+        heard.complete();
+      }
+    });
+    owui.permissions = <String, dynamic>{
+      'chat': <String, dynamic>{
+        for (final permission in const [
+          'edit',
+          'regenerate_response',
+          'tts',
+          'rate_response',
+          'delete_message',
+          'delete',
+          'share',
+        ])
+          permission: false,
+      },
+    };
+    await runtime.container.read(userPermissionsRereadsProvider).changed();
+    await heard.future;
+
+    final (after, menuAfter, actionsAfter) = await offered();
+    check([
+      after.editMessages,
+      after.regenerate,
+      after.readAloud,
+      after.rate,
+      after.deleteMessages,
+      menuAfter.delete,
+      menuAfter.share,
+    ]).every((it) => it.isFalse());
+    check(actionsAfter).deepEquals(['copy', 'fork', 'share']);
   });
 }

@@ -6,6 +6,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'hermes_transcripts.dart';
+
 /// Names the Hermes connection in use, for requests and answers bound to
 /// it (`HermesChanged.connection`).
 ///
@@ -58,6 +60,32 @@ final class HermesConnectionKey {
   /// strands it; another gateway is still another.
   String get gateway =>
       hermesConnectionIdentity(_container.read(hermesConfigProvider));
+
+  /// What a chat of the connection in use carries, for the core to tell whose
+  /// it is once another is (`kHermesConnectionIdentityMetadataKey`).
+  String? get identity {
+    final id = _container.read(hermesConfigProvider).connectionId;
+    for (final saved
+        in _container.read(hermesConfigProvider.notifier).connections) {
+      if (saved.id == id) {
+        return HermesConfigController.connectionIdentityFor(saved);
+      }
+    }
+    return null;
+  }
+
+  /// Whether [identity], as a chat carries it, is the connection in use's, or
+  /// was before its credentials changed.
+  bool isInUse(String identity) {
+    if (identity == this.identity) return true;
+    final config = _container.read(hermesConfigProvider.notifier);
+    final owner = config.sessionOwners.ownerOf(identity, config.connections);
+    return owner != null &&
+        owner.id == _container.read(hermesConfigProvider).connectionId;
+  }
+
+  /// What is kept here of the sessions' transcripts, by connection.
+  late final transcripts = HermesTranscripts(this);
 
   /// Refuses work kept for another gateway than the one in use; names
   /// neither, as a gateway's identity holds its address.

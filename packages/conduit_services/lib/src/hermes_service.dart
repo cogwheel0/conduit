@@ -42,6 +42,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
+import 'hermes_transcripts.dart';
 import 'settled.dart';
 
 part 'hermes_service_read_state.dart';
@@ -56,6 +57,14 @@ String? hermesSessionOf(String chatId) =>
     chatId.startsWith('local:hermes_') && chatId.length > 'local:hermes_'.length
     ? chatId.substring('local:hermes_'.length)
     : null;
+
+/// A chat of another connection than the one in use, as it was last here.
+typedef HermesChatElsewhere = ({
+  String connection,
+  List<ChatMessage> messages,
+  String title,
+  Map<String, Object> metadata,
+});
 
 /// Implements `hermes.*` over the core's Hermes providers.
 ///
@@ -133,10 +142,8 @@ final class HermesService {
   /// said of its sessions, or their messages, is kept for the next.
   void _forgetServer() {
     _serverGeneration++;
+    _transcripts.connectionChanged();
     _known.clear();
-    _transcripts.clear();
-    _previous.clear();
-    _lastRead.clear();
     _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
@@ -144,8 +151,6 @@ final class HermesService {
     _lastShown.clear();
     _deleted.clear();
     _archivedFailed = null;
-    _paging.clear();
-    _pagingMoved.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
@@ -981,9 +986,6 @@ final class HermesService {
     }
     _stillServer(generation);
     _transcripts.remove(id);
-    _previous.remove(id);
-    _paging.remove(id);
-    _pagingMoved.remove(id);
     _titles.remove(id);
     _known.remove(id);
     _opened.remove(id);
@@ -1098,9 +1100,12 @@ final class HermesService {
     }
     if (summary.title.isNotEmpty) _titles[summary.id] = summary.title;
     summary = _known[summary.id] = summary;
-    _transcripts.remove(summary.id);
-    _paging.remove(summary.id);
-    _pagingMoved.remove(summary.id);
+    if (_transcripts.find(summary.id) case final kept?) {
+      kept
+        ..messages = null
+        ..paging = null
+        ..pagingMoved = false;
+    }
     _container.invalidate(hermesSessionsProvider);
     _announce();
     return _sessionDto(summary);
@@ -1163,6 +1168,7 @@ final class HermesService {
   Future<ChatExportFile> export(String sessionId, {DateTime? now}) =>
       _guard(() async {
         final service = _gateway();
+        await _requireHere(sessionId);
         final title = await titleOf(sessionId);
         final String content;
         try {
@@ -1300,11 +1306,47 @@ final class HermesService {
   // Transcripts
   // ---------------------------------------------------------------------------
 
-  /// Each open session's messages: read from Hermes once, then kept as
-  /// turns add to them. Hermes is where they are stored; this is what the
-  /// window is shown between reads.
-  final Map<String, List<ChatMessage>> _transcripts =
-      <String, List<ChatMessage>>{};
+  HermesTranscripts get _transcripts => connection.transcripts;
+
+  /// Session [sessionId]'s chat as it was on the connection used before this
+  /// one, and whose it is: for a window that still shows it, and the turn
+  /// that then offers to go back. Null for a session of the connection in
+  /// use, which its list says where nothing of it was read yet; that
+  /// connection is not asked about the id.
+  Future<HermesChatElsewhere?> elsewhere(String sessionId) async {
+    if (_transcripts.elsewhere(sessionId) == null) return null;
+    var listed = _known.containsKey(sessionId);
+    if (!listed) {
+      try {
+        listed = (await readSettled(
+          _container,
+          hermesSessionsProvider.future,
+        )).any((session) => session.id == sessionId);
+      } on Object {
+        // Not listed, as far as can be told.
+      }
+    }
+    final other = _transcripts.elsewhere(sessionId);
+    if (listed || other == null) return null;
+    final transcript = other.transcript;
+    final messages = transcript.messages ?? transcript.previous;
+    // It ran there, and nothing of it was kept to show.
+    if (messages == null) throw HermesConnectionKey.otherGateway();
+    return (
+      connection: other.connection,
+      messages: List<ChatMessage>.of(messages),
+      title: transcript.title,
+      metadata: transcript.metadata,
+    );
+  }
+
+  /// Refuses what would ask the connection in use for [sessionId]'s record
+  /// when that is on another.
+  Future<void> _requireHere(String sessionId) async {
+    if (await elsewhere(sessionId) != null) {
+      throw HermesConnectionKey.otherGateway();
+    }
+  }
 
   /// [transcript] as the gateway answered it, or null when no Hermes
   /// client is there to ask (Hermes off): never read as an empty chat by
@@ -1317,27 +1359,18 @@ final class HermesService {
     return transcript(sessionId, reload: reload);
   }
 
-  /// Tail-first paging state per session (Desktop Gateway sessions & Bot Chats).
-  final Map<String, HermesTranscriptPagingState> _paging =
-      <String, HermesTranscriptPagingState>{};
-
-  /// Sessions whose paged window the session may have moved under since it
-  /// was read: a [forget] (a settled turn, an undo, a restore) that no read
-  /// followed, as when the chat stays open. Their next older page starts
-  /// from the window read again ([_rebasedPaging]).
-  final Set<String> _pagingMoved = <String>{};
-
-  bool hasOlder(String sessionId) => _paging[sessionId]?.hasOlder ?? false;
+  bool hasOlder(String sessionId) => 
+      _transcripts.find(sessionId)?.paging?.hasOlder ?? false;
 
   /// The window [transcript] and [loadOlder] keep for [sessionId], as a
   /// value that is new each time either changes it.
-  Object? pagedWindow(String sessionId) => _paging[sessionId];
+  Object? pagedWindow(String sessionId) => _transcripts.find(sessionId)?.paging;
 
   Future<List<ChatMessage>> transcript(
     String sessionId, {
     bool reload = false,
   }) async {
-    final cached = _transcripts[sessionId];
+    final cached = _transcripts.find(sessionId)?.messages;
     if (cached != null && !reload) return List<ChatMessage>.of(cached);
     final generation = _serverGeneration;
     final forgotten = _forgets[sessionId] ?? 0;
@@ -1357,7 +1390,7 @@ final class HermesService {
         service.takeShortenedTranscript(sessionId),
         service.takeCompactedTranscript(sessionId),
       ].any((taken) => taken);
-      final existing = _paging[sessionId];
+      final existing = _transcripts.find(sessionId)?.paging;
       final merged = mergeHermesTranscriptTailPage(
         existingRaw: existing?.loadedRaw ?? const [],
         freshPage: page,
@@ -1410,10 +1443,11 @@ final class HermesService {
         debugMessage: 'the Hermes connection changed during the read',
       );
     }
+    final before = _transcripts.find(sessionId);
     final messages = keepHermesMessageIds(
       read,
-      _transcripts[sessionId] ?? _previous.remove(sessionId),
-      earlier: _lastRead[sessionId],
+      before?.messages ?? before?.previous,
+      earlier: before?.lastRead,
     );
     // Another Hermes app's session opens read-only on REST, as on a phone.
     final summary = _known[sessionId];
@@ -1436,14 +1470,14 @@ final class HermesService {
     // A read that a forget overtook (a restore took turns off meanwhile)
     // holds what is gone: returned to its caller, never kept for the next.
     if ((_forgets[sessionId] ?? 0) == forgotten) {
-      _transcripts[sessionId] = messages;
-      _lastRead[sessionId] = messages;
-      if (nextPaging != null) {
-        _paging[sessionId] = nextPaging;
-      } else {
-        _paging.remove(sessionId);
-      }
-      _pagingMoved.remove(sessionId);
+      _transcripts.keep(sessionId)
+        ..messages = messages
+        ..previous = null
+        ..lastRead = messages
+        ..paging = nextPaging
+        ..pagingMoved = false
+        ..title = _titleNow(sessionId) ?? before?.title ?? ''
+        ..metadata = chatMetadata(sessionId);
     }
     return List<ChatMessage>.of(messages);
   }
@@ -1461,6 +1495,7 @@ final class HermesService {
   Future<({List<ChatMessage> messages, bool hasOlder, bool reset})> loadOlder(
     String sessionId,
   ) async {
+    await _requireHere(sessionId);
     // A change made while a read is out (an undo, an edit, a settled turn:
     // [forget]; a refresh that replaced the window) moves the window that
     // read was asked for: its answer is dropped, and the read made again
@@ -1483,8 +1518,9 @@ final class HermesService {
   /// out, as the [forgotten] count says, or its window was replaced.
   Future<({List<ChatMessage> messages, bool hasOlder, bool reset})?>
   _loadOlderOnce(String sessionId, {required int forgotten}) async {
-    final kept = _paging[sessionId];
-    if (kept == null) {
+    final transcript = _transcripts.find(sessionId);
+    final kept = transcript?.paging;
+    if (transcript == null || kept == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
     }
     var paging = kept;
@@ -1493,11 +1529,12 @@ final class HermesService {
     if (service is! HermesDesktopApiService) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
     }
-    if (_pagingMoved.remove(sessionId)) {
+    if (transcript.pagingMoved) {
+      transcript.pagingMoved = false;
       try {
         paging = await _guard(() => _rebasedPaging(service, kept));
       } on Object {
-        _pagingMoved.add(sessionId);
+        transcript.pagingMoved = true;
         rethrow;
       }
       if (generation != _serverGeneration) {
@@ -1507,7 +1544,7 @@ final class HermesService {
         );
       }
       if (forgets(sessionId) != forgotten) return null;
-      _paging[sessionId] = paging;
+      transcript.paging = paging;
     }
     final identity = hermesSessionConnectionIdentity(
       service,
@@ -1555,7 +1592,7 @@ final class HermesService {
       );
     }
     if (forgets(sessionId) != forgotten) return null;
-    final latestPaging = _paging[sessionId];
+    final latestPaging = transcript.paging;
     if (latestPaging == null) {
       return (messages: const <ChatMessage>[], hasOlder: false, reset: false);
     }
@@ -1583,7 +1620,7 @@ final class HermesService {
         debugMessage: 'the gateway answered with the page just read',
       );
     }
-    final existing = _transcripts[sessionId] ?? const <ChatMessage>[];
+    final existing = transcript.messages ?? const <ChatMessage>[];
     final List<ChatMessage> returned;
     final List<ChatMessage> updated;
     // Mapped as one record: an older page can end with the call whose
@@ -1606,7 +1643,7 @@ final class HermesService {
       final named = keepHermesMessageIds(
         mapped,
         existing,
-        earlier: _lastRead[sessionId],
+        earlier: transcript.lastRead,
       );
       final existingIds = <String>{for (final message in existing) message.id};
       // The page's own rows, not the window's: the caller adds what it is
@@ -1637,16 +1674,17 @@ final class HermesService {
     );
     // A window that already used up the older rows is not walked back by a
     // page another window asked for earlier.
-    _paging[sessionId] = !latestPaging.hasOlder && nextPaging.hasOlder
+    transcript.paging = !latestPaging.hasOlder && nextPaging.hasOlder
         ? latestPaging
         : nextPaging;
     // A settle or an undo drops the kept transcript, and the window this page
     // came from predates the reply: the next read fetches Hermes's own record
     // rather than this page's rows standing in for it. Read here, not when
     // the page was asked for: one may have landed while it was out.
-    if (_transcripts.containsKey(sessionId)) {
-      _transcripts[sessionId] = updated;
-      _lastRead[sessionId] = updated;
+    if (transcript.messages != null) {
+      transcript
+        ..messages = updated
+        ..lastRead = updated;
     }
     return (
       messages: List<ChatMessage>.of(returned),
@@ -1721,8 +1759,9 @@ final class HermesService {
   /// has no row ids, so only its place names it. The last read names the
   /// rest.
   List<ChatMessage> _namedWindow(String sessionId, List<ChatMessage> window) {
-    final known = _transcripts[sessionId] ?? _previous[sessionId];
-    final earlier = _lastRead[sessionId];
+    final transcript = _transcripts.find(sessionId);
+    final known = transcript?.messages ?? transcript?.previous;
+    final earlier = transcript?.lastRead;
     final firstRow = known
         ?.map(hermesChatMessageRowId)
         .firstWhere((rowId) => rowId != null, orElse: () => null);
@@ -1738,10 +1777,6 @@ final class HermesService {
     ];
   }
 
-  /// Each session's last read, whose ids a tool step's rows keep.
-  final Map<String, List<ChatMessage>> _lastRead =
-      <String, List<ChatMessage>>{};
-
   /// How many times [sessionId]'s transcript was dropped ([forget]): a read
   /// that began before the last of them may hold turns it took off.
   int forgets(String sessionId) => _forgets[sessionId] ?? 0;
@@ -1749,18 +1784,23 @@ final class HermesService {
   /// Drops what is kept of [sessionId]'s transcript, so the next read is
   /// Hermes's own record: a turn has added to it there. Its messages'
   /// ids -- [latest]'s, the chat scope's, when given -- name the same
-  /// messages in that read.
-  void forget(String sessionId, {List<ChatMessage>? latest}) {
+  /// messages in that read. [connection] is the one the chat is on, which a
+  /// turn can outlive; null for the one in use.
+  void forget(
+    String sessionId, {
+    List<ChatMessage>? latest,
+    String? connection,
+  }) {
     _forgets[sessionId] = (_forgets[sessionId] ?? 0) + 1;
-    if (_paging.containsKey(sessionId)) _pagingMoved.add(sessionId);
-    final kept = latest ?? _transcripts[sessionId];
-    _transcripts.remove(sessionId);
-    if (kept != null) _previous[sessionId] = List<ChatMessage>.of(kept);
+    final kept = latest == null
+        ? _transcripts.find(sessionId, connection: connection)
+        : _transcripts.keep(sessionId, connection: connection);
+    if (kept == null) return;
+    if (kept.paging != null) kept.pagingMoved = true;
+    final messages = latest ?? kept.messages;
+    kept.messages = null;
+    if (messages != null) kept.previous = List<ChatMessage>.of(messages);
   }
-
-  /// Transcripts dropped by [forget], until the next read takes their ids.
-  final Map<String, List<ChatMessage>> _previous =
-      <String, List<ChatMessage>>{};
 
   /// Titles of sessions this app made that Hermes leaves untitled (a copy
   /// keeps its chat's title while the list does not).
@@ -1773,6 +1813,12 @@ final class HermesService {
 
   /// The session's title as the list has it, for a chat header.
   Future<String?> titleOf(String sessionId) async {
+    final title = _titleNow(sessionId);
+    if (title != null) _transcripts.find(sessionId)?.title = title;
+    return title;
+  }
+
+  String? _titleNow(String sessionId) {
     final sessions = _container.read(hermesSessionsProvider).value;
     final listed = sessions?.where((s) => s.id == sessionId).firstOrNull?.title;
     if (listed != null && listed != 'Untitled session') return listed;

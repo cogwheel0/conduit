@@ -27,7 +27,7 @@ final class FakeHermesServer {
   FakeHermesServer._(this._server, this.key);
 
   final HttpServer _server;
-  final String key;
+  String key;
 
   final Map<String, Map<String, dynamic>> sessions = {};
   final Map<String, List<Map<String, dynamic>>> messages = {};
@@ -151,6 +151,7 @@ final class FakeHermesServer {
       'title': title,
       'source': source,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
+      'last_active': _now(),
     };
     messages[id] = <Map<String, dynamic>>[
       for (final (question, answer) in turns) ...<Map<String, dynamic>>[

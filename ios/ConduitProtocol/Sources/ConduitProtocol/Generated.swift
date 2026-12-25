@@ -9054,6 +9054,9 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
   case noSessionToken
   case hermesVoiceLiveOff
   case noAudio
+  /// The chat's Hermes session is on another saved connection than the one
+  /// in use; the call's first words offer to switch.
+  case hermesOtherConnection
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9068,6 +9071,7 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
     case "noSessionToken": self = .noSessionToken
     case "hermesVoiceLiveOff": self = .hermesVoiceLiveOff
     case "noAudio": self = .noAudio
+    case "hermesOtherConnection": self = .hermesOtherConnection
     default: self = .unknown(rawValue)
     }
   }
@@ -9084,6 +9088,7 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
     case .noSessionToken: return "noSessionToken"
     case .hermesVoiceLiveOff: return "hermesVoiceLiveOff"
     case .noAudio: return "noAudio"
+    case .hermesOtherConnection: return "hermesOtherConnection"
     case .unknown(let raw): return raw
     }
   }
@@ -9175,6 +9180,8 @@ public struct CallState: Codable, Equatable, Sendable {
   /// Whether the chat's model works on a request of a realtime call:
   /// `calls.stopWork` stops it and no other answer, and the call goes on.
   public var canStopWork: Bool
+  /// The request [canStopWork] is about ([CallStopWork.request]).
+  public var workRequest: Int?
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9209,6 +9216,7 @@ public struct CallState: Codable, Equatable, Sendable {
     answeredByVoice: Bool = false,
     modelMissedWords: Bool = false,
     canStopWork: Bool = false,
+    workRequest: Int? = nil,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9232,6 +9240,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.answeredByVoice = answeredByVoice
     self.modelMissedWords = modelMissedWords
     self.canStopWork = canStopWork
+    self.workRequest = workRequest
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9257,6 +9266,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case answeredByVoice
     case modelMissedWords
     case canStopWork
+    case workRequest
     case level
     case muted
     case canPause
@@ -9283,6 +9293,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
     self.modelMissedWords = try container.decodeIfPresent(Bool.self, forKey: .modelMissedWords) ?? false
     self.canStopWork = try container.decodeIfPresent(Bool.self, forKey: .canStopWork) ?? false
+    self.workRequest = try container.decodeIfPresent(Int.self, forKey: .workRequest)
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9309,6 +9320,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
     try container.encode(self.modelMissedWords, forKey: .modelMissedWords)
     try container.encode(self.canStopWork, forKey: .canStopWork)
+    try container.encodeIfPresent(self.workRequest, forKey: .workRequest)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -9320,6 +9332,32 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.noticeCount, forKey: .noticeCount)
     try container.encodeIfPresent(self.standardReason, forKey: .standardReason)
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
+  }
+}
+
+/// Params for `calls.stopWork`: the request as the window shows it
+/// ([CallState.workRequest]). Once it is over, nothing is stopped.
+public struct CallStopWork: Codable, Equatable, Sendable {
+  public var request: Int
+
+  public init(
+    request: Int
+  ) {
+    self.request = request
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case request
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.request = try container.decode(Int.self, forKey: .request)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.request, forKey: .request)
   }
 }
 
@@ -13793,6 +13831,10 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
   public var export: Bool
   /// Tags… (an Open WebUI chat the server holds).
   public var tags: Bool
+  /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
+  /// selection, the archive. False for another user's chat, and where the
+  /// Open WebUI account may not delete chats (its server refuses it).
+  public var delete: Bool
 
   public init(
     share: Bool = false,
@@ -13801,7 +13843,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     markUnread: Bool = false,
     generateTitle: Bool = false,
     export: Bool = false,
-    tags: Bool = false
+    tags: Bool = false,
+    delete: Bool = true
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -13810,6 +13853,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = generateTitle
     self.export = export
     self.tags = tags
+    self.delete = delete
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -13820,6 +13864,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     case generateTitle
     case export
     case tags
+    case delete
   }
 
   public init(from decoder: Decoder) throws {
@@ -13831,6 +13876,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
+    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -13842,6 +13888,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.export, forKey: .export)
     try container.encode(self.tags, forKey: .tags)
+    try container.encode(self.delete, forKey: .delete)
   }
 }
 
@@ -14825,6 +14872,19 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public var branch: Bool
   /// Deleting messages.
   public var deleteMessages: Bool
+  /// False where the Open WebUI account may not edit questions and answers.
+  /// An editor already open may still be sent. The rules a message has of
+  /// its own come on top, for this and the next two.
+  public var editMessages: Bool
+  /// False where the account may not have an answer written again
+  /// (Regenerate, Retry, Regenerate With).
+  public var regenerate: Bool
+  /// False where the account may not have answers read aloud, in the
+  /// server's voice or the device's. One being read can still be stopped.
+  public var readAloud: Bool
+  /// Rating an answer: the account's own stored Open WebUI chat, where the
+  /// server takes ratings and the account may give them.
+  public var rate: Bool
   /// Mark as Unread (the server keeps read state).
   public var markUnread: Bool
   /// Generate Title (the server holds the chat).
@@ -14874,6 +14934,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     merge: Bool = false,
     branch: Bool = false,
     deleteMessages: Bool = false,
+    editMessages: Bool = true,
+    regenerate: Bool = true,
+    readAloud: Bool = true,
+    rate: Bool = false,
     markUnread: Bool = false,
     generateTitle: Bool = false,
     share: Bool = false,
@@ -14896,6 +14960,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.merge = merge
     self.branch = branch
     self.deleteMessages = deleteMessages
+    self.editMessages = editMessages
+    self.regenerate = regenerate
+    self.readAloud = readAloud
+    self.rate = rate
     self.markUnread = markUnread
     self.generateTitle = generateTitle
     self.share = share
@@ -14920,6 +14988,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case merge
     case branch
     case deleteMessages
+    case editMessages
+    case regenerate
+    case readAloud
+    case rate
     case markUnread
     case generateTitle
     case share
@@ -14945,6 +15017,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.merge = try container.decodeIfPresent(Bool.self, forKey: .merge) ?? false
     self.branch = try container.decodeIfPresent(Bool.self, forKey: .branch) ?? false
     self.deleteMessages = try container.decodeIfPresent(Bool.self, forKey: .deleteMessages) ?? false
+    self.editMessages = try container.decodeIfPresent(Bool.self, forKey: .editMessages) ?? true
+    self.regenerate = try container.decodeIfPresent(Bool.self, forKey: .regenerate) ?? true
+    self.readAloud = try container.decodeIfPresent(Bool.self, forKey: .readAloud) ?? true
+    self.rate = try container.decodeIfPresent(Bool.self, forKey: .rate) ?? false
     self.markUnread = try container.decodeIfPresent(Bool.self, forKey: .markUnread) ?? false
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.share = try container.decodeIfPresent(Bool.self, forKey: .share) ?? false
@@ -14970,6 +15046,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.merge, forKey: .merge)
     try container.encode(self.branch, forKey: .branch)
     try container.encode(self.deleteMessages, forKey: .deleteMessages)
+    try container.encode(self.editMessages, forKey: .editMessages)
+    try container.encode(self.regenerate, forKey: .regenerate)
+    try container.encode(self.readAloud, forKey: .readAloud)
+    try container.encode(self.rate, forKey: .rate)
     try container.encode(self.markUnread, forKey: .markUnread)
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.share, forKey: .share)
@@ -38395,8 +38475,8 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `recordings.list` and `recordings.discard`: the draft's
-/// recordings, oldest first.
+/// Reply to `recordings.list`, `recordings.discard` and
+/// `recordings.clearFailure`: the draft's recordings, oldest first.
 public struct RecordingList: Codable, Equatable, Sendable {
   /// False when the draft keeps none (a temporary or read-only chat).
   public var stored: Bool
@@ -38573,6 +38653,58 @@ public struct RecordingRef: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.openChat, forKey: .openChat)
+  }
+}
+
+/// Params for `recordings.clearFailure`: a recording was transcribed outside
+/// the services, by the Mac's own recognizer.
+public struct RecordingFailureRef: Codable, Equatable, Sendable {
+  public var id: String
+  public var chatId: String?
+  public var folderId: String?
+  /// The [RecordingDto.failureNoted] that is over: one noted since stays.
+  public var noted: Int
+  /// As [RecordingTarget.openChat].
+  public var openChat: Bool
+
+  public init(
+    id: String,
+    chatId: String? = nil,
+    folderId: String? = nil,
+    noted: Int,
+    openChat: Bool = false
+  ) {
+    self.id = id
+    self.chatId = chatId
+    self.folderId = folderId
+    self.noted = noted
+    self.openChat = openChat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case chatId
+    case folderId
+    case noted
+    case openChat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.noted = try container.decode(Int.self, forKey: .noted)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.noted, forKey: .noted)
     try container.encode(self.openChat, forKey: .openChat)
   }
 }
@@ -53391,10 +53523,10 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
-  /// `calls.stopWork`: no params -> CallState.
+  /// `calls.stopWork`: CallStopWork -> CallState.
   public enum CallsStopWork: ConduitMethod {
     public static let name = "calls.stopWork"
-    public typealias Params = EmptyParams
+    public typealias Params = ConduitProtocol.CallStopWork
     public typealias Result = ConduitProtocol.CallState
   }
 
@@ -55537,6 +55669,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.VoiceTranscript
   }
 
+  /// Forgets a saved recording's failure, for every window's next list.
+  ///
+  /// `recordings.clearFailure`: RecordingFailureRef -> RecordingList.
+  public enum RecordingsClearFailure: ConduitMethod {
+    public static let name = "recordings.clearFailure"
+    public typealias Params = ConduitProtocol.RecordingFailureRef
+    public typealias Result = ConduitProtocol.RecordingList
+  }
+
   /// Checks an address for a LibreChat server and how to sign in there.
   ///
   /// `librechat.probe`: LibreChatProbe -> LibreChatProbeResult.
@@ -55967,7 +56108,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
-  MethodSpec(name: "calls.stopWork", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.stopWork", params: "CallStopWork", result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
   MethodSpec(name: "calendar.agenda", params: "CalendarAgendaQuery", result: "CalendarAgenda"),
   MethodSpec(name: "calendar.setVisible", params: "CalendarVisibility", result: "CalendarAgenda"),
@@ -56207,6 +56348,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "recordings.close", params: "RecordingRef", result: "RecordingSaved"),
   MethodSpec(name: "recordings.discard", params: "RecordingRef", result: "RecordingList"),
   MethodSpec(name: "recordings.transcribe", params: "RecordingTranscribe", result: "VoiceTranscript"),
+  MethodSpec(name: "recordings.clearFailure", params: "RecordingFailureRef", result: "RecordingList"),
   MethodSpec(name: "librechat.probe", params: "LibreChatProbe", result: "LibreChatProbeResult"),
   MethodSpec(name: "librechat.signIn", params: "LibreChatSignIn", result: "LibreChatSignInResult"),
   MethodSpec(name: "librechat.verify", params: "LibreChatVerify", result: "LibreChatSignInResult"),
@@ -57116,6 +57258,7 @@ public enum Conformance {
     "CallReport",
     "CallStart",
     "CallState",
+    "CallStopWork",
     "CancelledResult",
     "Capabilities",
     "ChangedFileDto",
@@ -57608,6 +57751,7 @@ public enum Conformance {
     "ReasoningOptions",
     "RecordingChunk",
     "RecordingDto",
+    "RecordingFailureRef",
     "RecordingList",
     "RecordingRef",
     "RecordingSaved",
@@ -57982,6 +58126,7 @@ public enum Conformance {
     case "CallReport": return try json.roundTrip(CallReport.self)
     case "CallStart": return try json.roundTrip(CallStart.self)
     case "CallState": return try json.roundTrip(CallState.self)
+    case "CallStopWork": return try json.roundTrip(CallStopWork.self)
     case "CancelledResult": return try json.roundTrip(CancelledResult.self)
     case "Capabilities": return try json.roundTrip(Capabilities.self)
     case "ChangedFileDto": return try json.roundTrip(ChangedFileDto.self)
@@ -58474,6 +58619,7 @@ public enum Conformance {
     case "ReasoningOptions": return try json.roundTrip(ReasoningOptions.self)
     case "RecordingChunk": return try json.roundTrip(RecordingChunk.self)
     case "RecordingDto": return try json.roundTrip(RecordingDto.self)
+    case "RecordingFailureRef": return try json.roundTrip(RecordingFailureRef.self)
     case "RecordingList": return try json.roundTrip(RecordingList.self)
     case "RecordingRef": return try json.roundTrip(RecordingRef.self)
     case "RecordingSaved": return try json.roundTrip(RecordingSaved.self)
@@ -58859,7 +59005,8 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
-  0x8c28e1992e78, // dto CallState
+  0x5347c96dd772, // dto CallState
+  0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
   0x56e688bba5f4, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -58904,7 +59051,7 @@ let wireEntries: [UInt64] = [
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
-  0xb97d647b5cb1, // dto ChatAbilities
+  0x1a7168a42986, // dto ChatAbilities
   0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
@@ -58918,7 +59065,7 @@ let wireEntries: [UInt64] = [
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
-  0xd288bd07e677, // dto ChatMenuAbilities
+  0xca103a1dd194, // dto ChatMenuAbilities
   0x9814f10d4214, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
@@ -59352,6 +59499,7 @@ let wireEntries: [UInt64] = [
   0x8bffa8fe804a, // dto ReasoningOptions
   0x975d1bff6d8c, // dto RecordingChunk
   0xa4c5bada9a38, // dto RecordingDto
+  0xb3f5aad2aa32, // dto RecordingFailureRef
   0x12a02a15c0b1, // dto RecordingList
   0x70d2289f92b8, // dto RecordingRef
   0xe8080295da5f, // dto RecordingSaved
@@ -59611,7 +59759,7 @@ let wireEntries: [UInt64] = [
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind
-  0x4095d4acc191, // enum CallStandardReason
+  0x0fe990cbaccd, // enum CallStandardReason
   0x352aa8698da2, // enum ChannelAppReplyKind
   0x89bc1d323092, // enum ChannelKind
   0xe12577b2cf60, // enum ChannelMemberChangeResult
@@ -59866,7 +60014,7 @@ let wireEntries: [UInt64] = [
   0x898eb475f035, // method calls.resume
   0x3dfd0ac85e27, // method calls.skip
   0xb0a9a9f8d502, // method calls.start
-  0xe9acd95acbfb, // method calls.stopWork
+  0xa379b0ffa52f, // method calls.stopWork
   0x0594ce050c7a, // method channels.addMembers
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete
@@ -60189,6 +60337,7 @@ let wireEntries: [UInt64] = [
   0x320dc86ce008, // method queue.sendNow
   0xaec6e858e574, // method recordings.append
   0x943f6082c91b, // method recordings.begin
+  0x98384163ae9b, // method recordings.clearFailure
   0xcaf9257ec264, // method recordings.close
   0x5035f095a1e9, // method recordings.discard
   0xfedfd8140dba, // method recordings.list
@@ -60871,6 +61020,7 @@ let wireEntries: [UInt64] = [
   0xebc2a48f0cec, // name ConduitMethods.queueSendNow
   0xc7206fcf4d3c, // name ConduitMethods.recordingsAppend
   0xe4a91f4391ec, // name ConduitMethods.recordingsBegin
+  0x25dddeae6a3c, // name ConduitMethods.recordingsClearFailure
   0xbcb98497bab5, // name ConduitMethods.recordingsClose
   0xc86142d81ab5, // name ConduitMethods.recordingsDiscard
   0x8734f14aefb6, // name ConduitMethods.recordingsList

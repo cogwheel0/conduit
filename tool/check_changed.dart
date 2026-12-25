@@ -214,6 +214,15 @@ class DesktopWorkspace {
   }
 
   static DesktopWorkspace? read(String root) {
+    try {
+      return _read(root);
+    } on FileSystemException {
+      // Every run reads this, also one that changes nothing in `desktop/`.
+      return null;
+    }
+  }
+
+  static DesktopWorkspace? _read(String root) {
     final rootFile = File('$root/desktop/Cargo.toml');
     if (!rootFile.existsSync()) return null;
     final rootToml = rootFile.readAsStringSync();
@@ -723,9 +732,7 @@ Plan planChecks(
           path.startsWith('ios/ConduitStrings/') ||
           path.startsWith('ios/ConduitTheme/') ||
           path.startsWith('packages/conduit_protocol/') ||
-          path.startsWith('packages/conduit_core/test/fixtures/transcript/') ||
-          path ==
-              'packages/conduit_core/test/fixtures/settings_symbols.json',
+          path.startsWith('packages/conduit_core/test/fixtures/'),
     ))
       'Screens Swift (swift test)',
     // Mirrors the changes job's `computer_viewer` output: the viewer, its

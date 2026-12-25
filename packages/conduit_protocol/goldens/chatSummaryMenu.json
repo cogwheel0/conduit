@@ -18,6 +18,7 @@
     "markUnread": true,
     "generateTitle": true,
     "export": true,
-    "tags": false
+    "tags": false,
+    "delete": true
   }
 }

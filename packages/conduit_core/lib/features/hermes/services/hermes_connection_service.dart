@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 final hermesConnectionGatewayProvider = Provider<HermesConnectionGateway>(
   _RiverpodHermesConnectionGateway.new,
@@ -204,7 +205,7 @@ final class _RiverpodHermesConnectionGateway
       (profile) => profile.id == previousActiveId,
     );
     final previousBackend = _ref.read(preferredBackendProvider);
-    final preferredBackend = _ref.read(preferredBackendProvider.notifier);
+    final switcher = _ref.read(primaryAccountSwitcherProvider);
 
     // The connection onboarding saved. Not whichever is active at rollback:
     // a switch elsewhere meanwhile must not get that connection deleted.
@@ -255,12 +256,16 @@ final class _RiverpodHermesConnectionGateway
       ensureSessionKey: target.config.mode == HermesBackendMode.responsesApi
           ? notifier.ensureSessionKey
           : () async => '',
-      selectBackend: () => preferredBackend.set(PreferredBackend.hermes),
+      selectBackend: () => switcher.chooseBackend(PreferredBackend.hermes),
       rollback: () => runHermesOnboardingRollback(
         previousEnabled: previousConfig.enabled,
         setEnabled: notifier.setEnabled,
         restoreConnection: restoreConnection,
-        restoreBackend: () => preferredBackend.set(previousBackend),
+        // Unless something else was picked meanwhile.
+        restoreBackend: () => switcher.chooseBackend(
+          previousBackend,
+          from: PreferredBackend.hermes,
+        ),
       ),
     );
   }

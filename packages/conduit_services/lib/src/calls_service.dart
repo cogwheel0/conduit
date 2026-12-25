@@ -247,7 +247,8 @@ final class CallsService {
   Future<CallState> resume() => _act((c) => c.resume());
   Future<CallState> mute() => _act((c) => c.toggleMute());
   Future<CallState> skip() => _act((c) => c.cancelSpeaking());
-  Future<CallState> stopWork() => _act((c) => c.stopWork());
+  Future<CallState> stopWork(CallStopWork work) =>
+      _act((c) => c.stopWork(work.request));
 
   Future<CallState> _act(
     Future<void> Function(ChatVoiceModeController controller) action,
@@ -369,6 +370,7 @@ final class CallsService {
         answeredByVoice: snapshot.answeredByVoice,
         modelMissedWords: snapshot.modelMissedWords,
         canStopWork: snapshot.canStopWork,
+        workRequest: snapshot.canStopWork ? snapshot.workRequest : null,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         canPause: snapshot.canPause,
@@ -545,6 +547,8 @@ final class CallsService {
     RealtimeCallBlock.noSessionToken => CallStandardReason.noSessionToken,
     RealtimeCallBlock.hermesVoiceLiveOff =>
       CallStandardReason.hermesVoiceLiveOff,
+    RealtimeCallBlock.hermesOtherConnection =>
+      CallStandardReason.hermesOtherConnection,
   };
 }
 

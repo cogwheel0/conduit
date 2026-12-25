@@ -157,6 +157,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         given: running?.spokenAt,
         finished: _repliedAt,
       ),
+      request: () =>
+          _calls.values.where((turn) => !turn.finished).lastOrNull?.request,
     );
     if (!_states.isClosed) _states.add(_state);
   }
@@ -599,6 +601,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     }
     final turn = _Turn(callId, input.itemId, input.spokenAt);
     _calls[callId] = turn;
+    _update(_state);
     _commands.removeWhere((command) => command.containsKey('call_id'));
     _delegation = _delegation
         .then((_) => _runTurn(turn, input))
@@ -637,8 +640,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     );
     turn.handle = handle;
     // Stopped while it was handed over.
-    if (turn.finished) {
-      await handle.cancel(owed: true);
+    if (turn.finished || turn.stopping) {
+      _stopTold(turn, await handle.cancel(owed: true));
       return;
     }
     // The call ended meanwhile; the answer goes on in the chat.
@@ -681,8 +684,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           BridgeTurnStatus.failed,
           'The request did not complete successfully.',
         );
+      // Told by whoever stopped it.
       case DelegatedTurnState.cancelled:
-        _result(turn, BridgeTurnStatus.cancelled, _stopped);
+        break;
       case DelegatedTurnState.deferred:
         _result(
           turn,
@@ -701,6 +705,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     bool speak = true,
   }) {
     turn.finished = true;
+    if (!turn.over.isCompleted) turn.over.complete();
     unawaited(turn.subscription?.cancel());
     _send(
       BridgeCommands.result(
@@ -725,29 +730,69 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> stopWork() async {
-    if (_ended) return;
-    Future<void>? stopping;
-    // One that is to replace the other is stopped with it.
-    for (final turn in _calls.values.where((turn) => !turn.finished).toList()) {
+  Future<void> stopWork(int request) async {
+    final asked = _calls.values
+        .where((turn) => !turn.finished && turn.request <= request)
+        .toList();
+    if (_ended || asked.lastOrNull?.request != request) return;
+    final told = <Future<void>>[];
+    for (final turn in asked) {
+      if (turn.stopping) continue;
+      turn.stopping = true;
       final handle = turn.handle;
       if (handle == null) {
-        // Not with the chat yet: stopped as soon as it is, or never sent.
-        _result(turn, BridgeTurnStatus.cancelled, _stopped);
-        continue;
+        // Behind the one it replaces: never sent.
+        if (!identical(turn, _pending)) {
+          _stopTold(turn, DelegatedStop.stopped);
+          continue;
+        }
+        // Being handed over: stopped as soon as it is there.
+      } else {
+        // The next request waits for this stop, as for that of a replaced one.
+        _delegation = _delegation
+            .then((_) async {
+              if (!turn.finished) _stopTold(turn, await handle.cancel());
+            })
+            .catchError((Object _) {});
       }
-      // The next request waits for this stop, as for that of a replaced one.
-      stopping = _delegation = _delegation
-          .then((_) async {
-            if (!turn.finished) await handle.cancel();
-          })
-          .catchError((Object _) {});
+      final wait = Timer(
+        stopAnswerWait,
+        () => _stopTold(turn, DelegatedStop.unconfirmed),
+      );
+      told.add(turn.over.future.whenComplete(wait.cancel));
     }
-    await stopping;
+    await Future.wait(told);
+  }
+
+  /// Tells the voice what came of stopping [turn], once.
+  void _stopTold(_Turn turn, DelegatedStop stop) {
+    turn.stopping = false;
+    if (turn.finished) return;
+    if (_ended) {
+      if (!turn.over.isCompleted) turn.over.complete();
+      return;
+    }
+    switch (stop) {
+      case DelegatedStop.stopped:
+        _result(turn, BridgeTurnStatus.cancelled, _stopped);
+      case DelegatedStop.unconfirmed:
+        _result(turn, BridgeTurnStatus.cancelled, _unconfirmed);
+      case DelegatedStop.notAsked:
+        // Still owed when it was being handed over, else it goes on.
+        if (turn.subscription == null) {
+          _result(turn, BridgeTurnStatus.cancelled, _unconfirmed);
+        } else if (!turn.over.isCompleted) {
+          turn.over.complete();
+          turn.over = Completer<void>();
+        }
+    }
   }
 
   static const _stopped =
       'The request was stopped. Anything it already did stays done.';
+  static const _unconfirmed =
+      'The request was asked to stop, but the chat has not confirmed it. It '
+      'may still be running. Anything it already did stays done.';
 
   /// The voice says a turn's result in this reply.
   void _resultTold(String responseId) {
@@ -1237,6 +1282,14 @@ final class _Turn {
   StreamSubscription<DelegatedTurnState>? subscription;
   var finished = false;
   var approval = false;
+
+  final request = nextRealtimeRequest();
+
+  /// A stop of it is not answered yet.
+  var stopping = false;
+
+  /// Completes as it is over, or goes on after a stop that asked for nothing.
+  var over = Completer<void>();
 
   /// Whether some of its result was heard, or none ever will be.
   var told = false;
