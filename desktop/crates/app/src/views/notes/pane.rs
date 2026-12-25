@@ -206,6 +206,7 @@ pub struct NotePane {
     pub refusal_offered: bool,
     /// A deleted note's text was kept as this new note.
     pub recovered: bool,
+    copy: ConflictCopy,
     pub recordings: Vec<NoteRecordingDto>,
     pub ai: Option<AiAction>,
     pub dictation: Entity<DictationStore>,
@@ -268,7 +269,10 @@ pub struct NotePane {
     _subscriptions: Vec<Subscription>,
 }
 
+mod conflict_copy;
 mod find_bar;
+
+use conflict_copy::ConflictCopy;
 
 impl EventEmitter<PaneEvent> for NotePane {}
 
@@ -380,6 +384,7 @@ impl NotePane {
             refused: None,
             refusal_offered: false,
             recovered: false,
+            copy: ConflictCopy::default(),
             recordings: vec![],
             ai: None,
             dictation,
@@ -594,6 +599,7 @@ impl NotePane {
             title.trim().to_string()
         };
         self.follow_id(&detail.summary.id, cx);
+        self.copy.named(&detail);
         self.detail = Some(detail);
         self.set_load(Load::Ready, cx);
         self.save = SaveState::Saved;
@@ -614,7 +620,9 @@ impl NotePane {
     /// on in, its next save names what it shows, and conduitd keeps the other
     /// text in a conflict copy.
     fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
-        if let Some(rest) = self.rest_left(cx)
+        // Nor is a change that comes while a save is out dropped.
+        let saving = self.saving_rev.is_some().then_some(SAVE_DELAY);
+        if let Some(rest) = self.rest_left(cx).or(saving)
             && !self.awaiting_rest
         {
             self.awaiting_rest = true;
@@ -705,6 +713,12 @@ impl NotePane {
     /// Shows the files the stored page gained, as cards at the end, and leaves
     /// the text shown as it is. Nothing is unsaved here, and nothing is after.
     fn take_files(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
+        // A line that shows already stays with its copy; a first one waits, as
+        // the copy can hold the very text shown.
+        if self.copy.shown() {
+            self.copy.named(&detail);
+            cx.notify();
+        }
         let ids = |ops: &[Value]| -> Vec<String> {
             Doc::from_ops(ops)
                 .blocks
@@ -757,6 +771,7 @@ impl NotePane {
         self.editor
             .update(cx, |e, cx| e.set_read_only(read_only, cx));
         self.follow_id(&detail.summary.id, cx);
+        self.copy.named(&detail);
         self.detail = Some(detail);
         self.playable_changed(cx);
         cx.notify();

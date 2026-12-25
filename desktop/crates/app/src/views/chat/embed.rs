@@ -111,6 +111,8 @@ impl Default for Reach {
 pub enum PageMessage {
     Height(f32),
     Open(String),
+    /// Esc was pressed in the page, which has no use for it.
+    Escape,
 }
 
 /// Reads what an embed's host page sends (`{"type":"height",…}`,
@@ -128,6 +130,7 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
             matches!(parsed.scheme(), "http" | "https")
                 .then(|| PageMessage::Open(parsed.to_string()))
         }
+        "escape" => Some(PageMessage::Escape),
         _ => None,
     }
 }
@@ -553,7 +556,7 @@ impl EmbedView {
                     log::warn!("an embed asked to open a link without a click: refused");
                 }
             }
-            None => {}
+            Some(PageMessage::Escape) | None => {}
         }
     }
 
@@ -882,6 +885,10 @@ mod tests {
         assert_eq!(
             page_message(r#"{"type":"open","url":"https://example.com/a"}"#),
             Some(PageMessage::Open("https://example.com/a".into()))
+        );
+        assert_eq!(
+            page_message(r#"{"type":"escape"}"#),
+            Some(PageMessage::Escape)
         );
         assert_eq!(
             page_message(r#"{"type":"open","url":"file:///etc/hosts"}"#),

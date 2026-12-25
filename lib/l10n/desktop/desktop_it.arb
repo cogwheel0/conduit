@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Generazione del titolo…",
   "desktopNoteLoadFailed": "Impossibile aprire questa nota.",
   "desktopNoteMissingMessage": "Potrebbe essere stata eliminata su un altro dispositivo.",
+  "desktopNoteCopyKept": "Questa nota è stata modificata in due posti. L’altra versione è in una copia in conflitto.",
+  "desktopNoteOpenCopy": "Apri copia",
   "desktopNoteRecovered": "Questa nota è stata eliminata su un altro dispositivo. Le modifiche sono state conservate in una nuova nota.",
   "desktopNoteUnsavedTitle": "Conservare le modifiche a «{title}»?",
   "desktopNoteUnsavedMessage": "Non possono più essere salvate in questa nota. Puoi conservarle in una nota tua.",

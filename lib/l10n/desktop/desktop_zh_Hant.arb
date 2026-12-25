@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "正在產生標題…",
   "desktopNoteLoadFailed": "無法打開此筆記。",
   "desktopNoteMissingMessage": "它可能已在其他裝置上刪除。",
+  "desktopNoteCopyKept": "此筆記在兩處遭到更動。另一個版本保留在衝突副本中。",
+  "desktopNoteOpenCopy": "打開副本",
   "desktopNoteRecovered": "此筆記已在其他裝置上刪除。你的更動已保留為一則新筆記。",
   "desktopNoteUnsavedTitle": "要保留對「{title}」的更動嗎？",
   "desktopNoteUnsavedMessage": "這些更動已無法儲存到此筆記。你可以將其保留為自己的筆記。",

@@ -4,5 +4,6 @@
     "title": "Gift card"
   },
   "theme": "dark",
-  "locale": "de"
+  "locale": "de",
+  "saves": true
 }

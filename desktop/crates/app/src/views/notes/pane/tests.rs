@@ -67,6 +67,8 @@ pub(crate) mod bench {
             markdown: text.into(),
             recovered_from: None,
             conflict_copy_id: None,
+            conflict_copy_fill: None,
+            conflict_fills: Some(5),
         }
     }
 
