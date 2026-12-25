@@ -65,6 +65,11 @@ class Notes extends Table {
   /// The server id of the canonical note this is a conflict copy of.
   TextColumn get conflictOf => text().nullable()();
 
+  /// Where this conflict copy comes in the order copies were filled in on this
+  /// device, made or filled again: the last one is highest. Known here alone.
+  /// Null for a note that is no copy, and for a copy made before this was kept.
+  IntColumn get conflictFill => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
