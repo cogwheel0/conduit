@@ -12437,6 +12437,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": true,
   "canStopWork": true,
+  "workRequest": 3,
   "level": 0.0,
   "muted": false,
   "canPause": true,
@@ -12501,6 +12502,11 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-harbour",
   "temporary": false
+}''',
+
+  'callStopWork': r'''
+{
+  "request": 3
 }''',
 
   'queueRetryAgreed': r'''

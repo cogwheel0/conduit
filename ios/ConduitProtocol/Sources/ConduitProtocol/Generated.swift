@@ -9175,6 +9175,8 @@ public struct CallState: Codable, Equatable, Sendable {
   /// Whether the chat's model works on a request of a realtime call:
   /// `calls.stopWork` stops it and no other answer, and the call goes on.
   public var canStopWork: Bool
+  /// The request [canStopWork] is about ([CallStopWork.request]).
+  public var workRequest: Int?
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9209,6 +9211,7 @@ public struct CallState: Codable, Equatable, Sendable {
     answeredByVoice: Bool = false,
     modelMissedWords: Bool = false,
     canStopWork: Bool = false,
+    workRequest: Int? = nil,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9232,6 +9235,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.answeredByVoice = answeredByVoice
     self.modelMissedWords = modelMissedWords
     self.canStopWork = canStopWork
+    self.workRequest = workRequest
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9257,6 +9261,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case answeredByVoice
     case modelMissedWords
     case canStopWork
+    case workRequest
     case level
     case muted
     case canPause
@@ -9283,6 +9288,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
     self.modelMissedWords = try container.decodeIfPresent(Bool.self, forKey: .modelMissedWords) ?? false
     self.canStopWork = try container.decodeIfPresent(Bool.self, forKey: .canStopWork) ?? false
+    self.workRequest = try container.decodeIfPresent(Int.self, forKey: .workRequest)
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9309,6 +9315,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
     try container.encode(self.modelMissedWords, forKey: .modelMissedWords)
     try container.encode(self.canStopWork, forKey: .canStopWork)
+    try container.encodeIfPresent(self.workRequest, forKey: .workRequest)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -9320,6 +9327,32 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.noticeCount, forKey: .noticeCount)
     try container.encodeIfPresent(self.standardReason, forKey: .standardReason)
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
+  }
+}
+
+/// Params for `calls.stopWork`: the request as the window shows it
+/// ([CallState.workRequest]). Once it is over, nothing is stopped.
+public struct CallStopWork: Codable, Equatable, Sendable {
+  public var request: Int
+
+  public init(
+    request: Int
+  ) {
+    self.request = request
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case request
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.request = try container.decode(Int.self, forKey: .request)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.request, forKey: .request)
   }
 }
 
@@ -53236,10 +53269,10 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
-  /// `calls.stopWork`: no params -> CallState.
+  /// `calls.stopWork`: CallStopWork -> CallState.
   public enum CallsStopWork: ConduitMethod {
     public static let name = "calls.stopWork"
-    public typealias Params = EmptyParams
+    public typealias Params = ConduitProtocol.CallStopWork
     public typealias Result = ConduitProtocol.CallState
   }
 
@@ -55794,7 +55827,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
-  MethodSpec(name: "calls.stopWork", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.stopWork", params: "CallStopWork", result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
   MethodSpec(name: "calendar.agenda", params: "CalendarAgendaQuery", result: "CalendarAgenda"),
   MethodSpec(name: "calendar.setVisible", params: "CalendarVisibility", result: "CalendarAgenda"),
@@ -56941,6 +56974,7 @@ public enum Conformance {
     "CallReport",
     "CallStart",
     "CallState",
+    "CallStopWork",
     "CancelledResult",
     "Capabilities",
     "ChangedFileDto",
@@ -57804,6 +57838,7 @@ public enum Conformance {
     case "CallReport": return try json.roundTrip(CallReport.self)
     case "CallStart": return try json.roundTrip(CallStart.self)
     case "CallState": return try json.roundTrip(CallState.self)
+    case "CallStopWork": return try json.roundTrip(CallStopWork.self)
     case "CancelledResult": return try json.roundTrip(CancelledResult.self)
     case "Capabilities": return try json.roundTrip(Capabilities.self)
     case "ChangedFileDto": return try json.roundTrip(ChangedFileDto.self)
@@ -58678,7 +58713,8 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
-  0x8c28e1992e78, // dto CallState
+  0x5347c96dd772, // dto CallState
+  0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
   0x6302af5462a0, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -59682,7 +59718,7 @@ let wireEntries: [UInt64] = [
   0x898eb475f035, // method calls.resume
   0x3dfd0ac85e27, // method calls.skip
   0xb0a9a9f8d502, // method calls.start
-  0xe9acd95acbfb, // method calls.stopWork
+  0xa379b0ffa52f, // method calls.stopWork
   0x0594ce050c7a, // method channels.addMembers
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete

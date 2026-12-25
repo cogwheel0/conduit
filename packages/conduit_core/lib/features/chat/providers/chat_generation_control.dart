@@ -333,6 +333,34 @@ Future<bool?> Function(String answerId) _stopAnswerAction(Ref ref) =>
           : null;
     });
 
+/// Stops answer [answerId] of the open chat, and no other: null, with nothing
+/// asked for, when it is not running or the chat's stop would end another.
+/// Completes with whether whoever writes it took the stop, the runs of this
+/// app's own included.
+final stopOneAnswerProvider = Provider<Future<bool?> Function(String answerId)>(
+  _stopOneAnswerAction,
+);
+
+Future<bool?> Function(String answerId) _stopOneAnswerAction(Ref ref) =>
+    (answerId) => _byOutbox<bool?>(ref, gone: null, (outbox) {
+      final messages = _asRunning(ref.read(chatMessagesProvider), outbox);
+      final target = _stopTarget(
+        messages,
+        outbox,
+        ref.read(currentUserProvider2)?.id,
+      );
+      if (target?.id == answerId) {
+        return _stopAnswers(ref, outbox, named: target);
+      }
+      // A run of this app's own is stopped by its message, wherever that is.
+      final own = messages
+          .where((message) => message.id == answerId && message.isStreaming)
+          .firstOrNull;
+      return own == null || chatReplyGoesToOpenWebUi(own)
+          ? Future.value()
+          : _stopAnswers(ref, outbox, named: own);
+    });
+
 /// Runs [act] with the open chat's answers in the outbox, read now
 /// ([answerStates]); [gone] when the chat is no longer the one shown by then.
 Future<T> _byOutboxNow<T>(
@@ -359,10 +387,11 @@ Future<T> _byOutboxNow<T>(
 /// [_byOutboxNow], at once where the outbox was read already, or has nothing to
 /// say of what runs: a Stop shows as it is pressed. One pressed before that
 /// waits for the read, as which answer runs is not known without it.
-Future<bool> _byOutbox(
+Future<T> _byOutbox<T>(
   Ref ref,
-  Future<bool> Function(Map<String, AnswerState> outbox) act,
-) {
+  Future<T> Function(Map<String, AnswerState> outbox) act, {
+  required T gone,
+}) {
   final outbox = _outboxAnswersIfRead(ref);
   if (outbox != null) return act(outbox);
   final newest = ref
@@ -371,7 +400,7 @@ Future<bool> _byOutbox(
       .lastOrNull;
   return newest == null || !chatReplyGoesToOpenWebUi(newest)
       ? act(const {})
-      : _byOutboxNow(ref, act, gone: false);
+      : _byOutboxNow(ref, act, gone: gone);
 }
 
 /// Stops the Open WebUI response the visible chat is streaming and completes
@@ -390,7 +419,7 @@ Future<bool> _byOutbox(
 /// one still running, so the check covers every answer that ends the transcript
 /// and not only the last.
 Future<bool> stopOpenWebUiMainResponse(Ref ref) =>
-    _byOutbox(ref, (outbox) => _stopMainResponse(ref, outbox));
+    _byOutbox(ref, gone: false, (outbox) => _stopMainResponse(ref, outbox));
 
 Future<bool> _stopMainResponse(Ref ref, Map<String, AnswerState> outbox) {
   final running = _stopTarget(
@@ -475,7 +504,7 @@ bool _openWebUiReplyStreaming(Ref ref) {
 }
 
 Future<bool> _stopGeneration(Ref ref) =>
-    _byOutbox(ref, (outbox) => _stopAnswers(ref, outbox));
+    _byOutbox(ref, gone: false, (outbox) => _stopAnswers(ref, outbox));
 
 /// Stops the answers being written by [outbox], the chat's requests as Stop
 /// was pressed: which those are is decided here, once, and no other's request
@@ -484,7 +513,14 @@ Future<bool> _stopGeneration(Ref ref) =>
 /// Every server-side effect of a stop is collected rather than abandoned, so a
 /// caller that needs the cancellation to have happened can wait for it. The
 /// synchronous part, and its order, is what the Stop button always did.
-Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
+///
+/// [named] is the answer to stop, for a caller that waits for that one: then a
+/// run of this app's own is waited for as well.
+Future<bool> _stopAnswers(
+  Ref ref,
+  Map<String, AnswerState> outbox, {
+  ChatMessage? named,
+}) {
   final settled = <Future<bool>>[];
   Future<bool> allSettled() async =>
       (await Future.wait(settled)).every((accepted) => accepted);
@@ -533,7 +569,8 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   final messages = _asRunning(ref.read(chatMessagesProvider), outbox);
   // The answers this Stop ends, one kept among another's versions included,
   // their tasks, and one ask again for every step of it at a time.
-  final target = _stopTarget(messages, outbox, userId);
+  final target = named ?? _stopTarget(messages, outbox, userId);
+  Future<void>? ownRunEnds;
   final stopping = [
     for (final answer in answersOfTurn(messages, target?.id))
       if (!waiting.contains(answer.id)) answer,
@@ -586,6 +623,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
             stop = registry.cancel(cancellationKey);
           }
         }
+        ownRunEnds = stop;
         _observeDetachedCancellation(stop, scope: 'direct-connections/cancel');
         // A registered dispatcher owns final rendering from its accumulator,
         // including reasoning `done=true`. A preflight reservation has no
@@ -620,6 +658,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
                   assistantMessageId: last.id,
                 ),
               );
+        ownRunEnds = stop;
         _observeDetachedCancellation(stop, scope: 'hermes/cancel');
         if (stop == null) {
           // A restored placeholder may outlive its registry generation (for
@@ -643,6 +682,7 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
         // The server keeps generating whether or not anyone listens; only
         // its abort stops the reply, and its final frame settles it here.
         final stop = _stopLibreChatTurn(ref, last);
+        ownRunEnds = stop;
         _observeDetachedCancellation(stop, scope: 'librechat/cancel');
         if (stop == null) {
           final Conversation? active = ref.read(activeConversationProvider);
@@ -721,7 +761,11 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   // completion task or requestCompletion outbox operation. Do not send a
   // broad server-side stop (or delete a queued completion) for an unrelated
   // OpenWebUI generation that happens to share the transcript.
-  if (stoppedClientOwnedRun) return Future<bool>.value(true);
+  if (stoppedClientOwnedRun) {
+    return named == null || ownRunEnds == null
+        ? Future<bool>.value(true)
+        : ownRunEnds.then((_) => true, onError: (Object _) => false);
+  }
 
   // Best-effort: stop any background tasks associated with this chat
   // (parity with web) — covers tasks not tracked via message metadata.

@@ -19,6 +19,18 @@ enum DelegatedTurnState {
   cancelled,
 }
 
+/// What came of stopping a turn.
+enum DelegatedStop {
+  /// Nothing of it runs any more.
+  stopped,
+
+  /// It was asked for, and refused, or not answered in time.
+  unconfirmed,
+
+  /// Nothing was asked for: the chat would stop another answer instead.
+  notAsked,
+}
+
 /// A turn the voice handed to the chat's model, running in the chat.
 abstract interface class DelegatedTurn {
   /// The answer's message, or null when the turn was [deferred].
@@ -32,12 +44,13 @@ abstract interface class DelegatedTurn {
   /// The answer to read out, once [state] is completed.
   String get answer;
 
-  /// Stops the turn and returns once it is stopped, with true. False, with
-  /// nothing stopped, when the chat would stop another answer instead.
+  /// Stops the turn, and no other answer. [state] is
+  /// [DelegatedTurnState.cancelled] once it is known what came of it, unless
+  /// nothing was asked for.
   ///
-  /// [owed]: the voice was told already that the turn is over. If nothing is
-  /// stopped now, it is as soon as the chat can.
-  Future<bool> cancel({bool owed = false});
+  /// [owed]: the turn is to be stopped all the same. If nothing is asked for
+  /// now, it is as soon as the chat can.
+  Future<DelegatedStop> cancel({bool owed = false});
 
   /// Stops following the turn; the chat goes on with its answer.
   void close();

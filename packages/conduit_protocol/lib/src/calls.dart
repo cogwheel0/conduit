@@ -112,6 +112,9 @@ abstract class CallState with _$CallState {
     /// `calls.stopWork` stops it and no other answer, and the call goes on.
     @Default(false) bool canStopWork,
 
+    /// The request [canStopWork] is about ([CallStopWork.request]).
+    int? workRequest,
+
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     @Default(0.0) double level,
@@ -142,6 +145,16 @@ abstract class CallState with _$CallState {
 
   factory CallState.fromJson(Map<String, dynamic> json) =>
       _$CallStateFromJson(json);
+}
+
+/// Params for `calls.stopWork`: the request as the window shows it
+/// ([CallState.workRequest]). Once it is over, nothing is stopped.
+@freezed
+abstract class CallStopWork with _$CallStopWork {
+  const factory CallStopWork({required int request}) = _CallStopWork;
+
+  factory CallStopWork.fromJson(Map<String, dynamic> json) =>
+      _$CallStopWorkFromJson(json);
 }
 
 /// Params for `calls.start`: a call in chat [chatId], or in a new chat

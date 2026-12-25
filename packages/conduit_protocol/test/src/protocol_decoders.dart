@@ -991,6 +991,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'callStateRefused': CallState.fromJson,
       'callStateIdle': CallState.fromJson,
       'callStart': CallStart.fromJson,
+      'callStopWork': CallStopWork.fromJson,
       'callStartAgreed': CallStart.fromJson,
       'callStartNew': CallStart.fromJson,
       'callCommandListen': CallCommand.fromJson,
