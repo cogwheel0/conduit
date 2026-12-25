@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for how a transcript's rows group into responses (the core's transcriptRowLayouts). Each message gives only what the rule reads: role, the model name its row shows (displayModelName, already resolved by chatModelPresentation; null when unknown), archivedVariant and restoredDecision (the message metadata flags of those names, restoredDecision being restoredDesktopDecision), serverWritten (a message Open WebUI's server wrote into the chat, by its kind) and versionCount (stored alternatives). Expected rows are in display order: header (paints the avatar and model name), bar (owns the action bar), group (indexes of the rows that bar acts on; empty for user rows and skipped rows), followUps (the row may show follow-ups), archived (drawn as an archived placeholder) and replacesArchived (an answer right after an archived variant). followsUnloadedRows says older rows are not loaded yet (a Hermes chat's newest page). Every name and id is invented.",
+  "about": "Shared cases for how a transcript's rows group into responses (the core's transcriptRowLayouts). Each message gives only what the rule reads: role, the model name its row shows (displayModelName, already resolved by chatModelPresentation; null when unknown), archivedVariant and restoredDecision (the message metadata flags of those names, restoredDecision being restoredDesktopDecision), serverWritten (a message Open WebUI's server wrote into the chat, by its kind) and versionCount (stored alternatives). Expected rows are in display order: header (paints the avatar and model name), bar (owns the action bar), group (indexes of the rows that bar acts on; empty for user rows and skipped rows), followUps (the row may show follow-ups), archived (drawn as an archived placeholder) and replacesArchived (an answer right after an archived variant) and from (the index a Regenerate or Retry of this row starts from: the first of its group after the last serverWritten message above it; null for a row in no group). followsUnloadedRows says older rows are not loaded yet (a Hermes chat's newest page). Every name and id is invented.",
   "cases": [
     {
       "name": "Hermes: one turn of several messages shows one header on top and one bar at the bottom",
@@ -10,10 +10,10 @@
         { "role": "assistant", "displayModelName": "Hermes" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [1, 2, 3], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": true, "group": [1, 2, 3], "followUps": true, "archived": false, "replacesArchived": false, "from": 1 }
       ]
     },
     {
@@ -25,10 +25,10 @@
         { "role": "assistant", "displayModelName": "GPT-5.5" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": false, "group": [1, 3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [1, 3], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": false, "group": [1, 3], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [1, 3], "followUps": true, "archived": false, "replacesArchived": false, "from": 3 }
       ]
     },
     {
@@ -39,9 +39,66 @@
         { "role": "user", "serverWritten": "timer" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null }
+      ]
+    },
+    {
+      "name": "Open WebUI: written again, a response starts after the last report above, and an earlier part after the one above that",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "user", "serverWritten": "subagent" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "user", "serverWritten": "process" },
+        { "role": "assistant", "displayModelName": "Kiln" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": false, "group": [1, 2, 4, 5, 7], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [1, 2, 4, 5, 7], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": false, "group": [1, 2, 4, 5, 7], "followUps": false, "archived": false, "replacesArchived": false, "from": 4 },
+        { "header": false, "bar": false, "group": [1, 2, 4, 5, 7], "followUps": false, "archived": false, "replacesArchived": false, "from": 4 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [1, 2, 4, 5, 7], "followUps": true, "archived": false, "replacesArchived": false, "from": 7 }
+      ]
+    },
+    {
+      "name": "Open WebUI: a timer or another chat's message is kept as a report is",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "user", "serverWritten": "timer" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "user", "serverWritten": "message" },
+        { "role": "assistant", "displayModelName": "Kiln" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": false, "group": [1, 3, 5], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": false, "group": [1, 3, 5], "followUps": false, "archived": false, "replacesArchived": false, "from": 3 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [1, 3, 5], "followUps": true, "archived": false, "replacesArchived": false, "from": 5 }
+      ]
+    },
+    {
+      "name": "Open WebUI: a report not answered yet does not move where the reply above it starts",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "assistant", "displayModelName": "Kiln" },
+        { "role": "user", "serverWritten": "process" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": false, "group": [1, 2], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": true, "group": [1, 2], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null }
       ]
     },
     {
@@ -57,14 +114,14 @@
         { "role": "assistant", "displayModelName": "Hermes" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false, "from": 3 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false, "from": 5 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false, "from": 7 }
       ]
     },
     {
@@ -81,14 +138,14 @@
         { "role": "assistant", "displayModelName": "Hermes" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false, "from": 3 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [5], "followUps": false, "archived": false, "replacesArchived": false, "from": 5 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [7], "followUps": true, "archived": false, "replacesArchived": false, "from": 7 }
       ]
     },
     {
@@ -102,12 +159,12 @@
         { "role": "assistant", "displayModelName": "Hermes" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [5], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [3], "followUps": false, "archived": false, "replacesArchived": false, "from": 3 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [5], "followUps": true, "archived": false, "replacesArchived": false, "from": 5 }
       ]
     },
     {
@@ -118,9 +175,9 @@
         { "role": "assistant", "displayModelName": "Hermes" }
       ],
       "expected": [
-        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false, "from": 2 }
       ]
     },
     {
@@ -131,9 +188,9 @@
         { "role": "assistant", "displayModelName": "Llama 3" }
       ],
       "expected": [
-        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false, "from": 2 }
       ]
     },
     {
@@ -144,9 +201,9 @@
         { "role": "assistant", "displayModelName": "GPT-5.5" }
       ],
       "expected": [
-        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": true, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false, "from": 2 }
       ]
     },
     {
@@ -158,10 +215,10 @@
         { "role": "assistant", "displayModelName": "Hermes", "restoredDecision": true }
       ],
       "expected": [
-        { "header": true, "bar": false, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": false, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": true, "group": [0, 2], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": false, "group": [], "followUps": true, "archived": false, "replacesArchived": false, "from": null }
       ]
     },
     {
@@ -172,9 +229,9 @@
         { "role": "assistant", "displayModelName": "GPT-5.5" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": true, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": true }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": true, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": true, "from": 2 }
       ]
     },
     {
@@ -185,9 +242,9 @@
         { "role": "assistant", "displayModelName": "GPT-5.5", "archivedVariant": true }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": true, "archived": true, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": true, "archived": true, "replacesArchived": false, "from": null }
       ]
     },
     {
@@ -198,9 +255,9 @@
         { "role": "system" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": true, "bar": true, "group": [2], "followUps": true, "archived": false, "replacesArchived": false, "from": 2 }
       ]
     },
     {
@@ -211,9 +268,9 @@
         { "role": "user" }
       ],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null }
       ]
     },
     {
@@ -223,8 +280,8 @@
         { "role": "assistant", "displayModelName": "  Apple On-Device  " }
       ],
       "expected": [
-        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": false, "bar": true, "group": [0, 1], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": false, "group": [0, 1], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": false, "bar": true, "group": [0, 1], "followUps": true, "archived": false, "replacesArchived": false, "from": 0 }
       ]
     },
     {
@@ -234,8 +291,8 @@
         { "role": "assistant", "displayModelName": "hermes" }
       ],
       "expected": [
-        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": true, "bar": true, "group": [1], "followUps": true, "archived": false, "replacesArchived": false, "from": 1 }
       ]
     },
     {
@@ -247,17 +304,17 @@
         { "role": "assistant", "displayModelName": "   " }
       ],
       "expected": [
-        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [2], "followUps": false, "archived": false, "replacesArchived": false },
-        { "header": true, "bar": true, "group": [3], "followUps": true, "archived": false, "replacesArchived": false }
+        { "header": true, "bar": true, "group": [0], "followUps": false, "archived": false, "replacesArchived": false, "from": 0 },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false, "from": 1 },
+        { "header": true, "bar": true, "group": [2], "followUps": false, "archived": false, "replacesArchived": false, "from": 2 },
+        { "header": true, "bar": true, "group": [3], "followUps": true, "archived": false, "replacesArchived": false, "from": 3 }
       ]
     },
     {
       "name": "a lone user question owns no response",
       "messages": [{ "role": "user" }],
       "expected": [
-        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false, "from": null }
       ]
     }
   ]

@@ -321,6 +321,7 @@ final class CoreRuntime {
           // Certification can precede the database reopening or the new
           // API client. Keep one pending pull until all three gates open.
           var pending = false;
+          var signedOut = false;
           void tryPull() {
             if (!pending ||
                 !ref.mounted ||
@@ -330,14 +331,18 @@ final class CoreRuntime {
               return;
             }
             pending = false;
-            unawaited(_pullAfterCertification(container));
+            unawaited(_pullAfterCertification(container, again: signedOut));
+            signedOut = false;
           }
 
           void changed() {
             if (pending) scheduleMicrotask(tryPull);
           }
 
-          ref.listen(isAuthenticatedProvider2, (_, _) => changed());
+          ref.listen(isAuthenticatedProvider2, (previous, next) {
+            if (previous == true && !next) signedOut = true;
+            changed();
+          });
           ref.listen(appDatabaseProvider, (_, _) => changed());
           ref.listen(syncApiClientProvider, (_, _) => changed());
           return () {
@@ -499,9 +504,25 @@ final class CoreRuntime {
     }
   }
 
+  /// What waited for this sign-in goes with the pull after it, not at its next
+  /// retry. The pull does not depend on it.
+  static Future<void> _makeWaitingDue(ProviderContainer container) async {
+    try {
+      await container.read(syncEngineProvider.notifier).makeWaitingDue();
+    } on Object catch (error) {
+      DebugLogger.error(
+        'waiting-not-made-due',
+        scope: 'daemon/runtime',
+        error: error,
+      );
+    }
+  }
+
   static Future<void> _pullAfterCertification(
-    ProviderContainer container,
-  ) async {
+    ProviderContainer container, {
+    required bool again,
+  }) async {
+    if (again) await _makeWaitingDue(container);
     try {
       await container
           .read(syncEngineProvider.notifier)

@@ -277,6 +277,7 @@ mixin _HealthApi on _ApiServiceBase {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    sessionCheck.close();
     // Graceful close: new work is rejected but in-flight requests run to
     // completion. Provider rebuilds can retire a service for the same server
     // mid-generation (config writes, fence flips); force-closing there would

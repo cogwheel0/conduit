@@ -208,6 +208,27 @@ List<ChatGroupingPlacement> resolveAssistantGrouping(
   ]);
 }
 
+/// Where Regenerate and Retry of each of [messages] start: the first of its
+/// response ([grouping]) after the last message above it that Open WebUI's
+/// server wrote. That one is a question of the server's own (a report, a
+/// timer), and what follows it answers it, as the web client regenerates it.
+/// Null for a row in no response.
+List<int?> _writtenAgainFrom(
+  List<ChatMessage> messages,
+  List<ChatGroupingPlacement> grouping,
+) {
+  final from = List<int?>.filled(messages.length, null);
+  int? start;
+  for (var index = 0; index < messages.length; index++) {
+    if (messages[index].serverWritten != null) start = null;
+    final group = grouping[index].groupIndices;
+    if (group.isEmpty) continue;
+    if (group.first == index) start = index;
+    from[index] = start ??= index;
+  }
+  return from;
+}
+
 /// How one row of a transcript is laid out.
 ///
 /// [showModelHeader], [showActionBar] and [groupIndices] are its place in its
@@ -218,6 +239,7 @@ List<ChatGroupingPlacement> resolveAssistantGrouping(
 /// is the `system` row.
 /// [isArchivedVariant] rows are drawn as a placeholder, and
 /// [replacesArchivedAssistant] marks the answer right after one.
+/// [writtenAgainFrom] is the row a Regenerate or Retry of this one names.
 typedef TranscriptRowLayout = ({
   bool isArchivedVariant,
   bool replacesArchivedAssistant,
@@ -225,6 +247,7 @@ typedef TranscriptRowLayout = ({
   bool showModelHeader,
   bool showActionBar,
   List<int> groupIndices,
+  int? writtenAgainFrom,
 });
 
 /// The layout of each of [messages], in display order, whose rows show
@@ -244,6 +267,8 @@ List<TranscriptRowLayout> transcriptRowLayouts(
       ),
   ], followsUnloadedRows: followsUnloadedRows);
 
+  final writtenAgainFrom = _writtenAgainFrom(messages, grouping);
+
   // Whether a user or assistant row lies below each row.
   final hasResponseRowBelow = List<bool>.filled(messages.length, false);
   var seenResponseRow = false;
@@ -260,6 +285,7 @@ List<TranscriptRowLayout> transcriptRowLayouts(
         index,
         grouping[index],
         hasResponseRowBelow: hasResponseRowBelow[index],
+        writtenAgainFrom: writtenAgainFrom[index],
       ),
   ]);
 }
@@ -269,6 +295,7 @@ TranscriptRowLayout _rowLayout(
   int index,
   ChatGroupingPlacement placement, {
   required bool hasResponseRowBelow,
+  required int? writtenAgainFrom,
 }) {
   final message = messages[index];
   final isUser = message.role == 'user';
@@ -284,6 +311,7 @@ TranscriptRowLayout _rowLayout(
     showModelHeader: placement.showModelHeader,
     showActionBar: placement.showActionBar,
     groupIndices: placement.groupIndices,
+    writtenAgainFrom: writtenAgainFrom,
   );
 }
 
@@ -523,6 +551,7 @@ enum AssistantErrorWording {
   /// Its server is set to Always use Tailscale, which has no route to its
   /// address.
   tailscaleAlwaysNoRoute,
+
   /// A list of saved servers could not be read: nothing went to the server.
   savedServersUnread,
 

@@ -186,14 +186,14 @@ void main() {
       List<ChatMessage> messages, {
       List<ChatMessage>? within,
     }) {
-      final owned = answerPartsOf(
+      final owned = answerPlacesOf(
         messages,
         models: const [],
         lookup: null,
         botTitle: null,
         within: within,
       );
-      return {for (final m in messages) m.id: owned[m.id]};
+      return {for (final m in messages) m.id: owned.parts[m.id]};
     }
 
     test('a Hermes turn of several messages has one row, on its last', () {
@@ -257,6 +257,25 @@ void main() {
         'q2': null,
         'b': ['b'],
       });
+    });
+
+    test('an older page sends again the later parts whose place it moves', () {
+      final messages = [
+        message('q', 'user'),
+        for (final id in ['a1', 'a2', 'a3', 'a4']) message(id, 'assistant'),
+        message('s', 'user', serverWritten: 'timer'),
+        message('a5', 'assistant'),
+      ];
+      final places = answerPlacesOf(
+        messages,
+        models: const [],
+        lookup: null,
+        botTitle: null,
+      );
+      check(places.from).deepEquals({'a2': 'a1', 'a3': 'a1', 'a4': 'a1'});
+      // The owner acts on them all, though it starts at itself.
+      check(answersAcross(messages.sublist(0, 2), places))
+          .unorderedEquals(['a2', 'a3', 'a4', 'a5']);
     });
 
     test('an older page is placed in the window it joins: an answer running '
