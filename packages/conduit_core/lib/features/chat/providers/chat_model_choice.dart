@@ -224,6 +224,13 @@ Future<ModelForSend> takeModelForSend(
 ChatSendOwner captureChatModelPickTarget(dynamic ref) =>
     captureChatSendOwner(ref);
 
+/// Selects [model] as the person's choice for the open chat: a late catalog
+/// refresh must not replace it with the account default.
+void chooseModelByHand(dynamic ref, Model model) {
+  ref.read(isManualModelSelectionProvider.notifier).set(true);
+  ref.read(selectedModelProvider.notifier).set(model);
+}
+
 /// Makes [model], picked in a picker that opened for [target], the open
 /// chat's model and saves it (see [saveChatModelChoice]). Returns whether it
 /// was applied.
@@ -241,10 +248,7 @@ bool applyChatModelPick(
       !chatAcceptsModel(target.chat.conversation, model)) {
     return false;
   }
-  // All picker entry points make a manual choice. A late catalog refresh
-  // must not replace it with the account default.
-  ref.read(isManualModelSelectionProvider.notifier).set(true);
-  ref.read(selectedModelProvider.notifier).set(model);
+  chooseModelByHand(ref, model);
   unawaited(saveChatModelChoice(ref, model));
   return true;
 }
