@@ -293,15 +293,18 @@ Future<void> _regenerateHermesMessage(
     originalUserContent: originalUserContent,
     previousUserContent: previousUserContent,
   );
-  final rewind = await hermesDesktopRewindTarget(
-    service: serviceGeneration,
-    conversation: activeAtStart,
-    messages: existingMessages,
-    replayedUserIndex: replayedUserIndex,
-    originalText: texts.originalText,
-    previousText: texts.previousText,
-    promptNeverSent: promptNeverSent,
-  );
+  // The session of another connection is not this one's to cut.
+  final rewind = openChatIsOnAnotherHermesConnection(ref)
+      ? null
+      : await hermesDesktopRewindTarget(
+          service: serviceGeneration,
+          conversation: activeAtStart,
+          messages: existingMessages,
+          replayedUserIndex: replayedUserIndex,
+          originalText: texts.originalText,
+          previousText: texts.previousText,
+          promptNeverSent: promptNeverSent,
+        );
   if (overtaken()) return;
   requireWanted?.call();
 

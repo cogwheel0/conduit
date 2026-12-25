@@ -133,6 +133,8 @@ final class HermesService {
   /// said of its sessions, or their messages, is kept for the next.
   void _forgetServer() {
     _serverGeneration++;
+    final read = <String, List<ChatMessage>>{..._previous, ..._transcripts};
+    if (read.isNotEmpty) _left = (connection: _readFrom, chats: read);
     _known.clear();
     _transcripts.clear();
     _previous.clear();
@@ -1306,6 +1308,33 @@ final class HermesService {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
+  /// The connection [_transcripts] are from, as a chat carries it.
+  String? _readFrom;
+
+  /// The transcripts of the connection used before this one. A window can
+  /// still show a chat of it, which only that connection could read again.
+  ({String? connection, Map<String, List<ChatMessage>> chats}) _left = (
+    connection: null,
+    chats: const <String, List<ChatMessage>>{},
+  );
+
+  /// [sessionId]'s messages as last read, and whose they are, when it is a
+  /// session of the connection used before this one: for the turn that then
+  /// offers to go back to it. Null for one this connection has.
+  ({String connection, List<ChatMessage> messages})? leftBehind(
+    String sessionId,
+  ) {
+    final from = _left.connection;
+    final messages = _left.chats[sessionId];
+    if (from == null ||
+        messages == null ||
+        from == connection.identity ||
+        _transcripts.containsKey(sessionId)) {
+      return null;
+    }
+    return (connection: from, messages: List<ChatMessage>.of(messages));
+  }
+
   /// [transcript] as the gateway answered it, or null when no Hermes
   /// client is there to ask (Hermes off): never read as an empty chat by
   /// what only a real read may settle (a chat a restore left stale).
@@ -1437,6 +1466,7 @@ final class HermesService {
     // holds what is gone: returned to its caller, never kept for the next.
     if ((_forgets[sessionId] ?? 0) == forgotten) {
       _transcripts[sessionId] = messages;
+      _readFrom = identity;
       _lastRead[sessionId] = messages;
       if (nextPaging != null) {
         _paging[sessionId] = nextPaging;

@@ -474,16 +474,18 @@ void _realtimeHoldCases() {
   });
 }
 
+final _voiceGatewayConfig = HermesConfig(
+  enabled: true,
+  mode: HermesBackendMode.desktopGateway,
+  baseUrl: 'https://hermes.example',
+  desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+  desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+);
+
 /// A gateway whose voice session opens at once.
 HermesDesktopApiService _voiceGateway([List<String>? asked]) =>
     HermesDesktopApiService(
-  config: HermesConfig(
-    enabled: true,
-    mode: HermesBackendMode.desktopGateway,
-    baseUrl: 'https://hermes.example',
-    desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-    desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
-  ),
+  config: _voiceGatewayConfig,
   dio: Dio()
     ..interceptors.add(
       InterceptorsWrapper(
@@ -505,7 +507,7 @@ HermesDesktopApiService _voiceGateway([List<String>? asked]) =>
 
 final class _SwitchedHermes extends HermesConfigController {
   @override
-  HermesConfig build() => const HermesConfig();
+  HermesConfig build() => _voiceGatewayConfig;
 
   void use(String connectionId) =>
       state = HermesConfig(connectionId: connectionId);

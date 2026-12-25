@@ -168,6 +168,7 @@ void main() {
           activeConversationProvider.overrideWith(() => _Active(active)),
           temporaryChatEnforcedProvider.overrideWithValue(false),
           hermesApiServiceProvider.overrideWithValue(service),
+          hermesConfigProvider.overrideWithBuild((_, _) => service.config),
         ],
       );
       addTearDown(container.dispose);

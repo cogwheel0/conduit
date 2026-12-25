@@ -98,6 +98,10 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
     final chat = ref.read(activeConversationProvider);
     final owner = captureChatMutationOwner(ref, chat);
+    if (offerHermesConnectionForChat(ref) case final offered?) {
+      await offered;
+      _requireChatStillOpen(ref, owner);
+    }
     final asked = chatTurnModel(ref, chat, askedAs: owner);
     if (asked is Future<Model?>) {
       await asked;

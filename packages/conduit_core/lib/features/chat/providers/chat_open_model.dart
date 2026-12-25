@@ -685,11 +685,68 @@ Future<void>? prepareChatTurnBackend(
   return ready?.then((_) => ask());
 }
 
+/// The saved connection a Hermes session's own [chat] is on, when that is not
+/// the one in use; null too once it is no longer saved. Its own metadata says
+/// so: only this app marks a chat native.
+HermesConnectionProfile? _nativeHermesOwnerElsewhere(
+  dynamic ref,
+  Conversation chat,
+) {
+  final identity = chat.metadata[kHermesConnectionIdentityMetadataKey];
+  if (identity is! String) return null;
+  final owner =
+      (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+          .connectionForIdentity(identity);
+  final active = (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
+  return owner?.id == active ? null : owner;
+}
+
+/// Whether a send in [chat] on a Hermes model, whether or not this connection
+/// offers it, will be offered a switch of connection
+/// ([_offerHermesConnectionSwitchForMixedChat]): it answers on the one the
+/// offer ends on, not on the active one.
+bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
+  final ChatModelRead read = ref.read;
+  final savedId = _savedModelId(chat);
+  final model =
+      _knownIn(read, chat) ??
+      (savedId.isEmpty ? read(selectedModelProvider) : null);
+  final onHermes =
+      isNativeHermesConversation(chat) ||
+      (model == null
+          ? ModelService.saved(savedId, chat).isHermes
+          : isHermesModel(model));
+  return onHermes && _hermesSessionIsElsewhere(ref);
+}
+
+/// Whether the session of [chat] (the open chat when not given) is on another
+/// saved connection than the active one.
+bool _hermesSessionIsElsewhere(dynamic ref, [Conversation? chat]) {
+  try {
+    return _hermesConnectionOwningMixedChatSession(ref, chat) != null;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Before an answer in the open chat, a Hermes session's own, is written
+/// again: the offer a message there gets ([prepareChatTurnBackend]). Null when
+/// there is nothing to offer; another chat's answer is its own server's.
+Future<void>? offerHermesConnectionForChat(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  if (!isNativeHermesConversation(chat) ||
+      !_hermesConnectionSwitchOffered(ref, chat)) {
+    return null;
+  }
+  final offer = _offerHermesConnectionSwitchForMixedChat(ref);
+  return offer is Future<void> ? offer : null;
+}
+
 /// Whether the open chat's Hermes session is on another saved connection than
 /// the one in use, for a call, which sends no message that would ask first.
 /// So when it cannot be told.
-bool openChatIsOnAnotherHermesConnection(Ref ref) {
-  final chat = ref.read(activeConversationProvider);
+bool openChatIsOnAnotherHermesConnection(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
   try {
     if (isNativeHermesConversation(chat)) {
       final identity = chat!.metadata[kHermesConnectionIdentityMetadataKey];

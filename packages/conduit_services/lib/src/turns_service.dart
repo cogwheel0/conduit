@@ -5757,8 +5757,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the core is not up yet',
         );
       }
-      final identity = hermes.connection.identity;
-      final messages = await hermes.transcript(sessionId, reload: true);
+      final left = hermes.leftBehind(sessionId);
+      final identity = left?.connection ?? hermes.connection.identity;
+      final messages =
+          left?.messages ?? await hermes.transcript(sessionId, reload: true);
       final now = DateTime.now();
       return markNativeHermesConversation(
         Conversation(

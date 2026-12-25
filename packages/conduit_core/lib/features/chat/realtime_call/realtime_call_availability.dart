@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/server_speech/server_speech_providers
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -108,8 +110,8 @@ RealtimeCallRoute _blocked(RealtimeCallBlock block) =>
 /// connection is the one in use, and the open chat's session is on it. Asked
 /// again as the call is set up, as either can change until then.
 bool hermesMayOpenCall(Ref ref, HermesDesktopApiService service) =>
-    service.config.connectionId ==
-        ref.read(hermesConfigProvider).connectionId &&
+    hermesConnectionIdentity(service.config) ==
+        hermesConnectionIdentity(ref.read(hermesConfigProvider)) &&
     !openChatIsOnAnotherHermesConnection(ref);
 
 /// Finds the realtime voice for a call with [model] in the open chat, or in
