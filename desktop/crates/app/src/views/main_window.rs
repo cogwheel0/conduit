@@ -3329,7 +3329,7 @@ pub(crate) mod chat_menu_tests {
     /// The main window with the app's handlers and keys, as the app runs
     /// it, on a chat whose composer has the keyboard, with Scheduled Tasks
     /// offered.
-    fn bench_on_a_chat<'a>(
+    pub(crate) fn bench_on_a_chat<'a>(
         daemon: &FakeDaemon,
         cx: &'a mut TestAppContext,
     ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
