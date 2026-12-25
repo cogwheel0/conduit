@@ -84,7 +84,8 @@ public final class ChatQueueModel {
   private let current: () -> (chatId: String?, conversation: Int)
   private let sleep: @Sendable (Duration) async -> Void
   private var token: AnyObject?
-  private var accounts = 0
+  private var changes: AccountChanges?
+  private var accounts: Int { changes?.count ?? 0 }
   private var held: (state: QueueState, owner: Owner)?
   /// `queue.changed` events taken: a reply from before the last one is older
   /// than what it carried.
@@ -105,6 +106,7 @@ public final class ChatQueueModel {
     self.client = client
     self.current = current
     self.sleep = sleep
+    changes = AccountChanges(client) { [weak self] in self?.accountChanged() }
     token = client.watch { [weak self] event in self?.take(event) }
   }
 
@@ -355,6 +357,15 @@ public final class ChatQueueModel {
     onChange?()
   }
 
+  private func accountChanged() {
+    held = nil
+    removals = []
+    onChange?()
+    // In doubt it can be the account from before: the chat shown is then the
+    // same and nothing subscribes again, so its queue is read again here.
+    Task { [weak self] in await self?.refresh() }
+  }
+
   private func take(_ event: HostConnectionEvent) {
     switch event {
     case .connected:
@@ -362,15 +373,6 @@ public final class ChatQueueModel {
       // has subscribed.
       held = nil
       onChange?()
-    case .event(_, .success(.accountsChanged)):
-      accounts += 1
-      held = nil
-      removals = []
-      onChange?()
-      // The event also comes when an account that is not the open one goes:
-      // the chat shown is then the same and nothing subscribes again, so
-      // its queue is read again here.
-      Task { [weak self] in await self?.refresh() }
     case .event(_, .success(.queueChanged(let state))) where state.chatId == current().chatId:
       events += 1
       take(state, owner)

@@ -1,5 +1,6 @@
 {
   "serverId": "t1",
   "scopeId": "c1",
-  "modelId": "m1"
+  "modelId": "m1",
+  "accountId": "a1"
 }

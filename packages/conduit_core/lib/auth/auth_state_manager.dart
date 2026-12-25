@@ -2089,9 +2089,13 @@ class AuthStateManager extends _$AuthStateManager {
   /// moves, so the account's database closes instead of being purged as an
   /// unannounced server change; then it is closed for real, since no Open
   /// WebUI account will open another while parked.
-  Future<void> parkActiveAccount() async {
+  ///
+  /// With [only], nothing happens when another account is active by now.
+  /// Returns whether it parked.
+  Future<bool> parkActiveAccount({String? only}) async {
     final storage = ref.read(optimizedStorageServiceProvider);
     final previousActiveId = await storage.getEffectiveActiveServerId();
+    if (only != null && previousActiveId != only) return false;
     final attemptRevision = _enterAccountBoundary();
     try {
       await storage.parkActiveServer(fromServerId: previousActiveId);
@@ -2106,7 +2110,7 @@ class AuthStateManager extends _$AuthStateManager {
       if (!_authAttemptSuperseded(attemptRevision)) await refresh();
       Error.throwWithStackTrace(error, stackTrace);
     }
-    if (_authAttemptSuperseded(attemptRevision)) return;
+    if (_authAttemptSuperseded(attemptRevision)) return true;
     await _settleAtAccountBoundary(
       attemptRevision: attemptRevision,
       hasSession: false,
@@ -2114,6 +2118,7 @@ class AuthStateManager extends _$AuthStateManager {
     // A command, not a dependency: through the container, as the storage
     // barrier is.
     await ref.container.read(databaseManagerProvider).closeActive();
+    return true;
   }
 
   /// Signs out of [accountId] and forgets it on this device.
