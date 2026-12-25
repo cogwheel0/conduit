@@ -3963,10 +3963,6 @@
   "@desktopDirectOllamaUrlHelpPc": {
     "description": "Settings › Direct Connections, Ollama’s server address help on Windows and Linux: the Mac's desktopDirectOllamaUrlHelp with \"this computer\" for \"this Mac\"."
   },
-  "desktopDirectSecretsStayBehind": "This is a different server: the saved key and headers stay with the old one. Enter them again to use them here.",
-  "@desktopDirectSecretsStayBehind": {
-    "description": "Help under a Direct connection's address once it was changed to another server while a key or headers are saved."
-  },
   "desktopDirectAuthentication": "Authentication",
   "@desktopDirectAuthentication": {
     "description": "Form label of the pop-up choosing how a Direct connection or MCP server sends its credentials."

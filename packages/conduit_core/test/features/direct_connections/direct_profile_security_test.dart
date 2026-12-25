@@ -447,6 +447,20 @@ void main() {
       expect(safe.allowSelfSignedCertificates, isFalse);
       expect(safe.mtlsCertificateChainPem, isNull);
       expect(safe.mtlsPrivateKeyPem, isNull);
+
+      // Nor does a certificate chosen again take a key or a header along.
+      final chosen = DirectConnectionProfile.secureUpdate(
+        previous: previous,
+        next: edited.copyWith(
+          mtlsCertificateChainPem: 'NEW CERT',
+          mtlsPrivateKeyPem: 'NEW KEY',
+        ),
+        certificateConfirmedForNewOrigin: true,
+      );
+      expect(chosen.apiKey, isNull);
+      expect(chosen.allowSelfSignedCertificates, isFalse);
+      expect(chosen.mtlsCertificateChainPem, 'NEW CERT');
+      expect(chosen.mtlsPrivateKeyPem, 'NEW KEY');
     });
 
     test('explicit confirmation covers the complete bearer/header set', () {

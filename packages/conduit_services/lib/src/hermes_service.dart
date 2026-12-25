@@ -23,6 +23,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show notificationsDeliveredNow;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
@@ -1809,10 +1810,9 @@ final class HermesService {
     if (token == null) return null;
     final config = _container.read(hermesConfigProvider);
     final saved =
-        HermesConfig.connectionOrigin(config.baseUrl) ==
-            HermesConfig.connectionOrigin(edit.baseUrl.trim())
-        ? config.desktopCredentials
-        : null;
+        hermesServerChanged(config.baseUrl, edit.baseUrl)
+        ? null
+        : config.desktopCredentials;
     return HermesDesktopCredentials(
       legacyToken: _blankIsNull(token),
       nativeTokens: saved?.nativeTokens,

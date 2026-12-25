@@ -1327,7 +1327,6 @@
   "desktopDirectHeaderNameRequired": "Dai un nome a questo header o rimuovilo.",
   "desktopDirectOllamaUrlHelp": "Ollama su questo Mac è in ascolto su http://localhost:11434. Per Ollama Cloud, usa https://ollama.com con una chiave API.",
   "desktopDirectOllamaUrlHelpPc": "Ollama su questo computer è in ascolto su http://localhost:11434. Per Ollama Cloud, usa https://ollama.com con una chiave API.",
-  "desktopDirectSecretsStayBehind": "Questo è un server diverso: la chiave e gli header salvati restano a quello precedente. Inseriscili di nuovo per usarli qui.",
   "desktopDirectAuthentication": "Autenticazione",
   "desktopCompletionApi": "API di completamento",
   "desktopDirectApiVersionHelp": "Facoltativo. Azure OpenAI richiede qui la sua api-version.",
