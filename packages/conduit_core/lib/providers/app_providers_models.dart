@@ -50,9 +50,10 @@ String _modelBackendForDiagnostics(Model? model) {
 }
 
 /// How long a send with no model picked waits for the default once the models
-/// are listed: more than the three seconds the default itself gives the server
-/// before it takes the one last used on this device.
-const _defaultForSendWait = Duration(seconds: 5);
+/// are listed, and a shared file for its new chat's: more than the three
+/// seconds the default itself gives the server before it takes the one last
+/// used on this device.
+const kDefaultModelWait = Duration(seconds: 5);
 
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
@@ -87,7 +88,7 @@ Future<Model?> modelForUnpickedSend(
     }
   }
   try {
-    return await answer.timeout(_defaultForSendWait);
+    return await answer.timeout(kDefaultModelWait);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'default-for-send-failed',

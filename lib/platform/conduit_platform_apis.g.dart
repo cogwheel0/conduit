@@ -1627,6 +1627,7 @@ class PlatformNativeSheetOption {
     this.filterGroup,
     this.swatchesArgb,
     this.darkSwatchesArgb,
+    this.sampleLabel,
   });
 
   String id;
@@ -1649,11 +1650,13 @@ class PlatformNativeSheetOption {
 
   String? filterGroup;
 
-  /// Colours (ARGB) that preview the option, such as a palette's, in light
-  /// and dark appearance. Null for an ordinary option.
+  /// Colours (ARGB) that preview a palette, in light and dark appearance.
   List<int>? swatchesArgb;
 
   List<int>? darkSwatchesArgb;
+
+  /// Names the play button at the row's end; null for a row without one.
+  String? sampleLabel;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -1669,6 +1672,7 @@ class PlatformNativeSheetOption {
       filterGroup,
       swatchesArgb,
       darkSwatchesArgb,
+      sampleLabel,
     ];
   }
 
@@ -1691,6 +1695,7 @@ class PlatformNativeSheetOption {
       filterGroup: result[9] as String?,
       swatchesArgb: (result[10] as List<Object?>?)?.cast<int>(),
       darkSwatchesArgb: (result[11] as List<Object?>?)?.cast<int>(),
+      sampleLabel: result[12] as String?,
     );
   }
 
@@ -1715,7 +1720,8 @@ class PlatformNativeSheetOption {
         _deepEquals(hasMoreSiblings, other.hasMoreSiblings) &&
         _deepEquals(filterGroup, other.filterGroup) &&
         _deepEquals(swatchesArgb, other.swatchesArgb) &&
-        _deepEquals(darkSwatchesArgb, other.darkSwatchesArgb);
+        _deepEquals(darkSwatchesArgb, other.darkSwatchesArgb) &&
+        _deepEquals(sampleLabel, other.sampleLabel);
   }
 
   @override
@@ -1724,7 +1730,7 @@ class PlatformNativeSheetOption {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetOption(id: $id, label: $label, subtitle: $subtitle, sfSymbol: $sfSymbol, enabled: $enabled, destructive: $destructive, ancestorHasMoreSiblings: $ancestorHasMoreSiblings, showBranch: $showBranch, hasMoreSiblings: $hasMoreSiblings, filterGroup: $filterGroup, swatchesArgb: $swatchesArgb, darkSwatchesArgb: $darkSwatchesArgb)';
+    return 'PlatformNativeSheetOption(id: $id, label: $label, subtitle: $subtitle, sfSymbol: $sfSymbol, enabled: $enabled, destructive: $destructive, ancestorHasMoreSiblings: $ancestorHasMoreSiblings, showBranch: $showBranch, hasMoreSiblings: $hasMoreSiblings, filterGroup: $filterGroup, swatchesArgb: $swatchesArgb, darkSwatchesArgb: $darkSwatchesArgb, sampleLabel: $sampleLabel)';
   }
 }
 
@@ -9026,6 +9032,33 @@ class NativeSheetHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as bool;
+  }
+
+  /// What the play buttons of the open list [itemId] show; [notice]: why none plays.
+  Future<void> updateOptionSamples(
+    String itemId,
+    String? playingId,
+    bool enabled,
+    String stopLabel,
+    String? notice,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.updateOptionSamples$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[itemId, playingId, enabled, stopLabel, notice],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// Closes the open page [detailId] of the native Settings sheet, going

@@ -108,6 +108,10 @@ extension _NativeVoicePages on NativeSheetHydrationService {
         dictationAutoSendSwitchProvider,
         (_, _) => unawaited(hydrateDetail(NativeSheetRoutes.voice)),
       );
+      _previewAllowed = _ref.container.listen(
+        voiceSamplesAllowedProvider,
+        (_, _) => unawaited(hydrateDetail(NativeSheetRoutes.voice)),
+      );
     }
     return _autoSend!.read();
   }
@@ -116,5 +120,7 @@ extension _NativeVoicePages on NativeSheetHydrationService {
     _voiceOnScreen = false;
     _autoSend?.close();
     _autoSend = null;
+    _previewAllowed?.close();
+    _previewAllowed = null;
   }
 }

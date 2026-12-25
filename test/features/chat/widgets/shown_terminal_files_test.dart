@@ -10,6 +10,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -123,10 +124,30 @@ void main() {
 
     expect(terminals.asked, ['list', 'read box $_page in chat-1']);
     expect(container.read(selectedTerminalIdProvider), 'other');
-    // Where it is, and the page as its source.
+    // Where it is, and the page drawn, with its source a tap away.
     expect(find.text(_page), findsOneWidget);
+    expect(find.byType(WebContentFrame), findsOneWidget);
+    expect(find.text('<h1>Tides</h1>'), findsNothing);
+    await tester.tap(find.text('Source'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WebContentFrame), findsNothing);
     expect(find.text('<h1>Tides</h1>'), findsOneWidget);
-  });
+
+    // Opened again, it is the file as it is by then.
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    terminals.read = const TerminalFileReadResult(
+      fileName: 'tides.html',
+      contentType: 'text/plain',
+      text: '<h1>Low water</h1>',
+    );
+    await tester.tap(find.text('tides.html'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<WebContentFrame>(find.byType(WebContentFrame)).source,
+      contains('Low water'),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a path cannot pass for another one where it is shown', (
     tester,

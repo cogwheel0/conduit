@@ -776,3 +776,27 @@ Map<String, dynamic> _directNewChatBlob({
   required String modelId,
   required List<ChatMessage> messages,
 }) => directNewChatBlob(title: title, modelId: modelId, messages: messages);
+
+/// The stored title of chat [conversationId] in [database], for the
+/// notification about its reply. The title only names the chat: a lookup
+/// that fails or takes over two seconds answers null, and the reply is
+/// announced without one.
+@visibleForTesting
+Future<String?> directCompletionChatTitle(
+  AppDatabase database,
+  String conversationId,
+) async {
+  try {
+    final row = await database.chatsDao
+        .getChat(conversationId)
+        .timeout(const Duration(seconds: 2));
+    return row?.title;
+  } catch (error) {
+    DebugLogger.warning(
+      'completion-title-lookup-failed',
+      scope: 'direct-connections/chat',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    return null;
+  }
+}

@@ -74,10 +74,15 @@ final class NativeShareUploadIdentity {
   const NativeShareUploadIdentity({
     required this.payloadId,
     required this.itemOrdinal,
+    this.model,
   });
 
   final String payloadId;
   final int itemOrdinal;
+
+  /// The model the share was taken for, no part of the receipt. Null reads the
+  /// open chat's as the upload starts.
+  final Model? model;
 }
 
 String nativeShareReceiptKey(NativeShareUploadIdentity identity) {
