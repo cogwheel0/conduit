@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{App, Context, Entity, WeakEntity, Window};
 
 use conduit_protocol::AccountSummary;
 
 use crate::stores::Stores;
+use crate::stores::channel::ChannelStore;
 use crate::stores::composer::{ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader};
 use crate::views::chat::composer::ChatComposer;
 use crate::views::chat_pane::daemon_uploader;
@@ -23,7 +24,8 @@ use crate::views::chat_pane::daemon_uploader;
 pub struct ChannelWords {
     /// The account they were typed in.
     pub account: Option<String>,
-    /// Who was signed in to it: somebody else can sign in to it later.
+    /// Who was signed in to it, once known: somebody else can sign in to it
+    /// later.
     person: Option<String>,
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
@@ -37,6 +39,8 @@ pub struct ChannelWords {
     pub edit: Option<(String, Option<String>)>,
     /// The message the next post answers, likewise.
     pub replying_to: Option<String>,
+    /// The channel as it is shown over these, while it is.
+    pub shown: Option<WeakEntity<ChannelStore>>,
     /// Posts still out: refused, their words come back here.
     posting: usize,
     /// Another account is in use: no file goes out from here meanwhile, as it
@@ -85,6 +89,7 @@ impl ChannelWords {
             thread_drafts: HashMap::new(),
             edit: None,
             replying_to: None,
+            shown: None,
             posting: 0,
             away,
         }
@@ -107,25 +112,30 @@ impl ChannelWords {
     }
 
     /// Whether these may stay, with `listed` the accounts there are: not once
-    /// theirs is removed, or somebody else is signed in to it. After a sign-out
-    /// it still names the last person, who can come back to them.
-    pub fn stays(&self, listed: &[AccountSummary]) -> bool {
+    /// theirs is removed, or it can be somebody else who is signed in to it.
+    /// A session that ran out still names its person, who can come back to
+    /// them; a sign-out names nobody. One not known yet is learned while the
+    /// sign-in lasts.
+    pub fn stays(&mut self, listed: &[AccountSummary]) -> bool {
         let Some(id) = &self.account else {
             return true;
         };
-        listed
-            .iter()
-            .find(|a| a.id == *id)
-            .is_some_and(|a| match (&self.person, person(a)) {
-                (Some(written), Some(now)) => *written == now,
-                _ => true,
-            })
+        let Some(account) = listed.iter().find(|a| a.id == *id) else {
+            return false;
+        };
+        let now = person(account);
+        if self.person.is_some() {
+            return self.person == now;
+        }
+        self.person = now;
+        account.has_session
     }
 
     /// Whether anything here would be missed.
     fn holds_any(&self, cx: &App) -> bool {
         self.posting > 0
             || self.edit.is_some()
+            || self.replying_to.is_some()
             || !self.thread_drafts.is_empty()
             || box_holds_any(&self.composer, cx)
             || box_holds_any(&self.thread_composer, cx)
@@ -171,6 +181,21 @@ impl ChannelWords {
         if self.thread_store.update(cx, |c, cx| c.put_draft(used, cx)) {
             self.thread_composer
                 .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
+        }
+    }
+
+    /// The refused post answered message `id`: the next one does again, unless
+    /// another was chosen since.
+    pub fn answer_again(&mut self, id: String, cx: &mut Context<Self>) {
+        match self.shown.as_ref().and_then(|s| s.upgrade()) {
+            Some(shown) => shown.update(cx, |s, cx| {
+                if s.replying_to.is_none() {
+                    s.reply_to(Some(id), cx);
+                }
+            }),
+            None => {
+                self.replying_to.get_or_insert(id);
+            }
         }
     }
 
@@ -280,10 +305,15 @@ impl KeptWords {
     /// `active` is in use now, of the accounts `listed`: another one's files
     /// stay here, and what was written in an account goes with it, or with the
     /// person ([`ChannelWords::stays`]).
-    pub fn follow_accounts(&mut self, active: Option<&str>, listed: &[AccountSummary], cx: &App) {
+    pub fn follow_accounts(
+        &mut self,
+        active: Option<&str>,
+        listed: &[AccountSummary],
+        cx: &mut App,
+    ) {
         self.0.retain(|_, words| {
             words.read(cx).follow(active);
-            words.read(cx).stays(listed)
+            words.update(cx, |w, _| w.stays(listed))
         });
     }
 }

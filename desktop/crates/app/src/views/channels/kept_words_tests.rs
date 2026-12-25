@@ -50,6 +50,11 @@ fn written(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> String {
     pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
 }
 
+/// The message the next post answers.
+fn answers(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Option<String> {
+    pane.read_with(vcx, |p, cx| p.store.read(cx).replying_to.clone())
+}
+
 fn posts(pane: &Entity<ChannelPane>, can_post: bool, vcx: &mut VisualTestContext) {
     let mut details = crate::stores::channel::tests::details("c1");
     details.channel.can_post = can_post;
@@ -183,7 +188,7 @@ fn words_are_not_there_for_the_next_person_of_an_account(cx: &mut TestAppContext
     let (area, vcx) = area(&stores, vcx);
     let signs_in = |name: &str, vcx: &mut VisualTestContext| {
         for session in [false, true] {
-            // A sign-out leaves the last person's name.
+            // A session that ran out leaves its person's name.
             let name = if session { name } else { "Avery" };
             stores.accounts.update(vcx, |a, cx| {
                 a.adopt(list(vec![account("a", name, true, session)]), cx)
@@ -205,6 +210,151 @@ fn words_are_not_there_for_the_next_person_of_an_account(cx: &mut TestAppContext
             assert_eq!(written(&pane, vcx), found, "{name}, left: {left}");
         }
     }
+}
+
+/// The list doesn't always say who is signed in. Written under whoever it was,
+/// the words stay only while it can't be anybody else.
+#[gpui_kit::test]
+fn words_of_a_person_not_known_go_with_the_sign_in(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let is = |(name, session): (Option<&str>, bool), vcx: &mut VisualTestContext| {
+        let mut a = account("a", name.unwrap_or_default(), true, session);
+        a.user = a.user.filter(|_| name.is_some());
+        stores
+            .accounts
+            .update(vcx, |s, cx| s.adopt(list(vec![a]), cx));
+        vcx.run_until_parked();
+    };
+    let unknown = (None, true);
+    let avery = (Some("Avery"), true);
+    let blake = (Some("Blake"), true);
+    let kept = "Kelp on the slipway";
+    for (steps, found) in [
+        // Learned while the sign-in lasts, and compared from then on.
+        (vec![unknown, avery], kept),
+        (vec![unknown, avery, (Some("Avery"), false), avery], kept),
+        (vec![unknown, avery, (Some("Avery"), false), blake], ""),
+        // Never known, and signed out.
+        (vec![unknown, (None, false), blake], ""),
+        (vec![unknown, (None, false), unknown], ""),
+        // Known, and now it could be anybody.
+        (vec![avery, unknown], ""),
+    ] {
+        for left in [true, false] {
+            is(steps[0], vcx);
+            let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+            write(&pane, kept, vcx);
+            drop(pane);
+            if left {
+                show(&stores, &area, None, vcx);
+            }
+            for step in &steps[1..] {
+                is(*step, vcx);
+            }
+            let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+            assert_eq!(written(&pane, vcx), found, "{steps:?}, left: {left}");
+            write(&pane, "", vcx);
+            show(&stores, &area, None, vcx);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_reply_chosen_and_nothing_written_is_there_again(cx: &mut TestAppContext) {
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| p.reply_to("m3".into(), window, cx));
+    drop(pane);
+    show(&stores, &area, Some("c2"), vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(answers(&pane, vcx).as_deref(), Some("m3"));
+}
+
+/// The channel is open again by the time its post is refused: what the post
+/// answered comes back with its words, unless another reply was chosen.
+#[gpui_kit::test]
+fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.on::<methods::ChannelsPost>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+    });
+    let (area, vcx) = area(&stores, vcx);
+    for (chosen, left_again, then) in [
+        (None, false, "m3"),
+        (Some("m5"), false, "m5"),
+        (None, true, "m3"),
+        (Some("m5"), true, "m5"),
+    ] {
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "Kelp on the slipway", vcx);
+        let held = daemon.hold_one::<methods::ChannelsPost>(0);
+        pane.update_in(vcx, |p, window, cx| {
+            p.reply_to("m3".into(), window, cx);
+            p.composer.update(cx, |c, cx| c.submit(window, cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(answers(&pane, vcx), None);
+        drop(pane);
+        show(&stores, &area, Some("c2"), vcx);
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        if let Some(id) = chosen {
+            pane.update_in(vcx, |p, window, cx| p.reply_to(id.into(), window, cx));
+        }
+        drop(pane);
+        if left_again {
+            show(&stores, &area, Some("c2"), vcx);
+        }
+        held.release();
+        vcx.run_until_parked();
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        assert_eq!(written(&pane, vcx), "Kelp on the slipway");
+        assert_eq!(answers(&pane, vcx).as_deref(), Some(then), "{chosen:?}");
+        write(&pane, "", vcx);
+        pane.update(vcx, |p, cx| {
+            p.store.update(cx, |s, cx| s.reply_to(None, cx))
+        });
+        drop(pane);
+        show(&stores, &area, Some("c2"), vcx);
+    }
+}
+
+/// A refused thread post gives back no reply of the channel's own box, taken
+/// back since.
+#[gpui_kit::test]
+fn a_refused_thread_post_leaves_the_channels_reply(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.on::<methods::ChannelsPost>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+    });
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| {
+        p.open_thread("m1".into(), window, cx);
+        p.reply_to("m3".into(), window, cx);
+    });
+    vcx.run_until_parked();
+    let held = daemon.hold_one::<methods::ChannelsPost>(0);
+    pane.update_in(vcx, |p, window, cx| {
+        p.thread_composer.update(cx, |c, cx| {
+            c.set_text("In the thread", window, cx);
+            c.submit(window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::ChannelsPost>().len(), 1);
+    drop(pane);
+    show(&stores, &area, Some("c2"), vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update(vcx, |p, cx| {
+        p.store.update(cx, |s, cx| s.reply_to(None, cx))
+    });
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(answers(&pane, vcx), None);
 }
 
 #[gpui_kit::test]

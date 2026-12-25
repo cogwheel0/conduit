@@ -183,7 +183,10 @@ impl ChannelPane {
             let (store, pane) = (store.clone(), pane.clone());
             cx.new(|cx| ChannelTimeline::new(store, pane, Source::Channel, cx))
         };
-        words.update(cx, |w, cx| w.refresh(&stores, cx));
+        words.update(cx, |w, cx| {
+            w.refresh(&stores, cx);
+            w.shown = Some(store.downgrade());
+        });
         let (composer_store, thread_store, composer, thread_composer, edit, replying_to) = {
             let w = words.read(cx);
             (
@@ -291,8 +294,9 @@ impl ChannelPane {
             (id, typed.or_else(|| store.edit_draft.clone()))
         });
         let replying_to = store.replying_to.clone();
-        self.words
-            .update(cx, |w, _| (w.edit, w.replying_to) = (edit, replying_to));
+        self.words.update(cx, |w, _| {
+            (w.edit, w.replying_to, w.shown) = (edit, replying_to, None)
+        });
         self.store.update(cx, |s, cx| s.close(cx));
         self.leave_front(cx);
     }
@@ -515,6 +519,9 @@ impl ChannelPane {
         };
         let (text, mentions) = (text.clone(), mentions.clone());
         let used = used.with_mentions(mentions.clone());
+        // A thread's post answers its thread.
+        let answers = self.store.read(cx).replying_to.clone();
+        let answers = answers.filter(|_| !thread);
         let posted = self.store.update(cx, |s, cx| {
             s.post(text.clone(), mentions, files, parent.clone(), cx)
         });
@@ -534,8 +541,12 @@ impl ChannelPane {
                 if !failed || this.upgrade().is_some() {
                     return;
                 }
-                let replying_to = store.read(cx).replying_to.clone();
-                words.update(cx, |w, _| w.replying_to = replying_to);
+                // Given back to the pane it was sent from ([`ChannelStore::post`]).
+                if let Some(id) = answers
+                    && store.read(cx).replying_to.as_ref() == Some(&id)
+                {
+                    words.update(cx, |w, cx| w.answer_again(id, cx));
+                }
                 let why = cx.l10n().desktop_channel_send_failed();
                 toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
             });

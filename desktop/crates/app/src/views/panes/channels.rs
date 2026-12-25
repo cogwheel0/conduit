@@ -107,7 +107,11 @@ pub fn follow_accounts(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
     // The one shown, too: signing in to the same account as somebody else
     // leaves the selection where it is.
     if let Some(shown) = pane.channel.clone()
-        && !shown.read(cx).words.read(cx).stays(&listed)
+        && !shown
+            .read(cx)
+            .words
+            .clone()
+            .update(cx, |w, _| w.stays(&listed))
     {
         shown.update(cx, |p, cx| p.close(cx));
         pane.channel = None;
