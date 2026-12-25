@@ -14,6 +14,7 @@ class VoiceTranscriptEvent {
     required this.text,
     required this.isFinal,
     this.stillCaption = false,
+    this.language,
   });
 
   final String text;
@@ -23,6 +24,11 @@ class VoiceTranscriptEvent {
   /// the sentence was over. It comes later than a recognizer's own final, and
   /// may stop anywhere in what was said.
   final bool stillCaption;
+
+  /// The language this device's recognizer was asked to listen in, or the
+  /// device's own where the recognizer finds it by itself. Null for words
+  /// from anywhere else.
+  final String? language;
 }
 
 /// Thrown when Android's on-device speech recognizer fails while Power saving
