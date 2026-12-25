@@ -4265,9 +4265,9 @@ impl ComposerStore {
     }
 
     /// One try of `files.releaseHeld`. One that fails is tried again, with a
-    /// growing wait, while the daemon session that holds the files lives
-    /// (a new one holds none of them), and the account `scope` names, if
-    /// any, is in use, up to [`RELEASE_TRIES`].
+    /// growing wait, up to [`RELEASE_TRIES`]: while the daemon session that
+    /// holds the files lives (a new one holds none of them), or, for copies on
+    /// the server of account `scope`, while that account is in use.
     fn release_held_try(
         &self,
         ids: Vec<String>,
@@ -4293,7 +4293,7 @@ impl ComposerStore {
             let wait = HERMES_FILES_RETRY * try_.min(6);
             cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |s, cx| {
-                if s.session == session && scope.is_none_or(|scope| scope == s.scope) {
+                if scope.map_or(s.session == session, |scope| scope == s.scope) {
                     s.release_held_try(ids, try_ + 1, scope, cx);
                 }
             });
