@@ -88,7 +88,7 @@ public final class ChatSettingsModel {
   /// Turn On Advanced is out, through the form's reload.
   public private(set) var enabling = false
   public private(set) var failure: Failure?
-  public let owner: Owner
+  public private(set) var owner: Owner
 
   /// Something shown changed.
   public var onChange: (() -> Void)?
@@ -98,8 +98,7 @@ public final class ChatSettingsModel {
   private let client: ScreenHostClient
   private let current: () -> (chatId: String?, conversation: Int)
   private let sleep: @Sendable (Duration) async -> Void
-  private var watching: AnyObject?
-  private var accounts = 0
+  private var accounts: AccountChanges?
   private var loaded: [ChatSettingFieldEdit] = []
   private var loads = 0
   /// Edits counted: a check answers only for the edit it was sent for.
@@ -117,17 +116,15 @@ public final class ChatSettingsModel {
     self.sleep = sleep
     let now = current()
     owner = Owner(chatId: now.chatId, conversation: now.conversation, accounts: 0)
-    watching = client.watch { [weak self] event in
-      guard let self, case .event(_, .success(.accountsChanged)) = event else { return }
-      self.accounts += 1
-      self.onOwnerGone?()
-    }
+    let accounts = AccountChanges(client) { [weak self] in self?.onOwnerGone?() }
+    owner.accounts = accounts.count
+    self.accounts = accounts
   }
 
   /// The page still shows the chat, conversation and account it opened for.
   public var owns: Bool {
     let now = current()
-    return now.chatId == owner.chatId && now.conversation == owner.conversation && accounts == owner.accounts
+    return now.chatId == owner.chatId && now.conversation == owner.conversation && accounts?.count == owner.accounts
   }
 
   /// The editor, or (Advanced off, a locked account) what applies.

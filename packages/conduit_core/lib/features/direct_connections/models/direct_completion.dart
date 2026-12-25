@@ -52,6 +52,7 @@ final class DirectChatMessage {
     required Iterable<DirectContentPart> parts,
     Iterable<Map<String, dynamic>> annotations = const [],
     this.reasoning,
+    this.attachments = const {},
   }) : parts = List.unmodifiable(parts),
        annotations = List.unmodifiable(
          annotations.map(
@@ -73,6 +74,10 @@ final class DirectChatMessage {
   /// Raw reasoning from a completed direct assistant turn, replayed only by
   /// adapters whose provider accepts it (Ollama `thinking`).
   final String? reasoning;
+
+  /// The attachments of the chat this message carries, by reference: what a
+  /// request leaves out is what none of its messages has here.
+  final Set<String> attachments;
 }
 
 final class DirectCompletionRequest {

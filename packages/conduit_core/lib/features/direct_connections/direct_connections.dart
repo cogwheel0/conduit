@@ -7,6 +7,7 @@ export 'package:conduit_core/features/direct_connections/services/direct_connect
 export 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
+export 'package:conduit_core/features/direct_connections/services/direct_left_out_attachments.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_model_cache_store.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';

@@ -5556,6 +5556,8 @@
   "fileRefusalAttachedForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.",
   "fileRefusalNotSentWithEdit": "수정한 메시지로는 {name} 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.",
   "fileRefusalNotRegenerated": "재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.",
+  "attachmentLeftOut": "이 채팅의 앞부분에 있는 {name} 파일은 모델에 전달되지 않았습니다.",
+  "attachmentsLeftOut": "{count, plural, other{이 채팅의 앞부분에 있는 첨부 파일 {count}개는 모델에 전달되지 않았습니다.}}",
   "artifactNoChanges": "여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.",
   "answerErrorUnreachable": "{name}에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "answerErrorTimedOut": "{name}의 응답이 너무 오래 걸렸습니다. 다시 시도하세요.",

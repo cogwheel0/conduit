@@ -1210,7 +1210,6 @@ dependencies = [
  "chrono",
  "conduit-components",
  "conduit-daemon",
- "conduit-desktop",
  "conduit-protocol",
  "futures",
  "gio",
