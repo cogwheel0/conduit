@@ -5,7 +5,6 @@
   "serverIncompatibleTitle": "サーバーは未対応です",
   "serverIncompatibleMessage": "このサーバーは Open WebUI {serverVersion} を実行しており、このアプリが対応するバージョン（{maxVersion} まで）よりも新しいバージョンです。",
   "serverIncompatibleResolution": "続行するには、サーバーを {maxVersion} 以前にダウングレードするか、対応を追加するアプリの更新をお待ちください。",
-  "serverIncompatibleConnectBlocked": "このサーバーは、このアプリが対応するバージョン（{maxVersion} まで）よりも新しいバージョンです。",
   "serverIncompatibleRecheck": "サーバーを再確認",
   "serverIncompatibleSwitchServer": "別のサーバーを使用",
   "serverIncompatibleStillUnsupported": "このサーバーは、まだこのアプリが対応するバージョンよりも新しいバージョンです。",
@@ -1725,6 +1724,8 @@
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
   "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
+  "voiceCallModelMissedWords": "{model} には伝わっていません。作業は続いています。",
+  "voiceCallStopWork": "作業を停止",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -7770,7 +7771,7 @@
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",
   "webPageServersUnread": "保存済みサーバーの一覧を読み取れなかったため、このページを表示できません。Conduit を再起動してください。",
-  "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。",
+  "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。このサーバーのウェブページでは、一部のライブ映像を表示できません。",
   "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
   "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。",
   "toolSignInsTitle": "ツールへのサインイン",

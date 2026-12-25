@@ -308,6 +308,7 @@ mod tests {
     fn a_rule_the_daemon_answers_after_its_wait_for_the_lists_is_taken(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let rule = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,

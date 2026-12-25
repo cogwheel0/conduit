@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show openWebUiSessionKeyProvider;
 import 'package:conduit_core/models/openwebui_registry.dart'
     show OpenWebUiRegistry, isCapturedSessionHeader;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -21,7 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart' as backend;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountRef, primaryAccountProvider;
+    show PrimaryAccountRef, PrimarySwitchIntent, primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -33,6 +35,16 @@ import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';
 import 'turns_service.dart';
+
+/// An account in charge of the chats, or none, in one sign-in. [session] is
+/// Open WebUI's ([openWebUiSessionKeyProvider]): LibreChat's accounts are each
+/// one person's.
+typedef _InCharge = ({
+  PrimaryAccount primary,
+  String? id,
+  bool hasSession,
+  String? session,
+});
 
 /// Implements `accounts.*` over the core's [OpenWebUiAccountsController], the
 /// layer mobile's Accounts page calls.
@@ -92,6 +104,11 @@ final class AccountsService {
           _announceSoon();
         },
       ),
+      // Another sign-in to the same account.
+      _container.listen<String?>(
+        openWebUiSessionKeyProvider,
+        (_, _) => _announceSoon(),
+      ),
       // The LibreChat account in charge changing (to another LibreChat
       // account, to Open WebUI, or signed out) ends what it owned: the
       // composer's context, as mobile's startup listener does. The lists,
@@ -140,6 +157,11 @@ final class AccountsService {
 
   static const Uuid _uuid = Uuid();
 
+  /// Who was in charge when last asked, and what windows know it under
+  /// ([AccountList.inCharge]).
+  _InCharge? _owner;
+  String _inCharge = '';
+
   /// Whether the services share an app's container. Its own listeners then
   /// reset the departing account's state, in the order the app needs,
   /// however the switch started: a second reset here would drop what they
@@ -174,7 +196,18 @@ final class AccountsService {
     }
   }
 
+  /// What tells that another account, or sign-in, took the chats, read without
+  /// a wait.
+  Object _movesWithOwner() => (
+    _primary(),
+    _container.read(settledActiveAccountIdProvider),
+    _container.read(activeLibreChatAccountProvider)?.id,
+    _container.read(openWebUiSessionKeyProvider),
+    _libreChatSession(),
+  );
+
   Future<AccountList> list() async {
+    final owner = _movesWithOwner();
     final storage = _container.read(optimizedStorageServiceProvider);
     final results = await Future.wait<Object?>(<Future<Object?>>[
       readSettled(_container, openWebUiAccountsProvider.future),
@@ -242,7 +275,13 @@ final class AccountsService {
         ),
       );
     }
+    // What was read is of before a switch, or of both sides of it: named, it
+    // would be another change of who is in charge, and the next list one more.
+    if (_movesWithOwner() != owner) return list();
     final primary = _primary();
+    final hasSession = primary == PrimaryAccount.libreChat
+        ? libreChat.accounts.any((a) => a.isActive && a.hasSession)
+        : entries.any((entry) => entry.isActive && entry.hasSession);
     return AccountList(
       accounts: accounts,
       // An Open WebUI account parked for a LibreChat one in charge is not
@@ -257,7 +296,49 @@ final class AccountsService {
       primary: primary,
       activeLibreChatAccountId: libreChat.activeId,
       libreChatSession: _libreChatSession(),
+      inCharge: _nameInCharge((
+        primary: primary,
+        id: primary == PrimaryAccount.libreChat ? libreChat.activeId : activeId,
+        hasSession: hasSession,
+        session: primary == PrimaryAccount.libreChat
+            ? null
+            : _container.read(openWebUiSessionKeyProvider),
+      )),
     );
+  }
+
+  String _nameInCharge(_InCharge now) {
+    final before = _owner;
+    // Open WebUI steps back before a LibreChat account takes the chats:
+    // nobody has them between, and that is one change, not two.
+    if (before != null &&
+        before.primary == PrimaryAccount.openWebUi &&
+        now.id == null &&
+        PrimarySwitchIntent.read()?.from ==
+            PrimaryAccountRef(
+              backend.PrimaryAccountKind.openWebUi,
+              before.id,
+            )) {
+      return _inCharge;
+    }
+    // The session is not known while the sign-in is read again, as after
+    // another address: the account's saved one stands meanwhile.
+    final same =
+        before != null &&
+        before.primary == now.primary &&
+        before.id == now.id &&
+        before.hasSession == now.hasSession &&
+        (before.session == null ||
+            now.session == null ||
+            before.session == now.session);
+    if (!same) _inCharge = _uuid.v4();
+    _owner = (
+      primary: now.primary,
+      id: now.id,
+      hasSession: now.hasSession,
+      session: now.session ?? (same ? before.session : null),
+    );
+    return _inCharge;
   }
 
   PrimaryAccount _primary() =>
@@ -866,6 +947,7 @@ final class AccountsService {
   void _announce(AccountList accounts) {
     if (_disposed) return;
     final signature = <String>[
+      accounts.inCharge,
       accounts.activeAccountId ?? '',
       '${accounts.addingAccount}',
       for (final account in accounts.accounts)
@@ -882,7 +964,10 @@ final class AccountsService {
     _lastAnnounced = signature;
     _events.emit(
       ConduitEventSpecs.accountsChanged,
-      AccountsChanged(activeAccountId: accounts.activeAccountId),
+      AccountsChanged(
+        activeAccountId: accounts.activeAccountId,
+        inCharge: accounts.inCharge,
+      ),
     );
   }
 

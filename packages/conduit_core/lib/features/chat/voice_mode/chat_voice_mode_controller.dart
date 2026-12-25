@@ -996,6 +996,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       transcript: realtime.userCaption,
       assistantPreview: realtime.assistantCaption,
       answeredByVoice: realtime.answeredByVoice,
+      modelMissedWords: realtime.modelMissedWords,
+      canStopWork: realtime.working,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1330,6 +1332,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       state = state.copyWith(isSpeakerphoneEnabled: enabled);
     });
   }
+
+  /// Stops the request a realtime call waits for; the call goes on.
+  Future<void> stopWork() async => _realtime?.stopWork();
 
   Future<void> cancelSpeaking() {
     return _enqueueThenMicrophone(() async {

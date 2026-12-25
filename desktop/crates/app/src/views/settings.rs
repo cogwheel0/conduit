@@ -4710,6 +4710,7 @@ mod redesign_tests {
         let held = daemon.hold::<methods::DataConnection>();
         let changed = ConnectionEvent::Daemon(Box::new(Event::AccountsChanged(AccountsChanged {
             active_account_id: Some("acct-2".into()),
+            ..Default::default()
         })));
         cx.update(|cx| {
             stores

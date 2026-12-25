@@ -1208,6 +1208,7 @@ mod tests {
             2,
             "Sync Now did not read Hermes's list again"
         );
+        assert!(daemon.calls::<methods::ModelsRefresh>()[0]["asked"] == true);
         stores.areas.read_with(cx, |a, _| {
             assert!(a.failed.is_empty(), "Hermes's list still reads as failed");
             assert_eq!(a.hermes.as_ref().map(|h| h.sessions.len()), Some(1));
