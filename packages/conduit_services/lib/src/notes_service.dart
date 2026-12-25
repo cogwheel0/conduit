@@ -168,14 +168,13 @@ final class NotesService {
       // the server goes by the server's id: answered under it, so the
       // editor follows (the phone's editor resolves it the same way).
       id = await db.notesDao.resolveNoteRemapTarget(id);
-      final row = await db.notesDao.getNote(id);
+      final (row, copy) = await db.notesDao.getNoteWithCopy(id);
       if (row != null && row.deleted) return null;
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
-        return _withCopy(
-          account,
-          db,
+        return _naming(
+          copy,
           _detail(
             Note.fromJson(noteRowToServer(row)),
             access,
@@ -191,13 +190,25 @@ final class NotesService {
     try {
       final note = await readSettled(_container, noteByIdProvider(id).future);
       account.require('note $id was read');
-      return note == null
-          ? null
-          : await _withCopy(
-              account,
-              db,
-              _detail(note, access, pageId: pageId, scope: scope),
-            );
+      if (note == null) return null;
+      if (db == null) {
+        return _detail(note, access, pageId: pageId, scope: scope);
+      }
+      // As it is stored by now, with the copy of that moment: a text that goes
+      // into a copy later is new to whoever is shown this.
+      final (row, copy) = await db.notesDao.getNoteWithCopy(id);
+      account.require('the conflict copy of note $id was read');
+      return _naming(
+        copy,
+        _detail(
+          row == null || row.deleted
+              ? note
+              : Note.fromJson(noteRowToServer(row)),
+          access,
+          pageId: pageId,
+          scope: scope,
+        ),
+      );
     } on Object catch (error) {
       if (_notFound(error)) return null;
       rethrow;
@@ -214,12 +225,17 @@ final class NotesService {
     final id = detail.summary.id;
     final copy = await db?.notesDao.conflictCopyOf(id);
     account.require('the conflict copy of note $id was read');
-    return detail.copyWith(
-      conflictCopyId: copy?.id,
-      conflictCopyFill: copy?.fill,
-      conflictFills: copy?.newest,
-    );
+    return copy == null ? detail : _naming(copy, detail);
   }
+
+  static NoteDetail _naming(
+    ({String? id, int? fill, int newest}) copy,
+    NoteDetail detail,
+  ) => detail.copyWith(
+    conflictCopyId: copy.id,
+    conflictCopyFill: copy.fill,
+    conflictFills: copy.newest,
+  );
 
   /// The note as the editor shows page [pageId] of it (the main page when
   /// it has no such page), remembered for a recovery.

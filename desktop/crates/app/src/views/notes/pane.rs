@@ -713,6 +713,12 @@ impl NotePane {
     /// Shows the files the stored page gained, as cards at the end, and leaves
     /// the text shown as it is. Nothing is unsaved here, and nothing is after.
     fn take_files(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
+        // A line that shows already stays with its copy; a first one waits, as
+        // the copy can hold the very text shown.
+        if self.copy.shown() {
+            self.copy.named(&detail);
+            cx.notify();
+        }
         let ids = |ops: &[Value]| -> Vec<String> {
             Doc::from_ops(ops)
                 .blocks

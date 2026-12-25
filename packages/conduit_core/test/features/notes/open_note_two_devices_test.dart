@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -273,6 +274,10 @@ void main() {
     await db.into(db.notes).insert(tides);
     check((await db.notesDao.conflictCopyOf('n1')).id).equals('s2');
     // Deleted, the one filled last before it is left.
+    // Filled before the last number was kept.
+    await (db.delete(
+      db.syncMeta,
+    )..where((t) => t.key.equals(SyncMetaDao.kConflictFillKey))).go();
     final (id: _, fill: last, :newest) = await db.notesDao.conflictCopyOf('n1');
     check(last).equals(newest);
     await db.notesDao.purgeReconciledNote('s2');

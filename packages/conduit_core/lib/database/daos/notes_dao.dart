@@ -495,9 +495,13 @@ LIMIT 1
   /// higher.
   Future<({String? id, int? fill, int newest})> conflictCopyOf(
     String noteId,
-  ) async {
+  ) => transaction(() async {
+    const kept =
+        'SELECT value FROM sync_meta '
+        "WHERE \"key\" = '${SyncMetaDao.kConflictFillKey}'";
     final row = await customSelect(
-      'SELECT $_newestConflictFill AS newest, copy.id, copy.conflict_fill '
+      'SELECT $_newestConflictFill AS newest, ($kept) AS kept, '
+      'copy.id, copy.conflict_fill '
       'FROM (SELECT 1) LEFT JOIN ('
       'SELECT id, conflict_fill FROM notes WHERE conflict_of IN '
       '(?1, (SELECT value FROM sync_meta WHERE "key" = ?2)) '
@@ -509,12 +513,26 @@ LIMIT 1
       ],
       readsFrom: {notes, attachedDatabase.syncMeta},
     ).getSingle();
+    final newest = row.read<int>('newest');
+    // Copies from before the number was kept: what is told here is not given
+    // again once they are deleted.
+    if (newest > 0 && row.readNullable<String>('kept') == null) {
+      await attachedDatabase.syncMetaDao.setValue(
+        SyncMetaDao.kConflictFillKey,
+        '$newest',
+      );
+    }
     return (
       id: row.readNullable<String>('id'),
       fill: row.readNullable<int>('conflict_fill'),
-      newest: row.read<int>('newest'),
+      newest: newest,
     );
-  }
+  });
+
+  /// Note [id] with its [conflictCopyOf], both of one moment.
+  Future<(NoteRow?, ({String? id, int? fill, int newest}))> getNoteWithCopy(
+    String id,
+  ) => transaction(() async => (await getNote(id), await conflictCopyOf(id)));
 
   /// Counted on past the copies that are left: the last one filled can be
   /// deleted, and its number is not given again.
