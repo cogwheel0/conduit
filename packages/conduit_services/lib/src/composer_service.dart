@@ -414,6 +414,40 @@ final class ComposerService {
   /// that id by the core's one rule ([modelForId]), a hidden model a chat
   /// was saved with included. A coding agent that is not selected is known
   /// by its id alone. The selection when no model has that id.
+  /// `composer.comparison`. A model or a chat that isn't found has nothing
+  /// said of it: the send refuses it with its reason.
+  Future<ComparisonFeaturesDto> comparison(ComparisonQuery query) async {
+    final account = AccountScope.capture(_container);
+    await Future.wait<Object?>(<Future<Object?>>[
+      _settle(backendConfigProvider.future),
+      _settle(userPermissionsProvider.future),
+      _settle(modelsProvider.future),
+    ]);
+    account.require('the chat is read');
+    final chatId = query.chatId;
+    final read = chatId == null ? null : await _conversation(chatId);
+    final models = <Model?>[
+      for (final id in query.models) await _shownModel(id),
+    ];
+    account.require('the comparison is answered');
+    if (read?.unread == true ||
+        models.indexed.any((entry) => entry.$2?.id != query.models[entry.$1])) {
+      return const ComparisonFeaturesDto();
+    }
+    final (:webSearch, :images) = await comparisonFeaturesFor(
+      _container,
+      models.nonNulls.toList(),
+      chat: read?.chat,
+    );
+    account.require('the comparison is answered');
+    bool shows(ProviderListenable<bool> on) =>
+        !query.openChat || _container.read(on);
+    return ComparisonFeaturesDto(
+      webSearch: shows(webSearchEnabledProvider) ? webSearch : const [],
+      images: shows(imageGenerationEnabledProvider) ? images : const [],
+    );
+  }
+
   Future<Model?> _shownModel(String? id) async {
     final account = AccountScope.capture(_container);
     final selected = _container.read(selectedModelProvider);

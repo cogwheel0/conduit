@@ -315,6 +315,8 @@
   "codeRunResult": "CodeRunResult",
   "codeRunResultEmpty": "CodeRunResult",
   "compactChat": "CompactChat",
+  "comparisonFeatures": "ComparisonFeaturesDto",
+  "comparisonQuery": "ComparisonQuery",
   "comparisonSlotDto": "ComparisonSlotDto",
   "composerInsertText": "ComposerInsertText",
   "composerMentionDto": "ComposerMentionDto",

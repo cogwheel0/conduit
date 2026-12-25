@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -212,4 +213,65 @@ void main() {
       },
     );
   }
+
+  test('a comparison takes the switches along that any of its models can '
+      'use', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    Model model(String id, {required bool searches, required bool draws}) =>
+        Model(
+          id: id,
+          name: id,
+          capabilities: {'web_search': searches, 'image_generation': draws},
+        );
+    final neither = model('neither', searches: false, draws: false);
+    final searches = model('searches', searches: true, draws: false);
+    final draws = model('draws', searches: false, draws: true);
+    for (final (chosen, on, webSearch, images) in [
+      ([neither, searches], true, true, false),
+      ([searches, neither], true, true, false),
+      ([neither, draws], true, false, true),
+      ([neither, neither], true, false, false),
+      ([searches, draws], false, false, false),
+    ]) {
+      final db = AppDatabase(NativeDatabase.memory());
+      final direct = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      addTearDown(direct.close);
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          currentUserProvider2.overrideWithValue(
+            const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+          ),
+          apiServiceProvider.overrideWithValue(_Server(const [])),
+          socketServiceProvider.overrideWithValue(null),
+          syncEngineProvider.overrideWith(_NoDrain.new),
+          modelsProvider.overrideWith(
+            () => _Models([neither, searches, draws]),
+          ),
+          selectedModelProvider.overrideWithValue(chosen.first),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatMessagesProvider, (_, _) {});
+      await container.read(modelsProvider.future);
+      container.read(webSearchEnabledProvider.notifier).set(on);
+      container.read(imageGenerationEnabledProvider.notifier).set(on);
+
+      await durableCompareSend(container, 'Which bird?', null, models: chosen);
+      final op = (await db.select(db.outboxOps).get())
+          .firstWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+      final payload = RequestCompletionPayload.fromJson(
+        jsonDecode(op.payload) as Map<String, dynamic>,
+      );
+      check(
+        because: '${[for (final model in chosen) model.id]}, on: $on',
+        (payload.enableWebSearch, payload.enableImageGeneration),
+      ).equals((webSearch, images));
+    }
+  });
 }

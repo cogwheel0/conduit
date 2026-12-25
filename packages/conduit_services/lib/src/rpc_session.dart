@@ -1295,6 +1295,11 @@ class RpcSession {
           _requireComposer().knowledge(request.query, page: request.page),
     );
 
+    _on(
+      ConduitMethodSpecs.composerComparison,
+      (query) => _requireComposer().comparison(query),
+    );
+
     // direct.*.
     _on(ConduitMethodSpecs.directList, (_) => _requireDirect().list());
     _on(ConduitMethodSpecs.directSave, (e) => _requireDirect().save(e));

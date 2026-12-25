@@ -245,6 +245,40 @@ abstract class ComposerOptionsQuery with _$ComposerOptionsQuery {
       _$ComposerOptionsQueryFromJson(json);
 }
 
+/// Params for `composer.comparison`.
+@freezed
+abstract class ComparisonQuery with _$ComparisonQuery {
+  const factory ComparisonQuery({
+    /// The open chat; null for a new one.
+    String? chatId,
+
+    /// The models chosen, in their order.
+    @Default(<String>[]) List<String> models,
+
+    /// The chat is the one the app has open, sent with its composer's switches
+    /// (`SendTurn.openChat`): one that is off there names no model. Without it
+    /// the window goes by its own switches.
+    @Default(false) bool openChat,
+  }) = _ComparisonQuery;
+
+  factory ComparisonQuery.fromJson(Map<String, dynamic> json) =>
+      _$ComparisonQueryFromJson(json);
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: nothing to say, as all of them do or none can.
+@freezed
+abstract class ComparisonFeaturesDto with _$ComparisonFeaturesDto {
+  const factory ComparisonFeaturesDto({
+    @Default(<String>[]) List<String> webSearch,
+    @Default(<String>[]) List<String> images,
+  }) = _ComparisonFeaturesDto;
+
+  factory ComparisonFeaturesDto.fromJson(Map<String, dynamic> json) =>
+      _$ComparisonFeaturesDtoFromJson(json);
+}
+
 /// A folder's machine, which every chat in the folder runs on.
 @freezed
 abstract class FolderTerminal with _$FolderTerminal {

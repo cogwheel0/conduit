@@ -101,6 +101,10 @@ class ServerVersionCompat {
   static bool takesPastedToken(String? version) =>
       knownAtLeast(version, nativeSessionsVersion) != true;
 
+  /// The first Open WebUI where Tool Calling is Native unless a chat, the
+  /// account or the model says Legacy; before, it was the other way round.
+  static const String nativeToolCallingVersion = '0.10.0';
+
   /// The first Open WebUI whose sign-in from an app opens a session that
   /// ends with its token, and whose session revocation drops every live
   /// connection of the user's.

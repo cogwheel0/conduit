@@ -23,6 +23,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
         authTokenProvider3,
         currentUserProvider2,
         isAuthenticatedProvider2;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show webSearchEnabledProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -298,6 +301,57 @@ void main() {
       expect(options.hermesFiles, isFalse);
     },
   );
+
+  test('of the models compared, those that search or draw alone are '
+      'named', () async {
+    core.Model model(String id, {bool searches = true, bool draws = true}) =>
+        core.Model(
+          id: id,
+          name: id,
+          capabilities: {'web_search': searches, 'image_generation': draws},
+        );
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        modelsProvider.overrideWithBuild(
+          (_, _) => [
+            model('tide'),
+            model('pebble', searches: false),
+            model('reed', searches: false, draws: false),
+          ],
+        ),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => const BackendConfig(version: '0.14.2'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    for (final (models, webSearch, images) in [
+      (['tide', 'pebble'], ['tide'], const <String>[]),
+      (['tide', 'reed'], ['tide'], ['tide']),
+      (['pebble', 'reed'], const <String>[], ['pebble']),
+      (['tide', 'tide'], const <String>[], const <String>[]),
+      (['tide', 'gone'], const <String>[], const <String>[]),
+    ]) {
+      expect(
+        await composer.comparison(ComparisonQuery(models: models)),
+        ComparisonFeaturesDto(webSearch: webSearch, images: images),
+        reason: '$models',
+      );
+    }
+
+    // The app's open chat goes by the app's own switches.
+    const open = ComparisonQuery(models: ['tide', 'reed'], openChat: true);
+    expect(await composer.comparison(open), const ComparisonFeaturesDto());
+    container.read(webSearchEnabledProvider.notifier).set(true);
+    expect(
+      await composer.comparison(open),
+      const ComparisonFeaturesDto(webSearch: ['tide']),
+    );
+  });
 
   test("a window's features and call are its own model's, whatever the app has "
       'selected', () async {

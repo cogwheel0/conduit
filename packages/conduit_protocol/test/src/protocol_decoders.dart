@@ -542,6 +542,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'knowledgeSummary': KnowledgeSummary.fromJson,
       'knowledgeQuery': KnowledgeQuery.fromJson,
       'knowledgeList': KnowledgeList.fromJson,
+      'comparisonQuery': ComparisonQuery.fromJson,
+      'comparisonFeatures': ComparisonFeaturesDto.fromJson,
       'promptSummary': PromptSummary.fromJson,
       'promptList': PromptList.fromJson,
       'renderPrompt': RenderPrompt.fromJson,

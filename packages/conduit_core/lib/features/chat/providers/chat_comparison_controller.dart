@@ -296,12 +296,13 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         id,
   ];
   final now = ref.read(syncClockProvider).nowEpochSeconds();
+  // One switch for all of them: on for any that can ([comparisonFeatures]).
   final webSearchEnabled =
-      ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+      ref.read(webSearchEnabledProvider) as bool &&
+      models.any((model) => webSearchAvailableFor(ref.read, model));
   final imageGenerationEnabled =
-      ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+      ref.read(imageGenerationEnabledProvider) as bool &&
+      models.any((model) => imageGenerationAvailableFor(ref.read, model));
   final pickerReasoningEffort = reasoningEffortForModel(ref.read, primaryModel);
   final existingMessages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = _resolveOpenWebUiParentIdForNewUserMessage(existingMessages);
