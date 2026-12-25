@@ -229,7 +229,7 @@ final class _Outbox {
   /// The engine makes one for each client, and so for each address.
   OutboxDrainer drainer(
     ApiService api, {
-    Future<bool> Function()? serverAnswers,
+    Future<bool> Function({bool refused})? serverAnswers,
   }) {
     final client = ApiSyncApiClient(api, ownsDatabase: (_) => true);
     final locks = ConversationLocks();

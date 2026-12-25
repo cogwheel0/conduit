@@ -13,6 +13,8 @@
 //!   `assets/chartjs.min.js`), never loaded from a CDN.
 //! * Every navigation away from the document is refused, and so are new
 //!   windows.
+//! * The web view is held to no host at all ([`super::held_page`]); in the
+//!   browser (Open in Browser) only the policy and the script hold.
 //!
 //! The window's toolbar names what it previews and, under that, the chat it
 //! came from (a window subtitle), and offers Copy Code, Save… (the block as
@@ -20,6 +22,8 @@
 //! sandboxed page, written to a temporary file).
 
 use gpui_kit::{App, Window};
+
+use super::held_page::NETWORK_SCRIPT;
 
 /// mermaid 12.2.0, pinned by its SHA-256 in `assets/preview/README.md`.
 /// The inline diagram renderer ([`super::diagram`]) uses this copy too.
@@ -160,7 +164,25 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
          .wrap{{padding:20px;box-sizing:border-box;min-height:100%;display:flex;\
          align-items:center;justify-content:center}}\
          .error{{color:#d33;white-space:pre-wrap;font:13px ui-monospace,monospace}}</style>\
-         {head}</head><body>{body}</body></html>"
+         <script>{NETWORK_SCRIPT}</script>{head}</head><body>{body}</body></html>"
+    )
+}
+
+/// `html` with [`NETWORK_SCRIPT`] before anything of its own: only a doctype
+/// it starts with stays first.
+fn held_frame(html: &str) -> String {
+    let start = html.trim_start();
+    let doctype = start
+        .get(..9)
+        .is_some_and(|s| s.eq_ignore_ascii_case("<!doctype"));
+    let at = match start.find('>') {
+        Some(end) if doctype => html.len() - start.len() + end + 1,
+        _ => 0,
+    };
+    format!(
+        "{}<script>{NETWORK_SCRIPT}</script>{}",
+        &html[..at],
+        &html[at..]
     )
 }
 
@@ -211,7 +233,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
             if code.contains("Chart") || code.contains("chart.js") {
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
             }
-            let inner = into_head(code, &head);
+            let inner = held_frame(&into_head(code, &head));
             page(
                 theme,
                 "",
@@ -734,6 +756,7 @@ mod macos {
     };
     use gpui_webview::WebView;
 
+    use super::super::held_page::{self, HeldPage};
     use super::PreviewKind;
     use crate::l10n::ActiveL10n as _;
 
@@ -753,6 +776,10 @@ mod macos {
     struct PreviewWindow {
         opened: Opened,
         webview: Entity<WebView>,
+        page: HeldPage<held_page::Web>,
+        /// Its content rules can't be set: no page is shown.
+        refused: bool,
+        _held: Option<Task<()>>,
         /// Copy Code just ran: its button shows a check for a moment.
         copied: bool,
         /// Saving failed: said in the toolbar.
@@ -827,7 +854,7 @@ mod macos {
                 let now = super::PreviewTheme::from_theme(cx.conduit());
                 if &now != loaded {
                     let html = super::preview_document(self.opened.kind, &self.opened.code, &now);
-                    let _ = self.webview.read(cx).raw().load_html(&html);
+                    self.page.load(&html);
                     self.opened.html = html;
                     self.theme = Some(now);
                 }
@@ -949,7 +976,23 @@ mod macos {
                         .child(div().flex_1().min_w_0().child(heading))
                         .child(toolbar),
                 )
-                .child(div().flex_1().min_h_0().child(self.webview.clone()))
+                .child(if self.refused {
+                    div()
+                        .id("preview-refused")
+                        .role(Role::Status)
+                        .flex_1()
+                        .p(px(20.))
+                        .text_size(px(m.body))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(l10n.desktop_embed_load_failed()))
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.webview.clone())
+                        .into_any_element()
+                })
         }
     }
 
@@ -977,7 +1020,7 @@ mod macos {
                 .with_incognito(true)
                 .with_devtools(false)
                 .with_background_color(bg)
-                .with_html(html)
+                .with_initialization_script_for_main_only(held_page::frame_scripts(), false)
                 // Only the document itself (and its about:srcdoc frame).
                 .with_navigation_handler(|url: String| {
                     url.starts_with("about:") || url.starts_with("data:")
@@ -989,9 +1032,25 @@ mod macos {
                 crate::shell::web_media::guard(webview.raw());
                 webview
             });
-            cx.new(|_| PreviewWindow {
+            let page = held_page::hold(webview.read(cx).raw(), &held_page::host_rules(&[], &[]));
+            page.load(&html);
+            let refused = page.refused();
+            cx.new(|cx| PreviewWindow {
                 opened,
                 webview,
+                page,
+                refused: false,
+                _held: refused.map(|refused| {
+                    cx.spawn(async move |this: WeakEntity<PreviewWindow>, cx| {
+                        if refused.await.is_ok() {
+                            this.update(cx, |s, cx| {
+                                s.refused = true;
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                }),
                 copied: false,
                 save_failed: false,
                 browser_failed: false,

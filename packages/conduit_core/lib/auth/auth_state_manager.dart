@@ -60,6 +60,7 @@ export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
     show BrowserSessionRevocation;
 
 part 'auth_state_manager.g.dart';
+part 'auth_state_manager_refused_session.dart';
 part 'auth_state_manager_sessions.dart';
 part 'auth_state_manager_sign_out.dart';
 part 'auth_state_manager_web_sign_in_answers.dart';
@@ -3953,13 +3954,7 @@ class AuthStateManager extends _$AuthStateManager {
 
     // Handle JWT token-based authentication (includes legacy prefixes)
     // LDAP now also stores JWT tokens for re-auth (not raw passwords)
-    final usesSavedJwt =
-        username == 'api_key_user' ||
-        username == 'jwt_user' ||
-        username.startsWith('ldap:') ||
-        authType == 'token' ||
-        authType == 'sso' ||
-        authType == 'ldap';
+    final usesSavedJwt = RefusedOpenWebUiSession._keepsToken(savedCredentials);
 
     final ({String token, User user}) result;
     OpenWebUiRenewal? native;
@@ -4449,7 +4444,11 @@ class AuthStateManager extends _$AuthStateManager {
       errorMessage = browserFailure!.renewalErrorMessage;
     }
     // Open WebUI ended the session this app renews: signed out, for good.
-    final sessionEnd = error is OpenWebUiSessionEnded ? error.reason : null;
+    final sessionEnd = error is OpenWebUiSessionEnded
+        ? error.reason
+        : RefusedOpenWebUiSession._meansSessionEnded(error, attemptedCredentials)
+        ? OpenWebUiSessionEndReason.ended
+        : null;
     if (sessionEnd != null) {
       errorMessage = sessionEnd == OpenWebUiSessionEndReason.disabled
           ? openWebUiAppSessionsDisabledMessage
@@ -4614,18 +4613,11 @@ class AuthStateManager extends _$AuthStateManager {
   ///
   /// [kind] says why the request was turned away, when the interceptor said.
   /// A session Open WebUI itself refused ([AuthFailureKind.sessionRejected])
-  /// that came from a browser sign-in is renewed in the background first:
-  /// nothing shows unless that fails. A proxy's refusal never renews it.
+  /// is renewed in the background first, by a browser sign-in or a saved
+  /// password: nothing shows unless that fails. One that nothing renews ends,
+  /// on the sign-in page. A proxy's refusal never renews it.
   void onAuthIssue([AuthFailureKind? kind]) {
-    final current = _current;
-    final token = current.token;
-    if (kind == AuthFailureKind.sessionRejected &&
-        current.isAuthenticated &&
-        token != null &&
-        token.isNotEmpty) {
-      unawaited(_renewBrowserSessionInBackground(token, rejected: true));
-      return;
-    }
+    if (_renewsAfter(kind)) return;
     if (kind == null || kind == AuthFailureKind.sessionRejected) {
       _publishAuthIssue();
     } else {

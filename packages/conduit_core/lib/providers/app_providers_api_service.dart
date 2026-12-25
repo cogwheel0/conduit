@@ -57,7 +57,9 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         onAuthTokenInvalid: (kind) {
           // Called when auth errors occur (401/403). Shows the connection
           // issue page instead of logging out, once a browser sign-in's
-          // session, refused by Open WebUI, could not be renewed.
+          // session, refused by Open WebUI, could not be renewed. Nothing for a
+          // client replaced meanwhile: its session is not the one in use.
+          if (!ref.mounted) return;
           final authManager = ref.read(authStateManagerProvider.notifier);
           authManager.onAuthIssue(kind);
         },
@@ -71,6 +73,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         renewSession: (staleToken) => ref
             .read(authStateManagerProvider.notifier)
             .renewOpenWebUiSession(staleToken),
+        onTokenRefused: apiService.sessionCheck.ask,
       );
 
       // Set up callback for unified auth state manager
