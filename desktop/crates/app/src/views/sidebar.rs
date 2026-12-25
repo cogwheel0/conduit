@@ -178,8 +178,10 @@ use crate::views::forms::host_of;
 use crate::views::privacy;
 use conduit_components::views::focus::ControlExt as _;
 
+mod area_hint;
 mod folder_empty;
 mod hermes_footer;
+use area_hint::area_hint_text;
 pub use hermes_footer::hermes_caption;
 
 /// A chat-row command, from the context menu or a hover button.
@@ -6613,24 +6615,6 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::TerminalServers => "terminal".into(),
         AreaItem::Calendar => "calendar".into(),
         AreaItem::Automations => "automations".into(),
-    }
-}
-
-/// What an area says instead of rows.
-fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
-    match (area, hint) {
-        (_, AreaHint::Loading) => l.loading_short(),
-        (Area::Notes, AreaHint::Empty) => l.no_notes_yet(),
-        (Area::Channels, AreaHint::Empty) => l.channel_empty_state(),
-        (Area::Hermes, AreaHint::Empty) => l.hermes_no_conversations_message(),
-        (_, AreaHint::Empty) => l.terminal_no_servers_configured(),
-        (Area::Notes, AreaHint::Failed) => l.failed_to_load_notes(),
-        (Area::Channels, AreaHint::Failed) => l.channel_load_error(),
-        (Area::Hermes, AreaHint::Failed) => l.desktop_hermes_sessions_failed(),
-        (_, AreaHint::Failed) => l.desktop_action_failed(),
-        (_, AreaHint::ArchivedFailed) => l.hermes_archived_load_error(),
-        (_, AreaHint::BotsFailed) => l.hermes_bots_load_error(),
-        (_, AreaHint::RoomsFailed) => l.hermes_rooms_load_error(),
     }
 }
 
