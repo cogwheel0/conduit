@@ -315,6 +315,13 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
+  /// [ServerVersionCompat.keepsAnswersLeftOut] of the server, reading its
+  /// version when no read has told it.
+  Future<bool> keepsAnswersLeftOut() async {
+    await _readServerVersionIfUnknown();
+    return _keepsAnswersLeftOut;
+  }
+
   /// GET `/api/tasks/chat/{id}` (`/api/v1/chats/{id}/runs` from Open WebUI
   /// 0.14.0): the tasks the session's account runs in chat [chatId], as
   /// Open WebUI lists them (only that account's). Throws

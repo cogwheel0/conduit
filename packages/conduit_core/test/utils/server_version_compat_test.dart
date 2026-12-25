@@ -102,6 +102,24 @@ void main() {
       }
     });
 
+    test('an answer is left out of a save only for a release known to keep '
+        'it', () {
+      for (final (version, keeps) in [
+        ('0.14.3', true),
+        ('0.12.0', true),
+        ('0.11.4', false),
+        ('0.9.6', false),
+        ('0.13.5-dev', false),
+        ('', false),
+        (null, false),
+      ]) {
+        check(
+          because: '$version',
+          ServerVersionCompat.keepsAnswersLeftOut(version),
+        ).equals(keeps);
+      }
+    });
+
     test('isUnsupported is the inverse of isSupported', () {
       check(ServerVersionCompat.isUnsupported('0.14.4')).isTrue();
       check(ServerVersionCompat.isUnsupported('0.14.3')).isFalse();
