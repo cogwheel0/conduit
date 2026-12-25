@@ -4749,6 +4749,61 @@ impl ComposerStore {
         }
     }
 
+    /// The folder of the new chat shown.
+    pub(crate) fn new_chat_folder(&self) -> Option<&str> {
+        self.new_chat_folder.as_deref()
+    }
+
+    /// Whether the chat shown keeps no draft: a temporary one.
+    pub(crate) fn keeps_no_draft(&self) -> bool {
+        self.draft.is_none()
+    }
+
+    /// The new chat shown becomes a `temporary` one, or one that keeps a
+    /// draft. It is the same chat: what it holds stays where it is, and the
+    /// stored draft goes before the words ([`ComposerEvent::DraftLoaded`]).
+    pub(crate) fn change_new_chat_kind(&mut self, temporary: bool, cx: &mut Context<Self>) {
+        if self.keeps_no_draft() == temporary {
+            return;
+        }
+        // The two kinds each keep a pick with the daemon. The model shown goes
+        // along whatever the other's is, and a pick made here is kept there
+        // too, for the next new chat (no temporary one takes a coding agent).
+        if let Some(model) = self.selected_model().cloned() {
+            if self.draft_model.is_none() && !(temporary && model.agent.is_some()) {
+                drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
+                    id: model.id.clone(),
+                    chat_id: None,
+                    temporary,
+                }));
+            }
+            self.draft_model = Some(model.id);
+        }
+        // What came from outside stays in the box: the draft is put aside.
+        let from_outside = self.from_outside();
+        if temporary {
+            // The words are the temporary chat's: no stored draft keeps them.
+            if from_outside {
+                self.store_with_aside("");
+            }
+            self.clear_draft(cx);
+            self.draft = None;
+            self.refresh_models(cx);
+        } else {
+            let key = DraftKey {
+                chat_id: None,
+                folder_id: self.new_chat_folder.clone(),
+            };
+            self.draft = Some(key.clone());
+            self.refresh_models(cx);
+            if !from_outside {
+                self.read_draft(key, cx);
+            }
+        }
+        self.draft_unknown = from_outside;
+        cx.notify();
+    }
+
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
