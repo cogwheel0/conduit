@@ -5965,6 +5965,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openChat": false
 }''',
 
+  'recordingFailureRef': r'''
+{
+  "id": "rec-1",
+  "chatId": "chat-1",
+  "noted": 2,
+  "openChat": false
+}''',
+
   'recordingTranscribe': r'''
 {
   "id": "rec-1",
