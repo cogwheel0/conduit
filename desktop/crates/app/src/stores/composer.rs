@@ -50,6 +50,7 @@ use gpui_kit::{
 };
 
 mod aside;
+mod owed;
 pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
 
@@ -995,6 +996,14 @@ pub struct ComposerStore {
     rounds: u64,
     /// How many fresh requests came in ([`Self::await_content`]).
     fresh_requests: u64,
+    owed: owed::Owed,
+    /// The user's own choice for the new chat shown, by its switch or the
+    /// setting: temporary. None: a chat was opened, or nothing is shown yet.
+    asked_temporary: Option<bool>,
+    /// The new chat shown is a temporary one, asked for or by the account's
+    /// rule ([`Self::set_temporary`]): nothing typed in it is stored. One
+    /// opened as temporary has no [`Self::draft`] either.
+    temporary: bool,
     aside: Option<aside::Aside>,
     outside: Option<aside::Outside>,
     /// What the stored draft holds is not known: its read failed. This
@@ -1152,6 +1161,9 @@ impl ComposerStore {
             draft_saved: String::new(),
             rounds: 0,
             fresh_requests: 0,
+            owed: owed::Owed::default(),
+            asked_temporary: None,
+            temporary: true,
             aside: None,
             outside: None,
             draft_unknown: false,
@@ -1384,6 +1396,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
+        self.save_owed(cx);
         self.hold_gateway_files_again();
         self.forget_models();
         cx.notify();
@@ -1484,13 +1497,12 @@ impl ComposerStore {
         }
     }
 
-    /// What `models.list` lists for: the open chat, or a new one (a chat
-    /// that keeps no draft is a temporary one, where no coding agent
-    /// answers).
+    /// What `models.list` lists for: the open chat, or a new one (no coding
+    /// agent answers in a temporary one).
     fn list_query(&self) -> conduit_protocol::ModelListQuery {
         conduit_protocol::ModelListQuery {
             chat_id: self.chat_id(),
-            temporary: self.draft.is_none() && !self.saves_without_draft,
+            temporary: self.temporary && !self.saves_without_draft,
         }
     }
 
@@ -4403,6 +4415,7 @@ impl ComposerStore {
     /// ([`Self::new_chat_sent`] is for the chat that opens): they went with
     /// it, so the next new chat does not take them too.
     pub fn forget_sent_params(&mut self, sent: Option<&ParamsOwner>, cx: &mut Context<Self>) {
+        self.forget_asides_params(sent);
         // Only the settings that send carried, still owned by its draft:
         // never another draft's, even with the same values.
         if sent.is_some() && sent == self.params_owner.as_ref() {
@@ -4462,7 +4475,8 @@ impl ComposerStore {
         // The new chat's draft is done with: a sheet still open on it (a
         // temporary chat keeps no draft key to tell it by) saves nowhere.
         self.new_round();
-        self.outside_sent();
+        self.asked_temporary = None;
+        self.outside_sent(cx);
         self.set_params(serde_json::Value::Null);
         self.new_chat_folder = None;
         self.draft_model = None;
@@ -4577,10 +4591,10 @@ impl ComposerStore {
         // The New Chat draft, unknown, is left as it is; the new chat's is
         // known (it has none), so what was typed meanwhile is kept there.
         if !self.draft_saved.is_empty() && !self.draft_unknown {
-            self.save_now(&old, "");
+            self.save_now(&old, "", cx);
         }
-        if !text.is_empty() {
-            self.save_now(&key, text);
+        if !text.is_empty() && !self.temporary {
+            self.save_now(&key, text, cx);
         }
         self.draft_saved = text.to_string();
         self.draft_unknown = false;
@@ -4614,10 +4628,12 @@ impl ComposerStore {
         if draft.chat_id.as_deref() != Some(from) {
             return;
         }
-        self.draft = Some(DraftKey {
+        let moved = DraftKey {
             chat_id: Some(to.to_string()),
             folder_id: draft.folder_id.clone(),
-        });
+        };
+        self.owed.rekey(draft, moved.clone());
+        self.draft = Some(moved);
         self.follow_moved_queries(from, to);
         if self.channel.is_none() {
             self.refresh_models(cx);
@@ -4699,23 +4715,25 @@ impl ComposerStore {
             .as_ref()
             .filter(|k| k.chat_id.is_none())
             .and_then(|k| k.folder_id.clone());
-        self.switch_to(key, folder, text, cx);
+        let temporary = key.is_none();
+        self.switch_to(key, folder, None, temporary, text, cx);
     }
 
-    /// A new chat opened in `folder` (or none): one that keeps a draft, or
-    /// a `temporary` one, which keeps none but still starts in the folder.
+    /// A new chat opened in `folder` (or none), `temporary` or not. One `asked`
+    /// for as temporary shows no draft.
     pub fn switch_new_chat(
         &mut self,
         folder: Option<String>,
+        asked: bool,
         temporary: bool,
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        let key = (!temporary).then(|| DraftKey {
+        let key = (!asked).then(|| DraftKey {
             chat_id: None,
             folder_id: folder.clone(),
         });
-        self.switch_to(key, folder, text, cx);
+        self.switch_to(key, folder, Some(asked), temporary, text, cx);
     }
 
     /// [`Self::switch_draft`] with the new chat's folder (None for an
@@ -4724,11 +4742,16 @@ impl ComposerStore {
         &mut self,
         key: Option<DraftKey>,
         folder: Option<String>,
+        asked: Option<bool>,
+        temporary: bool,
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        let same = self.draft == key && self.new_chat_folder == folder;
-        if same && (self.aside.is_none() || self.from_outside()) {
+        let same = match asked {
+            Some(_) => self.asked_temporary == asked && self.new_chat_folder == folder,
+            None => self.draft == key,
+        };
+        if same {
             return;
         }
         self.leave_outside(text, cx);
@@ -4737,10 +4760,11 @@ impl ComposerStore {
         // then is not kept).
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
+            && self.may_store(text)
             && text != self.draft_saved
             && !self.draft_unknown
         {
-            self.save_now(&old, text);
+            self.save_now(&old, text, cx);
         }
         self._draft = None;
         self._draft_read = None;
@@ -4749,6 +4773,7 @@ impl ComposerStore {
         self.draft_unknown = false;
         self.draft = key.clone();
         self.new_chat_folder = folder.clone();
+        (self.asked_temporary, self.temporary) = (asked, temporary);
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
         self.new_round();
@@ -4786,28 +4811,38 @@ impl ComposerStore {
         }
     }
 
-    /// The folder of the new chat shown.
-    pub(crate) fn new_chat_folder(&self) -> Option<&str> {
-        self.new_chat_folder.as_deref()
+    /// The user made the new chat shown temporary.
+    pub(crate) fn asked_temporary(&self) -> bool {
+        self.asked_temporary == Some(true)
     }
 
-    /// Whether the chat shown keeps no draft: a temporary one.
-    pub(crate) fn keeps_no_draft(&self) -> bool {
-        self.draft.is_none()
+    /// Its switch was moved. It stays the same chat ([`Self::set_temporary`]).
+    pub(crate) fn ask_temporary(&mut self, on: bool) {
+        self.asked_temporary = Some(on);
     }
 
-    /// The new chat shown becomes a `temporary` one, or one that keeps a
-    /// draft. It is the same chat: what it holds stays where it is, and the
-    /// stored draft goes before the words ([`ComposerEvent::DraftLoaded`]).
-    pub(crate) fn change_new_chat_kind(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        if self.keeps_no_draft() == temporary {
-            return;
-        }
+    /// Nothing typed in a temporary chat is stored. Its draft, stored before,
+    /// goes once its words are sent or deleted.
+    fn may_store(&self, text: &str) -> bool {
+        !self.temporary || text.is_empty()
+    }
+
+    /// Whether the new chat shown is a temporary one.
+    pub(crate) fn is_temporary(&self) -> bool {
+        self.temporary
+    }
+
+    /// The new chat shown becomes a `temporary` one, or no longer is. It is the
+    /// same chat: all it holds stays, its stored draft too.
+    pub(crate) fn set_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
         // The two kinds each keep a pick with the daemon. The model shown goes
-        // along whatever the other's is, and a pick made here is kept there
-        // too, for the next new chat (no temporary one takes a coding agent).
-        if let Some(model) = self.selected_model().cloned() {
-            if self.draft_model.is_none() && !(temporary && model.agent.is_some()) {
+        // along whatever the other's is, and is kept there too, for the next
+        // new chat. Not a folder's or a handoff's own, nor a coding agent,
+        // which no temporary chat takes.
+        if let Some(model) = self.selected_model().filter(|_| self.models_settled()) {
+            let model = model.clone();
+            let lent = self.new_chat_folder.is_some() || self.from_outside();
+            if !(lent && self.draft_model.is_some() || temporary && model.agent.is_some()) {
                 drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
                     id: model.id.clone(),
                     chat_id: None,
@@ -4816,36 +4851,25 @@ impl ComposerStore {
             }
             self.draft_model = Some(model.id);
         }
-        // What came from outside stays in the box: the draft is put aside.
-        let from_outside = self.from_outside();
-        if temporary {
-            // The words are the temporary chat's: no stored draft keeps them.
-            if from_outside {
-                self.store_with_aside("");
-            }
-            self.clear_draft(cx);
-            self.draft = None;
-            self.refresh_models(cx);
-        } else {
+        self.temporary = temporary;
+        self.refresh_models(cx);
+        // One opened as temporary has the stored draft from now on: at once, or
+        // when what came from outside is gone.
+        if !temporary && self.draft.is_none() {
             let key = DraftKey {
                 chat_id: None,
                 folder_id: self.new_chat_folder.clone(),
             };
             self.draft = Some(key.clone());
-            self.refresh_models(cx);
-            if !from_outside {
+            if !self.from_outside() {
                 self.read_draft(key, cx);
             }
         }
-        self.draft_unknown = from_outside;
         cx.notify();
     }
 
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
-        let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
-            chat_id: key.chat_id.clone(),
-            folder_id: key.folder_id.clone(),
-        });
+        let call = self.get_draft(&key, cx);
         let ticket = self.ticket();
         self.draft_reads += 1;
         let read = self.draft_reads;
@@ -4861,10 +4885,10 @@ impl ComposerStore {
                         return;
                     }
                     match (s.draft.clone(), draft) {
-                        (Some(key), Ok(d)) if s.holds(ticket) => {
+                        (Some(key), Ok(text)) if s.holds(ticket) => {
                             s.draft_unknown = false;
-                            s.draft_saved = d.text.clone();
-                            cx.emit(ComposerEvent::DraftLoaded { key, text: d.text });
+                            s.draft_saved = text.clone();
+                            cx.emit(ComposerEvent::DraftLoaded { key, text });
                         }
                         // Never settled on absence: not an empty draft.
                         (_, Err(e)) => {
@@ -4888,7 +4912,7 @@ impl ComposerStore {
             self.outside_changed(text, cx);
             return;
         }
-        let Some(key) = self.draft.clone() else {
+        let Some(key) = self.draft.clone().filter(|_| self.may_store(text)) else {
             return;
         };
         // The field takes no input while the draft is read: nothing it
@@ -4912,9 +4936,9 @@ impl ComposerStore {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))
                     .await;
-                let _ = this.update(cx, |s, _| {
+                let _ = this.update(cx, |s, cx| {
                     if s.draft.as_ref() == Some(&key) && !s.draft_unknown {
-                        s.save_now(&key, &text);
+                        s.save_now(&key, &text, cx);
                         s.draft_saved = text;
                     }
                 });
@@ -4932,20 +4956,9 @@ impl ComposerStore {
             && !self.draft_saved.is_empty()
             && !self.draft_unknown
         {
-            self.save_now(&key, "");
+            self.save_now(&key, "", cx);
         }
         self.draft_saved = String::new();
-    }
-
-    fn save_now(&self, key: &DraftKey, text: &str) {
-        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
-            chat_id: key.chat_id.clone(),
-            folder_id: key.folder_id.clone(),
-            text: text.to_string(),
-        });
-        // A call goes out when it is made; its answer is not needed (a lost
-        // save costs one draft, never a message).
-        drop(call);
     }
 
     /// Takes attachments another window's composer hands over (Quick Ask's
@@ -5232,7 +5245,9 @@ impl ComposerStore {
         self.image_generation = false;
         self.code_interpreter = false;
         self.draft = None;
-        (self.aside, self.outside) = (None, None);
+        (self.asked_temporary, self.temporary) = (None, true);
+        self.owed.forget();
+        self.drop_aside(cx);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
         self.draft_unknown = false;
@@ -8210,7 +8225,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.switch_draft(Some(new_chat("trips")), "", cx);
             s.set_draft_params(saved.clone(), cx);
-            s.switch_new_chat(Some("trips".into()), true, "", cx);
+            s.switch_new_chat(Some("trips".into()), true, true, "", cx);
         });
         store.read_with(cx, |s, _| {
             assert_eq!(

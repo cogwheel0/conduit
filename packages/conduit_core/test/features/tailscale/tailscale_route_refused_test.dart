@@ -9,6 +9,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/error/api_error_handler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatErrorContentForException;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -32,6 +33,23 @@ void main() {
         normalizeDirectProviderError,
     'Hermes (its Dio error, rethrown)': (error) => error,
   };
+  test('a turn refused before it is sent says the same', () {
+    for (final (reason, message) in [
+      (
+        ChatBackendNotReady.tailscaleNotConnected,
+        kTailscaleNotConnectedMessage,
+      ),
+      (ChatBackendNotReady.tailscaleNotInBuild, kTailscaleNotInBuildMessage),
+      (ChatBackendNotReady.tailscaleNoRoute, kTailscaleNoRouteMessage),
+      (ChatBackendNotReady.savedServersUnread, kSavedServersUnreadMessage),
+    ]) {
+      check(
+        because: reason.name,
+        chatErrorContentForException(ChatBackendNotReadyException(reason)),
+      ).equals(message);
+    }
+  });
+
   for (final MapEntry(key: backend, value: wrap) in wrappers.entries) {
     test('$backend keeps the refusal', () {
       check(

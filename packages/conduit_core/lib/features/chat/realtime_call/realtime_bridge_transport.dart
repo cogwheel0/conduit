@@ -161,7 +161,8 @@ abstract base class _SocketBridge implements RealtimeBridgeTransport {
   void _failed(Object error) {
     final cause = error is WebSocketChannelException ? error.inner : error;
     final status = cause is WebSocketException ? cause.httpStatusCode : null;
-    final code = status == null
+    // A redirect, which is not followed, refuses nothing.
+    final code = status == null || status < 400
         ? answerErrorCodeOfException(cause ?? error)
         : answerErrorCodeOf(status: status);
     finish('Voice connection failed.', switch (code) {

@@ -304,6 +304,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
         | MessageBlockKind::Embeds
         | MessageBlockKind::Sources
         | MessageBlockKind::FollowUps
+        | MessageBlockKind::MadeArtifacts
         | MessageBlockKind::Unknown => return None,
     };
     let words = words.trim().to_string();
@@ -1598,7 +1599,10 @@ impl AssistantRow {
                     .into_any_element()
             }
             // Drawn by the row itself.
-            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+            MessageBlockKind::Sources
+            | MessageBlockKind::FollowUps
+            | MessageBlockKind::MadeArtifacts
+            | MessageBlockKind::Unknown => {
                 return None;
             }
         })

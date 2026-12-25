@@ -185,7 +185,7 @@ public enum RefusalLog {
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
     "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
-  ])
+  ]).union(AlwaysRefusal.reasons)
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
     var words = ["\(action)-refused"]

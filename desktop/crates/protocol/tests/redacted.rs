@@ -12,7 +12,7 @@ use conduit_protocol::{
     AdminModelRef, AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange,
     AdminSetting, AdminSettingChange, AdminSettingValue, AdminSettings, AdminSettingsEdit,
     AdminSettingsResult, AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage,
-    AdminUserQuery, AdminUserRef, AdminUserRow,
+    AdminUserQuery, AdminUserRef, AdminUserRow, ArtifactDocument,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -347,4 +347,16 @@ fn every_generated_admin_struct_is_redacted() {
             "Admin{name} has no redacted Debug"
         );
     }
+}
+
+/// An opened artifact's page holds the address it was opened at, and what it
+/// saved.
+#[test]
+fn an_opened_artifact_prints_nothing() {
+    let text = printed::<ArtifactDocument>(json!({
+        "html": "<base href='https://chat.example.com/made-up-opening/'>",
+        "baseUrl": "https://embed.example/",
+        "webAddress": "https://chat.example.com/artifacts/made-up",
+    }));
+    assert_eq!(text, "ArtifactDocument(<redacted>)");
 }

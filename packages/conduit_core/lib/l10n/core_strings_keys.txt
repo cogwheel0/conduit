@@ -270,3 +270,7 @@ directModelTooManyImages
 # A call the server has switched off, for the Mac's window
 # (packages/conduit_services, calls_service.dart).
 voiceCallNotAllowed
+
+# What an artifact's page says when it can't save
+# (features/artifacts/artifact_page.dart).
+artifactNoChanges

@@ -5786,6 +5786,7 @@
   "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
   "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
+  "artifactNoChanges": "Änderungen hier werden nicht gespeichert, und die Seite kann deine Tools nicht verwenden. Öffne sie dafür in einem Browser.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
   "answerErrorCutOff": "Die Antwort ist abgebrochen, bevor sie fertig war. Versuche es erneut.",

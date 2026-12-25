@@ -183,9 +183,9 @@ class _VersionedServer implements HttpClientAdapter {
     required this.version,
     required this.completions,
     this.features = const <String, dynamic>{},
-    this.settings = const <String, dynamic>{},
+    Map<String, dynamic> settings = const <String, dynamic>{},
     this.held = const <String>{},
-  });
+  }) : settings = {'ui': const <String, dynamic>{}, ...settings};
 
   String? version;
   final List<_FakeAdapter> completions;
