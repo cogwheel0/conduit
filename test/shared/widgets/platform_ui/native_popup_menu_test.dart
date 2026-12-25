@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNPopupMenuDivider, CNPopupMenuSubmenu, CNPopupMenuSubmenuStyle;
+    show
+        CNPopupMenuDivider,
+        CNPopupMenuSubmenu,
+        CNPopupMenuSubmenuStyle,
+        PlatformVersion;
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +111,80 @@ void main() {
     expect(value, 41);
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  // The package keeps the native button of the appearance before for a while
+  // and shows it again when that comes back.
+  for (final (name, menu) in <(String, Widget Function(Color tint))>[
+    (
+      'an icon',
+      (tint) => AdaptivePopupMenuButton.icon<int>(
+        icon: 'ellipsis',
+        tint: tint,
+        buttonStyle: PopupButtonStyle.plain,
+        items: const [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)],
+        onSelected: (_, _) {},
+      ),
+    ),
+    (
+      'a text',
+      (tint) => AdaptivePopupMenuButton.text<int>(
+        label: 'Speed',
+        tint: tint,
+        items: const [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)],
+        onSelected: (_, _) {},
+      ),
+    ),
+  ]) {
+    testWidgets('$name menu button has the colours of the appearance after '
+        'every change of it', (tester) async {
+      final native = _NativeMenuButtons();
+      PlatformVersion.debugForceFallbacks = false;
+      addTearDown(() => PlatformVersion.debugForceFallbacks = true);
+      const inks = {
+        Brightness.dark: Color(0xFFFFFFFF),
+        Brightness.light: Color(0xFF000000),
+      };
+      State? before;
+      for (final brightness in [
+        Brightness.dark,
+        Brightness.light,
+        Brightness.dark,
+        Brightness.light,
+        Brightness.dark,
+      ]) {
+        await tester.pumpWidget(
+          host(
+            CupertinoTheme(
+              data: CupertinoThemeData(brightness: brightness),
+              child: menu(inks[brightness]!),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state(find.byType(CNPopupMenuButton));
+        expect(state, isNot(same(before)));
+        before = state;
+        // Elsewhere the package draws its fallback, with no native button.
+        if (Platform.isMacOS) {
+          final id = tester
+              .renderObject<RenderUiKitView>(
+                find.byWidgetPredicate(
+                  (w) => w.runtimeType.toString() == '_DarwinView',
+                ),
+              )
+              .viewController
+              .id;
+          expect(native.shown[id], (
+            isDark: brightness == Brightness.dark,
+            tint: inks[brightness]!.toARGB32(),
+          ));
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
 
   const sectionedItems = [
     AdaptivePopupMenuSection<int>(
@@ -459,3 +539,43 @@ final _transparentPixel = Uint8List.fromList(const [
   0x00, 0x05, 0x00, 0x01, 0x7A, 0x5E, 0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00,
   0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ]);
+
+/// The native side of the menu buttons: what each was last told to show.
+final class _NativeMenuButtons {
+  _NativeMenuButtons() {
+    final messenger =
+        TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method != 'create') return null;
+      final arguments = call.arguments as Map;
+      final id = arguments['id'] as int;
+      final params =
+          const StandardMessageCodec().decodeMessage(
+                ByteData.sublistView(arguments['params'] as Uint8List),
+              )
+              as Map;
+      shown[id] = (
+        isDark: params['isDark'] as bool,
+        tint: (params['style'] as Map)['tint'] as int?,
+      );
+      messenger.setMockMethodCallHandler(
+        MethodChannel('${arguments['viewType']}_$id'),
+        (call) async {
+          final now = shown[id]!;
+          final arguments = call.arguments;
+          if (call.method == 'setBrightness') {
+            shown[id] = (isDark: arguments['isDark'] as bool, tint: now.tint);
+          } else if (call.method == 'setStyle' && arguments['tint'] != null) {
+            shown[id] = (isDark: now.isDark, tint: arguments['tint'] as int);
+          }
+          return null;
+        },
+      );
+      return null;
+    });
+  }
+
+  final shown = <int, ({bool isDark, int? tint})>{};
+}
