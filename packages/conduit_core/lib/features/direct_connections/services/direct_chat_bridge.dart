@@ -541,9 +541,10 @@ List<Map<String, dynamic>>? directProviderReplayOutput({
 /// image data and the local-document budget. The prompt being answered (the
 /// last user message) must fit whole. Earlier user messages are replayed
 /// newest first while the budget lasts, and attachments that no longer fit
-/// are left out of the request instead of failing the turn. Without
-/// [lastIsPrompt] ([messages] are a part of the chat to summarize) the last
-/// user message is one of the earlier ones.
+/// are left out of the request instead of failing the turn; what goes is in
+/// [DirectChatMessage.attachments]. Without [lastIsPrompt] ([messages] are a
+/// part of the chat to summarize) the last user message is one of the earlier
+/// ones.
 Future<List<DirectChatMessage>> buildDirectChatMessages({
   required Iterable<ChatMessage> messages,
   bool lastIsPrompt = true,
@@ -624,6 +625,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     required bool required,
     required Set<String> seenImages,
     required Set<String> seenImageReferences,
+    required void Function() carry,
     required void Function() omit,
   }) async {
     var value = _normalizeDirectFileReference(candidate);
@@ -671,7 +673,10 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         );
       }
     }
-    if (!seenImages.add(value)) return null;
+    if (!seenImages.add(value)) {
+      carry();
+      return null;
+    }
 
     final int bytes;
     try {
@@ -698,6 +703,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
     imageCount++;
     decodedImageBytes += bytes;
+    carry();
     return value;
   }
 
@@ -707,18 +713,29 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
   // instead of becoming unsendable.
   final attachmentPartsByMessageIndex = <int, List<DirectContentPart>>{};
   final documentsByMessageIndex = <int, List<DirectPreparedDocument>>{};
+  final carriedByMessageIndex = <int, Set<String>>{};
   final messagesWithOmittedAttachments = <int>{};
   var promptIndex = -1;
   for (var index = sourceMessages.length - 1; index >= 0; index--) {
     final message = sourceMessages[index];
-    if (message.metadata?['archivedVariant'] == true ||
-        message.role.trim().toLowerCase() != 'user' ||
-        voiceReplayFor(message).spokenOnly) {
-      continue;
-    }
+    if (!replaysDirectAttachments(message)) continue;
     if (promptIndex < 0) promptIndex = index;
     final required = lastIsPrompt && index == promptIndex;
+    final carried = carriedByMessageIndex[index] = <String>{};
     void omit() => messagesWithOmittedAttachments.add(index);
+
+    // [file] can't be sent again: there is nothing of it here to send.
+    void lost(Map<String, dynamic> file) {
+      if (required) {
+        throw DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.fileUnreadable,
+            name: directShownFileName(file['name']),
+          ),
+        );
+      }
+      omit();
+    }
 
     if (directDocumentVerificationKey != null) {
       final documents = <DirectPreparedDocument>[];
@@ -727,7 +744,11 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           file,
           verificationKey: directDocumentVerificationKey,
         );
-        if (document == null) continue;
+        if (document == null) {
+          // One from another device has no text here, or none to trust.
+          if (file['source'] == 'direct_local') lost(file);
+          continue;
+        }
         if (documentCount >= kDirectMaxLocalDocuments) {
           if (!required) {
             omit();
@@ -754,6 +775,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         documentCount++;
         documentCharacters += characters;
         documents.add(document);
+        carried.add(_directFileReference(file));
       }
       documentsByMessageIndex[index] = documents;
     }
@@ -768,15 +790,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           replayableOpenRouterPdfIdsAfter[index].contains(attachmentId)) {
         continue;
       }
-      if (required) {
-        throw DirectFileRefusedException(
-          FileRefusal(
-            FileRefusalReason.fileUnreadable,
-            name: directShownFileName(file['name']),
-          ),
-        );
-      }
-      omit();
+      lost(file);
     }
     final explicitNonImageReferences = <String>{};
     for (final file in files) {
@@ -797,6 +811,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       final filePart = ephemeralFilePartsByAttachmentId[attachment];
       if (filePart != null) {
         parts.add(filePart);
+        carried.add(_directAttachmentReference(attachment, files));
         continue;
       }
       if (explicitNonImageReferences.contains(
@@ -809,6 +824,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         required: required,
         seenImages: seenImages,
         seenImageReferences: seenImageReferences,
+        carry: () =>
+            carried.add(_directAttachmentReference(attachment, files)),
         omit: omit,
       );
       if (image != null) parts.add(DirectImagePart(image));
@@ -820,6 +837,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         required: required,
         seenImages: seenImages,
         seenImageReferences: seenImageReferences,
+        carry: () => carried.add(_directFileReference(file)),
         omit: omit,
       );
       if (image != null) parts.add(DirectImagePart(image));
@@ -891,6 +909,11 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           parts: parts,
           annotations: annotations,
           reasoning: outboundProviderReplayReasoning(message),
+          attachments:
+              carriedByMessageIndex[messageIndex] ??
+              trustedAnnotationEnvelopesByMessageIndex[messageIndex]
+                  ?.attachmentIds ??
+              const {},
         ),
       );
     }
@@ -898,6 +921,67 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
   }
   return List.unmodifiable(result);
 }
+
+/// Whether a request that replays [message] sends its attachments.
+bool replaysDirectAttachments(ChatMessage message) =>
+    message.metadata?['archivedVariant'] != true &&
+    message.role.trim().toLowerCase() == 'user' &&
+    !voiceReplayFor(message).spokenOnly;
+
+/// An attachment by the reference [DirectChatMessage.attachments] has it under,
+/// and its name (empty when it has none).
+typedef DirectAttachment = ({String reference, String name});
+
+/// The attachments of [message] that a request can carry, each once.
+List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
+  final files = message.files ?? const <Map<String, dynamic>>[];
+  final names = <String, String>{
+    for (final file in files)
+      if (_isDirectImageFile(file) ||
+          const {'direct_local', 'direct_openrouter_pdf'}.contains(
+            file['source'],
+          ))
+        _directFileReference(file): directShownFileName(file['name']) ?? '',
+  };
+  for (final attachment in message.attachmentIds ?? const <String>[]) {
+    // One with a file is among those above, or of a kind no request carries.
+    if (_directFileOf(attachment, files) == null) {
+      names[_normalizeDirectFileReference(attachment)] ??= '';
+    }
+  }
+  return [
+    for (final MapEntry(:key, :value) in names.entries)
+      (reference: key, name: value),
+  ];
+}
+
+String _directFileReference(Map<String, dynamic> file) =>
+    _normalizeDirectFileReference(_firstDirectFileReference(file));
+
+/// The entry of [files] that [attachment], a message's attachment id, is of.
+Map<String, dynamic>? _directFileOf(
+  String attachment,
+  List<Map<String, dynamic>> files,
+) {
+  final reference = _normalizeDirectFileReference(attachment);
+  return files
+      .where(
+        (file) => const ['url', 'id', 'data'].any(
+          (key) =>
+              _normalizeDirectFileReference(file[key]?.toString() ?? '') ==
+              reference,
+        ),
+      )
+      .firstOrNull;
+}
+
+String _directAttachmentReference(
+  String attachment,
+  List<Map<String, dynamic>> files,
+) => switch (_directFileOf(attachment, files)) {
+  final file? => _directFileReference(file),
+  null => _normalizeDirectFileReference(attachment),
+};
 
 bool _isDirectImageFile(Map<String, dynamic> file) {
   final type = file['type']?.toString().trim().toLowerCase() ?? '';

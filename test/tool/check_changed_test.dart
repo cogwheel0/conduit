@@ -350,6 +350,8 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
       '-p',
       'conduit-gallery',
       '--all-targets',
+      '--features',
+      'conduit-desktop/harness',
       '--locked',
     ]);
 
@@ -366,6 +368,8 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
       'check',
       '--workspace',
       '--all-targets',
+      '--features',
+      'conduit-desktop/harness',
       '--locked',
     ]);
 
@@ -380,7 +384,7 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
     );
     check(
       crossRoot.steps.where((s) => s.name == 'Desktop build').single.command,
-    ).deepEquals(['cargo', 'check', '--workspace', '--all-targets', '--locked']);
+    ).deepEquals(lock.steps.last.command);
   });
 
   test('many changed test files of a package run in parts, each file once, and '

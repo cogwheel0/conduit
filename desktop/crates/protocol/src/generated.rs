@@ -18763,6 +18763,10 @@ pub struct TerminalAttach {
     /// another model than the chat's shows a file. Null for the scope's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The account it is asked for: refused with `auth.sessionExpired` once
+    /// another is in use. Null for whichever is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// What a terminal's listening port opens in.
@@ -33947,7 +33951,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6ee8217708ee, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
-    0x57b3ecc4ab22, // dto TerminalAttach
+    0x7a62b805dabb, // dto TerminalAttach
     0x293406cd56ed, // dto TerminalAttached
     0x587ed68ef7be, // dto TerminalChanged
     0x60458438364c, // dto TerminalDisplayFile
