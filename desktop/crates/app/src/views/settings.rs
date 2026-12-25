@@ -956,6 +956,12 @@ impl SettingsView {
             {
                 p.update(cx, |p, cx| p.shown(cx));
             }
+            // The server's tools may have changed since Chat last showed.
+            if tab == Tab::Chats
+                && let Some(p) = &self.chats
+            {
+                p.update(cx, |p, cx| p.shown(cx));
+            }
         }
     }
 
