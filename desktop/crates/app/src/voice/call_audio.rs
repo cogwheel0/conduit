@@ -278,6 +278,17 @@ impl CallAudio {
         })
     }
 
+    /// A call whose engine is gone.
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn without_engine() -> Arc<Self> {
+        Arc::new(Self {
+            engine: Mutex::new(None),
+            taps: Arc::default(),
+            generation: Arc::default(),
+            muted: true,
+        })
+    }
+
     /// Follows the audio device: a device that changes stops the engine,
     /// which starts again on the new one.
     fn observe(self: &Arc<Self>) {
