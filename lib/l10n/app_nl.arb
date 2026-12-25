@@ -1128,6 +1128,7 @@
     }
   },
   "usageLoadDuration": "Modellaadtijd",
+  "usageHermesRecentSpeed": "Snelheid volgens Hermes (laatste modelaanroepen)",
   "usageIncomplete": "Sommige stappen hebben geen gebruik gemeld, dus deze cijfers kunnen te laag zijn.",
   "usageQueueTime": "Wachttijd",
   "usageReasoningTokens": "Redeneertokens",
