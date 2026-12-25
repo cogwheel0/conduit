@@ -552,8 +552,7 @@ public final class TranscriptModel {
       }
       stored = older
     } else {
-      let have = Set(stored.map(\.id))
-      stored = older.filter { !have.contains($0.id) } + stored
+      stored = Self.joined(older, before: stored)
     }
     hasOlder = page.hasOlder
     rebuild()

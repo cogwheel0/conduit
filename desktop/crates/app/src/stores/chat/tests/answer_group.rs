@@ -8,6 +8,11 @@ fn owning(mut m: ChatMessageDto, parts: &[&str]) -> ChatMessageDto {
     m
 }
 
+fn starting_at(mut m: ChatMessageDto, first: &str) -> ChatMessageDto {
+    m.regenerate_from = Some(first.into());
+    m
+}
+
 /// A Hermes turn of three messages after an earlier answer, as the daemon
 /// sends it: each answer's row is its last part's.
 fn chat_with_a_turn_of_three() -> Vec<ChatMessageDto> {
@@ -16,10 +21,13 @@ fn chat_with_a_turn_of_three() -> Vec<ChatMessageDto> {
         owning(message("a0", "assistant", "It is."), &["a0"]),
         message("q1", "user", "Plot the tide."),
         message("a1", "assistant", "Reading the gauge."),
-        message("a2", "assistant", "High water at noon."),
-        owning(
-            message("a3", "assistant", "Low water at six."),
-            &["a1", "a2", "a3"],
+        starting_at(message("a2", "assistant", "High water at noon."), "a1"),
+        starting_at(
+            owning(
+                message("a3", "assistant", "Low water at six."),
+                &["a1", "a2", "a3"],
+            ),
+            "a1",
         ),
     ]
 }
@@ -116,6 +124,53 @@ fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestApp
         // Read Aloud names the part that owns the row: every part is read.
         assert_eq!(s.last_answer_id().as_deref(), Some("a3"));
     });
+}
+
+/// With a report the server wrote in the newest answer, only the reply to it is
+/// written again, as the daemon says: by Chat > Regenerate and by the row's own
+/// commands.
+#[gpui_kit::test]
+fn regenerate_keeps_a_report_inside_the_answer(cx: &mut TestAppContext) {
+    use crate::views::chat::actions::{RowCommand, RowContext, run};
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    messages[5].regenerate_from = None;
+    let mut report = message("s1", "user", "Gauge read.");
+    report.server_written = Some(conduit_protocol::ServerWrittenKind::Subagent);
+    messages.insert(5, report);
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.on::<methods::TurnsRegenerate>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Conflict,
+        ))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.last_answer_to_regenerate().as_deref(), Some("a3"));
+    });
+    let parts = item(&store, 6, cx).group.parts().to_vec();
+    assert_eq!(parts, ["a1", "a2", "a3"]);
+    let vcx = cx.add_empty_window();
+    for command in [
+        RowCommand::Regenerate(None),
+        RowCommand::Regenerate(Some("other".into())),
+        RowCommand::RetryWithoutEffort,
+    ] {
+        let ctx = RowContext {
+            store: store.downgrade(),
+            pane: None,
+            key: "a3".into(),
+            target: "a3".into(),
+            parts: parts.clone(),
+            mergeable: Vec::new(),
+            position: Default::default(),
+        };
+        vcx.update(|window, cx| run(ctx, command, window, cx));
+        vcx.run_until_parked();
+    }
+    let asked = daemon.calls::<methods::TurnsRegenerate>();
+    let ids: Vec<_> = asked.iter().map(|a| a["messageId"].as_str()).collect();
+    assert_eq!(ids, [Some("a3"); 3]);
 }
 
 /// The actions the daemon lists for an answer (`answer.footerActions`),
@@ -583,6 +638,8 @@ fn the_parts_an_answer_replaces_go_while_it_is_written(cx: &mut TestAppContext) 
                 report.server_written = Some(conduit_protocol::ServerWrittenKind::Subagent);
                 messages.insert(at, report);
                 before.insert(at, "s1");
+                messages[at + 1].regenerate_from = None;
+                messages[at + 2].regenerate_from = Some("a2".into());
             }
             daemon.returns::<methods::ChatsGet>(chat("c1", messages.clone()));
             daemon.on::<methods::TurnsRegenerate>(move |_| {

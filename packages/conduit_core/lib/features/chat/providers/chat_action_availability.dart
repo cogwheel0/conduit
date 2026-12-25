@@ -207,6 +207,7 @@ ChatMenuAvailability _chatMenuRule(
     export:
         apiPresent &&
         !temporary &&
+        !isSharedLinkChatId(conversation.id) &&
         chatMutationOwnerScopeForConversation(conversation) ==
             openWebUiChatMutationOwnerScope(conversation.id) &&
         exportAllowed,
