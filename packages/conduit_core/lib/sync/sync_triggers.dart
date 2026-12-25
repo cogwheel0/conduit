@@ -40,7 +40,10 @@ class SyncTriggers extends _$SyncTriggers {
   StreamSubscription<AppLifecyclePhase>? _lifecycle;
   bool _isForeground = false;
   bool _startFired = false;
-  bool _proxyLetsThrough = false;
+
+  /// What waited for a sign-in, the proxy's or the server's own, goes with
+  /// the next client.
+  bool _signInAwaited = false;
   bool _startCheckQueued = false;
   bool _postCertificationPending = false;
   Object? _startDatabase;
@@ -56,6 +59,7 @@ class SyncTriggers extends _$SyncTriggers {
     ref.listen(isAuthenticatedProvider2, (previous, next) {
       if (!next) {
         _postCertificationPending = false;
+        if (previous == true) _signInAwaited = true;
         return;
       }
       if (previous != true) {
@@ -103,7 +107,7 @@ class SyncTriggers extends _$SyncTriggers {
     // once there is a client. A renewed sign-in there brings another one.
     ref.listen(proxySignInNeededProvider, (previous, next) {
       if (previous == null || next != null) return;
-      _proxyLetsThrough = true;
+      _signInAwaited = true;
       _queueMaybeFireStart();
     });
 
@@ -196,12 +200,12 @@ class SyncTriggers extends _$SyncTriggers {
     _queueMaybeFireStart();
   }
 
-  void _drainPastProxy() {
-    if (!_proxyLetsThrough) return;
-    _proxyLetsThrough = false;
+  void _drainAfterSignIn() {
+    if (!_signInAwaited) return;
+    _signInAwaited = false;
     _runEngineOperation(
       'drain-now',
-      reason: 'proxy-sign-in',
+      reason: 'signed-in-again',
       // The engine whose changes waited, whichever account has the Chats tab.
       run: (_) => ref.read(syncEngineProvider.notifier).drainNow(),
     );
@@ -213,7 +217,7 @@ class SyncTriggers extends _$SyncTriggers {
     if (!ref.read(isAuthenticatedProvider2) || db == null || client == null) {
       return;
     }
-    _drainPastProxy();
+    _drainAfterSignIn();
 
     final currentPairAlreadyStarted =
         _startFired &&

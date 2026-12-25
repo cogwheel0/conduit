@@ -48,7 +48,8 @@ gpui-webview = "=0.9.0"
 # The parser the text views use (through gpui-base), for the fenced blocks a
 # row shows (`diagrams::fenced_codes`); the same pinned version.
 markdown = "=1.0.0"
-wry = { package = "lb-wry", version = "=0.53.3" }
+# Without `transparent`, `with_transparent` does nothing on the Mac.
+wry = { package = "lb-wry", version = "=0.53.3", features = ["transparent"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Dates in the app's language (views::dates; the Mac uses NSDateFormatter):

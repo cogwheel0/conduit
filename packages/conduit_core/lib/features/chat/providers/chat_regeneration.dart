@@ -1093,6 +1093,8 @@ Future<void> regenerateMessage(
   bool hermesPromptNeverSent = false,
   void Function()? requireWanted,
   String? comparisonAnswerId,
+  void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
@@ -1434,6 +1436,7 @@ Future<void> regenerateMessage(
       regenerationAttemptId: regenerationAttemptId,
     );
     regenerationPlaceholder = regenerationPlaceholderForAttempt;
+    onAssistantPlaceholderCreated?.call(regenerationPlaceholderForAttempt);
     bool ownsLiveRegenerationPlaceholder() {
       try {
         final activeChatId = activeOpenWebUiChatIdForMutation(
@@ -1677,6 +1680,7 @@ Future<void> regenerateMessage(
       );
       // Use transport-aware session dispatch
       final ChatCompletionSession session;
+      regenerationPlaceholderForAttempt._beginStoring();
       try {
         session = await api!.sendMessageSession(
           messages: requestMessages,
@@ -1724,6 +1728,7 @@ Future<void> regenerateMessage(
         // by a server not known to read what it names, fails as any
         // regeneration does, and keeps that answer here.
         if (earlierHolds == null) rethrow;
+        regenerationPlaceholderForAttempt.accepted = true;
         await settleHeldOpenWebUiCompletion(
           ref,
           api: api,
@@ -1735,6 +1740,7 @@ Future<void> regenerateMessage(
         return;
       }
       submittedSession = session;
+      regenerationPlaceholderForAttempt.accepted = true;
 
       // Stop/replacement can race the completion POST itself. The request may
       // now own a remote task, but it must never attach that task to a row the
