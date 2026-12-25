@@ -131,6 +131,8 @@ void main() {
       ..add(utf8.encode('new \x1b[6n'));
     await pumpEventQueue();
     check(gateway.channel.sent).deepEquals([utf8.encode('\x1b[1;1R')]);
+    check(screen.written.toString())
+        .equals('${TerminalShell.resetScreen}old \x1b[6nnew \x1b[6n');
   });
 
   test('a closed socket disconnects and writes the banner', () async {
