@@ -71,7 +71,6 @@ extension _ModelsServiceEffort on ModelsService {
         sameAccount();
         final read = _container.read;
         await setReasoningEffortForModel(read, model, effort, pick: made);
-        // The model's pick may be a later one's by now, made in another chat.
         sent = await reasoningEffortSentTo(ref, model, to);
       }
     } on OpenWebUiChatSettingsException catch (error) {
@@ -85,9 +84,14 @@ extension _ModelsServiceEffort on ModelsService {
     }
     final options = await _options(model);
     sameAccount();
+    // The model's own pick may be a later one's by now, made in another chat.
+    final pick = options.reasoning.current;
+    if (draft != null) {
+      sent = reasoningEffortSent(model, chatParams: draft, pick: pick);
+    }
     return options
         .copyWith(draft: draft)
         .copyWith
-        .reasoning(current: sent ?? options.reasoning.current);
+        .reasoning(current: sent ?? pick);
   }
 }

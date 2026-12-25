@@ -8,6 +8,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openWebUiChatSettingsAccessProvider;
+import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
+    show setReasoningEffortForModel;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -33,7 +35,56 @@ class _Models extends Models {
   ];
 }
 
+ApiService _home() {
+  final api = ApiService(
+    serverConfig: const ServerConfig(
+      id: 'home',
+      name: 'Home',
+      url: 'http://localhost:9',
+    ),
+    workerManager: WorkerManager(),
+  );
+  addTearDown(api.dispose);
+  return api;
+}
+
 void main() {
+  test("a new chat's pick answers with the effort its draft sends, though "
+      'another window picked one for the model meanwhile', () async {
+    final asked = Completer<void>();
+    final goOn = Completer<void>();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        modelsProvider.overrideWith(_Models.new),
+        apiServiceProvider.overrideWithValue(_home()),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        openWebUiChatSettingsAccessProvider.overrideWith((ref) async {
+          if (!asked.isCompleted) asked.complete();
+          await goOn.future;
+          return OpenWebUiChatSettingsAccess.all;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final models = ModelsService(container);
+
+    final picked = models.setReasoningEffort(
+      const SetReasoningEffort(modelId: 'gpt-5', effort: 'high'),
+    );
+    await asked.future;
+    await setReasoningEffortForModel(
+      container.read,
+      (await container.read(modelsProvider.future)).single,
+      'low',
+    );
+    goOn.complete();
+
+    final answer = await picked;
+    check(answer.draft).isNotNull()['reasoning_effort'].equals('high');
+    check(answer.reasoning.current).equals('high');
+  });
+
   test('a pick answers with the effort its own chat sends, though one made in '
       "another chat is the model's by then", () async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -52,22 +103,13 @@ void main() {
             ),
           );
     }
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'home',
-        name: 'Home',
-        url: 'http://localhost:9',
-      ),
-      workerManager: WorkerManager(),
-    );
-    addTearDown(api.dispose);
     final now = DateTime.utc(2026, 12, 25);
     final session = Object();
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         modelsProvider.overrideWith(_Models.new),
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWithValue(_home()),
         appDatabaseProvider.overrideWithValue(db),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         openWebUiChatSettingsAccessProvider.overrideWith(
