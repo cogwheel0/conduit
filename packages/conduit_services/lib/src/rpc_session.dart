@@ -1822,6 +1822,10 @@ class RpcSession {
       ConduitMethodSpecs.recordingsTranscribe,
       (p) => _requireRecordings().transcribe(p),
     );
+    _on(
+      ConduitMethodSpecs.recordingsClearFailure,
+      (p) => _requireRecordings().clearFailure(p),
+    );
 
     // speech.*: read aloud, run here; the window speaks and plays.
     _on(ConduitMethodSpecs.speechGet, (_) async => _need(_speech).get());
