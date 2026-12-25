@@ -506,6 +506,8 @@
   "ttsSystemDefault": "Predefinito del sistema",
   "ttsSelectVoice": "Seleziona voce",
   "ttsPreviewText": "Questa è un'anteprima della voce selezionata.",
+  "ttsPlaySample": "Riproduci un esempio di {voice}",
+  "ttsSampleFailed": "Al momento non è possibile riprodurre questa voce.",
   "ttsNoVoicesAvailable": "Nessuna voce disponibile",
   "ttsVoicesForLanguage": "Voci {language}",
   "ttsOtherVoices": "Altre lingue",

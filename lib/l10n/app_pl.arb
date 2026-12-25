@@ -2086,6 +2086,12 @@
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Odtwórz próbkę głosu {voice}",
+  "@ttsPlaySample": {
+    "description": "Accessibility label of the play button at the end of a row in the voice list; hearing it does not choose the voice. While it plays the button is Stop (ttsStop).",
+    "placeholders": {"voice": {"type": "String"}}
+  },
+  "ttsSampleFailed": "Nie można teraz odtworzyć tego głosu.",
   "ttsNoVoicesAvailable": "Brak dostępnych głosów",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."

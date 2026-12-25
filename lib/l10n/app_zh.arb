@@ -506,6 +506,8 @@
   "ttsSystemDefault": "系统默认",
   "ttsSelectVoice": "选择语音",
   "ttsPreviewText": "这是所选语音的预览。",
+  "ttsPlaySample": "播放“{voice}”的示例",
+  "ttsSampleFailed": "目前无法播放此语音。",
   "ttsNoVoicesAvailable": "没有可用的语音",
   "ttsVoicesForLanguage": "{language} 语音",
   "ttsOtherVoices": "其他语言",

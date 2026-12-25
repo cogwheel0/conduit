@@ -361,9 +361,34 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     return toggleForMessage(messageId: messageId, text: text);
   }
 
+  static const _samplePrefix = 'tts_sample:';
+
+  /// Says [text] in [voiceId] (null: the engine's default) without choosing
+  /// it, or stops it while it does. It is a reading as any other: the next one
+  /// ends it.
+  Future<void> toggleVoiceSample({
+    required String? voiceId,
+    required String text,
+  }) {
+    final messageId = '$_samplePrefix${voiceId ?? ''}';
+    if (state.hasPlayback && state.activeMessageId == messageId) return stop();
+    return toggleForMessage(
+      messageId: messageId,
+      text: text,
+      sample: (voice: voiceId),
+    );
+  }
+
+  /// Ends a sample, and leaves any other reading alone.
+  Future<void> stopVoiceSample() async {
+    if (!ref.mounted) return;
+    if (state.activeMessageId?.startsWith(_samplePrefix) ?? false) await stop();
+  }
+
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
+    TtsVoiceSample? sample,
   }) async {
     final chatId = _chatForNext;
     _chatForNext = null;
@@ -449,7 +474,7 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
         return;
       }
 
-      await _service.speak(cleanText, seekable: seekable);
+      await _service.speak(cleanText, seekable: seekable, sample: sample);
       if (!ref.mounted || epoch != _requestEpoch) {
         return;
       }
@@ -559,6 +584,9 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       }
       return false;
     }
+    // The stopped reading's last event is delivered a microtask later. Heard
+    // after the next reading is shown, it would clear that one.
+    await null;
     return ref.mounted && epoch == _requestEpoch;
   }
 
@@ -853,3 +881,25 @@ final textToSpeechControllerProvider =
     NotifierProvider<TextToSpeechController, TextToSpeechState>(
       TextToSpeechController.new,
     );
+
+/// The voice sample asked for last: [voiceId] while it plays or is on its way,
+/// null for the engine's default; or that it [failed].
+typedef VoiceSampleState = ({bool playing, bool failed, String? voiceId});
+
+/// Null when no sample plays and none failed.
+final voiceSampleProvider = Provider<VoiceSampleState?>((ref) {
+  final (id, status) = ref.watch(
+    textToSpeechControllerProvider.select(
+      (reading) => (reading.activeMessageId, reading.status),
+    ),
+  );
+  const prefix = TextToSpeechController._samplePrefix;
+  if (id == null || !id.startsWith(prefix)) return null;
+  final voice = id.substring(prefix.length);
+  final failed = status == TtsPlaybackStatus.error;
+  return (
+    playing: !failed && status != TtsPlaybackStatus.idle,
+    failed: failed,
+    voiceId: voice.isEmpty ? null : voice,
+  );
+});

@@ -512,6 +512,8 @@
   "ttsSystemDefault": "Системное значение по умолчанию",
   "ttsSelectVoice": "Выбрать голос",
   "ttsPreviewText": "Это предварительный просмотр выбранного голоса.",
+  "ttsPlaySample": "Воспроизвести образец голоса {voice}",
+  "ttsSampleFailed": "Сейчас этот голос нельзя воспроизвести.",
   "ttsNoVoicesAvailable": "Нет доступных голосов",
   "ttsVoicesForLanguage": "Голоса {language}",
   "ttsOtherVoices": "Другие языки",

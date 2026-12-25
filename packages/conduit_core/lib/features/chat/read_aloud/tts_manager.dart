@@ -49,6 +49,7 @@ class TtsPlaybackSession {
     required this.useServerTts,
     this.serverSpeech,
     this.seekable = false,
+    this.sample,
   });
 
   /// Unique session identifier.
@@ -60,6 +61,7 @@ class TtsPlaybackSession {
   /// Whether to use server TTS (true) or device TTS (false).
   final bool useServerTts;
   final bool seekable;
+  final TtsVoiceSample? sample;
   bool get usesAudioPlayer => useServerTts || seekable;
 
   /// The server that speaks it, chosen when it started: text is only ever
@@ -477,6 +479,7 @@ class TtsManager {
     String text, {
     bool? useServer,
     bool seekable = false,
+    TtsVoiceSample? sample,
   }) async {
     if (text.trim().isEmpty) {
       return null;
@@ -508,6 +511,7 @@ class TtsManager {
       useServerTts: shouldUseServer,
       seekable: seekable,
       serverSpeech: shouldUseServer ? _serverSpeech : null,
+      sample: sample,
     );
     _activeSession = session;
 
@@ -534,7 +538,8 @@ class TtsManager {
           'errorType': e.runtimeType.toString(),
         },
       );
-      if (shouldUseServer && _deviceEngineAvailable) {
+      // Not for a sample: it would be heard in another voice.
+      if (shouldUseServer && _deviceEngineAvailable && sample == null) {
         // Each fallback owns its failures even if synthesis finishes late.
         final fallbackSession = TtsPlaybackSession._(
           id: ++_sessionCounter,
@@ -890,7 +895,7 @@ class TtsManager {
     }
     final audio = await _nativeTts.synthesize(
       text: session.chunks[index],
-      voiceIdentifier: _config.voice,
+      voiceIdentifier: _deviceVoiceOf(session),
       // Rendered at the voice's own pace; the player applies the speed.
       rate: _deviceBaseRate,
       pitch: _config.pitch,
@@ -1584,7 +1589,7 @@ class TtsManager {
     _deviceResumeAt = null;
     final started = await _nativeTts.speak(
       text: from == 0 ? chunk : chunk.substring(from),
-      voiceIdentifier: _config.voice,
+      voiceIdentifier: _deviceVoiceOf(_activeSession),
       rate: _deviceBaseRate * _config.speed,
       pitch: _config.pitch,
       volume: _config.volume,
@@ -1616,7 +1621,7 @@ class TtsManager {
     _serverAudioBuffer.clear();
     _serverWaitingForNext = false;
 
-    final voice = await _resolveServerVoice();
+    final voice = await _resolveServerVoice(session.sample);
     if (!_owns(session)) return;
     _serverPlaybackVoice = voice;
     await _startServerBackgroundLease(session.id);
@@ -1841,7 +1846,9 @@ class TtsManager {
       unawaited(_enqueueBufferedServerChunks(session));
     } else {
       _serverWaitingForNext = true;
-      final voice = _serverPlaybackVoice ?? _config.serverVoice;
+      final voice =
+          _serverPlaybackVoice ??
+          (session.sample == null ? _config.serverVoice : null);
       unawaited(_recoverMissingServerChunk(session, voice, nextIndex));
     }
   }
@@ -2051,8 +2058,12 @@ class TtsManager {
     }
   }
 
-  Future<String?> _resolveServerVoice() async {
-    final serverSelected = _config.serverVoice?.trim();
+  String? _deviceVoiceOf(TtsPlaybackSession? session) =>
+      session?.sample == null ? _config.voice : session!.sample!.voice;
+
+  Future<String?> _resolveServerVoice([TtsVoiceSample? sample]) async {
+    final chosen = sample == null ? _config.serverVoice : sample.voice;
+    final serverSelected = chosen?.trim();
     if (serverSelected != null && serverSelected.isNotEmpty) {
       return serverSelected;
     }
@@ -2063,10 +2074,7 @@ class TtsManager {
     return null;
   }
 
-  Future<String?> _getServerDefaultVoice() async {
-    if (_serverDefaultVoice != null) return _serverDefaultVoice;
-    return null;
-  }
+  Future<String?> _getServerDefaultVoice() async => _serverDefaultVoice;
 
   // ===========================================================================
   // Private: Helpers

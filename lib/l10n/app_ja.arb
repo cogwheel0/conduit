@@ -1791,6 +1791,8 @@
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "{voice}のサンプルを再生",
+  "ttsSampleFailed": "この音声は現在再生できません。",
   "ttsNoVoicesAvailable": "利用可能な音声がありません",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."

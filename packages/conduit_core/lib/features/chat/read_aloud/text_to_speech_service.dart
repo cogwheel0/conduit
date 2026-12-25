@@ -161,7 +161,11 @@ class TextToSpeechService implements VoiceModeSpeech {
   }
 
   /// Speaks the given text.
-  Future<void> speak(String text, {bool seekable = false}) async {
+  Future<void> speak(
+    String text, {
+    bool seekable = false,
+    TtsVoiceSample? sample,
+  }) async {
     if (text.trim().isEmpty) {
       throw ArgumentError('Cannot speak empty text');
     }
@@ -170,7 +174,7 @@ class TextToSpeechService implements VoiceModeSpeech {
       await initialize();
     }
 
-    await TtsManager.instance.speak(text, seekable: seekable);
+    await TtsManager.instance.speak(text, seekable: seekable, sample: sample);
   }
 
   bool get canSeek => TtsManager.instance.canSeek;

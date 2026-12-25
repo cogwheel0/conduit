@@ -30,6 +30,7 @@ import 'settings_option_picker.dart';
 import 'settings_profile_editors.dart';
 import 'settings_rows.dart';
 import 'settings_symbols.dart';
+import 'voice_samples.dart';
 
 /// Space between two groups of rows.
 const _sectionGap = SizedBox(height: Spacing.lg);
@@ -598,6 +599,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
           context,
           item: item,
           selectedId: current is String ? current : null,
+          notice: item.id == voicePickerId ? const VoiceSampleNotice() : null,
+          optionAction: item.id == voicePickerId
+              ? (option) => VoiceSampleButton(option: option)
+              : null,
         );
         if (picked == null || !mounted) return;
         _changed(item, picked);

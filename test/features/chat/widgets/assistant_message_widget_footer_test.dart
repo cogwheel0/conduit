@@ -81,9 +81,8 @@ class _RecordingTextToSpeechController extends TextToSpeechController {
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
-  }) async {
-    onToggle();
-  }
+    ({String? voice})? sample,
+  }) async => onToggle();
 }
 
 /// Runs worker tasks inline so the TTS plain-text pass resolves within a pump.
@@ -111,9 +110,8 @@ class _CapturingTextToSpeechController extends TextToSpeechController {
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
-  }) async {
-    onToggle(text);
-  }
+    ({String? voice})? sample,
+  }) async => onToggle(text);
 }
 
 final class _PendingImageProvider extends ImageProvider<_PendingImageProvider> {

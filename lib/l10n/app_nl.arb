@@ -506,6 +506,8 @@
   "ttsSystemDefault": "Systeemstandaard",
   "ttsSelectVoice": "Selecteer stem",
   "ttsPreviewText": "Dit is een voorbeeld van de geselecteerde stem.",
+  "ttsPlaySample": "Voorbeeld van {voice} afspelen",
+  "ttsSampleFailed": "Deze stem kan nu niet worden afgespeeld.",
   "ttsNoVoicesAvailable": "Geen stemmen beschikbaar",
   "ttsVoicesForLanguage": "{language} stemmen",
   "ttsOtherVoices": "Andere talen",

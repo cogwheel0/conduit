@@ -1791,6 +1791,8 @@
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Přehrát ukázku hlasu {voice}",
+  "ttsSampleFailed": "Tento hlas teď nelze přehrát.",
   "ttsNoVoicesAvailable": "Nejsou dostupné žádné hlasy",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
