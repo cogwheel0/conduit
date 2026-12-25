@@ -252,13 +252,13 @@ pub struct ChannelStore {
     pub thread: Option<Thread>,
     /// The message being edited in place.
     pub editing: Option<String>,
-    /// The words of an edit the daemon refused, for its editor to open with
-    /// again (not the message's saved text).
+    /// The words of the edit as typed last, or as the daemon refused them, for
+    /// its editor to open with again (not the message's saved text).
     pub edit_draft: Option<String>,
     /// The message the next post answers (an inline reply).
     pub replying_to: Option<String>,
     /// How often another reply, or none, was chosen.
-    reply_choices: u64,
+    pub reply_choices: u64,
     pace: TypingPace,
     /// Bumped by every fetch of the whole list: a slower, older answer is
     /// dropped.
@@ -620,6 +620,23 @@ impl ChannelStore {
         match (self.list.get(id), &self.thread) {
             (None, Some(thread)) => thread.parent.version(id),
             _ => self.list.version(id),
+        }
+    }
+
+    /// The reply a refused post was goes back to the next one, unless another
+    /// choice was made after `choices`.
+    pub fn answer_again(&mut self, id: String, choices: u64, cx: &mut Context<Self>) {
+        if self.reply_choices == choices {
+            self.replying_to = Some(id);
+            self.changed(cx);
+        }
+    }
+
+    /// Message `id` reads `text` in its editor now. It can have two, in the
+    /// channel and in its thread.
+    pub fn edits(&mut self, id: &str, text: String) {
+        if self.editing.as_deref() == Some(id) {
+            self.edit_draft = Some(text);
         }
     }
 

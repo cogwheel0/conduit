@@ -47,6 +47,7 @@ use crate::actions::{
 };
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::accounts::UploadAccounts;
 use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
@@ -328,6 +329,7 @@ pub fn daemon_uploader() -> Uploader {
                             Some(progress),
                             req.attempt,
                             req.channel_id.as_deref(),
+                            req.account.as_deref(),
                         )
                         .await
                     }
@@ -370,6 +372,7 @@ pub fn daemon_uploader() -> Uploader {
                             Some(progress),
                             model,
                             req.attempt,
+                            req.account.as_deref(),
                         )
                         .await
                     }
@@ -429,7 +432,11 @@ impl ChatPane {
         let composer_store = cx.new(|_| ComposerStore::new(rpc, Some(daemon_uploader())));
         // Settings › Chat's choices, before the composer first draws.
         let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
-        composer_store.update(cx, |c, cx| c.set_prefs(prefs, cx));
+        let accounts = UploadAccounts::now(stores.accounts.read(cx));
+        composer_store.update(cx, |c, cx| {
+            c.accounts = accounts;
+            c.set_prefs(prefs, cx)
+        });
         // Dictation into the composer (the mic, ⇧⌘L, saved recordings).
         let dictation = {
             let connection = stores.connection.clone();
@@ -497,7 +504,11 @@ impl ChatPane {
                     // A first send of the last account's no longer holds
                     // this one's composer back.
                     this.starting = None;
-                    this.composer_store.update(cx, |c, cx| c.reset(cx));
+                    let accounts = UploadAccounts::now(accounts.read(cx));
+                    this.composer_store.update(cx, |c, cx| {
+                        c.reset(cx);
+                        c.accounts = accounts;
+                    });
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
                     // The new account's draft for what is shown.
                     this.sync_selection(cx);
