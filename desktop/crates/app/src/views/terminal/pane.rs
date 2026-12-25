@@ -22,7 +22,7 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, bare_input};
 use conduit_protocol::{
     Event, TerminalAttach, TerminalAttached, TerminalHandleRef, TerminalPort, TerminalPortsOpen,
-    TerminalWatch, events, methods,
+    TerminalShells, TerminalWatch, events, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -191,30 +191,36 @@ impl TerminalPane {
         let intercept = super::console::intercept_keys(console.downgrade(), cx);
         let mut subscriptions = vec![
             intercept,
-            cx.subscribe(&console, |this, _, e: &ConsoleEvent, cx| match e {
-                ConsoleEvent::Status(status) => {
-                    // Lost with the connection that is back already.
-                    // An attach under way brings a shell of its own.
-                    let ended = matches!(status, LinkStatus::Disconnected | LinkStatus::Failed);
-                    if ended
-                        && this.handle().is_some()
-                        && this.console.read(cx).lost_before_return()
-                    {
-                        this.connect(cx);
+            cx.subscribe_in(
+                &console,
+                window,
+                |this, _, e: &ConsoleEvent, window, cx| match e {
+                    ConsoleEvent::Status(status) => {
+                        // Lost with the connection that is back already.
+                        // An attach under way brings a shell of its own.
+                        let ended = matches!(status, LinkStatus::Disconnected | LinkStatus::Failed);
+                        if ended && this.console.read(cx).choice_failed() {
+                            this.list_shells(true, window, cx);
+                        } else if ended
+                            && this.handle().is_some()
+                            && this.console.read(cx).lost_before_return()
+                        {
+                            this.connect(cx);
+                        }
+                        cx.notify();
                     }
-                    cx.notify();
-                }
-                ConsoleEvent::Title(title) => {
-                    this.shell_title = title.clone().filter(|t| !t.trim().is_empty());
-                    cx.notify();
-                }
-                ConsoleEvent::Notice(text) => {
-                    let text = text.clone();
-                    this.stores.toasts.update(cx, |t, cx| {
-                        t.show(conduit_protocol::NoticeLevel::Info, text, cx)
-                    });
-                }
-            }),
+                    ConsoleEvent::Title(title) => {
+                        this.shell_title = title.clone().filter(|t| !t.trim().is_empty());
+                        cx.notify();
+                    }
+                    ConsoleEvent::Notice(text) => {
+                        let text = text.clone();
+                        this.stores.toasts.update(cx, |t, cx| {
+                            t.show(conduit_protocol::NoticeLevel::Info, text, cx)
+                        });
+                    }
+                },
+            ),
             cx.observe(&stores.accounts, |this, accounts, cx| {
                 // The account is known now, or the switch that refused the
                 // page before brought its own account.
@@ -379,7 +385,7 @@ impl TerminalPane {
             LinkStatus::Disconnected => console.lost(),
             // The files are asked for with a handle that is gone, and attach.
             LinkStatus::Failed => !console.taken_back(),
-        };
+        } && !console.choice_failed();
         self.console.update(cx, |c, _| c.daemon_is_back());
         if supported && gone {
             self.connect(cx);
@@ -489,6 +495,12 @@ impl TerminalPane {
 
     /// Connect (or Reconnect): a new shell session.
     pub fn connect(&mut self, cx: &mut Context<Self>) {
+        // A terminal attached anew meanwhile: the choice still stands.
+        let chosen = self.console.read(cx).choosing();
+        self.connect_to(chosen, cx);
+    }
+
+    fn connect_to(&mut self, chosen: Option<String>, cx: &mut Context<Self>) {
         let Attach::Ready(attached) = &self.attach else {
             self.attach(cx);
             return;
@@ -498,7 +510,7 @@ impl TerminalPane {
             return;
         };
         self.console
-            .update(cx, |c, cx| c.connect(&http, &handle, cx));
+            .update(cx, |c, cx| c.connect(&http, &handle, chosen, cx));
     }
 
     /// Connect, as somebody asks for it. A handle whose session is over opens
@@ -514,17 +526,25 @@ impl TerminalPane {
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
         let label = cx.l10n().terminal_disconnected_status();
         self.console.update(cx, |c, cx| c.disconnect(&label, cx));
-        // The shell goes on where the server keeps it, and that is said.
-        let Some(handle) = self.shells_handle() else {
+        // The shell goes on where the server keeps it, and that is said: of
+        // this one, and while nothing else is on the screen.
+        let console = self.console.read(cx);
+        let (left, at) = (console.kept_shell().map(str::to_string), console.connects());
+        let (Some(handle), Some(left)) = (self.shells_handle(), left) else {
             return;
         };
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalShells>(&TerminalHandleRef { handle });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            if call.await.is_ok_and(|listed| !listed.shells.is_empty()) {
+            let runs = |listed: TerminalShells| listed.shells.iter().any(|s| s.id == left);
+            if call.await.is_ok_and(runs) {
                 this.update(cx, |p, cx| {
                     let text = cx.l10n().terminal_shell_still_runs();
-                    p.console.update(cx, |c, cx| c.say(&text, cx));
+                    p.console.update(cx, |c, cx| {
+                        if c.connects() == at {
+                            c.say(&text, cx);
+                        }
+                    });
                 })
                 .ok();
             }
@@ -541,16 +561,28 @@ impl TerminalPane {
 
     /// Shells…: those that run on the server, shown here or not.
     pub fn show_shells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.list_shells(false, window, cx);
+    }
+
+    /// With `failed`, the one chosen there could not be shown.
+    fn list_shells(&mut self, failed: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handle) = self.shells_handle() {
             let (stores, this) = (self.stores.clone(), cx.entity().downgrade());
-            super::shells::open(stores, this, handle, window, cx);
+            super::shells::open(stores, this, handle, failed, window, cx);
         }
     }
 
-    /// Connects to the shell asked for with `handle`, while it is the page's.
-    pub fn join_shell(&mut self, handle: &str, cx: &mut Context<Self>) {
+    /// Shows `shell`, chosen in the list of `handle`, while that is the page's.
+    pub fn join_shell(
+        &mut self,
+        handle: &str,
+        shell: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.handle() == Some(handle) {
-            self.connect(cx);
+            self.set_mode(Mode::Console, window, cx);
+            self.connect_to(Some(shell), cx);
         }
     }
 

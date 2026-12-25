@@ -15,6 +15,7 @@ import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:dio/dio.dart';
@@ -59,13 +60,10 @@ final class _Handle {
 
   /// The folder the terminal was last set to through this handle.
   String? folder;
+  Future<void> settingFolder = Future<void>.value();
 
   /// The directory last asked to be watched, also while nothing could be.
   String? watched;
-
-  /// The shell its page shows, and the one asked for next.
-  TerminalShell? shell;
-  String? wantedShell;
 
   void stopWatching() {
     for (final watcher in watchers) {
@@ -77,6 +75,9 @@ final class _Handle {
   /// What others opened through this handle and end with it
   /// ([TerminalsService.whileAttached]): a Computer view's relay.
   final List<Future<void> Function()> releases = <Future<void> Function()>[];
+
+  /// The shell its page shows.
+  TerminalShell? shell;
 
   /// Ends each shell open through this handle. With [taken], the window is
   /// told that it has the terminal no longer.
@@ -376,13 +377,15 @@ final class TerminalsService {
       // after a reconnect, would put back what somebody else set since.
       if (h.folder != path) {
         h.folder = path;
-        unawaited(
-          service
-              .setCwd(h.server, path, sessionScopeId: h.scopeId)
-              .catchError((Object _) {
-                if (h.folder == path) h.folder = null;
-              }),
-        );
+        // One after the other: the last one asked for is the one it keeps.
+        h.settingFolder = h.settingFolder.then((_) async {
+          if (h.folder != path || !identical(h.account, _session())) return;
+          try {
+            await service.setCwd(h.server, path, sessionScopeId: h.scopeId);
+          } on Object {
+            if (h.folder == path) h.folder = null;
+          }
+        });
       }
       return entries;
     });
@@ -662,7 +665,7 @@ final class TerminalsService {
         final (live, programs) = await (
           service.liveShells(h.server, sessionScopeId: h.scopeId),
           service.shellPrograms(h.server, sessionScopeId: h.scopeId),
-        ).wait;
+        ).wait.orFirstFailure;
         return TerminalShells(
           shells: <TerminalShellDto>[
             for (final shell in live)
@@ -675,11 +678,6 @@ final class TerminalsService {
           ],
         );
       });
-
-  /// The handle's next shell socket joins [TerminalShellRef.shellId], if the
-  /// server still lists it then.
-  void openShell(TerminalShellRef request) =>
-      _handle(request.handle).wantedShell = request.shellId;
 
   /// Ends a shell the server lists for the handle's page; one it doesn't is
   /// gone already, or not the page's.
@@ -704,8 +702,11 @@ final class TerminalsService {
   /// before upgrading.
   bool knows(String handle) => _handles.containsKey(handle);
 
-  /// Joins [window] to the page's shell on the handle's server, or a new one
-  /// ([TerminalShell]).
+  /// Joins [window] to the shell of the handle's server that was [chosen], or
+  /// closes it; with none chosen, to the page's [last] or newest one, or a new
+  /// one ([TerminalShell]). `{"type":"shell","id":"…","keeps":true}` names it,
+  /// and says whether it goes on without the window, before the first that is
+  /// heard of it.
   ///
   /// The daemon opens the session, connects, and sends the credential as
   /// the first frame. After that it is a pipe: the window's keystrokes go
@@ -713,7 +714,12 @@ final class TerminalsService {
   /// the shell's output comes back unchanged. What a joined shell said before
   /// comes between `{"type":"replay","on":true}` and the same with false.
   /// Either end closing closes the other.
-  Future<void> tunnel(String handle, StreamChannel<dynamic> window) async {
+  Future<void> tunnel(
+    String handle,
+    StreamChannel<dynamic> window, {
+    String? chosen,
+    String? last,
+  }) async {
     final h = _handles[handle];
     if (h == null) {
       await _closeWith(window, 4404, 'no such terminal');
@@ -735,11 +741,10 @@ final class TerminalsService {
         // A renewal of that session may have landed during the waits.
         token: () => latestOfSession(opened, _token(h.server)),
         requireCurrent: () => _requireSession(link.account),
-        wanted: h.wantedShell,
+        chosen: chosen,
+        last: last,
       );
-      h
-        ..shell = shell
-        ..wantedShell = null;
+      h.shell = shell;
     } on Object catch (error) {
       DebugLogger.warning(
         'terminal connect failed: $error',
@@ -781,8 +786,20 @@ final class TerminalsService {
       cancelOnError: true,
     );
     var replay = false;
+    String? named;
     final fromShell = shell.output.listen(
       (output) {
+        final id = shell.session.sessionId;
+        if (id != named) {
+          named = id;
+          window.sink.add(
+            jsonEncode(<String, Object>{
+              'type': 'shell',
+              'id': id,
+              'keeps': shell.goesOn,
+            }),
+          );
+        }
         if (output.replay != replay) {
           replay = output.replay;
           window.sink.add(

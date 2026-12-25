@@ -3415,7 +3415,7 @@
   },
   "terminalShells": "Powłoki",
   "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
-  "terminalShellsNone": "Nie działa żadna powłoka.",
+  "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
   "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
   "terminalShellUnnamed": "Powłoka",
   "terminalShellStarted": "Uruchomiono: {when}",
@@ -3431,6 +3431,7 @@
   "terminalEndShellTitle": "Zakończyć tę powłokę?",
   "terminalEndShellMessage": "Wszystko, co w niej działa, zostanie zatrzymane. Tej operacji nie można cofnąć.",
   "terminalEndShellFailed": "Nie udało się zakończyć powłoki.",
+  "terminalOpenShellFailed": "Nie można otworzyć tej powłoki. Mogła się już zakończyć.",
   "terminalShellStillRuns": "Powłoka nadal działa na serwerze.",
   "terminalUploadAction": "Prześlij",
   "@terminalUploadAction": {

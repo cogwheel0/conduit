@@ -18789,9 +18789,10 @@ pub enum TerminalPortsOpen {
 }
 
 /// Reply to `terminal.attach`: a handle for the server in that scope.
-/// The shell is `WS /terminal/{handle}`: the page's newest live one, the one
-/// `terminal.openShell` named, or a new one;
-/// files, ports and uploads name the handle too. The daemon holds the
+/// The shell is `WS /terminal/{handle}`: the page's newest live one, or a new
+/// one. `?last=` names the one the page had, which goes before the newest;
+/// `?shell=` one of `terminal.shells`, which it is or the socket closes. Files,
+/// ports and uploads name the handle too. The daemon holds the
 /// credential; the handle is all the window has.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18945,8 +18946,7 @@ pub struct TerminalShells {
     pub shells: Vec<TerminalShellDto>,
 }
 
-/// Params for `terminal.endShell` and `terminal.openShell`: a shell
-/// `terminal.shells` listed.
+/// Params for `terminal.endShell`: a shell `terminal.shells` listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalShellRef {
@@ -27408,18 +27408,6 @@ pub mod methods {
         type Result = super::TerminalShells;
     }
 
-    /// The handle's next `WS /terminal/{handle}` joins this shell.
-    ///
-    /// `terminal.openShell`: TerminalShellRef -> OkResult.
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-    pub struct TerminalOpenShell;
-
-    impl RpcMethod for TerminalOpenShell {
-        const NAME: &'static str = "terminal.openShell";
-        type Params = super::TerminalShellRef;
-        type Result = super::OkResult;
-    }
-
     /// Ends a shell, with whatever runs in it.
     ///
     /// `terminal.endShell`: TerminalShellRef -> OkResult.
@@ -30354,11 +30342,6 @@ pub const METHODS: &[MethodSpec] = &[
         name: "terminal.shells",
         params: Some("TerminalHandleRef"),
         result: Some("TerminalShells"),
-    },
-    MethodSpec {
-        name: "terminal.openShell",
-        params: Some("TerminalShellRef"),
-        result: Some("OkResult"),
     },
     MethodSpec {
         name: "terminal.endShell",
@@ -34847,7 +34830,6 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1d7fea807986, // method terminal.endShell
     0x4f6deb2b8579, // method terminal.fileAction
     0x55133fca17a5, // method terminal.list
-    0x6cbf9675fc9c, // method terminal.openShell
     0x77a0218bb7af, // method terminal.ports
     0xa8309caf3c85, // method terminal.previewPort
     0xc2763430ccae, // method terminal.read
@@ -35537,7 +35519,6 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0652e43373c2, // name ConduitMethods.terminalEndShell
     0xd1e790495a77, // name ConduitMethods.terminalFileAction
     0xba0c13a1f8ea, // name ConduitMethods.terminalList
-    0x1f50663f2b57, // name ConduitMethods.terminalOpenShell
     0xbaa913bde8e3, // name ConduitMethods.terminalPorts
     0xf94154a717ca, // name ConduitMethods.terminalPrefix
     0x55968f688d30, // name ConduitMethods.terminalPreviewPort

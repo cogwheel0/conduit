@@ -32,6 +32,9 @@ final class GatedTerminalServer {
   final List<(String, bool)> joined = <(String, bool)>[];
   final List<String> ended = <String>[];
 
+  /// Holds the answers to it until completed.
+  Completer<void>? folderHold;
+
   /// What the terminal's folder is set to, as it is asked.
   Stream<Object?> get folders => _folders.stream;
   final StreamController<Object?> _folders = StreamController<Object?>.broadcast();
@@ -222,6 +225,7 @@ final class GatedTerminalServer {
     }
     if (request.method == 'POST' && path == '${files}cwd') {
       _folders.add(jsonDecode(await utf8.decoder.bind(request).join()));
+      await folderHold?.future;
     }
     if (request.method != 'GET' &&
         path != '/api/v1/terminals/box/api/terminals') {

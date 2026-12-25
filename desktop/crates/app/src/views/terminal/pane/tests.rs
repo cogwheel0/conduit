@@ -1,7 +1,8 @@
+use conduit_daemon::terminal::{ShellAsk, TerminalEnd};
 use conduit_protocol::{OkResult, TerminalAttached, TerminalPortsOpen, methods};
 use gpui_kit::TestAppContext;
 
-use super::{TerminalPane, ToolbarCommand};
+use super::{Mode, TerminalPane, ToolbarCommand};
 use crate::stores::Stores;
 use crate::stores::accounts::tests::{account, list};
 use crate::stores::rpc::fake::FakeDaemon;
@@ -329,9 +330,13 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     });
     daemon
         .returns::<methods::TerminalShells>(listed(vec![shell("s-2", true), shell("s-1", false)]));
-    daemon.returns::<methods::TerminalOpenShell>(OkResult { ok: true });
     daemon.returns::<methods::TerminalEndShell>(OkResult { ok: true });
     let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+    let console = pane.read_with(vcx, |p, _| p.console.clone());
+    console.update(vcx, |c, _| c.opens_no_socket = true);
+    stores.connection.update(vcx, |c, _| {
+        c.reached_at(conduit_daemon::http::HttpClient::new(1, "token"))
+    });
     let open = |vcx: &mut gpui_kit::VisualTestContext| {
         vcx.update(|window, cx| {
             pane.update(cx, |p, cx| {
@@ -366,10 +371,45 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         assert_eq!(s.listed, Listed::Shells(vec![shell("s-2", true)]))
     });
 
+    // Open shows the terminal and asks for that shell alone. One that can't be
+    // shown brings the list back, which says so, and no other shell.
+    pane.update_in(vcx, |p, window, cx| p.set_mode(Mode::Files, window, cx));
+    shells.update(vcx, |s, cx| s.show("s-1".into(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.update(|_, cx| sheet::current::<ShellsSheet>(cx).is_none()));
+    assert_eq!(pane.read_with(vcx, |p, _| p.mode()), Mode::Console);
+    let asked = |id: &str| Some(ShellAsk::Chosen(id.into()));
+    assert_eq!(
+        console.read_with(vcx, |c, _| c.ask().cloned()),
+        asked("s-1")
+    );
+    let connects = console.read_with(vcx, |c, _| c.connects());
+    console.update(vcx, |c, cx| {
+        c.link_opened(cx);
+        c.link_ended(TerminalEnd::Closed(Some(4502)), cx)
+    });
+    vcx.run_until_parked();
+    let shells = vcx.update(|_, cx| sheet::current::<ShellsSheet>(cx).expect("no list"));
+    assert!(shells.read_with(vcx, |s, _| s.failed));
+    assert_eq!(console.read_with(vcx, |c, _| c.connects()), connects);
+
     shells.update(vcx, |s, cx| s.show("s-2".into(), cx));
     vcx.run_until_parked();
-    assert_eq!(daemon.calls::<methods::TerminalOpenShell>(), [named("s-2")]);
+    assert_eq!(
+        console.read_with(vcx, |c, _| c.ask().cloned()),
+        asked("s-2")
+    );
+    console.update(vcx, |c, cx| {
+        c.link_opened(cx);
+        c.link_named("s-2", true, cx);
+        c.link_ended(TerminalEnd::Closed(None), cx)
+    });
+    vcx.run_until_parked();
     assert!(vcx.update(|_, cx| sheet::current::<ShellsSheet>(cx).is_none()));
+    // Connect goes back to it, if it still runs.
+    pane.update(vcx, |p, cx| p.connect(cx));
+    let last = Some(ShellAsk::Last("s-2".into()));
+    assert_eq!(console.read_with(vcx, |c, _| c.ask().cloned()), last);
 
     // Asked in one account session, answered in another: nothing ends, and
     // the sheet goes.
@@ -384,12 +424,31 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     assert_eq!(daemon.calls::<methods::TerminalEndShell>().len(), 1);
     assert!(vcx.update(|_, cx| sheet::current::<ShellsSheet>(cx).is_none()));
 
-    for (left, says) in [(vec![shell("s-2", false)], true), (vec![], false)] {
-        daemon.returns::<methods::TerminalShells>(listed(left));
-        pane.update(vcx, |p, cx| {
-            p.console.read(cx).emulator().feed(b"\x1b[2J\x1b[3J\x1b[H");
-            p.disconnect(cx)
+    // Disconnect: of the shell that was left, and not over another connection.
+    // An older server lists one that ends as it is left.
+    for (runs, keeps, again, says) in [
+        (vec![shell("s-2", false)], true, false, true),
+        (vec![shell("s-1", false)], true, false, false),
+        (vec![], true, false, false),
+        (vec![shell("s-2", false)], true, true, false),
+        (vec![shell("s-2", false)], false, false, false),
+    ] {
+        daemon.returns::<methods::TerminalShells>(listed(runs));
+        pane.update(vcx, |p, cx| p.attach(cx));
+        vcx.run_until_parked();
+        console.update(vcx, |c, cx| {
+            c.link_opened(cx);
+            c.link_named("s-2", keeps, cx);
+            c.emulator().feed(b"\x1b[2J\x1b[3J\x1b[H");
         });
+        let answer = daemon.hold_one::<methods::TerminalShells>(0);
+        pane.update(vcx, |p, cx| p.disconnect(cx));
+        vcx.run_until_parked();
+        if again {
+            pane.update(vcx, |p, cx| p.connect(cx));
+            console.update(vcx, |c, cx| c.disconnect("left again", cx));
+        }
+        answer.release();
         vcx.run_until_parked();
         let said = pane.read_with(vcx, |p, cx| {
             let emulator = p.console.read(cx).emulator();
@@ -429,12 +488,14 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
     use crate::stores::connection::{ConnectionEvent, DaemonPhase};
     use crate::stores::session::tests::{handshake, request};
     use conduit_daemon::http::HttpClient;
-    use conduit_daemon::terminal::TerminalEnd;
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Heard {
         Back,
         Opened,
         Said,
+        /// What it said is known to its socket, and later to the window.
+        Queued,
+        Drawn,
         Shell(End),
         /// Disconnect is pressed.
         Left,
@@ -452,7 +513,8 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         /// The daemon took the terminal back: another account is in use.
         TakenBack,
     }
-    use {End::*, Heard::*};
+    use End::*;
+    use Heard::{Attaches, Back, Drawn, Left, Opened, Said, Shell};
     for (heard, connects) in [
         (vec![Shell(Lost), Back], 1),
         (vec![Back, Shell(Lost)], 1),
@@ -470,6 +532,8 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         (vec![Shell(Lost), Back, Back, Left], 2),
         // It outlived the drop: what ends it later is another matter.
         (vec![Back, Said, Shell(Lost)], 0),
+        // Said before the drop, drawn after it.
+        (vec![Heard::Queued, Back, Drawn, Shell(Lost)], 1),
         (vec![Shell(Lost), Back, Back, Opened, Shell(Lost)], 1),
         // Still opening as the daemon is back, it is tried once more.
         (vec![Shell(Lost), Back, Back, Shell(TimedOut)], 2),
@@ -508,6 +572,8 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
             match event {
                 Opened => console.update(vcx, |c, cx| c.link_opened(cx)),
                 Said => console.update(vcx, |c, cx| c.link_said(cx)),
+                Heard::Queued => console.update(vcx, |c, _| c.link_heard()),
+                Drawn => console.update(vcx, |c, cx| c.link_drawn(cx)),
                 Attaches => {
                     held.push(daemon.hold_one::<methods::TerminalAttach>(0));
                     pane.update(vcx, |p, cx| p.attach(cx));

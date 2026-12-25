@@ -1909,9 +1909,6 @@ abstract final class ConduitMethods {
   /// The shells of the handle's page that run on the server, shown or not.
   static const String terminalShells = 'terminal.shells';
 
-  /// The handle's next `WS /terminal/{handle}` joins this shell.
-  static const String terminalOpenShell = 'terminal.openShell';
-
   /// Ends a shell, with whatever runs in it.
   static const String terminalEndShell = 'terminal.endShell';
 

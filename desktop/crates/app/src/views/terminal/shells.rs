@@ -15,8 +15,8 @@ use conduit_protocol::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, FocusHandle, FontWeight, Role, SharedString, Task,
-    WeakEntity, Window, div, px,
+    AnyElement, AnyWindowHandle, App, Context, ElementId, FocusHandle, FontWeight, Role,
+    SharedString, Task, WeakEntity, Window, div, px,
 };
 
 use super::pane::TerminalPane;
@@ -42,6 +42,10 @@ pub struct ShellsSheet {
     stores: Stores,
     pane: WeakEntity<TerminalPane>,
     handle: String,
+    /// The page's window.
+    page: AnyWindowHandle,
+    /// The shell chosen last could not be shown.
+    pub failed: bool,
     began: InSession,
     pub listed: Listed,
     /// Bumped by each read: an older one's answer is dropped.
@@ -50,16 +54,21 @@ pub struct ShellsSheet {
     _load: Option<Task<()>>,
 }
 
-/// Opens Shells for `pane`'s terminal, `handle`.
+/// Opens Shells for `pane`'s terminal, `handle`; with `failed`, it says that
+/// the one chosen could not be shown.
 pub fn open(
     stores: Stores,
     pane: WeakEntity<TerminalPane>,
     handle: String,
+    failed: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
+    let page = window.window_handle();
     let _ = sheet::open(window, WIDTH, cx, move |window, cx| {
-        ShellsSheet::new(stores, pane, handle, window, cx)
+        let mut sheet = ShellsSheet::new(stores, pane, handle, page, window, cx);
+        sheet.failed = failed;
+        sheet
     });
 }
 
@@ -77,6 +86,7 @@ impl ShellsSheet {
         stores: Stores,
         pane: WeakEntity<TerminalPane>,
         handle: String,
+        page: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -94,6 +104,8 @@ impl ShellsSheet {
             stores,
             pane,
             handle,
+            page,
+            failed: false,
             listed: Listed::Loading,
             round: 0,
             focus,
@@ -128,22 +140,16 @@ impl ShellsSheet {
         }));
     }
 
-    /// Shows `shell` on the page: the page joins it.
+    /// Shows `shell` on the page: the page joins it, or none.
     pub fn show(&mut self, shell: String, cx: &mut Context<Self>) {
-        let rpc = self.stores.connection.read(cx).rpc();
-        let call = rpc.call::<methods::TerminalOpenShell>(&TerminalShellRef {
-            handle: self.handle.clone(),
-            shell_id: shell,
-        });
-        let (pane, handle) = (self.pane.clone(), self.handle.clone());
-        cx.spawn(async move |_, cx| match call.await {
-            Ok(_) => {
-                let _ = pane.update(cx, |p, cx| p.join_shell(&handle, cx));
-            }
-            Err(e) => log::warn!("terminal.openShell: {e}"),
-        })
-        .detach();
         self.done(cx);
+        let (pane, handle, page) = (self.pane.clone(), self.handle.clone(), self.page);
+        // Once the sheet has gone, which gives its window the focus back.
+        cx.defer(move |cx| {
+            let _ = page.update(cx, |_, window, cx| {
+                pane.update(cx, |p, cx| p.join_shell(&handle, shell, window, cx))
+            });
+        });
     }
 
     /// End Shell: asks first, then ends `shell` with whatever runs in it.
@@ -330,6 +336,14 @@ impl Render for ShellsSheet {
                 FontWeight::SEMIBOLD,
                 r.text,
             ))
+            .children(self.failed.then(|| {
+                let words = l.terminal_open_shell_failed();
+                div()
+                    .id("terminal-shells-failed")
+                    .role(Role::Status)
+                    .aria_label(SharedString::from(words.clone()))
+                    .child(text(words, m.control, r.danger))
+            }))
             .child(body)
             .child(text(l.terminal_shells_note(), m.small, r.text_subtle))
     }

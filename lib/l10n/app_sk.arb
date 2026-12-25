@@ -3057,7 +3057,7 @@
   },
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
-  "terminalShellsNone": "Nebeží žiadny shell.",
+  "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
   "terminalShellsFailed": "Spustené shelly sa nepodarilo zobraziť.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Spustený: {when}",
@@ -3066,6 +3066,7 @@
   "terminalEndShellTitle": "Ukončiť tento shell?",
   "terminalEndShellMessage": "Všetko, čo v ňom beží, sa zastaví. Túto akciu nie je možné vrátiť späť.",
   "terminalEndShellFailed": "Shell sa nepodarilo ukončiť.",
+  "terminalOpenShellFailed": "Tento shell sa nedá otvoriť. Možno už skončil.",
   "terminalShellStillRuns": "Shell na serveri stále beží.",
   "terminalUploadAction": "Nahrať",
   "@terminalUploadAction": {

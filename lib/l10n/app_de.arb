@@ -1344,7 +1344,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Eine Shell läuft auf dem Server, bis du sie beendest, auch wenn ihre Seite geschlossen ist.",
-  "terminalShellsNone": "Es laufen keine Shells.",
+  "terminalShellsNone": "Für diese Seite laufen keine Shells.",
   "terminalShellsFailed": "Die laufenden Shells konnten nicht aufgelistet werden.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Gestartet: {when}",
@@ -1353,6 +1353,7 @@
   "terminalEndShellTitle": "Diese Shell beenden?",
   "terminalEndShellMessage": "Alles, was darin läuft, wird beendet. Das lässt sich nicht rückgängig machen.",
   "terminalEndShellFailed": "Die Shell konnte nicht beendet werden.",
+  "terminalOpenShellFailed": "Diese Shell kann nicht geöffnet werden. Möglicherweise wurde sie beendet.",
   "terminalShellStillRuns": "Die Shell läuft auf dem Server weiter.",
   "terminalUploadAction": "Hochladen",
   "@terminalUploadAction": {

@@ -103,9 +103,10 @@ enum TerminalPortsOpen {
 }
 
 /// Reply to `terminal.attach`: a handle for the server in that scope.
-/// The shell is `WS /terminal/{handle}`: the page's newest live one, the one
-/// `terminal.openShell` named, or a new one;
-/// files, ports and uploads name the handle too. The daemon holds the
+/// The shell is `WS /terminal/{handle}`: the page's newest live one, or a new
+/// one. `?last=` names the one the page had, which goes before the newest;
+/// `?shell=` one of `terminal.shells`, which it is or the socket closes. Files,
+/// ports and uploads name the handle too. The daemon holds the
 /// credential; the handle is all the window has.
 @freezed
 abstract class TerminalAttached with _$TerminalAttached {
@@ -254,8 +255,7 @@ abstract class TerminalShells with _$TerminalShells {
       _$TerminalShellsFromJson(json);
 }
 
-/// Params for `terminal.endShell` and `terminal.openShell`: a shell
-/// `terminal.shells` listed.
+/// Params for `terminal.endShell`: a shell `terminal.shells` listed.
 @freezed
 abstract class TerminalShellRef with _$TerminalShellRef {
   const factory TerminalShellRef({

@@ -1341,7 +1341,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
-  "terminalShellsNone": "Er zijn geen actieve shells.",
+  "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
   "terminalShellsFailed": "De actieve shells kunnen niet worden weergegeven.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Gestart: {when}",
@@ -1350,6 +1350,7 @@
   "terminalEndShellTitle": "Deze shell beëindigen?",
   "terminalEndShellMessage": "Alles wat erin actief is, stopt. Dit kan niet ongedaan worden gemaakt.",
   "terminalEndShellFailed": "De shell kan niet worden beëindigd.",
+  "terminalOpenShellFailed": "Die shell kan niet worden geopend. Mogelijk is hij beëindigd.",
   "terminalShellStillRuns": "De shell is nog actief op de server.",
   "terminalUploadAction": "Uploaden",
   "@terminalUploadAction": {

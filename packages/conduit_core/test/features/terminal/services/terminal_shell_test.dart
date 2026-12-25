@@ -47,12 +47,17 @@ void main() {
     );
   });
 
-  Future<TerminalShell> open({bool mayJoin = true, String? wanted}) => TerminalShell.open(
+  Future<TerminalShell> open({
+    bool mayJoin = true,
+    String? chosen,
+    String? last,
+  }) => TerminalShell.open(
     service: service,
     server: server,
     sessionScopeId: 'scope',
     mayJoin: mayJoin,
-    wanted: wanted,
+    chosen: chosen,
+    last: last,
     openChannel: (uri) {
       final id = uri.pathSegments.last;
       opened.add(id);
@@ -183,6 +188,47 @@ void main() {
     });
   });
 
+  test('the shell somebody chose is shown, or none', () async {
+    final live = [
+      for (final id in ['newest', 'older']) TerminalLiveShell(id: id),
+    ];
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => live);
+    await open(chosen: 'older');
+    check(opened).deepEquals(['older']);
+    opened.clear();
+
+    // Gone, on a server that keeps no list, or one that can't be asked.
+    await check(open(chosen: 'ended')).throws<TerminalShellGone>();
+    await check(open(chosen: 'older', mayJoin: false))
+        .throws<TerminalShellGone>();
+    unreachable.add('older');
+    await check(open(chosen: 'older')).throws<Object>();
+    unreachable.clear();
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenThrow(StateError('no answer'));
+    await check(open(chosen: 'older')).throws<StateError>();
+    check(opened).deepEquals(['older']);
+    opened.clear();
+
+    // It refuses without a word: another window has it.
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => live);
+    final shell = await open(chosen: 'older');
+    final heard = <Object>[];
+    final ended = Completer<void>();
+    shell.output.listen(
+      heard.add,
+      onError: heard.add,
+      onDone: ended.complete,
+    );
+    await channels['older']!.incoming.close();
+    await ended.future;
+    check(heard).single.isA<TerminalShellGone>();
+    check(opened).deepEquals(['older']);
+    verifyNever(() => service.createSession(server, sessionScopeId: 'scope'));
+  });
+
   test('a server that keeps no list of its own shells is not asked', () async {
     final shell = await open(mayJoin: false);
     final heard = <bool>[];
@@ -198,9 +244,25 @@ void main() {
   });
 
   test('joins the shell asked for while the server lists it', () async {
-    await open(wanted: 'older');
-    await open(wanted: "somebody else's");
+    await open(last: 'older');
+    await open(last: "somebody else's");
     check(opened).deepEquals(['older', 'live']);
+  });
+
+  test('a server that keeps its shells says so with their first words', () async {
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => const []);
+    for (final keeps in [true, false]) {
+      final shell = await open();
+      final heard = <Object>[];
+      shell.output.listen((o) => heard.add(o.data));
+      final channel = channels[opened.last]!;
+      if (keeps) channel.incoming.add(piece(0, 5));
+      channel.incoming.add(bytes('hello'));
+      await pumpEventQueue();
+      check(shell.goesOn).equals(keeps);
+      check(heard).deepEquals([bytes('hello')]);
+    }
   });
 
   test('without a live shell it makes one', () async {

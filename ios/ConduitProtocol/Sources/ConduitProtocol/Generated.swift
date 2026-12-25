@@ -44432,9 +44432,10 @@ public enum TerminalPortsOpen: Codable, Hashable, Sendable {
 }
 
 /// Reply to `terminal.attach`: a handle for the server in that scope.
-/// The shell is `WS /terminal/{handle}`: the page's newest live one, the one
-/// `terminal.openShell` named, or a new one;
-/// files, ports and uploads name the handle too. The daemon holds the
+/// The shell is `WS /terminal/{handle}`: the page's newest live one, or a new
+/// one. `?last=` names the one the page had, which goes before the newest;
+/// `?shell=` one of `terminal.shells`, which it is or the socket closes. Files,
+/// ports and uploads name the handle too. The daemon holds the
 /// credential; the handle is all the window has.
 public struct TerminalAttached: Codable, Equatable, Sendable {
   public var handle: String
@@ -44864,8 +44865,7 @@ public struct TerminalShells: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `terminal.endShell` and `terminal.openShell`: a shell
-/// `terminal.shells` listed.
+/// Params for `terminal.endShell`: a shell `terminal.shells` listed.
 public struct TerminalShellRef: Codable, Equatable, Sendable {
   public var handle: String
   public var shellId: String
@@ -55090,15 +55090,6 @@ public enum Methods {
     public typealias Result = ConduitProtocol.TerminalShells
   }
 
-  /// The handle's next `WS /terminal/{handle}` joins this shell.
-  ///
-  /// `terminal.openShell`: TerminalShellRef -> OkResult.
-  public enum TerminalOpenShell: ConduitMethod {
-    public static let name = "terminal.openShell"
-    public typealias Params = ConduitProtocol.TerminalShellRef
-    public typealias Result = ConduitProtocol.OkResult
-  }
-
   /// Ends a shell, with whatever runs in it.
   ///
   /// `terminal.endShell`: TerminalShellRef -> OkResult.
@@ -55937,7 +55928,6 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "terminal.previewPort", params: "TerminalPortRef", result: "TerminalPreview"),
   MethodSpec(name: "terminal.watch", params: "TerminalWatch", result: "TerminalWatching"),
   MethodSpec(name: "terminal.shells", params: "TerminalHandleRef", result: "TerminalShells"),
-  MethodSpec(name: "terminal.openShell", params: "TerminalShellRef", result: "OkResult"),
   MethodSpec(name: "terminal.endShell", params: "TerminalShellRef", result: "OkResult"),
   MethodSpec(name: "terminal.detach", params: "TerminalHandleRef", result: "OkResult"),
   MethodSpec(name: "computer.status", params: "ComputerScope", result: "ComputerStatus"),
@@ -59991,7 +59981,6 @@ let wireEntries: [UInt64] = [
   0x1d7fea807986, // method terminal.endShell
   0x4f6deb2b8579, // method terminal.fileAction
   0x55133fca17a5, // method terminal.list
-  0x6cbf9675fc9c, // method terminal.openShell
   0x77a0218bb7af, // method terminal.ports
   0xa8309caf3c85, // method terminal.previewPort
   0xc2763430ccae, // method terminal.read
@@ -60681,7 +60670,6 @@ let wireEntries: [UInt64] = [
   0x0652e43373c2, // name ConduitMethods.terminalEndShell
   0xd1e790495a77, // name ConduitMethods.terminalFileAction
   0xba0c13a1f8ea, // name ConduitMethods.terminalList
-  0x1f50663f2b57, // name ConduitMethods.terminalOpenShell
   0xbaa913bde8e3, // name ConduitMethods.terminalPorts
   0xf94154a717ca, // name ConduitMethods.terminalPrefix
   0x55968f688d30, // name ConduitMethods.terminalPreviewPort

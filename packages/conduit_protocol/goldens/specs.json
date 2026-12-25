@@ -2502,11 +2502,6 @@
       "result": "TerminalShells"
     },
     {
-      "name": "terminal.openShell",
-      "params": "TerminalShellRef",
-      "result": "OkResult"
-    },
-    {
       "name": "terminal.endShell",
       "params": "TerminalShellRef",
       "result": "OkResult"

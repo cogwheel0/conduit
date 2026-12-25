@@ -12,6 +12,8 @@
 //!   shortcuts; typed and composed text arrives through the console's input
 //!   handler, so dead keys and input methods work.
 
+mod contact;
+
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -26,7 +28,9 @@ use conduit_components::theme::{
     ConduitTheme, composite, contrast_ratio, legible_lightness, mono_font,
 };
 use conduit_daemon::http::HttpClient;
-use conduit_daemon::terminal::{self as socket, TerminalEnd, TerminalInput, TerminalLink};
+use conduit_daemon::terminal::{
+    self as socket, ShellAsk, ShellNews, TerminalEnd, TerminalInput, TerminalLink,
+};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::prelude::*;
@@ -41,6 +45,7 @@ use gpui_kit::{
 
 use super::emulator::{CellView, Emulator, Frame, GridSize, Note, Palette};
 use super::keys::{self, Mods};
+use contact::Contact;
 
 /// The console's key context: bindings that belong to the console only.
 pub const CONSOLE_CONTEXT: &str = "TerminalConsole";
@@ -74,6 +79,8 @@ pub enum ConsoleEvent {
 /// Wakes from the socket's thread.
 enum Wake {
     Opened,
+    /// Which shell it is, and whether it goes on without the window.
+    Shell(String, bool),
     Output,
     Closed(TerminalEnd),
 }
@@ -101,10 +108,13 @@ pub struct Console {
     status: LinkStatus,
     /// How the last shell ended; none while it goes on, or was let go.
     end: Option<TerminalEnd>,
-    /// How often the window had the daemon back, and at which of these the
-    /// last shell was asked for or heard of.
-    returns: u64,
-    heard: u64,
+    contact: Contact,
+    /// The shell connected to last, once it is known, and the one before it.
+    shell: Option<String>,
+    keeps: bool,
+    last: Option<String>,
+    /// What the connection was asked for, until the shell is known.
+    ask: Option<ShellAsk>,
     /// The test tells how its shell opens and ends.
     #[cfg(test)]
     pub opens_no_socket: bool,
@@ -294,8 +304,11 @@ impl Console {
             link: None,
             status: LinkStatus::Disconnected,
             end: None,
-            returns: 0,
-            heard: 0,
+            contact: Contact::default(),
+            shell: None,
+            keeps: false,
+            last: None,
+            ask: None,
             #[cfg(test)]
             opens_no_socket: false,
             generation: 0,
@@ -313,50 +326,12 @@ impl Console {
     }
 
     /// How often it connected to a shell or let one go so far.
-    #[cfg(test)]
     pub fn connects(&self) -> u64 {
         self.generation
     }
 
-    /// What the socket's thread tells of the shell last connected to.
-    #[cfg(test)]
-    pub fn link_opened(&mut self, cx: &mut Context<Self>) {
-        self.on_wake(self.generation, Wake::Opened, cx);
-    }
-
-    #[cfg(test)]
-    pub fn link_said(&mut self, cx: &mut Context<Self>) {
-        self.on_wake(self.generation, Wake::Output, cx);
-    }
-
-    #[cfg(test)]
-    pub fn link_ended(&mut self, end: TerminalEnd, cx: &mut Context<Self>) {
-        self.on_wake(self.generation, Wake::Closed(end), cx);
-    }
-
     pub fn status(&self) -> &LinkStatus {
         &self.status
-    }
-
-    /// Whether the last shell's socket went, and not the shell.
-    pub fn lost(&self) -> bool {
-        self.end.as_ref().is_some_and(TerminalEnd::is_lost)
-    }
-
-    /// Whether the daemon has the last shell's terminal no longer.
-    pub fn taken_back(&self) -> bool {
-        self.end == Some(TerminalEnd::Closed(Some(4404)))
-    }
-
-    /// The window has the daemon again.
-    pub fn daemon_is_back(&mut self) {
-        self.returns += 1;
-    }
-
-    /// Whether the shell was lost with the connection to the daemon that is
-    /// back since: nothing was heard of it after that.
-    pub fn lost_before_return(&self) -> bool {
-        self.lost() && self.heard < self.returns
     }
 
     pub fn emulator(&self) -> &Emulator {
@@ -380,12 +355,26 @@ impl Console {
         }
     }
 
-    /// Opens `handle`'s shell through `http`. A shell already open closes
+    /// Opens `handle`'s shell through `http`: the `chosen` one or none, or else
+    /// the one it had last, the newest or a new one. A shell already open closes
     /// first.
-    pub fn connect(&mut self, http: &HttpClient, handle: &str, cx: &mut Context<Self>) {
+    pub fn connect(
+        &mut self,
+        http: &HttpClient,
+        handle: &str,
+        chosen: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.close_link();
         self.end = None;
-        self.heard = self.returns;
+        self.contact = self.contact.anew();
+        self.last = self.shell.take().or(self.last.take());
+        let ask = match (chosen, &self.last) {
+            (Some(id), _) => ShellAsk::Chosen(id),
+            (None, Some(id)) => ShellAsk::Last(id.clone()),
+            (None, None) => ShellAsk::Any,
+        };
+        self.ask = Some(ask.clone());
         self.generation += 1;
         let generation = self.generation;
         self.set_status(LinkStatus::Connecting, cx);
@@ -397,18 +386,28 @@ impl Console {
         let (tx, mut rx) = mpsc::unbounded::<Wake>();
         let mut feeder = self.emulator.feeder();
         let size = self.emulator.size();
-        let (opened, output, closed) = (tx.clone(), tx.clone(), tx);
+        let (told, output, closed) = (tx.clone(), tx.clone(), tx);
+        let (opens, hears) = (self.contact.clone(), self.contact.clone());
         let link = socket::spawn(
             http,
             handle,
+            &ask,
             vec![TerminalInput::Resize {
                 cols: size.cols as u16,
                 rows: size.rows as u16,
             }],
-            move || {
-                let _ = opened.unbounded_send(Wake::Opened);
+            move |news| {
+                let wake = match news {
+                    ShellNews::Opened => {
+                        opens.hear();
+                        Wake::Opened
+                    }
+                    ShellNews::Is(id, keeps) => Wake::Shell(id, keeps),
+                };
+                let _ = told.unbounded_send(wake);
             },
             move |bytes, replay| {
+                hears.hear();
                 let wakes = match replay {
                     true => feeder.replay(bytes),
                     false => feeder.feed(bytes),
@@ -451,6 +450,7 @@ impl Console {
             return;
         }
         self.generation += 1;
+        self.ask = None;
         self.close_link();
         self.emulator.feed(format!("\r\n[{label}]\r\n").as_bytes());
         self.set_status(LinkStatus::Disconnected, cx);
@@ -469,11 +469,13 @@ impl Console {
         if generation != self.generation {
             return;
         }
-        if !matches!(wake, Wake::Closed(_)) {
-            self.heard = self.returns;
-        }
         match wake {
             Wake::Opened => self.set_status(LinkStatus::Connected, cx),
+            Wake::Shell(id, keeps) => {
+                self.shell = Some(id);
+                self.keeps = keeps;
+                self.ask = None;
+            }
             Wake::Output => {
                 for note in self.emulator.take_notes() {
                     match note {
@@ -1457,6 +1459,9 @@ pub fn view(
 /// How long a console waits before taking a burst of output as finished,
 /// for the E2E's "the output arrived" checks.
 pub const SETTLE: Duration = Duration::from_millis(150);
+
+#[cfg(test)]
+mod test_hooks;
 
 #[cfg(test)]
 mod key_tests;

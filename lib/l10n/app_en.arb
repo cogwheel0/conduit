@@ -3753,9 +3753,9 @@
   "@terminalShellsNote": {
     "description": "Under the list of running shells: they go on without their page."
   },
-  "terminalShellsNone": "No shells are running.",
+  "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
-    "description": "Shown in the list of shells when none runs."
+    "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
   },
   "terminalShellsFailed": "Unable to list the running shells.",
   "@terminalShellsFailed": {
@@ -3793,6 +3793,10 @@
   "terminalEndShellFailed": "Unable to end the shell.",
   "@terminalEndShellFailed": {
     "description": "Shown when a shell could not be ended."
+  },
+  "terminalOpenShellFailed": "Unable to open that shell. It may have ended.",
+  "@terminalOpenShellFailed": {
+    "description": "Over the list of running shells, when the one that was chosen could not be shown."
   },
   "terminalShellStillRuns": "The shell is still running on the server.",
   "@terminalShellStillRuns": {

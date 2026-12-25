@@ -1342,7 +1342,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
-  "terminalShellsNone": "No hay ninguna shell en ejecución.",
+  "terminalShellsNone": "No hay ninguna shell en ejecución para esta página.",
   "terminalShellsFailed": "No se han podido mostrar las shells en ejecución.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Iniciada: {when}",
@@ -1351,6 +1351,7 @@
   "terminalEndShellTitle": "¿Finalizar esta shell?",
   "terminalEndShellMessage": "Se detendrá todo lo que se ejecuta en ella. No se puede deshacer.",
   "terminalEndShellFailed": "No se ha podido finalizar la shell.",
+  "terminalOpenShellFailed": "No se puede abrir esa shell. Es posible que haya terminado.",
   "terminalShellStillRuns": "La shell sigue ejecutándose en el servidor.",
   "terminalUploadAction": "Subir",
   "@terminalUploadAction": {

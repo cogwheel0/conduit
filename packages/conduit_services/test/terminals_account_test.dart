@@ -221,6 +221,42 @@ void main() {
     });
   }
 
+  test('a list of shells no connection was had for says so', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    await server.close();
+    await check(terminals.shells(box.handle)).throws<RpcError>(
+      (e) => e
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.connectionFailed),
+    );
+  });
+
+  test("the terminal's folder is set to one after the other", () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final set = <Object?>[];
+    final folders = StreamIterator(server.folders.map((f) => set.add(f)));
+    final hold = server.folderHold = Completer<void>();
+    Future<void> go(String path) =>
+        terminals.list(TerminalPath(handle: box.handle, path: path));
+    await go('/srv');
+    await folders.moveNext();
+    await go('/srv/tides');
+    // Read again, for a request that comes after what the last one sent.
+    await go('/srv/tides');
+    check(set).deepEquals([
+      {'path': '/srv/'},
+    ]);
+    hold.complete();
+    await folders.moveNext();
+    check(set.last).isA<Map<String, dynamic>>().deepEquals({
+      'path': '/srv/tides/',
+    });
+  });
+
   test("the terminal's folder is set by going to another, not by reading the "
       'one shown again', () async {
     final terminals = TerminalsService(container);
@@ -557,7 +593,7 @@ void main() {
         final attached = await terminals.attach(TerminalAttach(serverId: url));
         for (var visit = 1; visit <= 2; visit++) {
           final window = StreamChannelController<dynamic>();
-          final told = window.local.stream.first;
+          final told = window.local.stream.firstWhere((m) => m is List<int>);
           unawaited(terminals.tunnel(attached.handle, window.foreign));
           check(utf8.decode(await told as List<int>)).equals('now');
           await window.local.sink.close();
@@ -593,18 +629,42 @@ void main() {
         check(await listed())
             .deepEquals([('s-2', 'vim', false), ('s-1', null, false)]);
 
-        terminals.openShell(ref('s-1'));
+        // One that is gone, or refuses, is not replaced by another.
+        for (final (chosen, refuses) in [('s-0', null), ('s-1', 's-1')]) {
+          server.refuses = refuses;
+          final window = StreamChannelController<dynamic>();
+          final heard = window.local.stream.toList();
+          await terminals.tunnel(box.handle, window.foreign, chosen: chosen);
+          check(because: chosen, await heard).isEmpty();
+        }
+        check(server.joined).deepEquals([('s-1', true)]);
+        check(server.sessionAsked.isCompleted).isFalse();
+        server
+          ..refuses = null
+          ..joined.clear();
+
         final window = StreamChannelController<dynamic>();
         final told = Completer<void>();
         final closed = Completer<void>();
+        final named = <Object?>[];
         window.local.stream.listen(
-          (message) => message is List<int> && utf8.decode(message) == 'now'
-              ? told.complete()
-              : null,
+          (message) {
+            if (message is String) named.add(jsonDecode(message));
+            if (message is List<int> && utf8.decode(message) == 'now') {
+              told.complete();
+            }
+          },
           onDone: closed.complete,
         );
-        unawaited(terminals.tunnel(box.handle, window.foreign));
+        unawaited(
+          terminals.tunnel(box.handle, window.foreign, chosen: 's-1'),
+        );
         await told.future;
+        check(named.first).isA<Map<String, dynamic>>().deepEquals({
+          'type': 'shell',
+          'id': 's-1',
+          'keeps': true,
+        });
         check(server.joined).deepEquals([('s-1', true)]);
         check(await listed())
             .deepEquals([('s-2', 'vim', false), ('s-1', null, true)]);
@@ -645,7 +705,7 @@ void main() {
           <String>[],
           null,
           1,
-          [('session-1', false)],
+          [('session-1', true)],
           false,
         ),
         (
@@ -654,7 +714,7 @@ void main() {
           ['s-1'],
           's-1',
           1,
-          [('s-1', true), ('session-1', false)],
+          [('s-1', true), ('session-1', true)],
           false,
         ),
         // It might list everyone's.
@@ -695,6 +755,14 @@ void main() {
           check(server.listed).deepEquals([
             for (var i = 0; i < lists; i++) 'local:sidebar-terminal',
           ]);
+          // Which it is, and whether the server keeps it.
+          check(jsonDecode(heard.removeAt(0)))
+              .isA<Map<String, dynamic>>()
+              .deepEquals({
+                'type': 'shell',
+                'id': joins.last.$1,
+                'keeps': joins.last.$2,
+              });
           check(heard).deepEquals([
             if (marked) ...[
               '{"type":"replay","on":true}',

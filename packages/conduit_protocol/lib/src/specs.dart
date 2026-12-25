@@ -2853,12 +2853,6 @@ abstract final class ConduitMethodSpecs {
         params: TerminalHandleRef.fromJson,
         result: TerminalShells.fromJson,
       );
-  static const terminalOpenShell =
-      ConduitMethodSpec<TerminalShellRef, OkResult>(
-        ConduitMethods.terminalOpenShell,
-        params: TerminalShellRef.fromJson,
-        result: OkResult.fromJson,
-      );
   static const terminalEndShell = ConduitMethodSpec<TerminalShellRef, OkResult>(
     ConduitMethods.terminalEndShell,
     params: TerminalShellRef.fromJson,
@@ -3584,7 +3578,6 @@ abstract final class ConduitMethodSpecs {
         terminalPreviewPort,
         terminalWatch,
         terminalShells,
-        terminalOpenShell,
         terminalEndShell,
         terminalDetach,
         computerStatus,
