@@ -642,10 +642,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       );
       connectionApi = api;
 
-      // First check connectivity with proxy detection
       DebugLogger.log('Checking server health...', scope: 'auth/connection');
       final healthResult = await api.checkHealthWithProxyDetection(
         throwOnConnectionError: true,
+        followsHttps: !_editingRoutes,
       );
       DebugLogger.log(
         'Health check result: $healthResult',

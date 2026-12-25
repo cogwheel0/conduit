@@ -126,8 +126,13 @@ mixin _HealthApi on _ApiServiceBase {
   ///
   /// Set [throwOnConnectionError] when the caller needs to show the exact
   /// transport failure instead of a collapsed [HealthCheckResult.unreachable].
+  ///
+  /// With [followsHttps] an http address that only sends the app on to its
+  /// https one is no proxy: what answers there is looked at in its place, and
+  /// a proxy there is one.
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
+    bool followsHttps = false,
   }) async {
     // This transport intentionally differs from the service client because
     // redirects must remain visible. It is nevertheless request-scoped and
@@ -150,6 +155,18 @@ mixin _HealthApi on _ApiServiceBase {
         '/health',
         options: Options(responseType: ResponseType.stream),
       );
+      if (followsHttps && redirectsToHttps(response)) {
+        final secure = response.requestOptions.uri.replace(
+          scheme: 'https',
+          port: 443,
+        );
+        await _cancelPublicHealthResponse(response);
+        response = null;
+        response = await tempDio.getUri<dynamic>(
+          secure,
+          options: Options(responseType: ResponseType.stream),
+        );
+      }
       final statusCode = response.statusCode ?? 0;
 
       DebugLogger.log(

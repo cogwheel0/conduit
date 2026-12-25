@@ -35,6 +35,14 @@ extension _SignInServer on _AuthenticationPageState {
         .value;
   }
 
+  /// [_loginError], but not a password refused for the redirect that the notice
+  /// in place of the fields explains.
+  String? get _shownLoginError =>
+      _loginError == AppLocalizations.of(context)!.serverRedirectingHttps &&
+          _httpsForPassword != null
+      ? null
+      : _loginError;
+
   Widget _signInAction(bool cupertino) => switch (_httpsForPassword) {
     final address? => HttpsSignInButton(
       busy: _isSigningIn,

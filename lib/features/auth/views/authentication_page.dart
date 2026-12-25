@@ -142,7 +142,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (_isSigningIn) {
       return ConnectionAttemptState.connecting(l10n.signingIn);
     }
-    final error = _loginError;
+    final error = _shownLoginError;
     if (error != null) return ConnectionAttemptState.failed(error);
     return const ConnectionAttemptState.idle();
   }
@@ -775,7 +775,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   }
 
   Widget _buildCupertinoAuthForm(AppLocalizations l10n) {
-    final error = _isSigningIn ? null : _loginError;
+    final error = _isSigningIn ? null : _shownLoginError;
     final visibilityToggle = _buildVisibilityToggle(l10n);
     if (_httpsForPassword case final address?) {
       return HttpsSignInNotice(address: address, error: error);
