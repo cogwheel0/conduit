@@ -772,6 +772,24 @@ void main() {
     );
   }
 
+  for (final MapEntry(key: what, value: (kind, payload, from, _))
+      in changes.entries.where((it) => !it.key.contains('met by'))) {
+    queued(
+      '$what that meets a server in trouble does not ask about the session',
+      kind: kind,
+      payload: payload,
+      open: what.contains('open chat'),
+      proxyCookie: false,
+      given: (server) => server
+        ..asksFrom = from
+        ..asksWith = 500,
+      (server, op, drain, _) async {
+        check((await op())!.attempts).isGreaterThan(0);
+        check(server.requests).not((it) => it.contains(_whoIsSignedIn));
+      },
+    );
+  }
+
   // Open WebUI's own refusal of the session, at every address.
   for (final cookie in [false, true]) {
     for (final MapEntry(key: what, value: (kind, payload, from, sent))

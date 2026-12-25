@@ -74,10 +74,11 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// it does, asked who is signed in after this call. Not with a proxy's answer,
   /// with none, once another client is in use, which was refused nothing, or
   /// when it is the session that the server refuses: the next sign-in may do
-  /// it. Where [ask] would not ask, only that last counts against it.
-  Future<bool> serverAnswers() async {
+  /// it. Where [ask] would not ask, only that last counts against it, and a
+  /// failure that is not [refused] says nothing of it.
+  Future<bool> serverAnswers({bool refused = true}) async {
     final api = _askable();
-    if (api == null) return _takesTheSession(ref.read(apiServiceProvider));
+    if (api == null) return !refused || await _takesTheSession(ref.read(apiServiceProvider));
     // One already out may have been answered before the refusal.
     await _question;
     if (!ref.mounted ||

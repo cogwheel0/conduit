@@ -849,9 +849,11 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     ];
   }
 
-  Future<bool> _serverAnswers() async =>
+  Future<bool> _serverAnswers({bool refused = true}) async =>
       ref.mounted &&
-      await ref.read(proxySignInNeededProvider.notifier).serverAnswers();
+      await ref
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers(refused: refused);
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
