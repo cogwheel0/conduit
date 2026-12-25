@@ -210,7 +210,7 @@ final class _UserSettingsAdapter implements HttpClientAdapter {
         lastSubmitted = submitted;
         settings = <String, dynamic>{...settings, ...submitted};
       }
-      return _jsonResponse(settings);
+      return _jsonResponse({'ui': const {}, ...settings});
     } finally {
       _activeRequests--;
     }

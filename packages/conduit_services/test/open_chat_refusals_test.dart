@@ -3,9 +3,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show ComparisonAdmissionException, ComparisonAdmissionFailure;
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart'
     show ComparisonConflictSource, ComparisonSettingsConflict;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/model_refusals.dart';
 import 'package:test/test.dart';
 
 /// What a window is told of a send the core refused in the app's open chat.
@@ -35,6 +38,21 @@ void main() {
         });
       });
     }
+
+    test('a connection Tailscale cannot reach is told as a request to it '
+        'would be, and read back', () {
+      for (final (reason, wire) in [
+        (ChatBackendNotReady.tailscaleNotConnected, 'off'),
+        (ChatBackendNotReady.tailscaleNotInBuild, 'notInBuild'),
+        (ChatBackendNotReady.tailscaleNoRoute, 'noRoute'),
+        (ChatBackendNotReady.savedServersUnread, 'savedServersUnread'),
+      ]) {
+        final error = backendRefusal(reason, model: 'direct:rig:tide');
+        check(error.code).equals(ConduitErrorCodes.tailscaleNotConnected);
+        check(error.args).deepEquals({'reason': wire, 'routing': 'always'});
+        check(backendRefusalReason(error)).equals(reason);
+      }
+    });
 
     test('no source when the core named no conflict', () {
       final error = OpenChatSend.comparisonRefused(refusal(null));

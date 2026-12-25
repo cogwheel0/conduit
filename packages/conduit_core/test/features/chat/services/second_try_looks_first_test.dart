@@ -126,7 +126,7 @@ class _Web implements HttpClientAdapter {
         return json({'run_ids': server.getTaskIdsByChat(_chat)});
       default:
         onOther(options);
-        return json(const <String, Object?>{});
+        return json(const {'ui': <String, Object?>{}});
     }
   }
 

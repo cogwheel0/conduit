@@ -28,6 +28,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -232,6 +233,40 @@ final _profile = DirectConnectionProfile(
   baseUrl: 'https://provider.example.test/v1',
   modelIdPrefix: 'pfx',
 );
+
+class _OneProfile extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => [_profile];
+
+  void change(DirectConnectionProfile profile) =>
+      state = AsyncValue.data([profile]);
+}
+
+/// A provider no request gets to.
+class _Refused implements DirectProviderAdapter {
+  _Refused(this.refusal);
+
+  final TailscaleRouteRefused refusal;
+
+  /// Holds an answer until completed.
+  Completer<void>? hold;
+
+  @override
+  String get key => kOpenAiCompatibleAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(DirectConnectionProfile _) async {
+    await hold?.future;
+    throw DioException.connectionError(
+      requestOptions: RequestOptions(),
+      reason: 'refused',
+      error: refusal,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Model _directModel(DirectModelRegistry registry, DirectModelSource source) =>
     registry
@@ -459,6 +494,101 @@ void main() {
         chatBackendNotReady(containerWith(api: _api(), auth: _signedIn), gone),
       ).equals(ChatBackendNotReady.modelUnavailable);
     });
+  });
+
+  test('why a connection was refused is said while it is asked again, and no '
+      'more once it was changed', () async {
+    for (final (what, changed) in [
+      ('the same', _profile),
+      (
+        'another address',
+        _profile.copyWith(baseUrl: 'https://other.example.test/v1'),
+      ),
+      ('another key', _profile.copyWith(apiKey: 'key-2')),
+    ]) {
+      final wanted = changed == _profile
+          ? ChatBackendNotReady.tailscaleNotConnected
+          : ChatBackendNotReady.modelUnavailable;
+      final adapter = _Refused(
+        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+      );
+      final container = containerWith(
+        extra: [
+          directConnectionProfilesProvider.overrideWith(_OneProfile.new),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([adapter]),
+          ),
+        ],
+      );
+      final gone = _directModel(DirectModelRegistry(), DirectModelSource.device);
+      await container.read(directModelDiscoveryProvider.future);
+
+      final hold = adapter.hold = Completer<void>();
+      (container.read(directConnectionProfilesProvider.notifier) as _OneProfile)
+          .change(changed);
+      final asked = container
+          .read(directModelDiscoveryProvider.notifier)
+          .refresh();
+      await pumpEventQueue();
+      check(because: what, chatBackendNotReady(container, gone)).equals(wanted);
+
+      hold.complete();
+      await asked;
+      check(because: '$what, answered', chatBackendNotReady(container, gone))
+          .equals(ChatBackendNotReady.tailscaleNotConnected);
+    }
+  });
+
+  test('a model whose connection is set to Always use Tailscale, which cannot '
+      'reach it, is not said to be gone', () async {
+    for (final (refusal, wanted) in [
+      (
+        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+        ChatBackendNotReady.tailscaleNotConnected,
+      ),
+      (
+        const TailscaleRouteRefused(
+          TailscaleRefusalReason.notInBuild,
+          always: true,
+        ),
+        ChatBackendNotReady.tailscaleNotInBuild,
+      ),
+      (
+        const TailscaleRouteRefused(
+          TailscaleRefusalReason.noRoute,
+          always: true,
+        ),
+        ChatBackendNotReady.tailscaleNoRoute,
+      ),
+      (
+        const TailscaleRouteRefused(TailscaleRefusalReason.savedServersUnread),
+        ChatBackendNotReady.savedServersUnread,
+      ),
+      // A tailnet address on Automatic keeps the usual words.
+      (
+        const TailscaleRouteRefused(TailscaleRefusalReason.off),
+        ChatBackendNotReady.modelUnavailable,
+      ),
+    ]) {
+      final container = containerWith(
+        extra: [
+          directConnectionProfilesProvider.overrideWith(_OneProfile.new),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([_Refused(refusal)]),
+          ),
+        ],
+      );
+      // As it was before the connection was set to Always.
+      final gone = _directModel(
+        DirectModelRegistry(),
+        DirectModelSource.device,
+      );
+      check(chatBackendNotReady(container, gone))
+          .equals(ChatBackendNotReady.modelUnavailable);
+      await container.read(directModelDiscoveryProvider.future);
+      check(because: '$refusal', chatBackendNotReady(container, gone))
+          .equals(wanted);
+    }
   });
 
   // The phone wrote the question and an answer reading "Hermes is not
