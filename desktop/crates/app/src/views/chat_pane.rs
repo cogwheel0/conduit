@@ -917,7 +917,7 @@ impl ChatPane {
                 }
                 if let Some(prompt) = prompt {
                     this.composer
-                        .update(cx, |c, cx| c.start_fresh(&prompt, window, cx));
+                        .update(cx, |c, cx| c.give_text(&prompt, window, cx));
                 }
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
@@ -2990,11 +2990,14 @@ impl ChatPane {
             carried,
             owner: _,
         } = content;
-        let text = text.unwrap_or_default();
-        let covers = fresh || !text.is_empty();
-        if covers {
+        if fresh {
+            let text = text.as_deref().unwrap_or_default();
             self.composer
-                .update(cx, |c, cx| c.start_fresh(&text, window, cx));
+                .update(cx, |c, cx| c.start_fresh(text, window, cx));
+        } else if let Some(text) = &text {
+            // Given as a prefill is: after the new chat's draft, once read.
+            let ticket = self.composer_store.read(cx).ticket();
+            self.take_given_text(ticket, text, window, cx);
         }
         if !paths.is_empty() {
             self.composer_store
@@ -3011,9 +3014,6 @@ impl ChatPane {
         if !carried.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(carried, cx));
-        }
-        if covers {
-            self.composer_store.update(cx, |c, _| c.outside_landed());
         }
         self.focus_composer(window, cx);
         true
@@ -5823,7 +5823,6 @@ mod tests {
     mod pane {
         mod chat_menu;
         mod live_escape;
-        mod outside_text;
         mod picker;
         mod reading_order;
         mod waiting_answer;
@@ -7213,15 +7212,13 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
-        /// Review (4873416462): a fresh request's content takes the place of
-        /// the last one's, untouched since, and the daemon lets go of the
-        /// files it held for that.
+        /// Review (4873416462): a fresh request's content replaces the
+        /// composition, and the daemon lets go of the files it held for the
+        /// one it replaced.
         #[gpui_kit::test]
         fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
             let (daemon, _stores, pane, vcx) = bench(cx);
             pane.update_in(vcx, |p, window, cx| {
-                p.composer
-                    .update(cx, |c, cx| c.start_fresh("Shared words", window, cx));
                 p.composer_store.update(cx, |s, _| {
                     s.attachments
                         .push(crate::stores::composer::Attachment::held_for_test(
@@ -7229,7 +7226,6 @@ mod tests {
                             "Tide table.txt",
                             "direct-local:held-7",
                         ));
-                    s.outside_landed();
                 });
                 p.composer
                     .update(cx, |c, cx| c.start_fresh("Fresh words", window, cx));

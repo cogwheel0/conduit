@@ -1,11 +1,7 @@
-import 'dart:convert';
-
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
-    show coverDraft, uncoverDraft;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -35,16 +31,15 @@ final class DraftsService {
     final context = await _context(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
-    return _draft(await store.read(context.scope, context.chatId) ?? '');
+    return Draft(text: await store.read(context.scope, context.chatId) ?? '');
   }
 
   Future<Draft> save(DraftSave request) async {
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
-    final kept = Draft(text: request.text, covered: request.covered);
-    if (store == null) return kept.copyWith(stored: false);
+    if (store == null) return Draft(text: request.text, stored: false);
     try {
-      await store.save(context.scope, context.chatId, _row(kept));
+      await store.save(context.scope, context.chatId, request.text);
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -52,37 +47,9 @@ final class DraftsService {
         data: {'errorType': error.runtimeType.toString()},
       );
       // The chat was deleted, here or elsewhere: nothing to keep it under.
-      return kept.copyWith(stored: false);
+      return Draft(text: request.text, stored: false);
     }
-    return kept;
-  }
-
-  /// Begins a row that is not a draft's text as it is.
-  static const _joined = '\u0000';
-
-  /// A draft is stored as its text alone, and one that covers another as the
-  /// core joins the two, behind [_joined]. So is a text that begins like it.
-  static String _row(Draft draft) {
-    final covered = draft.covered ?? '';
-    final text = draft.text.isEmpty ? covered : draft.text;
-    final under = draft.text.isEmpty ? '' : covered;
-    if (under.isEmpty && !text.startsWith(_joined)) return text;
-    String stored(String text) => jsonEncode({'v': 1, 'text': text});
-    final joined = coverDraft(
-      stored(text),
-      under.isEmpty ? null : stored(under),
-    );
-    return '$_joined$joined';
-  }
-
-  static Draft _draft(String row) {
-    if (!row.startsWith(_joined)) return Draft(text: row);
-    final (:shown, :covered) = uncoverDraft(row.substring(_joined.length));
-    String text(String stored) => '${(jsonDecode(stored) as Map)['text']}';
-    return Draft(
-      text: text(shown),
-      covered: covered == null ? null : text(covered),
-    );
+    return Draft(text: request.text);
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what

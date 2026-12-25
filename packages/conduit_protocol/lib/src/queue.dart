@@ -23,17 +23,13 @@ abstract class DraftRef with _$DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. An empty [text]
-/// clears the draft, or leaves the one it [covered].
+/// clears the draft.
 @freezed
 abstract class DraftSave with _$DraftSave {
   const factory DraftSave({
     String? chatId,
     String? folderId,
     @Default('') String text,
-
-    /// The draft under [text], a text that came from outside: it is the
-    /// draft again once that is sent or emptied.
-    String? covered,
   }) = _DraftSave;
 
   factory DraftSave.fromJson(Map<String, dynamic> json) =>
@@ -46,9 +42,6 @@ abstract class DraftSave with _$DraftSave {
 abstract class Draft with _$Draft {
   const factory Draft({
     @Default('') String text,
-
-    /// The draft under [text] ([DraftSave.covered]).
-    String? covered,
 
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.

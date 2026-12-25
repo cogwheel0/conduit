@@ -6844,22 +6844,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": "Half a thought"
 }''',
 
-  'draftSaveCovering': r'''
-{
-  "text": "A shared note",
-  "covered": "Half a thought"
-}''',
-
   'draft': r'''
 {
   "text": "Half a thought",
-  "stored": true
-}''',
-
-  'draftCovering': r'''
-{
-  "text": "A shared note",
-  "covered": "Half a thought",
   "stored": true
 }''',
 

@@ -2704,15 +2704,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'draftRef': const DraftRef(folderId: 'folder-1'),
   'draftSave': const DraftSave(chatId: 'chat-7c1f0b2a', text: 'Half a thought'),
-  'draftSaveCovering': const DraftSave(
-    text: 'A shared note',
-    covered: 'Half a thought',
-  ),
   'draft': const Draft(text: 'Half a thought'),
-  'draftCovering': const Draft(
-    text: 'A shared note',
-    covered: 'Half a thought',
-  ),
   'draftUnstored': const Draft(stored: false),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',

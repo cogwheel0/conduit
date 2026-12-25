@@ -39,7 +39,7 @@ use conduit_daemon::RpcError;
 use conduit_daemon::protocol::{RpcErrorExt as _, codes};
 use conduit_protocol::{
     AppSettingsDto, ChatFileDto, ComposerMentionDto, ComposerOptions, ComposerSearch,
-    ContextAttachmentDto, ContextSuggestion, Draft, DraftRef, DraftSave, FetchUrl, FetchedUrl,
+    ContextAttachmentDto, ContextSuggestion, DraftRef, DraftSave, FetchUrl, FetchedUrl,
     KnowledgeSummary, LibreChatComposer, LibreChatComposerTarget, MentionList, ModelList,
     ModelSummary, NoParams, PromptSummary, RenderPrompt, RenderedPrompt, SelectModel, ServerFile,
     ServerFileList, SkillSummary, UploadedFile, methods,
@@ -49,7 +49,6 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
-mod outside;
 pub(crate) mod tool_sign_in;
 
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
@@ -346,8 +345,6 @@ pub struct OneShot {
     /// The draft's recordings the message took with it (a dictation hold):
     /// kept if it is refused.
     pub recordings: Option<u64>,
-    /// It came from outside, over a draft ([`ComposerStore::cover_draft`]).
-    pub over_draft: bool,
 }
 
 impl OneShot {
@@ -463,7 +460,6 @@ impl OneShot {
                 later.compare_with
             },
             recordings: later.recordings.or(first.recordings),
-            over_draft: false,
         };
         (text, merged)
     }
@@ -979,8 +975,6 @@ pub struct ComposerStore {
     /// folder, with the folder's model, prompt and knowledge.
     new_chat_folder: Option<String>,
     draft_saved: String,
-    /// The texts from outside that cover a draft.
-    outside: Vec<outside::Outside>,
     /// What the stored draft holds is not known: its read failed. This
     /// composer then writes no draft at all (not while open, not on
     /// leaving): the stored draft stays as it was, and a chat opened again
@@ -1134,7 +1128,6 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             draft_saved: String::new(),
-            outside: vec![],
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
@@ -4555,7 +4548,6 @@ impl ComposerStore {
     /// follows it, and its list is read again under the new id (the daemon
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
-        self.rekey_outside(from, to);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4697,7 +4689,6 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.draft_saved = String::new();
         self.draft_unknown = false;
-        self.leave_outside();
         self.draft = key.clone();
         self.new_chat_folder = folder.clone();
         // Another chat's draft: a send still on its way from the last one
@@ -4737,6 +4728,7 @@ impl ComposerStore {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
         });
+        let ticket = self.ticket();
         self.draft_reads += 1;
         let read = self.draft_reads;
         self.draft_reading = Some(read);
@@ -4751,19 +4743,20 @@ impl ComposerStore {
                         return;
                     }
                     match (s.draft.clone(), draft) {
-                        (Some(key), Ok(d)) => {
+                        (Some(key), Ok(d)) if s.holds(ticket) => {
                             s.draft_unknown = false;
                             s.draft_saved = d.text.clone();
-                            if let Some(text) = s.draft_read(d, cx) {
-                                cx.emit(ComposerEvent::DraftLoaded { key, text });
-                            }
+                            cx.emit(ComposerEvent::DraftLoaded { key, text: d.text });
                         }
                         // Never settled on absence: not an empty draft.
                         (_, Err(e)) => {
                             log::warn!("drafts.get: {e}");
-                            s.draft_unread();
+                            s.draft_unknown = true;
                         }
-                        _ => s.draft_unread(),
+                        // Read for a composition started over since (shared
+                        // text started fresh): it lands nowhere, and the
+                        // stored draft, never shown, is never written over.
+                        _ => s.draft_unknown = true,
                     }
                     s.end_draft_read(cx);
                 });
@@ -4773,9 +4766,6 @@ impl ComposerStore {
 
     /// The text changed: kept 400 ms after it last did.
     pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !text.is_empty() {
-            self.outside_shown(true);
-        }
         let Some(key) = self.draft.clone() else {
             return;
         };
@@ -4812,7 +4802,6 @@ impl ComposerStore {
 
     /// The message went out: its draft goes at once.
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) {
-        self.outside_shown(false);
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
@@ -4831,7 +4820,6 @@ impl ComposerStore {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
             text: text.to_string(),
-            covered: self.covered_by(key),
         });
         // A call goes out when it is made; its answer is not needed (a lost
         // save costs one draft, never a message).
@@ -4890,7 +4878,6 @@ impl ComposerStore {
             mentions: vec![],
             compare_with: self.compare_with.clone(),
             recordings: None,
-            over_draft: self.covers_draft(),
         }
     }
 
@@ -4901,14 +4888,8 @@ impl ComposerStore {
         OneShot {
             scope: self.scope,
             draft: self.draft_round,
-            over_draft: self.covers_draft(),
             ..OneShot::default()
         }
-    }
-
-    /// Whether [`Self::give_back`] takes `used`.
-    pub fn takes_back(&self, used: &OneShot) -> bool {
-        used.scope == self.scope && used.draft == self.draft_round
     }
 
     /// Puts back what a message that was not sent used up: its attachments
@@ -4917,7 +4898,7 @@ impl ComposerStore {
     /// Only to the account and draft it was taken from: after another
     /// account or a new draft it is dropped (false).
     pub fn give_back(&mut self, used: OneShot, cx: &mut Context<Self>) -> bool {
-        if !self.takes_back(&used) {
+        if used.scope != self.scope || used.draft != self.draft_round {
             return false;
         }
         let mut attachments = used.attachments;
@@ -4996,20 +4977,13 @@ impl ComposerStore {
     /// Every file goes with it, those still reading, uploading or waiting
     /// too: their uploads land in [`Self::parked`] meanwhile.
     pub fn take_draft(&mut self, cx: &mut Context<Self>) -> OneShot {
-        let used = self.set_aside(cx);
-        self.start_over(cx);
-        used
-    }
-
-    /// [`Self::take_draft`] in the composition as it goes on.
-    fn set_aside(&mut self, cx: &mut Context<Self>) -> OneShot {
         let mut used = self.one_shot();
         let all = std::mem::take(&mut self.attachments);
         self.files_gone(&all, cx);
         self.parked
             .extend(all.iter().filter(|a| a.in_flight()).cloned());
         used.attachments = all;
-        self.clear_message(cx);
+        self.start_over(cx);
         used
     }
 
@@ -5102,7 +5076,6 @@ impl ComposerStore {
         self.forget_models();
         self.draft_round += 1;
         self.parked.clear();
-        self.outside.clear();
         self._searches = [None, None, None, None, None];
         self.prompts = None;
         self.hermes_commands.clear();
@@ -8630,7 +8603,6 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
-            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);

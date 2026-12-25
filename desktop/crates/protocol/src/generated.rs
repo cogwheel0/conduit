@@ -15496,7 +15496,7 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. An empty `text`
-/// clears the draft, or leaves the one it `covered`.
+/// clears the draft.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -15506,10 +15506,6 @@ pub struct DraftSave {
     pub folder_id: Option<String>,
     #[serde(default)]
     pub text: String,
-    /// The draft under `text`, a text that came from outside: it is the
-    /// draft again once that is sent or emptied.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub covered: Option<String>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -15519,9 +15515,6 @@ pub struct DraftSave {
 pub struct Draft {
     #[serde(default)]
     pub text: String,
-    /// The draft under `text` (`DraftSave.covered`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub covered: Option<String>,
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
@@ -15532,7 +15525,6 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             text: Default::default(),
-            covered: None,
             stored: default_draft_stored(),
         }
     }
@@ -33398,9 +33390,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x4ad9626803ae, // dto Draft
+    0x8656af44c633, // dto Draft
     0xa8d70f7a0ad8, // dto DraftRef
-    0x9cc23809baf3, // dto DraftSave
+    0x1952e91eafd0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0x62f4d947aace, // dto EmbedDocument
