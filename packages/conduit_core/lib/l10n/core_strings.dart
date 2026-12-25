@@ -69,7 +69,7 @@ abstract base class CoreStrings {
   /// Label for choosing the default image generation model.
   String get defaultImageGenerationModel;
 
-  /// OpenRouter Default (openai/gpt-5-image)
+  /// OpenRouter Default (openai/gpt-5.4-image-2)
   ///
   /// Label for using OpenRouter's default image generation model.
   String get openRouterDefaultImageGenerationModel;
@@ -1154,6 +1154,11 @@ abstract base class CoreStrings {
   /// Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
   String answerErrorModelUnavailable(Object name);
 
+  /// {name} doesn't have this image generation model. Choose another one in Settings, under Default Image Generation Model.
+  ///
+  /// Shown under an answer that failed. A picture was asked for, and the server does not have the model that was to make it. {name} is the name the person gave the connection, such as 'My OpenRouter', or its kind, 'OpenRouter'. The end is the setting's own title (defaultImageGenerationModel): keep the two the same.
+  String answerErrorImageModelUnavailable(Object name);
+
   /// This chat is too long for the model. Start a new chat, or pick another model.
   ///
   /// Shown under an answer that failed. The chat holds more text than the model can read.
@@ -1348,7 +1353,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get defaultImageGenerationModel => 'Default Image Generation Model';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter Default (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter Default (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Quick Actions';
@@ -1999,6 +2004,9 @@ final class _CoreStringsEn extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'This model isn\'t available on $name. Pick another model.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name doesn\'t have this image generation model. Choose another one in Settings, under Default Image Generation Model.';
+
+  @override
   String get answerErrorChatTooLong => 'This chat is too long for the model. Start a new chat, or pick another model.';
 
   @override
@@ -2126,7 +2134,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get defaultImageGenerationModel => 'Výchozí model generování obrázků';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Výchozí model OpenRouter (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Výchozí model OpenRouter (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Rychlé volby v chatu';
@@ -2777,6 +2785,9 @@ final class _CoreStringsCs extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Tento model není na $name dostupný. Vyberte jiný model.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name tento model pro generování obrázků nemá. Vyberte jiný v Nastavení, v části „Výchozí model generování obrázků“.';
+
+  @override
   String get answerErrorChatTooLong => 'Tento chat je pro model příliš dlouhý. Začněte nový chat nebo vyberte jiný model.';
 
   @override
@@ -2904,7 +2915,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get defaultImageGenerationModel => 'Standardmodell für die Bildgenerierung';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter-Standard (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter-Standard (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Schnellzugriffe im Chat';
@@ -3555,6 +3566,9 @@ final class _CoreStringsDe extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Dieses Modell ist bei $name nicht verfügbar. Wähle ein anderes Modell.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name hat dieses Modell für die Bildgenerierung nicht. Wähle in den Einstellungen unter „Standardmodell für die Bildgenerierung“ ein anderes.';
+
+  @override
   String get answerErrorChatTooLong => 'Dieser Chat ist zu lang für das Modell. Beginne einen neuen Chat oder wähle ein anderes Modell.';
 
   @override
@@ -3682,7 +3696,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get defaultImageGenerationModel => 'Modelo predeterminado de generación de imágenes';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Predeterminado de OpenRouter (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Predeterminado de OpenRouter (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Accesos directos en chat';
@@ -4333,6 +4347,9 @@ final class _CoreStringsEs extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Este modelo no está disponible en $name. Elige otro modelo.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name no tiene este modelo de generación de imágenes. Elige otro en Ajustes, en «Modelo predeterminado de generación de imágenes».';
+
+  @override
   String get answerErrorChatTooLong => 'Este chat es demasiado largo para el modelo. Empieza un chat nuevo o elige otro modelo.';
 
   @override
@@ -4460,7 +4477,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get defaultImageGenerationModel => 'Modèle de génération d’images par défaut';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Modèle OpenRouter par défaut (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Modèle OpenRouter par défaut (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Raccourcis dans le chat';
@@ -5111,6 +5128,9 @@ final class _CoreStringsFr extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Ce modèle n\'est pas disponible sur $name. Choisissez un autre modèle.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name n\'a pas ce modèle de génération d\'images. Choisissez-en un autre dans les réglages, sous « Modèle de génération d’images par défaut ».';
+
+  @override
   String get answerErrorChatTooLong => 'Cette discussion est trop longue pour le modèle. Commencez une nouvelle discussion ou choisissez un autre modèle.';
 
   @override
@@ -5238,7 +5258,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get defaultImageGenerationModel => 'Modello predefinito per la generazione di immagini';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Predefinito di OpenRouter (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Predefinito di OpenRouter (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Scorciatoie nella chat';
@@ -5889,6 +5909,9 @@ final class _CoreStringsIt extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Questo modello non è disponibile su $name. Scegli un altro modello.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name non ha questo modello per la generazione di immagini. Scegline un altro nelle impostazioni, in «Modello predefinito per la generazione di immagini».';
+
+  @override
   String get answerErrorChatTooLong => 'Questa chat è troppo lunga per il modello. Inizia una nuova chat o scegli un altro modello.';
 
   @override
@@ -6016,7 +6039,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get defaultImageGenerationModel => 'デフォルトの画像生成モデル';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter のデフォルト（openai/gpt-5-image）';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter のデフォルト（openai/gpt-5.4-image-2）';
 
   @override
   String get quickActionsDescription => 'チャット内のクイックピル';
@@ -6667,6 +6690,9 @@ final class _CoreStringsJa extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'このモデルは $name では利用できません。別のモデルを選んでください。';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name にこの画像生成モデルはありません。設定の「デフォルトの画像生成モデル」で別のモデルを選んでください。';
+
+  @override
   String get answerErrorChatTooLong => 'このチャットはモデルには長すぎます。新しいチャットを始めるか、別のモデルを選んでください。';
 
   @override
@@ -6794,7 +6820,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get defaultImageGenerationModel => '기본 이미지 생성 모델';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter 기본값(openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter 기본값(openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => '채팅의 빠른 액션';
@@ -7445,6 +7471,9 @@ final class _CoreStringsKo extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => '이 모델은 $name에서 사용할 수 없습니다. 다른 모델을 선택하세요.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name에 이 이미지 생성 모델이 없습니다. 설정의 ‘기본 이미지 생성 모델’에서 다른 모델을 선택하세요.';
+
+  @override
   String get answerErrorChatTooLong => '이 채팅은 모델이 처리하기에 너무 깁니다. 새 채팅을 시작하거나 다른 모델을 선택하세요.';
 
   @override
@@ -7572,7 +7601,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get defaultImageGenerationModel => 'Standaardmodel voor afbeeldingsgeneratie';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter-standaard (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter-standaard (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Snelkoppelingen in chat';
@@ -8223,6 +8252,9 @@ final class _CoreStringsNl extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Dit model is niet beschikbaar bij $name. Kies een ander model.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name heeft dit model voor afbeeldingsgeneratie niet. Kies een ander in Instellingen, onder ‘Standaardmodel voor afbeeldingsgeneratie’.';
+
+  @override
   String get answerErrorChatTooLong => 'Deze chat is te lang voor het model. Begin een nieuwe chat of kies een ander model.';
 
   @override
@@ -8350,7 +8382,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get defaultImageGenerationModel => 'Domyślny model generowania obrazów';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Domyślny model OpenRouter (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Domyślny model OpenRouter (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Szybkie akcje na czacie';
@@ -9001,6 +9033,9 @@ final class _CoreStringsPl extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Ten model nie jest dostępny w $name. Wybierz inny model.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name nie ma tego modelu generowania obrazów. Wybierz inny w Ustawieniach, w pozycji „Domyślny model generowania obrazów”.';
+
+  @override
   String get answerErrorChatTooLong => 'Ten czat jest za długi dla modelu. Rozpocznij nowy czat lub wybierz inny model.';
 
   @override
@@ -9128,7 +9163,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get defaultImageGenerationModel => 'Модель генерации изображений по умолчанию';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Модель OpenRouter по умолчанию (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Модель OpenRouter по умолчанию (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Быстрые клавиши в чате';
@@ -9779,6 +9814,9 @@ final class _CoreStringsRu extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Эта модель недоступна в $name. Выберите другую модель.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => 'В $name нет этой модели генерации изображений. Выберите другую в настройках, в пункте «Модель генерации изображений по умолчанию».';
+
+  @override
   String get answerErrorChatTooLong => 'Этот чат слишком длинный для модели. Начните новый чат или выберите другую модель.';
 
   @override
@@ -9906,7 +9944,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get defaultImageGenerationModel => 'Predvolený model generovania obrázkov';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'Predvolený model OpenRouter (openai/gpt-5-image)';
+  String get openRouterDefaultImageGenerationModel => 'Predvolený model OpenRouter (openai/gpt-5.4-image-2)';
 
   @override
   String get quickActionsDescription => 'Rýchle voľby v chate';
@@ -10557,6 +10595,9 @@ final class _CoreStringsSk extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => 'Tento model nie je na $name dostupný. Vyberte iný model.';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name tento model na generovanie obrázkov nemá. Vyberte iný v Nastaveniach, v časti „Predvolený model generovania obrázkov“.';
+
+  @override
   String get answerErrorChatTooLong => 'Tento chat je pre model príliš dlhý. Začnite nový chat alebo vyberte iný model.';
 
   @override
@@ -10684,7 +10725,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get defaultImageGenerationModel => '默认图像生成模型';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter 默认模型（openai/gpt-5-image）';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter 默认模型（openai/gpt-5.4-image-2）';
 
   @override
   String get quickActionsDescription => '聊天快捷方式';
@@ -11335,6 +11376,9 @@ final class _CoreStringsZh extends CoreStrings {
   String answerErrorModelUnavailable(Object name) => '此模型在 $name 上不可用。请选择其他模型。';
 
   @override
+  String answerErrorImageModelUnavailable(Object name) => '$name 没有此图像生成模型。请在设置的“默认图像生成模型”中选择其他模型。';
+
+  @override
   String get answerErrorChatTooLong => '此聊天对该模型来说太长。请开始新聊天，或选择其他模型。';
 
   @override
@@ -11462,7 +11506,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get defaultImageGenerationModel => '預設圖像生成模型';
 
   @override
-  String get openRouterDefaultImageGenerationModel => 'OpenRouter 預設模型（openai/gpt-5-image）';
+  String get openRouterDefaultImageGenerationModel => 'OpenRouter 預設模型（openai/gpt-5.4-image-2）';
 
   @override
   String get quickActionsDescription => '聊天快捷方式';
@@ -12111,6 +12155,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String answerErrorModelUnavailable(Object name) => '此模型在 $name 上無法使用。請選擇其他模型。';
+
+  @override
+  String answerErrorImageModelUnavailable(Object name) => '$name 沒有此圖像生成模型。請在設定的「預設圖像生成模型」中選擇其他模型。';
 
   @override
   String get answerErrorChatTooLong => '此聊天對該模型來說太長。請開始新聊天，或選擇其他模型。';

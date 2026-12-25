@@ -3329,7 +3329,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     citationBackground: false,
     advancedFeaturesEnabled: true,
     defaultModel: 'fake-model',
-    openRouterImageGenerationModel: 'openai/gpt-5-image',
+    openRouterImageGenerationModel: 'openai/gpt-5.4-image-2',
     socketTransportMode: 'polling',
     voiceCallMode: 'standard',
     sttPreference: 'serverOnly',
