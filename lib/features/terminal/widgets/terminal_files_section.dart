@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -20,6 +21,7 @@ import '../../../shared/widgets/utility_components.dart';
 import '../controllers/terminal_coordinator.dart';
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
+import 'html_file_preview.dart';
 import 'terminal_section_components.dart';
 
 class TerminalFilesSection extends StatelessWidget {
@@ -451,7 +453,7 @@ Future<void> showTerminalFileDialog(
         context: dialogContext,
         title: sanitizeUtf16(undisguisedName(title)),
         // Any text size or a phone on its side: the whole scrolls.
-        scrollable: path != null,
+        scrollable: path != null || _isHtml(preview),
         content: path == null
             ? _terminalPreviewContent(dialogContext, l10n, preview, page: page)
             : Column(
@@ -495,6 +497,10 @@ Future<void> showTerminalFileDialog(
   await navigator.push(route);
 }
 
+bool _isHtml(TerminalFileReadResult preview) =>
+    preview.isText &&
+    isHtmlFile(name: preview.fileName, contentType: preview.contentType);
+
 Widget _terminalPreviewContent(
   BuildContext context,
   AppLocalizations l10n,
@@ -522,7 +528,7 @@ Widget _terminalPreviewContent(
     );
   }
   if (preview.isText) {
-    return SizedBox(
+    final source = SizedBox(
       width: 520,
       height: 360,
       child: DecoratedBox(
@@ -542,6 +548,9 @@ Widget _terminalPreviewContent(
         ),
       ),
     );
+    return _isHtml(preview)
+        ? HtmlFilePreview(html: preview.text!, source: source)
+        : source;
   }
 
   if (preview.isImage && preview.bytes != null) {

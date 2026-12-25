@@ -3751,6 +3751,26 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Page",
+  "@htmlFilePage": {
+    "description": "Segment that shows an HTML file from a terminal drawn as a web page. Beside htmlFileSource."
+  },
+  "htmlFileSource": "Source",
+  "@htmlFileSource": {
+    "description": "Segment that shows the source code of an HTML file from a terminal. Beside htmlFilePage."
+  },
+  "htmlFileMissingParts": "This page uses files from outside itself. They aren't loaded here, so parts of it may be missing.",
+  "@htmlFileMissingParts": {
+    "description": "Shown above an HTML file drawn as a page when it refers to scripts, styles or pictures outside the file, which are never loaded."
+  },
+  "htmlFileTooLong": "This file is too large to show as a page, so you see its source.",
+  "@htmlFileTooLong": {
+    "description": "Shown above the source of an HTML file that is too large to be drawn as a page."
+  },
+  "htmlFileWebViewTooOld": "This device's web view is too old to show the page safely, so you see its source. Updating Android System WebView may help.",
+  "@htmlFileWebViewTooOld": {
+    "description": "Shown above the source of an HTML file on an Android device whose web view cannot keep the page from the network. Android System WebView is the system component's name."
+  },
   "terminalFeatureDisabled": "This terminal server does not expose an interactive shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
