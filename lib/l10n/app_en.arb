@@ -13540,6 +13540,15 @@
   "@fileRefusalAttachedElsewhere": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
   },
+  "queuedFileForAnotherModel": "{name} was attached for another model. Choose that model again, or remove the file.",
+  "@queuedFileForAnotherModel": {
+    "description": "Shown on a file of a queued message, and as why the queued messages were not sent. The file was attached while a model of another service was chosen and goes only there. It can't be attached again to a queued message. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalAttachedForAnotherModel": "{name} was attached for another model. Remove it, then attach it again.",
   "@fileRefusalAttachedForAnotherModel": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.",

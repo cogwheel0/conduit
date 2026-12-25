@@ -65,6 +65,7 @@ use conduit_components::theme::{ConduitTheme, SidebarStyle, with_alpha};
 use conduit_components::views::focus::{SelectionExt as _, on_selection, selection_fill};
 use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input};
 use conduit_components::views::model::{Account, Backend, ChatRow, SyncState};
+use conduit_components::views::overlays::card_marker;
 use conduit_components::views::palette::{find_words, match_highlight};
 use conduit_components::views::primitives::{TreePlace, heading_turn};
 use conduit_components::views::sidebar::{
@@ -322,7 +323,7 @@ impl Render for DraggedChat {
                             .shadow(conduit_components::views::kit::overlay_shadow(&t))
                             // Whole over the list's faded ends.
                             .relative()
-                            .child(conduit_components::views::overlays::overlay_marker())
+                            .child(card_marker(t.row_radius()))
                             .child(
                                 div()
                                     .flex()
@@ -360,6 +361,8 @@ impl Render for DraggedChat {
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(r.primary_foreground)
+                                // A point around it is left out too.
+                                .child(card_marker(px(10.)))
                                 .child(SharedString::from(count.to_string())),
                         )
                     }),
