@@ -31,6 +31,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::session::SessionEvent;
 
 use super::controls::{self, checkbox};
 use tool_sign_ins::ToolSignInsSection;
@@ -106,15 +107,27 @@ impl ChatsPane {
         });
         // The server's tools and models are read again as the page opens.
         cx.subscribe(&stores.connection, |this: &mut Self, _, event, cx| {
-            let changed = match event {
-                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
-                ConnectionEvent::Daemon(event) => matches!(event.as_ref(), Event::ModelsChanged),
-                _ => false,
-            };
-            if changed {
-                this.refresh(cx);
+            match event {
+                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => this.refresh(cx),
+                ConnectionEvent::Daemon(event)
+                    if matches!(event.as_ref(), Event::ModelsChanged) =>
+                {
+                    this.refresh(cx)
+                }
+                // The Mac woke, or its network is back.
+                ConnectionEvent::Reachable => this.shown(cx),
+                _ => {}
             }
         })
+        .detach();
+        // The server is back while the network never went. The daemon tells of
+        // its models only where their list is another, and never of its tools.
+        cx.subscribe(
+            &stores.session,
+            |this: &mut Self, _, event, cx| match event {
+                SessionEvent::ServerBack => this.shown(cx),
+            },
+        )
         .detach();
         let mut this = Self {
             stores,
@@ -138,7 +151,8 @@ impl ChatsPane {
         self.stores.accounts.read(cx).active().is_some()
     }
 
-    /// The page is shown again: what the server offers is asked anew.
+    /// The page is shown again, or the server can be reached again: what it
+    /// offers is asked anew.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
         self.tool_sign_ins.update(cx, |s, cx| s.refresh(cx));
@@ -151,12 +165,18 @@ impl ChatsPane {
         let models = rpc.call::<methods::ModelsList>(&conduit_protocol::ModelListQuery::default());
         self._read = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let (pills, models) = (pills.await, models.await);
+                // Each as it comes: the models can take long, and a new read
+                // drops this one.
+                let pills = pills.await;
                 let _ = this.update(cx, |s, cx| {
                     match pills {
                         Ok(p) => s.pills = Some(p),
                         Err(e) => log::warn!("settings.quickPills: {e}"),
                     }
+                    cx.notify();
+                });
+                let models = models.await;
+                let _ = this.update(cx, |s, cx| {
                     match models {
                         Ok(m) => s.models = Some(m),
                         Err(e) => log::warn!("models.list: {e}"),
@@ -970,7 +990,8 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// A tool added on the server is offered without opening Settings again,
-    /// also when the list asked for before it answers last.
+    /// also when the list asked for before it answers last, and once a server
+    /// that was away is back.
     #[gpui_kit::test]
     fn quick_actions_follow_the_servers_tools(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -986,7 +1007,7 @@ mod tests {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
-        let connection = stores.connection.clone();
+        let (connection, session) = (stores.connection.clone(), stores.session.clone());
         offers(&["ferry"]);
         let (view, vcx) = cx.add_window_view(move |window, cx| ChatsPane::new(stores, window, cx));
         vcx.run_until_parked();
@@ -1012,6 +1033,24 @@ mod tests {
         late.release();
         vcx.run_until_parked();
         assert_eq!(shown(vcx), ["ferry", "lamp"]);
+
+        // The list of models takes its time: the tools don't wait for it.
+        let slow = daemon.hold::<methods::ModelsList>();
+        offers(&["ferry", "lamp", "tide"]);
+        changed(vcx);
+        assert_eq!(shown(vcx), ["ferry", "lamp", "tide"]);
+        slow.release();
+
+        // The server was away, and has another tool now.
+        offers(&["tide"]);
+        session.update(vcx, |_, cx| cx.emit(SessionEvent::ServerBack));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), ["tide"]);
+        // The Mac slept, and the server has one more.
+        offers(&["tide", "lamp"]);
+        connection.update(vcx, |_, cx| cx.emit(ConnectionEvent::Reachable));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), ["tide", "lamp"]);
     }
 
     /// The page is kept while Settings is open: coming back to it asks for
