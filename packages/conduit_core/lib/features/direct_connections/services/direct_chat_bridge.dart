@@ -541,9 +541,12 @@ List<Map<String, dynamic>>? directProviderReplayOutput({
 /// image data and the local-document budget. The prompt being answered (the
 /// last user message) must fit whole. Earlier user messages are replayed
 /// newest first while the budget lasts, and attachments that no longer fit
-/// are left out of the request instead of failing the turn.
+/// are left out of the request instead of failing the turn. Without
+/// [lastIsPrompt] ([messages] are a part of the chat to summarize) the last
+/// user message is one of the earlier ones.
 Future<List<DirectChatMessage>> buildDirectChatMessages({
   required Iterable<ChatMessage> messages,
+  bool lastIsPrompt = true,
   DirectImageResolver? resolveImage,
   List<int>? directDocumentVerificationKey,
   DirectConnectionProfile? openRouterProfile,
@@ -714,7 +717,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       continue;
     }
     if (promptIndex < 0) promptIndex = index;
-    final required = index == promptIndex;
+    final required = lastIsPrompt && index == promptIndex;
     void omit() => messagesWithOmittedAttachments.add(index);
 
     if (directDocumentVerificationKey != null) {
