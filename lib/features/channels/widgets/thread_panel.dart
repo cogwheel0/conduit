@@ -1,4 +1,5 @@
 import '../../chat/providers/composer_draft_provider.dart';
+
 import 'dart:async';
 import 'dart:developer' as developer;
 
@@ -13,7 +14,6 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 
 import '../../../core/utils/model_icon_utils.dart';
-
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
@@ -292,33 +292,35 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                           left: false,
                           right: false,
                           minimum: const EdgeInsets.only(bottom: Spacing.sm),
-                          child: accepts == false
-                              ? const ChannelReadOnlyNotice()
-                              : ProviderScope(
-                                  overrides: [
-                                    composerDraftContextProvider
-                                        .overrideWithValue(
-                                          ephemeralComposerDraftContext(
-                                            scope: 'thread:${widget.channelId}',
-                                            chatId: widget.parentMessage.id,
-                                            session: (
-                                              ref.watch(apiServiceProvider),
-                                              ref.watch(
-                                                openWebUiAuthSessionEpochProvider,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                  ],
-                                  child: ModernChatInput(
-                                    onSendMessage: _sendReply,
-                                    onPostDraft: _sendReply,
-                                    placeholder: l10n.replyInputPlaceholder,
-                                    overflowButtonBuilder:
-                                        widget.overflowButtonBuilder,
-                                    bottomPadding: 0,
+                          child: ChannelReadOnlyGate(
+                            accepts: accepts,
+                            input: (onHasWords) => ProviderScope(
+                              overrides: [
+                                composerDraftContextProvider.overrideWithValue(
+                                  ephemeralComposerDraftContext(
+                                    scope: 'thread:${widget.channelId}',
+                                    chatId: widget.parentMessage.id,
+                                    session: (
+                                      ref.watch(apiServiceProvider),
+                                      ref.watch(
+                                        openWebUiAuthSessionEpochProvider,
+                                      ),
+                                    ),
                                   ),
                                 ),
+                              ],
+                              child: ModernChatInput(
+                                onSendMessage: _sendReply,
+                                onPostDraft: _sendReply,
+                                onHasWords: onHasWords,
+                                placeholder: l10n.replyInputPlaceholder,
+                                overflowButtonBuilder: accepts == false
+                                    ? null
+                                    : widget.overflowButtonBuilder,
+                                bottomPadding: 0,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

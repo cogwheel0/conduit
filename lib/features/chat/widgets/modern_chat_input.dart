@@ -443,6 +443,9 @@ class ModernChatInput extends ConsumerStatefulWidget {
   /// [onSendMessage]. The words stay in the input until it answers true.
   final Future<bool> Function(String text)? onPostDraft;
 
+  /// Told whether there are words, each time they change.
+  final ValueChanged<bool>? onHasWords;
+
   /// Acknowledges admission before the composer retires its local draft.
   /// [files] are the tray's files the send took when it was asked for: the
   /// message carries exactly these, and the host retires exactly these.
@@ -511,6 +514,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
     super.key,
     required this.onSendMessage,
     this.onPostDraft,
+    this.onHasWords,
     this.onSendDraft,
     this.onCompareSend,
     this.enabled = true,
@@ -1871,6 +1875,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _sendingDraft = true;
     final origin = ref.read(composerDraftContextProvider);
     final sent = _controller.text;
+    String without(String draft) =>
+        MentionTextEditingController.draftWithoutSent(draft, sent);
+    _draftBinding?.postBegins(origin, without);
     setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
@@ -1878,12 +1885,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       final caret = _controller.selection.extentOffset;
       // The input changes at once; only its saving takes time, in which it
       // can come to show another draft.
-      unawaited(
-        _draftBinding?.takeOutSent(
-          origin,
-          (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
-        ),
-      );
+      unawaited(_draftBinding?.takeOutSent(origin, without));
       final left = _controller.text;
       if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
@@ -2168,6 +2170,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (_controller.text != _observedText) {
       _observedText = _controller.text;
       _editGeneration++;
+      widget.onHasWords?.call(_observedText.trim().isNotEmpty);
     }
     if (!mounted || _isDeactivated) return;
     _lastEditTime = DateTime.now();

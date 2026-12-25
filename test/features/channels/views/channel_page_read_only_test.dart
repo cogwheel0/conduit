@@ -333,6 +333,111 @@ void main() {
     expect(find.text('Replying to Birch'), findsNothing);
   });
 
+  testWidgets('words typed anew while a post is out stay whole, also when they '
+      'begin with the ones sent', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'hello');
+    await tester.pump();
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(api.posted, hasLength(1));
+
+    for (final text in ['', 'h', 'hello', 'hello again']) {
+      await tester.enterText(field, text);
+      await tester.pump();
+    }
+    answer.complete({
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': 'hello',
+      'created_at': 2,
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<EditableText>(field).controller.text, 'hello again');
+  });
+
+  for (final inThread in [false, true]) {
+    testWidgets('a ${inThread ? 'thread' : 'channel'} that becomes read-only '
+        'while a message is out keeps the words the server refused', (
+      tester,
+    ) async {
+      final api = await _pump(
+        tester,
+        channel: Future.value({
+          'id': 'dm-1',
+          'name': 'harbour',
+          'write_access': true,
+        }),
+        home: inThread
+            ? Scaffold(
+                body: ThreadPanel(
+                  channelId: 'dm-1',
+                  parentMessage: const ChannelMessage(
+                    id: 'a',
+                    channelId: 'dm-1',
+                    content: 'Thread a',
+                  ),
+                  onClose: () {},
+                  onReactionTap: (_, _) {},
+                ),
+              )
+            : const ChannelPage(channelId: 'dm-1'),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput)),
+      );
+      final field = find.descendant(
+        of: find.byType(ModernChatInput),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'Low tide at six');
+      await tester.pump();
+      final answer = Completer<Map<String, dynamic>>();
+      api.onPost = () => answer.future;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(api.posted, hasLength(1));
+
+      container
+          .read(activeChannelProvider.notifier)
+          .set(
+            Channel.fromJson(const {
+              'id': 'dm-1',
+              'name': 'harbour',
+              'write_access': false,
+            }),
+          );
+      await tester.pump();
+      answer.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+
+      expect(_notice, findsOneWidget);
+      expect(find.text('Low tide at six'), findsOneWidget);
+
+      // With the words gone, only the notice is left.
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(_notice, findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
+    });
+  }
+
   testWidgets('the expanded editor, which holds its own copy of the words, '
       'cannot be opened while they are being posted', (tester) async {
     final api = await _pump(
@@ -367,30 +472,33 @@ void main() {
     expect(expand, findsOneWidget);
   });
 
-  testWidgets('a thread, like its channel, shows that it is read-only where the '
-      'user may only read', (tester) async {
-    await _pump(
-      tester,
-      channel: Future.value({
-        'id': 'dm-1',
-        'name': 'harbour',
-        'write_access': false,
-      }),
-    );
-    await tester.pumpAndSettle();
-    expect(_notice, findsOneWidget);
-    expect(find.byType(ModernChatInput), findsNothing);
+  testWidgets(
+    'a thread, like its channel, shows that it is read-only where the '
+    'user may only read',
+    (tester) async {
+      await _pump(
+        tester,
+        channel: Future.value({
+          'id': 'dm-1',
+          'name': 'harbour',
+          'write_access': false,
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(_notice, findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
 
-    await tester
-        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
-        .actions
-        .singleWhere((action) => action.label == 'Thread')
-        .onSelected();
-    await tester.pumpAndSettle();
-    final thread = find.byType(ThreadPanel);
-    expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
-    expect(find.byType(ModernChatInput), findsNothing);
-  });
+      await tester
+          .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+          .actions
+          .singleWhere((action) => action.label == 'Thread')
+          .onSelected();
+      await tester.pumpAndSettle();
+      final thread = find.byType(ThreadPanel);
+      expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
+    },
+  );
 
   testWidgets('a reply taken while another thread shows leaves its own thread, '
       'and only what was typed behind it stays there', (tester) async {
