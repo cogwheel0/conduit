@@ -1,0 +1,320 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:conduit/features/terminal/models/terminal_models.dart';
+import 'package:conduit/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit/features/terminal/services/terminal_service.dart';
+import 'package:conduit/features/terminal/widgets/terminal_console_section.dart';
+import 'package:conduit/features/terminal/widgets/terminal_shells_sheet.dart';
+import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show systemTerminalLiveFeaturesProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+void main() {
+  /// The console of [server], and the shells it was asked to join.
+  Future<(_Service, AppLocalizations, List<String>, ValueNotifier<bool>)> open(
+    WidgetTester tester,
+    TerminalServerInfo server,
+  ) async {
+    final service = _Service(server);
+    final active = ValueNotifier<bool>(true);
+    addTearDown(active.dispose);
+    final joined = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalServiceProvider.overrideWithValue(service),
+          terminalAutoConnectProvider.overrideWithValue(false),
+          systemTerminalLiveFeaturesProvider.overrideWithValue(false),
+          terminalChannelConnectorProvider.overrideWithValue((
+            uri, {
+            required kind,
+            required service,
+          }) {
+            final channel = _Channel();
+            if (uri.path.contains('/api/terminals/')) {
+              joined.add(uri.pathSegments.last);
+              channel._incoming
+                ..add('{"type":"output","start":0,"end":2}')
+                ..add(utf8.encode('hi'));
+            }
+            return channel;
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: active,
+            builder: (_, active, _) =>
+                Scaffold(body: TerminalTab(isActive: active)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tab = tester.element(find.byType(TerminalTab));
+    ProviderScope.containerOf(tab)
+        .read(terminalSidebarPanelProvider.notifier)
+        .setPanel(TerminalSidebarPanel.console);
+    await tester.pumpAndSettle();
+    return (service, AppLocalizations.of(tab)!, joined, active);
+  }
+
+  testWidgets('lists the shells that run, opens one and ends one', (
+    tester,
+  ) async {
+    final (service, l10n, joined, active) = await open(
+      tester,
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'box',
+        systemServerId: 'box',
+        baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+      ),
+    );
+    final shells = find.bySemanticsLabel(l10n.terminalShells);
+
+    await tester.tap(shells.first);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalShellUnnamed), findsOneWidget);
+    // One that ended meanwhile is said, in the list, and no other opens.
+    final running = service._running;
+    service._running = [running.first];
+    await tester.tap(find.text('vim'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalOpenShellFailed), findsOneWidget);
+    expect(find.text('vim'), findsNothing);
+    expect(joined, isEmpty);
+    service._running = running;
+    await tester.tap(find.text(l10n.terminalShellUnnamed));
+    await tester.pumpAndSettle();
+    expect(joined, ['s-2']);
+    expect(find.byType(TerminalShellsSheet), findsNothing);
+
+    joined.clear();
+    await tester.tap(shells.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('vim'));
+    await tester.pumpAndSettle();
+    expect(joined, ['s-1']);
+    expect(find.byType(TerminalShellsSheet), findsNothing);
+
+    // The one shown is marked; ending one asks first.
+    await tester.tap(shells.first);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalShellShown), findsOneWidget);
+    final end = find.descendant(
+      of: find.byKey(const ValueKey('terminal-shell-s-2')),
+      matching: find.byType(TerminalEndShellButton),
+    );
+    for (final (answer, ended) in [
+      (l10n.cancel, <String>[]),
+      (l10n.terminalEndShell, ['s-2']),
+    ]) {
+      await tester.tap(end);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(answer).last);
+      await tester.pumpAndSettle();
+      expect(service.ended, ended);
+    }
+    expect(end, findsNothing);
+    expect(find.text('vim'), findsOneWidget);
+
+    // Of a page that is left, nothing stays.
+    active.value = false;
+    await tester.pumpAndSettle();
+    expect(find.byType(TerminalShellsSheet), findsNothing);
+  });
+
+  testWidgets(
+    'the badge stays on one line beside three buttons at large text',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(412, 900)
+        ..devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.75;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final (_, l10n, _, _) = await open(
+        tester,
+        TerminalServerInfo(
+          kind: TerminalServerKind.system,
+          selectionId: 'box',
+          systemServerId: 'box',
+          baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+        ),
+      );
+      await tester.tap(find.bySemanticsLabel(l10n.terminalConnectAction));
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel(l10n.terminalShells), findsOneWidget);
+      final badge = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(l10n.terminalConnectedStatus),
+          matching: find.byType(RichText),
+        ),
+      );
+      final lines = badge
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: l10n.terminalConnectedStatus.length,
+            ),
+          )
+          .map((box) => box.top)
+          .toSet();
+      expect(lines, hasLength(1));
+    },
+  );
+
+  testWidgets('a direct terminal, whose key several people may use, offers no '
+      'shells and says nothing of one', (tester) async {
+    final (service, l10n, joined, _) = await open(
+      tester,
+      TerminalServerInfo(
+        kind: TerminalServerKind.direct,
+        selectionId: 'https://terminal.example',
+        baseUrl: Uri.parse('https://terminal.example'),
+        apiKey: 'shared',
+      ),
+    );
+    expect(find.bySemanticsLabel(l10n.terminalShells), findsNothing);
+    await tester.tap(find.bySemanticsLabel(l10n.terminalConnectAction));
+    await tester.pumpAndSettle();
+    expect(joined, ['new']);
+    await tester.tap(find.bySemanticsLabel(l10n.terminalDisconnectAction));
+    await tester.pumpAndSettle();
+    expect(service.listed, 0);
+    expect(service.ended, isEmpty);
+  });
+}
+
+final class _Service extends Mock implements TerminalService {
+  _Service(this.server);
+
+  final TerminalServerInfo server;
+  final List<String> ended = <String>[];
+  int listed = 0;
+  List<TerminalLiveShell> _running = const [
+    TerminalLiveShell(id: 's-2'),
+    TerminalLiveShell(id: 's-1', program: 'vim'),
+  ];
+
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() async => [server];
+
+  @override
+  Future<Map<String, dynamic>> updateDirectTerminalSelection(
+    String? selectedSelectionId,
+  ) async => const {};
+
+  @override
+  Future<TerminalServerFeatures> getFeatures(
+    TerminalServerInfo server, {
+    String? sessionScopeId,
+  }) async => const TerminalServerFeatures(events: true);
+
+  @override
+  Future<String?> getCwd(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async => '/work';
+
+  @override
+  Future<List<TerminalFileEntry>> listFiles(
+    TerminalServerInfo server,
+    String directory, {
+    required String sessionScopeId,
+  }) async => const [];
+
+  @override
+  Future<List<TerminalListeningPort>> getListeningPorts(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async => const [];
+
+  @override
+  Future<List<TerminalLiveShell>> liveShells(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async {
+    listed++;
+    return _running;
+  }
+
+  @override
+  Future<List<TerminalLiveShell>> runningShells(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) => liveShells(server, sessionScopeId: sessionScopeId);
+
+  @override
+  Future<void> endShell(
+    TerminalServerInfo server,
+    String id, {
+    required String sessionScopeId,
+  }) async {
+    ended.add(id);
+    _running = [..._running.where((shell) => shell.id != id)];
+  }
+
+  @override
+  Future<TerminalSessionInfo> createSession(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async => TerminalSessionInfo(
+    serverSelectionId: server.selectionId,
+    sessionId: 'new',
+    sessionScopeId: sessionScopeId,
+  );
+
+  @override
+  String? authTokenForServer(TerminalServerInfo server) => 'token';
+
+  @override
+  Uri buildWebSocketUri(TerminalServerInfo server, String sessionId) =>
+      Uri.parse('wss://terminal.example/api/terminals/$sessionId');
+
+  @override
+  Uri buildEventsWebSocketUri(TerminalServerInfo server) =>
+      Uri.parse('wss://terminal.example/events');
+}
+
+final class _Channel implements WebSocketChannel {
+  final StreamController<dynamic> _incoming = StreamController<dynamic>();
+
+  @override
+  Stream<dynamic> get stream => _incoming.stream;
+
+  @override
+  WebSocketSink get sink => _Sink();
+
+  @override
+  Future<void> get ready => Future<void>.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _Sink implements WebSocketSink {
+  @override
+  void add(Object? data) {}
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {}
+
+  @override
+  Future<void> get done => Future<void>.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
