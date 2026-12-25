@@ -218,6 +218,62 @@ void main() {
     });
   }
 
+  test('an earlier answer shown in part is taken once it is finished, while '
+      'the last one is written', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.mergeServerChat(
+      server: _copy(10, ['Robin?', 'rob', 'Wren?', '']),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        currentUserProvider2.overrideWithValue(
+          const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+        ),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..read(activeConversationProvider.notifier).set(
+        withChatStorageProvenance(
+          assembleConversation(
+            (await db.chatsDao.getChat('c1'))!,
+            await db.messagesDao.getForChat('c1'),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+    await pumpEventQueue();
+    final notifier = container.read(chatMessagesProvider.notifier);
+    notifier
+      ..setMessages([
+        for (final message in container.read(chatMessagesProvider))
+          message.copyWith(
+            isStreaming: message.role == 'assistant',
+            content: message.id == 'm3' ? 'wr' : message.content,
+          ),
+      ])
+      ..setSocketSubscriptions('m3', [() {}]);
+
+    await db.chatsDao.mergeServerChat(
+      server: _copy(20, ['Robin?', 'robin', 'Wren?', '']),
+    );
+    await pumpEventQueue(times: 100);
+    check([
+      for (final message in container.read(chatMessagesProvider))
+        (message.content, message.isStreaming),
+    ]).deepEquals([
+      ('Robin?', false),
+      ('robin', false),
+      ('Wren?', false),
+      ('wr', true),
+    ]);
+  });
+
   /// The chat 'c1', open, with the effort Low, and what its effort is.
   Future<(AppDatabase, ActiveConversationNotifier, Object? Function())>
   openedWithLow() async {

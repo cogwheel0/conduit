@@ -706,20 +706,26 @@ void main() {
     'run, or one whose answer it cannot read, keeping the open\'s error',
     () async {
       const tab = '"id":"new-tab","token":"scoped-capability"';
+      Matcher unavailable({required bool installed}) =>
+          isA<ComputerBrowserUnavailable>().having(
+            (error) => error.installed,
+            'installed',
+            installed,
+          );
       for (final (post, patch, cleanUp, error, methods) in [
         // No Chrome at all, then an activation that still answers a proxy.
         (
           '{$tab,"chrome_available":false}',
           '',
           true,
-          isA<ComputerBrowserUnavailable>(),
+          unavailable(installed: false),
           ['POST', 'DELETE'],
         ),
         (
           '{$tab,"chrome_available":true}',
           '{$tab,"chrome_available":true,"mode":"proxy"}',
           true,
-          isA<ComputerBrowserUnavailable>(),
+          unavailable(installed: true),
           ['POST', 'PATCH', 'DELETE'],
         ),
         // Made, with an answer that is not a session: closed by its id.
@@ -729,7 +735,7 @@ void main() {
           '{$tab,"chrome_available":false}',
           '',
           null,
-          isA<ComputerBrowserUnavailable>(),
+          unavailable(installed: false),
           ['POST'],
         ),
       ]) {
