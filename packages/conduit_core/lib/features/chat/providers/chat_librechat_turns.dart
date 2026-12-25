@@ -847,6 +847,7 @@ Future<void> _runLibreChatTurn(
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
         case LibreChatTurnFinished(:final frame, :final lostTrack):
+          run._overThere = true;
           final responseId = frame?.responseMessage?['messageId'];
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
@@ -861,7 +862,8 @@ Future<void> _runLibreChatTurn(
             ];
           }
           settle(error: _libreChatFrameError(frame, source), announce: !lostTrack);
-        case LibreChatTurnFailed():
+        case LibreChatTurnFailed(:final refusal):
+          if (refusal == null) run._overThere = true;
           materialize();
           settle(error: libreChatTurnError(update, source));
       }
@@ -1074,7 +1076,7 @@ Future<void> _followLibreChatGenerationOnOpen(
 
 /// Stops the LibreChat reply [message], when one of this session's runs
 /// writes it. Null when none does.
-Future<void>? _stopLibreChatTurn(dynamic ref, ChatMessage message) {
+Future<bool>? _stopLibreChatTurn(dynamic ref, ChatMessage message) {
   final LibreChatRunRegistry registry;
   try {
     registry = ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;

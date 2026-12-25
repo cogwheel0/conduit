@@ -57,6 +57,10 @@ final class LibreChatRun {
 
   bool _stopRequested = false;
 
+  /// The server said that it writes the reply no longer. A run can end here
+  /// without that: once nothing came of a stop, or the server was lost.
+  bool _overThere = false;
+
   /// Lets go of the run's hold on the app's running generations; once.
   void Function()? _releaseGeneration;
   void Function()? _settleLocally;
@@ -297,8 +301,9 @@ final class LibreChatRunRegistry {
   /// the run with the reply so far. When the server does not answer in
   /// time, counted from the press, the run ends here: its requests are
   /// cancelled, and nothing waits on them, an abort that stalls included.
-  Future<void> stop(LibreChatRun run) async {
-    if (run.isDone) return;
+  /// Completes with whether the server said that the reply is over.
+  Future<bool> stop(LibreChatRun run) async {
+    if (run.isDone) return run._overThere;
     run._stopRequested = true;
     // A pause the run waits on is over from the press: its card goes now,
     // not when the server's aborted frame comes.
@@ -328,8 +333,14 @@ final class LibreChatRunRegistry {
             conversationId,
             generationCreatedAt: run.generationCreatedAt,
           );
+          run._overThere = true;
           run._endWait?.call();
         } on LibreChatApiException catch (error) {
+          // Stopped, but not saved; or another reply runs there by now.
+          if (error.code == 'ABORT_PERSISTENCE_FAILED' ||
+              error.code == 'RUN_REPLACED') {
+            run._overThere = true;
+          }
           DebugLogger.warning(
             'abort-failed',
             scope: 'librechat/turn',
@@ -340,6 +351,7 @@ final class LibreChatRunRegistry {
     }
     await run.done;
     fallback.cancel();
+    return run._overThere;
   }
 
   void _stopWhere(bool Function(LibreChatRun run) which) {
