@@ -223,12 +223,12 @@ String artifactHostPage(
   let sequence = 0;
   // Tells the page what is saved. For a key it shows the newest value it has on
   // its way, whatever comes of the ones before.
-  let told = 0;
+  let told = false;
   const tell = (message) => {
     const newer = Object.fromEntries([...saves]
       .filter(([id, save]) => save.port === port && id !== message.without)
       .map(([, save]) => [save.key, save.value]));
-    told = Date.now();
+    told = true;
     if (message.type === 'state') {
       port?.postMessage({type: 'state', state: {...message.state, ...newer}});
       return;
@@ -251,8 +251,9 @@ String artifactHostPage(
           state = {...state, [save.key]: save.value};
           if (save.value === null) delete state[save.key];
           // The page shows it already, unless it loaded itself again since, or
-          // was told something else at the moment it set this.
-          if (port !== save.port || save.crossed) {
+          // was told something else as it set this. Not said without need: a
+          // newer one it just set would give way for a moment.
+          if (port !== save.port || save.after) {
             tell({type: 'change', changes: {[save.key]: save.value}});
           }
         }
@@ -323,7 +324,7 @@ String artifactHostPage(
       if (data?.type !== 'set' && data?.type !== 'call') return;
       if (toHost && data.type === 'set') {
         const save = {port: own, id: data.id, key: String(data.key),
-          value: data.value ?? null, crossed: Date.now() - told < 1000};
+          value: data.value ?? null, after: told};
         saves.set(++sequence, save);
         toHost(JSON.stringify({type: 'set', id: sequence, key: save.key,
           value: save.value}));

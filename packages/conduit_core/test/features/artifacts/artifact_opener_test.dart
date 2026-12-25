@@ -406,8 +406,12 @@ ${_running(page.document)}
   const saved = (id) => deliver({type: 'result', id, value: null});
   const refuse = async (id, state) => {
     window.deliver(JSON.stringify({type: 'state', without: id, state}));
+    // However long the host page takes to hear the page.
+    passes(5000);
     await deliver({type: 'result', id, error: 'no'});
   };
+  // Nothing else was said: the page is only told that it is saved.
+  await saved(await set(page, 0, 'items', 2));
   const first = await set(page, 1, 'name', 'x');
   const older = await set(page, 2, 'items', 3);
   await refuse(first, {items: 2});
@@ -420,14 +424,13 @@ ${_running(page.document)}
   page.port.postMessage({type: 'set', id: 5, key: 'items', value: 5});
   await refuse(refused, {items: 4});
   await saved(sent.at(-1).id);
-  passes(5000);
-  await saved(await set(page, 6, 'items', 6));
   console.log(JSON.stringify(page.told.map(({type, state, changes, id}) =>
     state ?? changes ?? id)));
   process.exit();
 })();''');
     if (did == null) return;
     check(did as List<Object?>).deepEquals([
+      0,
       {'items': 3},
       1,
       2,
@@ -438,7 +441,6 @@ ${_running(page.document)}
       4,
       {'items': 5},
       5,
-      6,
     ]);
   });
 
