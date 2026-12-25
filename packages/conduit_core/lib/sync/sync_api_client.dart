@@ -190,7 +190,8 @@ abstract interface class SyncApiClient {
   /// holds it, and never takes one it holds as not done
   /// ([ServerVersionCompat.keepsAnswersLeftOut]). False while its version is
   /// not known.
-  Future<bool> keepsAnswersLeftOut();
+  /// With [again] its version is read now, and a read that fails throws.
+  Future<bool> keepsAnswersLeftOut({bool again = false});
 
   /// GET `/api/tasks/chat/{id}`: the tasks the session's account runs in
   /// chat [chatId]. Another device of the account answering there has one.
@@ -462,7 +463,8 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   ) => api.updateChatRaw(id, fullBlob, authSnapshot: _session);
 
   @override
-  Future<bool> keepsAnswersLeftOut() => api.keepsAnswersLeftOut();
+  Future<bool> keepsAnswersLeftOut({bool again = false}) =>
+      api.keepsAnswersLeftOut(authSnapshot: _session, again: again);
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) =>

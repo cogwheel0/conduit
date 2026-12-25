@@ -34,6 +34,10 @@ class _Client extends FakeSyncApiClient {
 
   bool rolledBack = false;
 
+  @override
+  Future<bool> keepsAnswersLeftOut({bool again = false}) async =>
+      !(again && rolledBack) && keepsLeftOut;
+
   /// Runs once the chat was read for a push whose stop the server has taken.
   void Function()? onReadAfterStop;
 

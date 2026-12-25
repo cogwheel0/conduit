@@ -294,7 +294,7 @@ class FakeSyncApiClient implements SyncApiClient {
   bool keepsLeftOut = true;
 
   @override
-  Future<bool> keepsAnswersLeftOut() async => keepsLeftOut;
+  Future<bool> keepsAnswersLeftOut({bool again = false}) async => keepsLeftOut;
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) async {

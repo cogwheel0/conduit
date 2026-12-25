@@ -12,6 +12,19 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+class _Client extends FakeSyncApiClient {
+  _Client(super.server);
+
+  /// Its version cannot be read again.
+  bool versionFails = false;
+
+  @override
+  Future<bool> keepsAnswersLeftOut({bool again = false}) async =>
+      again && versionFails
+      ? throw StateError('no version')
+      : super.keepsAnswersLeftOut(again: again);
+}
+
 class _Clock implements SyncClock {
   @override
   int nowEpochSeconds() => 7000;
@@ -25,7 +38,7 @@ typedef _Messages = Map<String, dynamic>;
 /// changed since this device read them.
 void main() {
   late FakeOpenWebUiServer server;
-  late FakeSyncApiClient client;
+  late _Client client;
   late AppDatabase db;
   late PushSync push;
   late PullSync pull;
@@ -45,8 +58,7 @@ void main() {
   setUp(() async {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
     saves = [];
-    client = FakeSyncApiClient(server)
-      ..onUpdateChat = (_, blob) => saves.add(blob);
+    client = _Client(server)..onUpdateChat = (_, blob) => saves.add(blob);
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final locks = ConversationLocks();
@@ -269,6 +281,47 @@ void main() {
     check(under('a3')).equals('q3');
     await both({'q3': 'And the clay?', 'a3': 'Stoneware.'});
   });
+
+  test('a chat emptied elsewhere stays so', () async {
+    void emptied() => elsewhere((history, messages) {
+      messages.clear();
+      history['currentId'] = null;
+    });
+    emptied();
+    await rename();
+    // Whether the server drops what it isn't sent can't be told: neither can
+    // whether these were deleted.
+    client.versionFails = true;
+    await check(push.pushUpdateChat(_chatId)).throws<StateError>();
+    check(stored()).isEmpty();
+    client.versionFails = false;
+    await push.pushUpdateChat(_chatId);
+    check(stored()).isEmpty();
+    check(server.getChatById(_chatId)!['title']).equals('Glazes');
+
+    await ask('a2');
+    await push.pushUpdateChat(_chatId);
+    check(stored().keys).unorderedEquals(['q3', 'a3']);
+    check(under('q3')).isNull();
+    await both({'q1': null, 'a2': null, 'q3': 'And the clay?'});
+  });
+
+  test(
+    'an unmarked change of a message saved here goes before any pull',
+    () async {
+      await ask('a2');
+      await push.pushUpdateChat(_chatId);
+      // The server notes who sent it.
+      check((stored()['a3'] as Map)['user_id']).isNotNull();
+      await db.customStatement(
+        "UPDATE messages SET payload = replace(payload, '.', '!') "
+        "WHERE id = 'a3'",
+      );
+      await edit('b1', 'Ash.');
+      await push.pushUpdateChat(_chatId);
+      await both({'a3': 'Stoneware!', 'b1': 'Ash.'});
+    },
+  );
 
   test('one deleted elsewhere stays so after a save that failed', () async {
     elsewhere((_, messages) {

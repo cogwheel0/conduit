@@ -447,7 +447,13 @@ class PushSync {
       recovered.addAll(kept);
       for (var saves = 1; saves < _mostSaves; saves++) {
         final stopNow = kept.isNotEmpty && !stop.asked;
-        final missing = _missingFrom(resp, rows, leftOut, recovered);
+        var missing = _missingFrom(resp, rows, leftOut, recovered);
+        // Gone with what was left out, or deleted elsewhere: the answer looks
+        // the same, so the server says whether it still keeps such messages.
+        if (missing == _Missing.all &&
+            await client.keepsAnswersLeftOut(again: true)) {
+          missing = _Missing.nothing;
+        }
         final (rows: placed, :owed) = missing == _Missing.all
             ? (rows: rows, owed: const <String>{})
             : _owedAfter(

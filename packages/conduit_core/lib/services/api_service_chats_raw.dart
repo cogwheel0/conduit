@@ -311,9 +311,32 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }
 
   /// [ServerVersionCompat.keepsAnswersLeftOut] of the server, reading its
-  /// version when no read has told it.
-  Future<bool> keepsAnswersLeftOut() async {
-    await _readServerVersionIfUnknown();
+  /// version, as the session of [authSnapshot], when no read has told it.
+  /// [again] reads it whatever was told before, as the server at this address
+  /// may be another by now, and throws when that fails.
+  Future<bool> keepsAnswersLeftOut({
+    ApiAuthSnapshot? authSnapshot,
+    bool again = false,
+  }) async {
+    if (again || !_serverVersionRead) {
+      try {
+        final response = await _dio
+            .get(
+              '/api/config',
+              options: _withAuthSnapshot(Options(), authSnapshot),
+            )
+            .timeout(const Duration(seconds: 5));
+        final data = response.data is String && response.data != ''
+            ? json.decode(response.data as String)
+            : response.data;
+        if (data is! Map || data['version'] == null) {
+          throw const FormatException('The server did not say its version.');
+        }
+        _setChatRequestMetadataFormatFromVersion(data['version']);
+      } catch (_) {
+        if (again) rethrow;
+      }
+    }
     return _keepsAnswersLeftOut;
   }
 

@@ -312,7 +312,9 @@ void main() {
     client.onUpdateChat = (_, blob) {
       saves.add(blob);
       // An older version again: it keeps nothing a save leaves out.
-      if (saves.length == 1) elsewhere((_, messages) => messages.clear());
+      if (saves.length > 1) return;
+      client.keepsLeftOut = false;
+      elsewhere((_, messages) => messages.clear());
     };
     await rename();
     check(saves).length.equals(2);
