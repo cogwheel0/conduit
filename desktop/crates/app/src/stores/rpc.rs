@@ -144,6 +144,14 @@ pub mod fake {
                 let _ = waiters.remove(0).send(());
             }
         }
+
+        /// [`Self::release_one`], for the newest call held.
+        pub fn release_newest(&self) {
+            let mut state = self.daemon.0.lock().unwrap();
+            if let Some(waiter) = state.held.get_mut(self.method).and_then(Vec::pop) {
+                let _ = waiter.send(());
+            }
+        }
     }
 
     impl Drop for Hold {

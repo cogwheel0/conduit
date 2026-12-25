@@ -2650,6 +2650,10 @@ impl ChatPane {
     /// the chat kept loaded behind another area's pane. Without an answer
     /// yet it reads nothing.
     pub fn can_read_aloud(&self, cx: &App) -> bool {
+        crate::shell::speech_engine::speaks() && self.shows_chat(cx)
+    }
+
+    fn shows_chat(&self, cx: &App) -> bool {
         self.chat.is_some()
             && self
                 .stores
@@ -2706,7 +2710,7 @@ impl ChatPane {
     /// Chat › Ask Conduit has a composer to give the selection to, in a
     /// chat the window shows.
     pub fn can_ask_conduit(&self, cx: &App) -> bool {
-        self.can_read_aloud(cx) && self.has_composer(cx)
+        self.shows_chat(cx) && self.has_composer(cx)
     }
 
     /// Chat › Read Aloud: the newest answer, or Stop Speaking while it is
@@ -3701,6 +3705,7 @@ impl ChatPane {
                         && progress.message_id.as_deref() == Some(message_id.as_str())))
         });
         if interface.response_auto_playback
+            && crate::shell::speech_engine::speaks()
             && !being_read
             && !self.playback.waiting.iter().any(same)
         {

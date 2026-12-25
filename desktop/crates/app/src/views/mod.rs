@@ -36,6 +36,8 @@ pub mod hermes_rooms;
 pub mod hermes_sessions;
 pub mod hermes_work_sheet;
 pub mod image_viewer;
+#[cfg(all(test, target_os = "macos"))]
+mod left_sign_in_tests;
 pub mod librechat_sign_in;
 #[cfg(test)]
 mod link_entries_tests;
@@ -50,6 +52,8 @@ pub mod quick_ask;
 pub mod release_notes;
 pub mod server_files;
 pub mod server_form;
+#[cfg(test)]
+mod server_name_tests;
 pub mod settings;
 pub mod setup_window;
 pub mod shared_link;
