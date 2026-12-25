@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -31,6 +31,10 @@ void main() {
   /// Run in the moment a server is given to save a stopped answer.
   void Function()? meanwhile;
 
+  /// While set, what is stored here goes to the server only once it completes.
+  Completer<void>? savesHeld;
+  late Future<void> Function() savesInTurn;
+
   setUp(() async {
     // Waited for only by what looks for an answer the stored copy lacks.
     final delays = TurnsService.syncRetryDelays;
@@ -40,9 +44,13 @@ void main() {
       'turns-wordless-stop',
     );
     addTearDown(() => temporary.deleteSync(recursive: true));
+    savesInTurn = drainsInTurn(() => runtime);
     runtime = await startTestCore(
       temporary,
-      outboxDrainGate: drainsInTurn(() => runtime),
+      outboxDrainGate: () async {
+        await savesHeld?.future;
+        await savesInTurn();
+      },
     );
     addTearDown(runtime.dispose);
     owui =
@@ -431,10 +439,28 @@ void main() {
       const chatId = 'chat-shelf';
       await compare(chatId);
       final chats = owui.chats;
-      final sent = chats.chatSaved = Completer<String>();
+      // No save of the chat meets the server's: one asks the stop again, which
+      // finishes the answer there, and writes over what it did not yet read.
+      final saves = savesHeld = Completer<void>();
+      void release() {
+        savesHeld = null;
+        if (!saves.isCompleted) saves.complete();
+      }
+
+      addTearDown(release);
+      await clock.during(savesInTurn());
       await stopFirst(chatId);
-      await clock.during(sent.future);
-      meanwhile = () => finishFirst(chatId, 'The');
+      final db = runtime.container.read(appDatabaseProvider)!;
+      await clock.during(
+        db
+            .select(db.outboxOps)
+            .watch()
+            .firstWhere((ops) => ops.any((op) => op.kind == 'updateChat')),
+      );
+      meanwhile = () {
+        finishFirst(chatId, 'The');
+        release();
+      };
       await endAndAskOn(chatId);
       expect(meanwhile, isNull);
       final saved = (chats.lastSave!['history'] as Map)['messages'] as Map;
