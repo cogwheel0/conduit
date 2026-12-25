@@ -510,6 +510,7 @@ HermesChatInput _hermesInputFromPersistedMessage(
   required bool inputImagesSupported,
   _HermesReplayImageBudget? replayImageBudget,
   _HermesReplayDocumentBudget? replayDocumentBudget,
+  List<DirectAttachment>? leftOut,
 }) {
   final documents = <HermesPreparedDocument>[];
   final images = <String>[];
@@ -530,6 +531,8 @@ HermesChatInput _hermesInputFromPersistedMessage(
       final document = _hermesDocumentFromDescriptor(file);
       if (document != null && documentBudget.claim(document)) {
         documents.add(document);
+      } else if (document != null) {
+        leftOut?.add(directAttachmentOf(file));
       }
     }
     final typeValue = file['type'];
@@ -540,11 +543,12 @@ HermesChatInput _hermesInputFromPersistedMessage(
     final urlValue = file['url'];
     if (inputImagesSupported && isImage && urlValue is String) {
       final url = urlValue;
-      if (_isHermesReplayImageUrl(url) &&
-          !seenImages.contains(url) &&
-          imageBudget.claim(url)) {
-        seenImages.add(url);
-        images.add(url);
+      if (seenImages.add(url)) {
+        if (_isHermesReplayImageUrl(url) && imageBudget.claim(url)) {
+          images.add(url);
+        } else {
+          leftOut?.add(directAttachmentOf(file));
+        }
       }
     }
   }
@@ -557,20 +561,26 @@ HermesChatInput _hermesInputFromPersistedMessage(
       index++, scannedItems++
     ) {
       final value = attachmentIds[index];
-      if (_isHermesReplayImageUrl(value) &&
-          !seenImages.contains(value) &&
-          imageBudget.claim(value)) {
-        seenImages.add(value);
-        images.add(value);
+      if (_isHermesReplayImageUrl(value) && seenImages.add(value)) {
+        if (imageBudget.claim(value)) {
+          images.add(value);
+        } else {
+          leftOut?.add((reference: value, name: ''));
+        }
       }
     }
   }
   final renderedDocuments = documents
       .map((document) => document.renderForPrompt())
       .join('\n\n');
-  final text = renderedDocuments.isEmpty
+  var text = renderedDocuments.isEmpty
       ? message.content
       : '${message.content}\n\n$renderedDocuments';
+  if (leftOut?.isNotEmpty ?? false) {
+    text = text.trim().isEmpty
+        ? kDirectOmittedAttachmentsReplayText
+        : '$text\n\n$kDirectOmittedAttachmentsReplayText';
+  }
   if (images.isEmpty) return HermesChatInput.text(text);
   return HermesChatInput.multimodal(<HermesChatContentPart>[
     if (text.trim().isNotEmpty) HermesInputTextPart(text),
@@ -616,7 +626,14 @@ bool _isHermesUserHistoryRole(Object? value) =>
 bool isHermesUserHistoryRoleForTest(Object? value) =>
     _isHermesUserHistoryRole(value);
 
-List<Map<String, dynamic>> _hermesVisibleHistory(
+/// The history a turn carries itself, and the attachments it left out, as the
+/// model reads in their message.
+typedef HermesReplay = ({
+  List<Map<String, dynamic>> history,
+  List<DirectAttachment> leftOut,
+});
+
+HermesReplay _hermesVisibleHistory(
   Iterable<ChatMessage> messages, {
   required bool inputImagesSupported,
   int maxReplayImages = kHermesMaxReplayImages,
@@ -639,6 +656,7 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
     maxCharacters: maxReplayCharacters,
   );
   final reversedResult = <Map<String, dynamic>>[];
+  final leftOut = <DirectAttachment>[];
   // Select from newest to oldest so the bounded image/document budgets retain
   // the references most likely to matter to the next turn. Reverse again
   // before returning to preserve chronological provider history.
@@ -662,11 +680,13 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
       if (prompt.content.length > replayHistoryBudget.remainingCharacters) {
         continue;
       }
+      final leftOutOfPrompt = <DirectAttachment>[];
       final input = _hermesInputFromPersistedMessage(
         prompt,
         inputImagesSupported: inputImagesSupported,
         replayImageBudget: replayImageBudget,
         replayDocumentBudget: replayDocumentBudget,
+        leftOut: leftOutOfPrompt,
       );
       final candidate = <String, dynamic>{
         'role': role,
@@ -674,6 +694,7 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
       };
       if (!replayHistoryBudget.claim(candidate)) continue;
       reversedResult.add(candidate);
+      leftOut.addAll(leftOutOfPrompt);
     } else {
       final text = outboundProviderReplayText(message);
       if (text.isEmpty ||
@@ -687,7 +708,10 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
     }
     if (reversedResult.length == 50) break;
   }
-  return List.unmodifiable(reversedResult.reversed);
+  return (
+    history: List.unmodifiable(reversedResult.reversed),
+    leftOut: leftOut,
+  );
 }
 
 @visibleForTesting
@@ -707,7 +731,7 @@ List<Map<String, dynamic>> buildHermesVisibleHistoryForTest(
   maxReplayDocuments: maxReplayDocuments,
   maxReplayDocumentCharacters: maxReplayDocumentCharacters,
   maxReplayCharacters: maxReplayCharacters,
-);
+).history;
 
 Future<bool> _hermesInputImagesSupported(dynamic ref) async {
   try {
@@ -731,7 +755,7 @@ buildHermesVisibleHistoryAfterCapabilityResolutionForTest(
 ) async => _hermesVisibleHistory(
   messages,
   inputImagesSupported: await _hermesInputImagesSupported(ref),
-);
+).history;
 
 @visibleForTesting
 bool usesHermesTransportForRegeneration({

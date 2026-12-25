@@ -525,16 +525,16 @@ void main() {
           target,
           features: TerminalServerFeatures(events: events),
         );
-        when(() => service.newestLiveShell(target, sessionScopeId: 'scope'))
-            .thenAnswer((_) async => null);
+        when(() => service.liveShells(target, sessionScopeId: 'scope'))
+            .thenAnswer((_) async => const []);
         when(() => service.createSession(target, sessionScopeId: 'scope'))
             .thenThrow(StateError('no shell in this test'));
 
         await harness.context.sync(force: true);
         await harness.context.connect();
 
-        Future<TerminalSessionInfo?> list() =>
-            service.newestLiveShell(target, sessionScopeId: 'scope');
+        Future<List<TerminalLiveShell>> list() =>
+            service.liveShells(target, sessionScopeId: 'scope');
         asks ? verify(list).called(greaterThan(0)) : verifyNever(list);
         verify(() => service.createSession(target, sessionScopeId: 'scope'))
             .called(greaterThan(0));
