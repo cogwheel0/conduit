@@ -361,9 +361,17 @@ impl TerminalPane {
         self.detach_unretired(cx);
         self.files.update(cx, |f, cx| f.refresh(cx));
         self.load_ports(cx);
-        let link = self.console.read(cx).status().clone();
-        self.kept = matches!(link, LinkStatus::Connected | LinkStatus::Connecting);
-        if supported && !self.kept {
+        let console = self.console.read(cx);
+        let gone = match console.status() {
+            LinkStatus::Connected | LinkStatus::Connecting => {
+                self.kept = true;
+                false
+            }
+            // One that ended by itself, or was let go, stays so.
+            LinkStatus::Disconnected => console.lost(),
+            LinkStatus::Failed => true,
+        };
+        if supported && gone {
             self.connect(cx);
         }
     }

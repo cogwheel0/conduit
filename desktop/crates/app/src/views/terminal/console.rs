@@ -101,6 +101,9 @@ pub struct Console {
     status: LinkStatus,
     /// Whether the last shell's socket went, and not the shell.
     lost: bool,
+    /// The test tells how its shell opens and ends.
+    #[cfg(test)]
+    pub opens_no_socket: bool,
     /// Bumped by every connect and disconnect: a late wake from an older
     /// socket is ignored.
     generation: u64,
@@ -287,6 +290,8 @@ impl Console {
             link: None,
             status: LinkStatus::Disconnected,
             lost: false,
+            #[cfg(test)]
+            opens_no_socket: false,
             generation: 0,
             marked: None,
             option_as_meta: false,
@@ -355,6 +360,11 @@ impl Console {
         self.generation += 1;
         let generation = self.generation;
         self.set_status(LinkStatus::Connecting, cx);
+        #[cfg(test)]
+        if self.opens_no_socket {
+            self.link = Some(TerminalLink::to_nowhere());
+            return;
+        }
         let (tx, mut rx) = mpsc::unbounded::<Wake>();
         let mut feeder = self.emulator.feeder();
         let size = self.emulator.size();

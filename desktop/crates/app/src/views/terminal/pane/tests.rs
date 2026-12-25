@@ -304,7 +304,7 @@ fn pane_of<'a>(
 
 /// The connection to the daemon and the shell's own socket are lost together,
 /// and either is heard of first: the shell is connected again once. One that
-/// ended by itself, or is lost later on, is not.
+/// ended by itself, was let go, or is lost later on, is not.
 #[gpui_kit::test]
 fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
     use crate::stores::accounts::tests::two;
@@ -324,11 +324,9 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         Lost,
         PingedOut,
         Exit,
+        Refused,
     }
     use {End::*, Heard::*};
-    // It takes a socket and says nothing: only the test tells how one goes.
-    let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = silent.local_addr().unwrap().port();
     for (heard, connects) in [
         (vec![Shell(Lost), Back], 1),
         (vec![Back, Shell(Lost)], 1),
@@ -336,6 +334,10 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         (vec![Back, Shell(Lost), Shell(Lost)], 1),
         (vec![Back, Shell(Exit)], 0),
         (vec![Shell(Lost)], 0),
+        (vec![Shell(Exit), Back], 0),
+        (vec![Shell(Refused), Back], 1),
+        // Let go, which counts, and not connected again.
+        (vec![Left, Back], 1),
         // Connected again and let go: two, and no third.
         (vec![Shell(Lost), Back, Back, Left], 2),
     ] {
@@ -352,11 +354,12 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
         stores.connection.update(vcx, |c, _| {
             c.daemon = DaemonPhase::Running { pid: 7, port: 1 };
-            c.reached_at(HttpClient::new(port, "token"));
+            c.reached_at(HttpClient::new(1, "token"));
         });
+        let console = pane.read_with(vcx, |p, _| p.console.clone());
+        console.update(vcx, |c, _| c.opens_no_socket = true);
         pane.update(vcx, |p, cx| p.attach(cx));
         vcx.run_until_parked();
-        let console = pane.read_with(vcx, |p, _| p.console.clone());
         console.update(vcx, |c, cx| c.link_opened(cx));
         let before = console.read_with(vcx, |c, _| c.connects());
         for event in &heard {
@@ -373,6 +376,7 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
                         Lost => TerminalEnd::Lost,
                         PingedOut => TerminalEnd::Closed(Some(1001)),
                         Exit => TerminalEnd::Closed(None),
+                        Refused => TerminalEnd::Closed(Some(4502)),
                     };
                     c.link_opened(cx);
                     c.link_ended(end, cx)

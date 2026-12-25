@@ -77,6 +77,14 @@ pub struct TerminalLink {
 }
 
 impl TerminalLink {
+    /// A link with no socket behind it, for a test of what holds one: a
+    /// socket's thread would wake the test's tasks from outside.
+    pub fn to_nowhere() -> Self {
+        Self {
+            input: mpsc::unbounded_channel().0,
+        }
+    }
+
     /// Queues `input` for the shell; false once the socket is gone.
     pub fn send(&self, input: TerminalInput) -> bool {
         self.input.send(Command::Input(input)).is_ok()
