@@ -47,13 +47,14 @@ extension WaitingMessages on PushSync {
   /// was asked for: Open WebUI refuses a question whose parent it lacks
   /// (`insert_chat_turn`). Any answer it has is left alone, whatever is here.
   /// A server that would lose what is not sent gets the whole chat, and so does
-  /// one that holds no history of it. Throws [chatIsGone] when the chat is.
+  /// one that holds no history of it: it is asked anew which it is, as this has
+  /// waited. Throws [chatIsGone] when the chat is.
   Future<void> pushWaitingQuestion(String chatId, String answerId) async {
     final client = _ownedClient(chatId);
     final raw = await client.getChatRaw(chatId);
     if (raw == null) throw chatIsGone;
     final there = PushSync._serverMessages(chatId, raw['chat']);
-    if (there.isEmpty || !await client.keepsAnswersLeftOut()) {
+    if (there.isEmpty || !await client.keepsAnswersLeftOut(again: true)) {
       return pushUpdateChat(chatId);
     }
     await _chatLocks.runExclusive(chatId, () async {

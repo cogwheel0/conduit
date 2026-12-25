@@ -4,16 +4,50 @@
 //! another one, until the recording is transcribed or discarded. A notice
 //! the window raised itself stays the window's.
 
-use conduit_protocol::{RecordingDto, RecordingFailure};
+use conduit_protocol::{RecordingDto, RecordingFailure, RecordingFailureRef, methods};
+use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::{DictationStore, Notice};
 
 impl DictationStore {
-    /// Recording `id` was transcribed by this Mac's recognizer. The daemon
-    /// heard nothing of it and may still keep an earlier failure, which
-    /// this window no longer says.
-    pub(super) fn transcribed_here(&mut self, id: &str) {
+    /// Recording `id` was transcribed by this Mac's recognizer, of which the
+    /// daemon heard nothing: the failure `noted` when that began is over.
+    /// This window no longer says it, whatever the daemon answers.
+    pub(super) fn transcribed_here(
+        &mut self,
+        id: &str,
+        noted: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
         self.dismissed_failures.insert(id.to_string());
+        let Some(noted) = noted else { return };
+        let of = self.reference(id);
+        let call = self
+            .rpc
+            .call::<methods::RecordingsClearFailure>(&RecordingFailureRef {
+                id: of.id,
+                chat_id: of.chat_id,
+                folder_id: of.folder_id,
+                noted,
+                open_chat: false,
+            });
+        let (id, target) = (id.to_string(), self.target.clone());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let answer = call.await;
+            let _ = this.update(cx, |s, cx| match answer {
+                Ok(list) if s.target.same_draft(&target) => {
+                    // What the daemon lists now counts: it may be a failure
+                    // noted since, by another window.
+                    s.dismissed_failures.remove(&id);
+                    s._list = None;
+                    s.adopt_recordings(list.recordings);
+                    cx.notify();
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("recordings.clearFailure: {e}"),
+            });
+        })
+        .detach();
     }
 
     /// The draft's recordings as the daemon lists them. The notice says
@@ -149,12 +183,33 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1)]));
         let store = opened(&daemon, cx);
-        store.update(cx, |s, _| {
-            s.notice = None;
-            s.transcribed_here("a");
-        });
+        let done = |store: &gpui_kit::Entity<DictationStore>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.notice = None;
+                s.transcribed_here("a", Some(1), cx);
+            });
+            cx.run_until_parked();
+        };
+        // Refused (the fake daemon does, unless told): not said here all the
+        // same.
+        done(&store, cx);
         reread(&store, cx);
         assert_eq!(notice(&store, cx), None);
+        // Failed again since, from another window: that one is said.
+        daemon.returns::<methods::RecordingsClearFailure>(list(vec![failed("a", 2)]));
+        done(&store, cx);
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("a".into())))
+        );
+        daemon.returns::<methods::RecordingsClearFailure>(list(vec![recording("a")]));
+        done(&store, cx);
+        assert_eq!(notice(&store, cx), None);
+        let told = daemon.calls::<methods::RecordingsClearFailure>();
+        assert_eq!(
+            (&told[0]["id"], &told[0]["noted"]),
+            (&"a".into(), &1.into())
+        );
     }
 
     /// A recording transcribed on this Mac that then fails on the server
@@ -164,12 +219,14 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::RecordingsList>(list(vec![recording("a"), recording("c")]));
         let store = opened(&daemon, cx);
-        store.update(cx, |s, _| s.transcribed_here("a"));
+        store.update(cx, |s, cx| s.transcribed_here("a", None, cx));
         // The fake daemon refuses `recordings.transcribe`.
         store.update(cx, |s, cx| s.transcribe_saved("a", false, cx));
         cx.run_until_parked();
         let said = Some(Notice::TranscriptionFailed(Some("a".into())));
         assert_eq!(notice(&store, cx), said);
+        // Listed again, for a retry here to name what the daemon noted.
+        assert_eq!(daemon.calls::<methods::RecordingsList>().len(), 2);
         daemon.returns::<methods::RecordingsDiscard>(list(vec![failed("a", 1)]));
         store.update(cx, |s, cx| s.discard("c", cx));
         cx.run_until_parked();

@@ -469,6 +469,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'recordingChunk': RecordingChunk.fromJson,
       'recordingSaved': RecordingSaved.fromJson,
       'recordingRef': RecordingRef.fromJson,
+      'recordingFailureRef': RecordingFailureRef.fromJson,
       'recordingTranscribe': RecordingTranscribe.fromJson,
       'libreChatAccountList': AccountList.fromJson,
       'libreChatAccountSummary': LibreChatAccountSummary.fromJson,
