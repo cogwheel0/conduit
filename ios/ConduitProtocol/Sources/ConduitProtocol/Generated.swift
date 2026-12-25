@@ -37283,26 +37283,32 @@ public struct DraftRef: Codable, Equatable, Sendable {
 }
 
 /// Params for `drafts.save`: what the composer holds now. An empty [text]
-/// clears the draft.
+/// clears the draft, or leaves the one it [covered].
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
   public var text: String
+  /// The draft under [text], a text that came from outside: it is the
+  /// draft again once that is sent or emptied.
+  public var covered: String?
 
   public init(
     chatId: String? = nil,
     folderId: String? = nil,
-    text: String = ""
+    text: String = "",
+    covered: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
     self.text = text
+    self.covered = covered
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case folderId
     case text
+    case covered
   }
 
   public init(from decoder: Decoder) throws {
@@ -37310,6 +37316,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.covered = try container.decodeIfPresent(String.self, forKey: .covered)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37317,6 +37324,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.covered, forKey: .covered)
   }
 }
 
@@ -37324,32 +37332,39 @@ public struct DraftSave: Codable, Equatable, Sendable {
 /// `ComposerDraftStore`). Reply to `drafts.get` and `drafts.save`.
 public struct Draft: Codable, Equatable, Sendable {
   public var text: String
+  /// The draft under [text] ([DraftSave.covered]).
+  public var covered: String?
   /// False where nothing is kept: a temporary or read-only chat, or no
   /// account database. The composer then holds the text only while open.
   public var stored: Bool
 
   public init(
     text: String = "",
+    covered: String? = nil,
     stored: Bool = true
   ) {
     self.text = text
+    self.covered = covered
     self.stored = stored
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
+    case covered
     case stored
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.covered = try container.decodeIfPresent(String.self, forKey: .covered)
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.covered, forKey: .covered)
     try container.encode(self.stored, forKey: .stored)
   }
 }
@@ -58375,9 +58390,9 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x8656af44c633, // dto Draft
+  0x4ad9626803ae, // dto Draft
   0xa8d70f7a0ad8, // dto DraftRef
-  0x1952e91eafd0, // dto DraftSave
+  0x9cc23809baf3, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0x62f4d947aace, // dto EmbedDocument

@@ -1008,6 +1008,17 @@ void main() {
         temporary: TemporaryChats(),
       );
       expect((await again.get(const DraftRef())).text, 'Half a thought');
+      // A text from outside covers it, until that is sent or emptied.
+      await again.save(
+        const DraftSave(text: 'Shared', covered: 'Half a thought'),
+      );
+      final covering = await again.get(const DraftRef());
+      expect(covering.text, 'Shared');
+      expect(covering.covered, 'Half a thought');
+      await again.save(const DraftSave(text: '', covered: 'Half a thought'));
+      final alone = await again.get(const DraftRef());
+      expect(alone.text, 'Half a thought');
+      expect(alone.covered, isNull);
       // Cleared by saving nothing.
       await again.save(const DraftSave(text: ''));
       expect((await again.get(const DraftRef())).text, isEmpty);

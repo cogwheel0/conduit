@@ -241,6 +241,7 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod outside;
 mod picker;
 mod round_button;
 use round_button::RoundButton;
@@ -435,7 +436,10 @@ impl ChatComposer {
                             this.submit(window, cx);
                         }
                     }
-                    InputEvent::Change => this.text_changed(cx),
+                    InputEvent::Change => {
+                        this.text_changed(cx);
+                        this.uncover(false, window, cx);
+                    }
                     _ => {}
                 },
             ),
@@ -475,11 +479,17 @@ impl ChatComposer {
                     }
                     // However the read ended: what was given meanwhile goes
                     // in now, after the draft.
-                    ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
+                    ComposerEvent::DraftReadEnded => {
+                        if store.read(cx).covers_draft() {
+                            this.text_changed(cx);
+                        }
+                        this.give_waiting(window, cx)
+                    }
                     _ => {}
                 },
             ),
-            cx.observe(&composer, |this, store, cx| {
+            cx.observe_in(&composer, window, |this, store, window, cx| {
+                this.uncover(false, window, cx);
                 // Send on Enter follows the Chats setting.
                 let on_enter = store.read(cx).prefs.send_on_enter;
                 if this.send_on_enter != on_enter {
@@ -1155,7 +1165,7 @@ impl ChatComposer {
         }
         if let Some(queue) = self.busy_action(cx) {
             let (text, mentions) = self.take_text(window, cx);
-            cx.emit(if queue {
+            let message = if queue {
                 ChatComposerEvent::Queue { text, mentions }
             } else {
                 ChatComposerEvent::Steer {
@@ -1163,8 +1173,8 @@ impl ChatComposer {
                     mentions,
                     mode: BusyMode::Next,
                 }
-            });
-            cx.notify();
+            };
+            self.send_out(message, window, cx);
             return;
         }
         if !self.can_send(cx) {
@@ -1177,8 +1187,7 @@ impl ChatComposer {
         if self.expanded {
             self.set_expanded(false, window, cx);
         }
-        cx.emit(ChatComposerEvent::Submit { text, mentions });
-        cx.notify();
+        self.send_out(ChatComposerEvent::Submit { text, mentions }, window, cx);
     }
 
     /// Steer: the text goes to the running Hermes turn now.
@@ -1200,12 +1209,12 @@ impl ChatComposer {
             return;
         }
         let (text, mentions) = self.take_text(window, cx);
-        cx.emit(ChatComposerEvent::Steer {
+        let message = ChatComposerEvent::Steer {
             text,
             mentions,
             mode,
-        });
-        cx.notify();
+        };
+        self.send_out(message, window, cx);
     }
 
     /// A refused send: its text and what it used (`used`, from
@@ -1223,6 +1232,11 @@ impl ChatComposer {
         // Not sent: the draft's recordings stay, whoever's draft it is now.
         if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
+        }
+        // It came from outside: back over the draft, not into it.
+        if used.over_draft && self.composer.read(cx).takes_back(&used) {
+            self.cover(text, window, cx);
+            self.input.update(cx, |s, cx| s.set_value("", window, cx));
         }
         if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
             self.restore_with(text, &mentions, window, cx);
@@ -2074,28 +2088,6 @@ impl ChatComposer {
         }
         let (prompt, at) = (form.prompt.clone(), form.at);
         self.render_prompt(prompt, at, values, window, cx);
-    }
-
-    /// A fresh request's content lands, in the composition its request
-    /// started ([`ComposerStore::await_content`]), even in the new chat
-    /// already shown (the same draft, so no draft switch): `text` alone is
-    /// in the message box, the last composition's prompt form, panel and
-    /// menu go, a prompt still being rendered for it and its dictation land
-    /// nowhere, and what applied to the last message is cleared. (Writing
-    /// the text replaces a draft read still on its way:
-    /// [`ComposerStore::draft_changed`].)
-    pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.discard_message(cx));
-        self.form = None;
-        self.prompt_request += 1;
-        self.panel = None;
-        self.menu = None;
-        // Dictation for the last composition ends: with no base left, its
-        // later words and its cancel write nothing.
-        self.dictation_base = None;
-        self.cancel_dictation(window, cx);
-        self.set_text(text, window, cx);
-        cx.notify();
     }
 
     /// Another account: drops a prompt form filled for the last one, and
@@ -3055,6 +3047,9 @@ impl ChatComposer {
     /// Clears the field after its text was kept as a note.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_text(window, cx);
+        // No chat is made of it: the draft under it is back here.
+        self.composer.update(cx, |c, _| c.outside_shown(true));
+        cx.defer_in(window, |c, window, cx| c.uncover(false, window, cx));
         cx.notify();
     }
 
@@ -6018,12 +6013,12 @@ mod tests {
             .unwrap();
             c.render_prompt(prompt, 0, BTreeMap::new(), window, cx);
         });
-        // A picture arrives from Shortcuts: no text of its own.
+        // Shared content with nothing in it: the draft read then is back.
         view.update_in(cx, |c, window, cx| start_fresh_request(c, "", window, cx));
         render.release();
         read.release();
         cx.run_until_parked();
-        assert_eq!(value(&view, cx), "");
+        assert_eq!(value(&view, cx), "Old unsent words");
         assert!(view.read_with(cx, |c, _| c.form.is_none()));
     }
 
@@ -6186,9 +6181,8 @@ mod tests {
     }
 
     /// Shared text that starts a fresh composition while the chat's draft is
-    /// still being read stands alone: the draft read then is the last
-    /// composition's, so it lands nowhere, and nothing is written over the
-    /// stored draft nobody saw.
+    /// still being read stands alone, and the draft read then is stored under
+    /// it: never written over.
     #[gpui_kit::test]
     fn shared_text_started_fresh_during_a_draft_read_stands_alone(cx: &mut TestAppContext) {
         use conduit_protocol::methods::{DraftsGet, DraftsSave};
@@ -6216,10 +6210,12 @@ mod tests {
             cx.run_until_parked();
         }
         assert_eq!(value(&view, cx), "Shared text");
-        assert!(
-            probe.calls::<DraftsSave>().is_empty(),
-            "a draft nobody saw was written over"
-        );
+        for save in probe.calls::<DraftsSave>() {
+            assert_eq!(
+                save["covered"], "Old unsent words",
+                "a draft nobody saw was written over"
+            );
+        }
     }
 
     /// A fresh composition while dictation runs and a send is still out:

@@ -561,6 +561,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'composerMentionDto': ComposerMentionDto.fromJson,
       'draftRef': DraftRef.fromJson,
       'draftSave': DraftSave.fromJson,
+      'draftSaveCovering': DraftSave.fromJson,
+      'draftCovering': Draft.fromJson,
       'draft': Draft.fromJson,
       'draftUnstored': Draft.fromJson,
       'queuedDraftDto': QueuedDraftDto.fromJson,

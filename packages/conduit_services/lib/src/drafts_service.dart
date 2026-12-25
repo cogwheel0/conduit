@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
+    show coverDraft, uncoverDraft;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -31,15 +35,16 @@ final class DraftsService {
     final context = await _context(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
-    return Draft(text: await store.read(context.scope, context.chatId) ?? '');
+    return _draft(await store.read(context.scope, context.chatId) ?? '');
   }
 
   Future<Draft> save(DraftSave request) async {
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
-    if (store == null) return Draft(text: request.text, stored: false);
+    final kept = Draft(text: request.text, covered: request.covered);
+    if (store == null) return kept.copyWith(stored: false);
     try {
-      await store.save(context.scope, context.chatId, request.text);
+      await store.save(context.scope, context.chatId, _row(kept));
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -47,9 +52,26 @@ final class DraftsService {
         data: {'errorType': error.runtimeType.toString()},
       );
       // The chat was deleted, here or elsewhere: nothing to keep it under.
-      return Draft(text: request.text, stored: false);
+      return kept.copyWith(stored: false);
     }
-    return Draft(text: request.text);
+    return kept;
+  }
+
+  /// A draft is stored as its text alone, and one that covers another as the
+  /// core joins the two.
+  static String _row(Draft draft) {
+    final covered = draft.covered ?? '';
+    if (covered.isEmpty) return draft.text;
+    if (draft.text.isEmpty) return covered;
+    String stored(String text) => jsonEncode({'v': 1, 'text': text});
+    return coverDraft(stored(draft.text), stored(covered));
+  }
+
+  static Draft _draft(String row) {
+    final (:shown, :covered) = uncoverDraft(row);
+    if (covered == null) return Draft(text: row);
+    String text(String stored) => '${(jsonDecode(stored) as Map)['text']}';
+    return Draft(text: text(shown), covered: text(covered));
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what
