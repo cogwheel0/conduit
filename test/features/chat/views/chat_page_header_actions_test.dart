@@ -1,4 +1,8 @@
+import 'dart:async';
+
+
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/platform/android_assistant_handler.dart';
 import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -55,6 +59,16 @@ class _Models extends Models {
 class _SelectedModel extends SelectedModel {
   @override
   Model? build() => const Model(id: 'fixture-model', name: 'Fixture model');
+}
+
+class _NoModels extends Models {
+  @override
+  Future<List<Model>> build() async => const [];
+}
+
+class _NoModel extends SelectedModel {
+  @override
+  Model? build() => null;
 }
 
 class _Conversations extends Conversations {
@@ -118,6 +132,8 @@ Future<ProviderContainer> _pumpChatPage(
   bool android = false,
   Size size = const Size(402, 874),
   double textScale = 1,
+  bool models = true,
+  Future<Model?>? Function()? defaultModel,
 }) async {
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -152,12 +168,15 @@ Future<ProviderContainer> _pumpChatPage(
       connectivityServiceProvider.overrideWithValue(_Connectivity()),
       isAuthenticatedProvider2.overrideWithValue(false),
       reviewerModeProvider.overrideWithValue(false),
-      selectedModelProvider.overrideWith(_SelectedModel.new),
+      selectedModelProvider.overrideWith(
+        models ? _SelectedModel.new : _NoModel.new,
+      ),
+      if (!models) defaultModelProvider.overrideWith((ref) => defaultModel?.call()),
       chatMessagesProvider.overrideWith(_Messages.new),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isChatStreamingProvider.overrideWith((ref) => false),
       conversationsProvider.overrideWith(_Conversations.new),
-      modelsProvider.overrideWith(_Models.new),
+      modelsProvider.overrideWith(models ? _Models.new : _NoModels.new),
       foldersProvider.overrideWith(_Folders.new),
       toolsListProvider.overrideWith(_Tools.new),
       textToSpeechControllerProvider.overrideWith(_Speech.new),
@@ -244,6 +263,86 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  testWidgets('a refused request to summarize the screen is said once, and '
+      'goes to no chat opened later', (tester) async {
+    final container = await _pumpChatPage(tester, android: true, models: false);
+    final said = find.text('No models available');
+    container.read(screenRequestProvider.notifier).ask('Sowing dates');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(said, findsOneWidget);
+    expect(container.read(screenRequestProvider), isNull);
+    await _tearDown(tester);
+  });
+
+  testWidgets('a request to summarize the screen goes to no other chat', (
+    tester,
+  ) async {
+    Future<Model?>? found;
+    final container = await _pumpChatPage(
+      tester,
+      android: true,
+      models: false,
+      defaultModel: () => found,
+    );
+    final said = find.text(
+      "Your screen wasn't sent. Open the chat you want and ask again.",
+    );
+    final requests = container.read(screenRequestProvider.notifier);
+    void open(String id) => container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: id,
+            title: id,
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        );
+
+    // Another chat is opened before the page tries it.
+    requests.ask('Sowing dates');
+    open('orchard');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(said, findsOneWidget);
+    expect(container.read(screenRequestProvider), isNull);
+    for (var second = 0; second < 8; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(said, findsNothing);
+
+    // And while it waits for a model.
+    final model = Completer<Model?>();
+    found = model.future;
+    container.read(activeConversationProvider.notifier).set(null);
+    container.invalidate(defaultModelProvider);
+    requests.ask('Sowing dates');
+    await tester.pump();
+    expect(container.read(screenRequestProvider), isNotNull);
+    open('meadow');
+    model.complete(const Model(id: 'fixture-model', name: 'Fixture model'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(said, findsOneWidget);
+    expect(container.read(screenRequestProvider), isNull);
+    expect(container.read(chatMessagesProvider), isEmpty);
+    await _tearDown(tester);
+  });
+
+  test('a screen asked about again is its own request', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final requests = container.read(screenRequestProvider.notifier)
+      ..ask('Sowing dates');
+    final first = container.read(screenRequestProvider)!;
+    requests
+      ..ask('Sowing dates')
+      ..end(first);
+    expect(container.read(screenRequestProvider)?.text, 'Sowing dates');
   });
 
   testWidgets(
