@@ -282,25 +282,60 @@ void main() {
     check((await asked)['model']).equals('scripted-model');
   });
 
-  test('queue.retry of a queue that was not refused changes nothing', () async {
-    final running = provider.asked('hold:kiln Cone six is about');
-    final first = await turns.send(
-      SendTurn(model: model, text: 'hold:kiln Cone six is about'),
-    );
-    subscribeWindow(events, turns, 'window', <String>[first.chatId]);
-    await running;
-    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And cone ten?'));
-    var told = 0;
-    turns.modelNow = (_) async {
-      told++;
-      return model;
-    };
-    turns.queueRetry(first.chatId);
-    final asked = provider.asked('And cone ten?');
-    provider.release('kiln');
-    await asked;
-    check(told).equals(0);
-  });
+  // A message queued behind an answer goes to the model the chat shows when it
+  // goes, whichever wrote that answer.
+  for (final (how, picked, sendNow) in [
+    ('by itself, with nothing picked', false, false),
+    ('by itself', true, false),
+    ('by Stop & Send', true, true),
+  ]) {
+    test('a queued message goes to the model shown, $how', () async {
+      final direct = DirectService(runtime.container);
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          name: 'Spare',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['spare-model'],
+        ),
+      );
+      final spare = DirectModelId.encode(
+        saved.connections.firstWhere((c) => c.name == 'Spare').id,
+        'spare-model',
+      );
+      final models = ModelsService(runtime.container, scopeOf: turns.scopeOf);
+      addTearDown(models.dispose);
+      turns.modelNow = models.modelFor;
+      final running = provider.asked('hold:kiln Cone six is about');
+      // Not the account's default when nothing is picked.
+      final first = await turns.send(
+        SendTurn(
+          model: picked ? model : spare,
+          text: 'hold:kiln Cone six is about',
+        ),
+      );
+      subscribeWindow(events, turns, 'window', <String>[first.chatId]);
+      await running;
+      final queued = turns.queueAdd(
+        QueueAdd(chatId: first.chatId, text: 'And cone ten?'),
+      );
+      if (picked) await models.select(spare, chatId: first.chatId);
+      final asked = provider.asked('And cone ten?');
+      if (sendNow) {
+        unawaited(
+          turns.queueSendNow(
+            QueueDraftRef(
+              chatId: first.chatId,
+              draftId: queued.drafts.single.id,
+            ),
+          ),
+        );
+      } else {
+        provider.release('kiln');
+      }
+      check((await asked)['model']).equals('spare-model');
+    });
+  }
 
   test('in the app\'s own chat a refused queue goes with the model picked '
       'since, by its Send', () async {

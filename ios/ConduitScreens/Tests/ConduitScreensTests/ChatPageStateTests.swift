@@ -189,7 +189,7 @@ final class ChatComposerRulesTests: XCTestCase {
       let actions = ComposerRules.busyActions(
         facts, typed: flag(inputs, "typed"), files: flag(inputs, "files"),
         uploading: flag(inputs, "uploading"), sendingDraft: flag(inputs, "sendingDraft"),
-        voiceCall: flag(inputs, "voiceCall"))
+        voiceCall: flag(inputs, "voiceCall"), ownModels: flag(inputs, "ownModels"))
       XCTAssertEqual(
         actions,
         BusyActions(

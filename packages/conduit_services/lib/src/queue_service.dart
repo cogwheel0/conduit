@@ -279,13 +279,9 @@ extension TurnsQueue on TurnsService {
 
   QueueState queueRetry(String chatId) {
     final session = _queueSession(chatId);
-    final scope = session.scope.container;
-    // Any other queue is not sent again: it goes by itself.
-    if (scope.read(activeChatDraftQueueProvider) case final queue?
-        when queue.admissionFailed || queue.held) {
-      session.queueTakesShownModel = true;
-    }
-    scope.read(chatDraftQueueProvider.notifier).retryAdmission();
+    session.scope.container
+        .read(chatDraftQueueProvider.notifier)
+        .retryAdmission();
     return _publishQueue(session, force: true);
   }
 
@@ -434,11 +430,6 @@ extension TurnsQueue on TurnsService {
       return QueueState(chatId: session.chatId ?? '');
     }
     final state = _queueState(session);
-    if (state.admissionFailed) {
-      session.queueTakesShownModel = true;
-    } else if (state.drafts.isEmpty) {
-      session.queueTakesShownModel = false;
-    }
     if (state.drafts.isNotEmpty) {
       session.linger?.cancel();
     } else if (session.lastQueue?.drafts.isNotEmpty ?? false) {
@@ -528,7 +519,9 @@ extension TurnsQueue on TurnsService {
                   throw const _QueueHeld();
                 }
                 // Only now: a turn that went before this one had its own.
-                if (shown != null && !session.scope.isDisposed) {
+                if (shown != null &&
+                    !session.scope.isDisposed &&
+                    scope.read(selectedModelProvider)?.id != shown.id) {
                   _choose(scope, shown, keepContext: true);
                 }
               },
@@ -561,22 +554,20 @@ extension TurnsQueue on TurnsService {
     return sent.future;
   }
 
-  /// The model [session]'s window shows now, for a queue that was refused or
-  /// sent again by the user; null where the batch goes with the chat's own, as
-  /// in the app's open chat. Throws when it cannot be told, with the reason
-  /// the queue keeps where there is one: the batch is refused then, and never
-  /// goes to another model than the one shown.
+  /// The model [session]'s window shows now; null in the app's open chat,
+  /// whose own selection is the one shown. Throws when it cannot be told, with
+  /// the reason the queue keeps where there is one: the batch is refused then,
+  /// and never goes to another model than the one shown.
   Future<Model?> _shownModel(_ChatSession session) async {
     final chatId = session.chatId;
     final modelNow = this.modelNow;
-    if (!session.queueTakesShownModel ||
-        session.root ||
-        chatId == null ||
-        modelNow == null) {
-      return null;
-    }
+    if (session.root || chatId == null || modelNow == null) return null;
     try {
-      return await _resolveModel(await modelNow(chatId));
+      final id = await modelNow(chatId);
+      final last = session.scope.isDisposed
+          ? null
+          : session.scope.container.read(selectedModelProvider);
+      return last?.id == id ? last : await _resolveModel(id);
     } on RpcError catch (error) {
       if (backendRefusalReason(error) case final reason?) {
         throw ChatBackendNotReadyException(reason);
@@ -625,7 +616,6 @@ extension TurnsQueue on TurnsService {
                 pending.committed = true;
                 _project(session);
               }
-              session.queueTakesShownModel = false;
               onCommitted();
             },
     );
