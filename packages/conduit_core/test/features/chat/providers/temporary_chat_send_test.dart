@@ -29,7 +29,11 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show kAccountRightsWait;
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 /// What a send waits for before it goes out.
 enum _Wait { settings, model, file }
@@ -781,6 +785,32 @@ void main() {
       check(server.completions).isEmpty();
     });
   }
+
+  test(
+    'a message waits three seconds, no longer, to hear what its account may '
+    'do',
+    () => onFakeTime(() async {
+      final container = signedInTo(
+        _Server(),
+        permissions: () => Completer<Map<String, dynamic>>().future,
+      );
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      var stored = false;
+      final sent = durableSend(
+        container,
+        'Any egrets?',
+        null,
+      ).whenComplete(() => stored = true);
+      await Future<void>.delayed(
+        kAccountRightsWait - const Duration(milliseconds: 1),
+      );
+      check(stored).isFalse();
+      check(await store.select(store.messages).get()).isEmpty();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      await sent;
+      check(await store.select(store.messages).get()).isNotEmpty();
+    }),
+  );
 
   test('a comparison is refused once the server is found to keep no chat '
       'while it waits for its file', () async {

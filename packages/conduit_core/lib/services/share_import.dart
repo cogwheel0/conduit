@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -400,6 +401,23 @@ final class ShareImport {
   final _rollbackRegistry = _DeferredSharedRollbackRegistry();
   final _receipts = _NativeShareReceiptRegistry();
 
+  /// The server's model a native share went to the queue for, until all of its
+  /// files are in: a retry sends the rest there too, while the same account
+  /// ([openWebUiAuthSessionEpochProvider]) is signed in.
+  final _queuedFor = <String, ({Model model, Object session})>{};
+
+  /// The share, or its id, a new chat was opened for last. Tried again, it
+  /// goes into that chat, with the model chosen there meanwhile.
+  Object? _openedFor;
+
+  /// Whether [payload], tried before, would find its new chat's default model
+  /// still being worked out and none chosen by hand. A host tries it again only
+  /// once that is over: an attempt brings the chat to the front.
+  bool waitsForDefault(IncomingShare payload) =>
+      _openedFor == (payload.id ?? payload) &&
+      !ref.read(isManualModelSelectionProvider) &&
+      ref.read(defaultModelProvider).isLoading;
+
   /// Release the queue receipts only after native storage has removed this
   /// exact import. A failed release leaves terminal rows for orphan cleanup.
   Future<bool> acknowledge({
@@ -431,6 +449,34 @@ final class ShareImport {
       );
     }
     return true;
+  }
+
+  /// Waits for the new chat's default model while it is being worked out, or
+  /// until the user chooses one. Not for ever: a change of account can leave
+  /// the default's future without an answer, and no other share is taken in
+  /// meanwhile. Throws then, whatever model is shown: it may be the last
+  /// chat's. Where the default fails, the one shown is the new chat's.
+  Future<void> _defaultSettled() async {
+    if (ref.read(isManualModelSelectionProvider)) return;
+    final chosen = Completer<void>();
+    final byHand = ref.container.listen(isManualModelSelectionProvider, (
+      _,
+      manual,
+    ) {
+      if (manual && !chosen.isCompleted) chosen.complete();
+    });
+    var stillUnknown = false;
+    try {
+      await Future.any<void>([
+        ref.read(defaultModelProvider.future),
+        chosen.future,
+      ]).timeout(kDefaultModelWait, onTimeout: () => stillUnknown = true);
+    } catch (_) {
+      // Said where models are listed; one may still be chosen.
+    } finally {
+      byHand.close();
+    }
+    if (stillUnknown) throw StateError('The default model is not known yet.');
   }
 
   Future<SharedPayloadProcessResult> process(
@@ -504,28 +550,46 @@ final class ShareImport {
           payload.id != null &&
           importStatus.id == payload.id &&
           importStatus.preparedComposer;
-      if (!shouldUsePreparedComposer) {
+      final share = payload.id ?? payload;
+      if (!(shouldUsePreparedComposer || _openedFor == share) ||
+          attachments.isNotEmpty &&
+              ref.read(activeConversationProvider) != null) {
         startNewChat(ref);
       }
+      _openedFor = share;
 
       // Prefer attaching files to the composer so user can add text before sending
       if (attachments.isNotEmpty) {
         final nativePayloadId = payload.id;
-        final selectedModel = ref.read(selectedModelProvider);
+        // Where the files go is decided here, once for the share.
+        final earlier = _queuedFor.remove(nativePayloadId);
+        final queuedFor =
+            earlier?.session == ref.read(openWebUiAuthSessionEpochProvider)
+            ? earlier?.model
+            : null;
+        if (queuedFor == null) await _defaultSettled();
+        final session = ref.read(openWebUiAuthSessionEpochProvider);
+        final model = queuedFor ?? ref.read(selectedModelProvider);
+        if (model == null ||
+            queuedFor == null && ref.read(activeConversationProvider) != null) {
+          // Handed back: the receiver waits for a model, and the next attempt
+          // opens a new chat if the user went to another one.
+          throw StateError('The new chat has no model, or is not open.');
+        }
+        final ownership = nativeShareOwnership(
+          model,
+          directSource: ref
+              .read(directModelRegistryProvider)
+              .resolve(model)
+              ?.source,
+        );
         // Plugin shares have no exact-ID record to deduplicate after restart.
         if (nativePayloadId == null ||
-            nativeShareOwnership(
-                  selectedModel,
-                  directSource: selectedModel == null
-                      ? null
-                      : ref
-                            .read(directModelRegistryProvider)
-                            .resolve(selectedModel)
-                            ?.source,
-                ) ==
-                NativeShareOwnership.composer) {
+            ownership == NativeShareOwnership.composer) {
           ref.read(attachedFilesProvider.notifier).addFiles(attachments);
-          await attachmentBatch!.commit();
+          // Each upload reads the model as it starts, so all start before
+          // anything is waited for.
+          final committed = attachmentBatch!.commit();
           for (final prepared in attachmentBatch.prepared) {
             final attachment = prepared.attachment;
             unawaited(
@@ -544,7 +608,11 @@ final class ShareImport {
                   ),
             );
           }
+          await committed;
         } else {
+          if (ownership == NativeShareOwnership.durableQueue) {
+            _queuedFor[nativePayloadId] = (model: model, session: session);
+          }
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
           for (
@@ -552,6 +620,10 @@ final class ShareImport {
             index < attachmentBatch!.prepared.length;
             index++
           ) {
+            if (ref.read(openWebUiAuthSessionEpochProvider) != session) {
+              // The queue is another account's by now.
+              throw StateError('The account changed.');
+            }
             final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
             final acceptance = await mediaUpload.enqueueNativeShareUpload(
@@ -561,6 +633,7 @@ final class ShareImport {
               identity: NativeShareUploadIdentity(
                 payloadId: nativePayloadId,
                 itemOrdinal: index,
+                model: model,
               ),
               publishAttachment: attachment,
             );
@@ -588,6 +661,7 @@ final class ShareImport {
           // Only this whole-payload boundary permits native source cleanup + ack.
           await attachmentBatch.commit();
           _receipts.retain(nativePayloadId, receiptKeys);
+          _queuedFor.remove(nativePayloadId);
         }
       }
 

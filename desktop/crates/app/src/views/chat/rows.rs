@@ -368,6 +368,7 @@ impl AnswerActions {
             .map(|b| error_text(b, l10n));
         let ab = &flags.abilities;
         let stored = item.stored && !item.streaming;
+        let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
         if error.is_none() {
             available.push(A::Copy);
@@ -375,11 +376,11 @@ impl AnswerActions {
             if pane && !item.streaming && !whole_markdown(item).trim().is_empty() {
                 available.push(A::ReadAloud);
             }
-            if flags.can_regenerate() {
+            if again {
                 available.push(A::Regenerate);
             }
         }
-        if item.retry_without_effort && flags.can_regenerate() {
+        if item.retry_without_effort && again {
             available.push(A::RetryWithoutEffort);
         }
         let mergeable = item.columns.len() > 1 && item.mergeable.len() > 1;
@@ -445,7 +446,7 @@ impl AnswerActions {
         Self {
             available,
             rate: error.is_none() && flags.can_branch && current && !flags.hermes,
-            regenerate_with: error.is_none() && flags.can_regenerate() && !flags.hermes,
+            regenerate_with: error.is_none() && again && !flags.hermes,
             copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
             copy_error: error,
         }
@@ -1445,6 +1446,7 @@ impl AssistantRow {
                 model: col.model.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
+                runs_again: col.runs_again(item),
                 ..Default::default()
             };
             let mut flags = self.flags.clone();
@@ -3817,7 +3819,7 @@ impl ColumnOffer {
                     .blocks
                     .iter()
                     .any(|b| b.kind == MessageBlockKind::Error),
-            retries: !of.current && branch && flags.can_regenerate(),
+            retries: !of.current && branch && super::actions::runs_again(flags, item),
             continues: !of.current && branch,
         }
     }
@@ -3960,6 +3962,20 @@ mod activity_tests {
 
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
+            server_rows: vec![],
+            group: AnswerGroup::Alone,
+            group_hovered: false,
+            turn_running: false,
+            server_written: false,
+            runs_again: true,
+            context_summary: None,
+            usage: None,
+            merged: None,
+            merging: false,
+            retry_without_effort: false,
+            columns: vec![],
+            mergeable: vec![],
+            siblings: vec![],
             key: "a1".into(),
             role: MessageRole::Assistant,
             text: text.into(),
@@ -4188,10 +4204,7 @@ mod activity_tests {
             versions: vec!["b0".into(), "b1".into()],
             version: (2, 2),
         };
-        let stored = RowItem {
-            stored: true,
-            ..Default::default()
-        };
+        let stored = answer(vec![], "");
         assert_eq!(
             ColumnOffer::of(&mine, &stored, &other),
             ColumnOffer {
@@ -4394,6 +4407,7 @@ pub mod rhythm {
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
 
+mod again;
 mod hover;
 
 #[cfg(test)]

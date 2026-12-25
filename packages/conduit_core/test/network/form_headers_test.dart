@@ -40,5 +40,12 @@ void main() {
     headers.remove('X-Tenant', anotherServer: false);
     expectHeaders({'X-Gate': 'replaced'}, [], anotherServer: false);
     expectHeaders({'X-Gate': 'replaced'}, [], anotherServer: true);
+
+    // Signing out removes the saved ones, and leaves what was typed.
+    final signedOut = FormHeaders({'X-Gate': 'saved'})
+      ..add('X-Tenant', 'typed', anotherServer: false)
+      ..replaceSaved(const {});
+    expect(signedOut.toSend(anotherServer: false), {'X-Tenant': 'typed'});
+    expect(signedOut.notSent(anotherServer: true), isEmpty);
   });
 }

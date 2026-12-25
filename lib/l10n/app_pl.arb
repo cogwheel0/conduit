@@ -2082,10 +2082,16 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "To jest podgląd wybranego głosu.",
+  "ttsPreviewText": "Conduit może czytać odpowiedzi na głos tym głosem.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Odtwórz próbkę głosu {voice}",
+  "@ttsPlaySample": {
+    "description": "Accessibility label of the play button at the end of a row in the voice list; hearing it does not choose the voice. While it plays the button is Stop (ttsStop).",
+    "placeholders": {"voice": {"type": "String"}}
+  },
+  "ttsSampleFailed": "Nie można teraz odtworzyć tego głosu.",
   "ttsNoVoicesAvailable": "Brak dostępnych głosów",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -3431,6 +3437,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Strona",
+  "htmlFileSource": "Kod źródłowy",
+  "htmlFileMissingParts": "Ta strona używa plików, których sama nie zawiera. Nie są tu wczytywane, więc może brakować niektórych części.",
+  "htmlFileTooLong": "Ten plik jest zbyt duży, aby pokazać go jako stronę, dlatego widzisz jego kod źródłowy.",
+  "htmlFileWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę, dlatego widzisz jej kod źródłowy. Może pomóc aktualizacja Android System WebView.",
   "terminalFeatureDisabled": "Ten serwer terminala nie udostępnia interaktywnej powłoki.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

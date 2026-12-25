@@ -550,6 +550,7 @@ impl AssistantRow {
         l10n: &L10n,
         cx: &App,
     ) -> Option<(String, super::hermes_blocks::Run)> {
+        let again = super::actions::runs_again(&self.flags, &self.item) && !self.item.streaming;
         let idle = !self.item.streaming;
         let store = self.host.store.clone();
         let pane = self.host.pane.clone();
@@ -559,13 +560,13 @@ impl AssistantRow {
                 continue;
             };
             let run: super::hermes_blocks::Run = match action.as_str() {
-                "retry" if idle && self.flags.can_branch => {
+                "retry" if again => {
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
                         let _ = store.update(cx, |s, cx| s.regenerate(&key, None, cx));
                     })
                 }
-                "switchModel" if idle && self.flags.can_branch => {
+                "switchModel" if again => {
                     let model = error.switch_to.as_ref()?.model_id.clone();
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
@@ -1445,9 +1446,7 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when(self.flags.can_regenerate() && !self.item.streaming, |d| {
-                        let store = self.host.store.clone();
-                        let regen = key.clone();
+                    .when_some(self.run_again(), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
@@ -1455,12 +1454,7 @@ impl AssistantRow {
                                     l10n.retry(),
                                 )
                                 .icon(IconName::RotateCcw)
-                                .on_click(std::rc::Rc::new(
-                                    move |_, _, cx| {
-                                        let _ = store
-                                            .update(cx, |s, cx| s.regenerate(&regen, None, cx));
-                                    },
-                                )),
+                                .on_click(std::rc::Rc::new(move |_, window, cx| run(window, cx))),
                             ),
                         )
                     })
