@@ -32,7 +32,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// Some proxies guard a few addresses only, or let a few through.
   static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  Future<bool?>? _question;
+  Future<_Answer>? _question;
   Timer? _pause;
 
   /// What another answer said since the last question: that a proxy gave it.
@@ -69,11 +69,13 @@ final class ProxySignInNeeded extends Notifier<String?> {
 
   /// A refusal counts only once the server itself has answered since: whether
   /// it does, asked who is signed in after this call. Not with a proxy's answer,
-  /// with none, or once another client is in use, which was refused nothing.
-  /// True unasked where [ask] would not ask.
-  Future<bool> serverAnswers() async {
+  /// with none, once another client is in use, which was refused nothing, or
+  /// when it is the session that the server refuses: the next sign-in may do
+  /// it. Where [ask] would not ask, only that last counts against it, and a
+  /// failure that is not [refused] says nothing of it.
+  Future<bool> serverAnswers({bool refused = true}) async {
     final api = _askable();
-    if (api == null) return true;
+    if (api == null) return !refused || await _takesTheSession(ref.read(apiServiceProvider));
     // One already out may have been answered before the refusal.
     await _question;
     if (!ref.mounted ||
@@ -86,7 +88,17 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _seen = true;
     }
-    return await _putQuestion(api) == false;
+    return await _putQuestion(api) == _Answer.server;
+  }
+
+  Future<bool> _takesTheSession(ApiService? api) async {
+    final token = api?.authToken ?? '';
+    if (api == null || token.isEmpty) return true;
+    final over = await api.sessionCheck.isOver();
+    return !over &&
+        ref.mounted &&
+        identical(api, ref.read(apiServiceProvider)) &&
+        api.authToken == token;
   }
 
   ApiService? _askable() {
@@ -99,39 +111,54 @@ final class ProxySignInNeeded extends Notifier<String?> {
         : null;
   }
 
-  Future<bool?> _putQuestion(ApiService api) {
+  Future<_Answer> _putQuestion(ApiService api) {
     if (_question case final question?) return question;
     if (_pause != null || _seen == null || _seen == (state != null)) {
-      return Future.value();
+      return Future.value(_Answer.none);
     }
     _seen = null;
     _pause = Timer(_pauseAfterQuestion, () {
       _pause = null;
       _putQuestion(api).ignore();
     });
-    late final Future<bool?> question;
+    late final Future<_Answer> question;
     return question = _question = () async {
-      final needed = await _isAskedFor(api);
-      if (!identical(question, _question)) return null;
+      final answer = await _askWho(api);
+      if (!identical(question, _question)) return _Answer.none;
       _question = null;
-      if (needed != null) state = needed ? api.serverConfig.id : null;
+      if (answer != _Answer.none) {
+        state = answer == _Answer.proxy ? api.serverConfig.id : null;
+      }
       _putQuestion(api).ignore();
-      return needed;
+      return answer;
     }();
   }
 
-  /// Null without an answer that tells: none, or a server in trouble. Open
-  /// WebUI's own refusal is reported as any request's is, and ends the
-  /// session there.
-  static Future<bool?> _isAskedFor(ApiService api) async {
+  static Future<_Answer> _askWho(ApiService api) async {
     try {
       await api.getCurrentUser();
-      return false;
+      return _Answer.server;
     } catch (error) {
-      if (turnedAwayByProxy(error)) return true;
+      if (turnedAwayByProxy(error)) return _Answer.proxy;
       return error is DioException && isConfirmedAuthFailure(error)
-          ? false
-          : null;
+          ? _Answer.sessionRefused
+          : _Answer.none;
     }
   }
+}
+
+/// Who answered the question who is signed in.
+enum _Answer {
+  /// Open WebUI, with the user.
+  server,
+
+  /// Open WebUI, refusing the session. That is reported as any request's
+  /// refusal is, and ends the session there.
+  sessionRefused,
+
+  /// A proxy in its place.
+  proxy,
+
+  /// Nobody whose answer tells: none came, or the server is in trouble.
+  none,
 }

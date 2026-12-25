@@ -97,7 +97,7 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
-    Future<bool> Function()? serverAnswers,
+    Future<bool> Function({bool refused})? serverAnswers,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -151,7 +151,7 @@ class OutboxDrainer {
 
   /// Whether the server itself answers now: until then no refusal is its own
   /// ([RefusalUnconfirmed]).
-  final Future<bool> Function()? _serverAnswers;
+  final Future<bool> Function({bool refused})? _serverAnswers;
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -795,7 +795,8 @@ class OutboxDrainer {
     final waits =
         (completion || refused) &&
         !settled &&
-        !await (_serverAnswers?.call() ?? Future.value(true)) &&
+        !await (_serverAnswers?.call(refused: refused) ??
+            Future.value(true)) &&
         // What is no refusal waits only for a proxy known to ask.
         (refused || !_isOnline());
     // It may have been stopped while that was asked.
