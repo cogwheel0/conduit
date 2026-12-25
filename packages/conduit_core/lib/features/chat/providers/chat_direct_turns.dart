@@ -432,18 +432,24 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
   }
 }
 
-/// The type an Open WebUI file's record gives it, lower-cased; empty when
-/// it gives none. A Direct model takes such a file only when it is a
+/// The type an Open WebUI file's record gives it, lower-cased; a picture's
+/// comes from its name when the record has none ([isImageFileRecord]); empty
+/// when neither tells. A Direct model takes such a file only when it is a
 /// picture (`image/`).
 String openWebUiFileContentType(Object? info) {
   if (info is! Map) return '';
-  final meta = info['meta'];
-  final type =
-      (meta is Map ? meta['content_type'] : null) ??
-      info['content_type'] ??
-      info['mime_type'] ??
-      '';
-  return type.toString().trim().toLowerCase();
+  final meta = info['meta'] ?? info['metadata'];
+  Object? type;
+  for (final of in [if (meta is Map) meta, info]) {
+    type ??= of['content_type'] ?? of['mimeType'] ?? of['mime_type'];
+  }
+  final declared = '${type ?? ''}'.trim().toLowerCase();
+  if (declared.startsWith('image/') || !isImageFileRecord(info.cast())) {
+    return declared;
+  }
+  final name =
+      info['filename'] ?? info['name'] ?? (meta is Map ? meta['name'] : null);
+  return _getMimeTypeFromFileName('$name') ?? declared;
 }
 
 @visibleForTesting
@@ -967,6 +973,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         cancelToken: preflightCancelToken,
         operation: () => buildDirectChatMessages(
           messages: compactionPlan.compactedMessages,
+          lastIsPrompt: false,
           resolveImage: resolveImage,
           directDocumentVerificationKey: verificationKey,
           openRouterProfile: route.profile.isOpenRouter ? route.profile : null,

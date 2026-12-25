@@ -1,6 +1,9 @@
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -26,6 +29,23 @@ class _Departures extends Notifier<Map<ChatOwner, int>> {
   };
 }
 
+/// How many sign-outs of everything are under way: no call begins meanwhile.
+final _signingOutOfAllProvider = NotifierProvider<_SigningOutOfAll, int>(
+  _SigningOutOfAll.new,
+);
+
+class _SigningOutOfAll extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void until(Future<void> over) {
+    state++;
+    over.whenComplete(() {
+      if (ref.mounted) state--;
+    }).ignore();
+  }
+}
+
 /// Ends the voice calls whose account a change the user confirmed is about to
 /// leave, those still starting too: at once, as the change can wait seconds
 /// for a server first.
@@ -38,10 +58,13 @@ final endAccountCallsProvider = Provider<void Function(AccountChange)>(
 );
 
 /// Ends every voice call, whoever's chat it is in: signing out of everything
-/// deletes the chats of all of them.
-final endVoiceCallsProvider = Provider<void Function()>(
-  (ref) =>
-      () => ref.read(_departuresProvider.notifier).leave(ChatOwner.values),
+/// deletes the chats of all of them. One started before that is [over] ends
+/// too.
+final endVoiceCallsProvider = Provider<void Function({Future<void>? over})>(
+  (ref) => ({over}) {
+    if (over != null) ref.read(_signingOutOfAllProvider.notifier).until(over);
+    ref.read(_departuresProvider.notifier).leave(ChatOwner.values);
+  },
 );
 
 /// What each owner's chats are in now: Open WebUI's in a session, which a
@@ -71,10 +94,13 @@ typedef _Place = ({Conversation? chat, ChatOwner owner, String? account});
 
 /// Whose a voice call is: the account's of the chat it was started in, or,
 /// with no chat yet, of whoever would answer its first words. The chat open
-/// now counts too, which an ordinary call's next words go to.
+/// now counts too, which an ordinary call's next words go to, and every account
+/// words of the call have gone to.
 ///
-/// [look] asks whether that account is still there: at every change of account,
-/// before the open chat is left, and as the call starts.
+/// Every kind of call asks here, and only here. [look] asks whether the
+/// accounts are still there: at every change of one, before the open chat is
+/// left, and as the call starts. [speaks] asks before words go out, and
+/// [isGone] before anything else the call was told is stored.
 final class VoiceCallAccount {
   /// [chat] is the open chat the call is for; null for a new one, for which
   /// [leaving] is the chat still open until the call opens it. [accounts] are
@@ -105,6 +131,19 @@ final class VoiceCallAccount {
       }),
       _ref.container.listen<Object?>(_departuresProvider, (_, _) => look()),
       _ref.container.listen<Object?>(
+        _signingOutOfAllProvider,
+        (_, _) => look(),
+      ),
+      // Known late, it can make a new Direct chat the account's. Not known for
+      // a moment, it takes none away: a session that ended ends the call.
+      _ref.container.listen<bool>(isAuthenticatedProvider2, (_, signedIn) {
+        if (signedIn) _reread();
+      }),
+      _ref.container.listen<DirectHistoryPolicy>(
+        directHistoryPolicyProvider,
+        (_, now) => _syncChanged(on: now != DirectHistoryPolicy.localOnly),
+      ),
+      _ref.container.listen<Object?>(
         selectedModelProvider,
         (_, _) => _reread(),
       ),
@@ -122,7 +161,11 @@ final class VoiceCallAccount {
   String? _leaving;
   late _Place _started;
   late _Place _open;
-  var _spoken = false;
+
+  /// The accounts the call's words have gone to; null while not signed in.
+  final _said = <ChatOwner, String?>{};
+  var _gone = false;
+  var _closed = false;
   late final List<ProviderSubscription<Object?>> _subscriptions;
 
   /// Read only while LibreChat is in charge: it loads the saved accounts.
@@ -157,7 +200,20 @@ final class VoiceCallAccount {
     if (look()) return;
     final now = chatAccountsNow(_ref.read);
     if (_open.chat == null) _open = _enter(null, now);
-    if (_started.chat == null && !_spoken) _started = _enter(null, now);
+    if (_started.chat == null && _said.isEmpty) _started = _enter(null, now);
+  }
+
+  /// Switched off, a chat of the account's with a model of this device is not
+  /// to take the call's next words.
+  void _syncChanged({required bool on}) {
+    final model = _ref.read(selectedModelProvider) ?? _model;
+    if (!on &&
+        _open.owner == ChatOwner.openWebUi &&
+        directBindingOf(model)?.source == DirectModelSource.device) {
+      _end();
+    } else {
+      _reread();
+    }
   }
 
   void _follow(Conversation? next) {
@@ -173,9 +229,26 @@ final class VoiceCallAccount {
     }
   }
 
-  /// The call's first words are about to go out: they settle whose a call
-  /// started in a chat not begun is, whatever model is picked later.
-  void speaks() => _spoken = true;
+  /// Asked before words of the call go out to the open chat: false when they
+  /// must not, as an account of the call is gone. The first ones settle whose a
+  /// call started in a chat not begun is, whatever model is picked later.
+  bool speaks() {
+    if (look()) return false;
+    if (_started.chat == null && _said.isEmpty) _started = _open;
+    _said[_open.owner] = _open.account;
+    return true;
+  }
+
+  /// Whether an account of the call is gone, also once the call has ended.
+  bool get isGone => _gone || _leftOne(chatAccountsNow(_ref.read));
+
+  bool _leftOne(ChatAccounts now) =>
+      _ref.read(_signingOutOfAllProvider) > 0 ||
+      _left(_started, now) ||
+      _left(_open, now) ||
+      _said.entries.any(
+        (said) => said.value != null && said.value != now[said.key],
+      );
 
   bool _left(_Place place, ChatAccounts now) =>
       place.account != null && place.account != now[place.owner];
@@ -187,19 +260,27 @@ final class VoiceCallAccount {
     account: place.account ?? now[place.owner],
   );
 
-  /// Whether the call's account is gone, which [onGone] is then told.
+  /// Whether an account of the call is gone, which [onGone] is then told.
   bool look() {
     final now = chatAccountsNow(_ref.read);
-    if (_left(_started, now) || _left(_open, now)) {
-      onGone();
+    if (_gone || _leftOne(now)) {
+      _end();
       return true;
     }
     _started = _signedIn(_started, now);
     _open = _signedIn(_open, now);
+    _said.updateAll((owner, account) => account ?? now[owner]);
     return false;
   }
 
+  void _end() {
+    if (_gone) return;
+    _gone = true;
+    if (!_closed) onGone();
+  }
+
   void close() {
+    _closed = true;
     _libreChat?.close();
     for (final subscription in _subscriptions) {
       subscription.close();
