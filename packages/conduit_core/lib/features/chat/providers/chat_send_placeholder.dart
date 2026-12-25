@@ -330,6 +330,10 @@ Future<void> durableSend(
   PreparedHermesTurn? preparedHermesTurn,
 }) => _whileNewChatSettingsTaken(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
+  if (readyToTakeEarlierMessages(ref) case final ready?) {
+    await ready;
+    _requireChatStillOpen(ref, asked.chat);
+  }
   // A host that checks what is taken itself gives its own reason.
   final onTaken =
       onContextTaken ??

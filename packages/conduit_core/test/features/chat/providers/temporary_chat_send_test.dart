@@ -49,6 +49,7 @@ final class _Server implements HttpClientAdapter {
   final answer = Completer<void>();
   final created = <Object?>[];
   final completions = <Map<String, dynamic>>[];
+  bool refusesSettings = false;
   final completed = Completer<void>();
 
   /// Holds the account's folders as [held] holds an answer.
@@ -77,6 +78,7 @@ final class _Server implements HttpClientAdapter {
     switch (options.path) {
       case '/api/v1/users/user/settings':
         await hold(_Wait.settings);
+        if (refusesSettings) status = 500;
         body = const <String, dynamic>{'ui': <String, dynamic>{}};
       case final path when path.startsWith('/api/v1/files/file-1'):
         await hold(_Wait.file);
@@ -1103,6 +1105,17 @@ void main() {
       return container;
     }
 
+    /// The last step of what starts after a yes to [earlier]; the new chat's id.
+    Future<String> takenAlong(
+      ProviderContainer container,
+      EarlierMessages earlier,
+    ) async {
+      agreeToEarlierMessages(container, earlier);
+      await readyToTakeEarlierMessages(container);
+      check(takeAgreedEarlierMessages(container)).isTrue();
+      return container.read(activeConversationProvider)!.id;
+    }
+
     for (final MapEntry(key: what, value: start)
         in <String, Future<void> Function(ProviderContainer)>{
           'message': (c) => durableSend(c, 'Any egrets?', null),
@@ -1152,6 +1165,13 @@ void main() {
             ('10.0.0.2', 'http://10.0.0.2:3000'),
             [('10.0.0.2', 'http://10.0.0.2:8080')],
             ('10.0.0.2:3000', null),
+          ),
+          (
+            'its host and port alone, where it is called like its host and the '
+                'other is elsewhere',
+            ('harbor', 'http://harbor:3000'),
+            [('harbor', 'http://10.0.0.2:3000')],
+            ('harbor:3000', null),
           ),
           (
             'nothing, where the other account is on the same server',
@@ -1273,7 +1293,7 @@ void main() {
           final earlier = earlierMessagesNotSent(container)!;
           check(earlier.agreement).not((it) => it.contains('Two.'));
           container.read(chatMessagesProvider.notifier).setMessages(after);
-          final taken = takeEarlierMessagesToAccount(container, earlier);
+          final taken = takenAlong(container, earlier);
           if (holds) {
             check(await taken).not((it) => it.equals(chatId));
             return;
@@ -1297,10 +1317,108 @@ void main() {
       server = home.copyWith(url: 'https://second.example.test');
       container.invalidate(activeServerProvider);
       await container.read(activeServerProvider.future);
-      await check(takeEarlierMessagesToAccount(container, earlier))
-          .throws<ChatSendNotSent>();
+      await check(takenAlong(container, earlier)).throws<ChatSendNotSent>();
       check(earlierMessagesNotSent(container)!.agreement)
           .not((it) => it.equals(earlier.agreement));
+    });
+
+    // What starts after a yes, and what the server is told then.
+    final starts =
+        <String, (Future<void> Function(ProviderContainer), List<String>)>{
+          'message': (
+            (c) => durableSend(c, 'Any egrets?', null),
+            ['Any herons?', 'Two.', 'Any egrets?'],
+          ),
+          'regenerated answer': (
+            (c) => regenerateHistoricalMessageById(c, 'a1'),
+            ['Any herons?'],
+          ),
+          'last answer again': (
+            (c) => c.read(regenerateLastMessageProvider)(),
+            ['Any herons?'],
+          ),
+          'edit': (
+            (c) => resendEditedUserMessage(
+              c,
+              messageId: 'q1',
+              newText: 'Any egrets?',
+            ),
+            ['Any egrets?'],
+          ),
+        };
+    for (final MapEntry(key: what, value: (start, told)) in starts.entries) {
+      test('a $what agreed to takes the chat along and goes out', () async {
+        final server = _Server();
+        final container = await opened(server);
+        agreeToEarlierMessages(container, earlierMessagesNotSent(container)!);
+        await start(container);
+        await server.completed.future;
+        check([
+          for (final message in server.completions.single['messages'] as List)
+            (message as Map)['content'],
+        ]).deepEquals(told);
+        check(container.read(activeConversationProvider)?.id)
+            .isNotNull()
+            .not((it) => it.equals(chatId));
+        check(container.read(earlierMessagesYesProvider)).isNull();
+        check(earlierMessagesNotSent(container)).isNull();
+      });
+
+      for (final (why, document) in [
+        ('its server is not to be reached', false),
+        ('a document is only on this device', true),
+      ]) {
+        test('a $what agreed to, but refused as $why, leaves the chat as it '
+            'was', () async {
+          final server = _Server()..refusesSettings = !document;
+          final file = document ? ['direct-local:tides'] : null;
+          final before = [
+            asked.first.copyWith(attachmentIds: file),
+            asked.last,
+          ];
+          final container = await opened(server, messages: before);
+          agreeToEarlierMessages(container, earlierMessagesNotSent(container)!);
+          await check(
+            what == 'message'
+                ? durableSend(container, 'Any egrets?', file)
+                : start(container),
+          ).throws<Object>();
+          check(server.completions).isEmpty();
+          check(container.read(activeConversationProvider)?.id).equals(chatId);
+          check(
+            container
+                .read(chatMessagesProvider)
+                .map((message) => message.content),
+          ).deepEquals(['Any herons?', 'Two.']);
+          check(earlierMessagesNotSent(container)).isNotNull();
+        });
+      }
+    }
+
+    test('a waiting message removed before the handover can be put back '
+        'after it', () async {
+      final container = await opened(_Server());
+      container.listen(chatDraftQueueProvider, (_, _) {});
+      container.read(chatMessagesProvider.notifier).setMessages([
+        asked.first,
+        asked.last.copyWith(isStreaming: true),
+      ]);
+      final queue = container.read(chatDraftQueueProvider.notifier);
+      final draft = queue.enqueue('Any egrets?')!;
+      final from = container.read(activeChatDraftQueueProvider)!;
+      check(queue.removeDraft(draft.id)).isTrue();
+      container.read(chatMessagesProvider.notifier).finishStreaming();
+      final next = await takenAlong(
+        container,
+        earlierMessagesNotSent(container)!,
+      );
+      container.read(chatMessagesProvider.notifier).setMessages([
+        asked.first,
+        asked.last.copyWith(isStreaming: true),
+      ]);
+      check(queue.restoreDraft(from, draft, 0)).isTrue();
+      final now = container.read(activeChatDraftQueueProvider)!;
+      check((now.chatId, now.drafts.single.text)).equals((next, 'Any egrets?'));
     });
 
     test('goes on as the account\'s after a yes, with its waiting messages and '
@@ -1336,11 +1454,10 @@ void main() {
       final certified = container.read(
         openWebUiCertifiedDatabaseServerProvider.notifier,
       )..set('another');
-      await check(takeEarlierMessagesToAccount(container, earlier))
-          .throws<ChatSendNotSent>();
+      await check(takenAlong(container, earlier)).throws<ChatSendNotSent>();
       check(container.read(activeConversationProvider)?.id).equals(chatId);
       certified.set(home.id);
-      final next = await takeEarlierMessagesToAccount(container, earlier);
+      final next = await takenAlong(container, earlier);
       final chatNow = container.read(activeConversationProvider)!;
       check(chatNow.id).equals(next);
       check(next).not((it) => it.equals(chatId));

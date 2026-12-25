@@ -1154,6 +1154,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // A Hermes answer continued in another session, or a temporary chat
       // under another id: the sync engine makes neither change, so no
       // `route.remap` of its own follows.
+      _goesOnAs(null, previous, next);
       _events.emit(
         ConduitEventSpecs.routeRemap,
         RouteRemap(fromId: previous.id, toId: next.id),
@@ -1367,13 +1368,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       claim = await _requireIdle(session, behindQueued: true);
       final scope = _actOn(session);
-      if (await _agreedToEarlier(session, model, request.earlierMessages)
-          case final moved?) {
-        account.require('the earlier messages were taken along');
-        request = request.copyWith(chatId: moved);
-        // The same send, in the chat that took the old one's place.
-        if (appAsked != null) appAsked = captureChatSendOwner(_container);
+      // A comparison goes in no temporary chat: refused below, not asked.
+      final earlier = request.compareModels.isNotEmpty
+          ? null
+          : _agreedTo(session, model, request.earlierMessages);
+      // The chat as this turn will find it, judged so before it is.
+      Conversation? target() {
+        final open = scope.read(activeConversationProvider);
+        return earlier == null || open == null ? open : asTheAccounts(open);
       }
+
       final shown = request.shownTray;
       if (shown != null) {
         tray = _takeShownTray(scope, shown);
@@ -1418,22 +1422,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
             });
       if ((namedContext?.isNotEmpty ??
               request.context.isNotEmpty || request.knowledge.isNotEmpty) &&
-          !chatSendTakesContext(
-            chatSendRouteFactsFor(
-              scope,
-              chat: scope.read(activeConversationProvider),
-            ),
-          )) {
+          !chatSendTakesContext(chatSendRouteFactsFor(scope, chat: target()))) {
         throw _contextNotOffered;
       }
       // Where this message's files go is the core's: files held on this
       // computer go only where it keeps them. Beside them the core takes
       // what it takes for this model on the phone: a picture inline, or an
       // Open WebUI upload it reads as a picture.
-      final route = attachmentRouteForChat(
-        scope,
-        chat: scope.read(activeConversationProvider),
-      );
+      final route = attachmentRouteForChat(scope, chat: target());
       if (directHeld.isNotEmpty &&
           route.destination != AttachmentDestination.device) {
         throw _directFilesElsewhere;
@@ -1565,6 +1561,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final tools = session.root
           ? scope.read(selectedToolIdsProvider)
           : request.toolIds;
+      if (earlier != null) await _agree(session, earlier);
+      account.require('the settings on their way were saved');
       final accepted = await _run(
         session,
         account: account,
@@ -1616,6 +1614,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       // Refused before its send began: the tray's files stay as they are.
       if (!trayHandedOver && tray != null) unawaited(tray.release());
+      if (!session.scope.isDisposed) {
+        endEarlierMessagesYes(session.scope.container);
+      }
       claim?.end();
       _release(session);
     }
@@ -3460,17 +3461,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
-      if (!asked.isWanted) throw EarlierMessagesTurns._callEnded;
-      final wanted = asked;
-      chatId =
-          await _agreedToEarlier(
-            session,
-            chosen,
-            earlierMessages,
-            isWanted: () => wanted.isWanted,
-          ) ??
-          chatId;
-      account.require('the earlier messages were taken along');
+      if (!asked.isWanted) {
+        throw const RpcError(
+          code: ConduitErrorCodes.cancelled,
+          debugMessage: 'the call ended before it took the chat',
+        );
+      }
+      final earlier = _agreedTo(session, chosen, earlierMessages);
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {
@@ -3494,6 +3491,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           temporary: temporary,
           folderId: (folderId?.isNotEmpty ?? false) ? folderId : null,
         );
+      }
+      // The call takes the chat along once it listens.
+      if (earlier != null) {
+        await _agree(session, earlier);
+        account.require('the settings on their way were saved');
       }
     } on Object {
       _release(session);
@@ -5837,6 +5839,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.requestedChatId == previous.id) {
         session.requestedChatId = next.id;
       }
+      _goesOnAs(session, previous, next);
       _events.emit(
         ConduitEventSpecs.routeRemap,
         RouteRemap(fromId: previous.id, toId: next.id),

@@ -249,6 +249,31 @@ Future<void> _sendMessageInternal(
   if (directRoute != null && contextAttachments.isNotEmpty) {
     throw const ChatContextNotTakenException();
   }
+  // Nothing refuses it any more, and nothing of it is written yet: the same
+  // send goes on in the chat that took this one's place.
+  if (takeAgreedEarlierMessages(ref)) {
+    return _sendMessageInternal(
+      ref,
+      message,
+      attachments,
+      toolIds,
+      isVoiceMode,
+      pendingFolderIdOverride,
+      onAssistantPlaceholderCreated,
+      voice,
+      onTurnStarted,
+      attachmentStates,
+      backendPrepared,
+      filesHermesConnection,
+      // Taken, and asked about, above.
+      null,
+      filesModelId,
+      ownContext,
+      preparedTurn,
+      captureChatSendOwner(ref),
+      shown,
+    );
+  }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
   // Files read ahead of the send are not read again; its context was not
   // this send's to take then, so it is checked here.
@@ -1764,82 +1789,6 @@ Future<void> _sendMessageInternal(
     // caller's to keep. In the open chat they stand with the error.
     if (e is ChatSendNotSent && !sendHandle.ownsActiveChat(ref)) rethrow;
   }
-}
-
-/// A new temporary chat's id: `local:<socket session>:<uuid>`.
-///
-/// Open WebUI 0.13 reads the socket session that started a temporary chat from
-/// its id, after the prefix and up to a colon, and refuses the chat's first
-/// request from any other session, or any id whose rest is not a lowercase
-/// hyphenated uuid. Older servers only check the prefix. Without a session
-/// the id is `local:<uuid>`, which only an older server answers (over HTTP).
-String newTemporaryChatId(String? socketSessionId) {
-  final id = const Uuid().v4();
-  if (socketSessionId == null || socketSessionId.isEmpty) return 'local:$id';
-  return 'local:$socketSessionId:$id';
-}
-
-/// The session part of a temporary chat id `local:<session>:<uuid>`, or null
-/// for an id that names none.
-String? temporaryChatSessionOf(String chatId) {
-  if (!chatId.startsWith('local:')) return null;
-  final rest = chatId.substring('local:'.length);
-  final colon = rest.indexOf(':');
-  return colon <= 0 ? null : rest.substring(0, colon);
-}
-
-/// The id the temporary chat [chatId] is sent under from the socket session
-/// [sessionId].
-///
-/// Open WebUI 0.13 takes a temporary chat it does not hold yet only from the
-/// session its id names. A chat it holds follows the account's newest
-/// session, so a later turn from another session is fine. When the id names
-/// another session, the server is asked through its resume endpoint, which
-/// also moves a chat it holds to [sessionId]. A chat it does not hold
-/// ([unknownToServer] when this send named it), whose first request failed
-/// or that the server forgot, is renamed in place for [sessionId]: the server
-/// keeps nothing else of a temporary chat, as every request carries the whole
-/// conversation. Servers before 0.13 do not check the session, and keep the
-/// id.
-Future<String> _temporaryChatIdForSession(
-  dynamic ref, {
-  required ApiService api,
-  required String chatId,
-  required String sessionId,
-  required bool unknownToServer,
-}) async {
-  // Only a temporary chat: temporary mode can be on while a saved chat is
-  // open, and a saved chat's id is the server's.
-  if (!isTemporaryChat(chatId)) return chatId;
-  if (temporaryChatSessionOf(chatId) == sessionId) return chatId;
-  // A chat kept on the device, such as one made offline that has not reached
-  // the server yet, has an id its stored rows depend on.
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active == null ||
-      active.id != chatId ||
-      chatStorageKindOf(active) != null) {
-    return chatId;
-  }
-  if (!unknownToServer) {
-    try {
-      await api.resumeTemporaryChat(chatId, sessionId: sessionId);
-      return chatId;
-    } on TemporaryChatUnavailable {
-      // Not held for this session: renamed below.
-    } catch (error) {
-      DebugLogger.log(
-        'temporary-chat-session-check-failed',
-        scope: 'chat/providers',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return chatId;
-    }
-  }
-  final renewedId = newTemporaryChatId(sessionId);
-  ref
-      .read(activeConversationProvider.notifier)
-      .remapIdInPlace(fromId: chatId, toId: renewedId);
-  return renewedId;
 }
 
 /// Asks the session endpoint after a completion the server refused with 401

@@ -1068,10 +1068,11 @@ bool modelCanRegenerateIn(Conversation? conversation, Model model) {
   return !isHermesModel(model) && !isLibreChatModel(model);
 }
 
-/// Refuses to answer the last question again on an Open WebUI server when it
-/// has a document only this device has: the server's model cannot read it.
-void _refuseRegeneratingDeviceDocuments(dynamic ref) {
-  final question = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+/// Refuses to answer [question] (null: the last) again on an Open WebUI server
+/// when it has a document only this device has: the server's model cannot read
+/// it.
+void _refuseRegeneratingDeviceDocuments(dynamic ref, [ChatMessage? question]) {
+  question ??= (ref.read(chatMessagesProvider) as List<ChatMessage>)
       .where((message) => message.role == 'user')
       .lastOrNull;
   if (question == null) return;
@@ -1079,6 +1080,15 @@ void _refuseRegeneratingDeviceDocuments(dynamic ref) {
   throw const DirectFileRefusedException(
     FileRefusal(FileRefusalReason.notRegenerated),
   );
+}
+
+/// The handover ([takeAgreedEarlierMessages]) for a regenerate that cuts the
+/// transcript first: before the cut, and once what [regenerateMessage] refuses
+/// for the answer to [question] is known not to.
+void takeEarlierMessagesToRegenerate(dynamic ref, ChatMessage question) {
+  if (earlierMessagesNotSent(ref) == null) return;
+  _refuseRegeneratingDeviceDocuments(ref, question);
+  takeAgreedEarlierMessages(ref);
 }
 
 Future<void> regenerateMessage(
@@ -1097,7 +1107,7 @@ Future<void> regenerateMessage(
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
-  final regenerationMutationOwner = captureChatMutationOwner(
+  var regenerationMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtRegenerationStart,
   );
@@ -1249,6 +1259,21 @@ Future<void> regenerateMessage(
   _refuseRegeneratingDeviceDocuments(ref);
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
+  if (readyToTakeEarlierMessages(ref) case final ready?) {
+    await ready;
+    if (!ownsCurrentPreparationState()) return;
+    if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) {
+      throw StateError(
+        'The conversation changed while preparing regeneration.',
+      );
+    }
+  }
+  if (takeAgreedEarlierMessages(ref)) {
+    regenerationMutationOwner = captureChatMutationOwner(
+      ref,
+      ref.read(activeConversationProvider),
+    );
+  }
   activeConversation = ref.read(activeConversationProvider);
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,

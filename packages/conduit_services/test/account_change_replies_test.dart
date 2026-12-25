@@ -15,8 +15,8 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show ChatMessageDeleteOutcome, deleteChatMessageGroup;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        agreeToEarlierMessages,
         earlierMessagesNotSent,
-        takeEarlierMessagesToAccount,
         chatMessagesProvider,
         durableSend,
         isChatStreamingProvider,
@@ -614,7 +614,7 @@ void main() {
       pick(model);
       // Yes, what was said before may go to the account's server.
       if (earlierMessagesNotSent(app) case final earlier?) {
-        await takeEarlierMessagesToAccount(app, earlier);
+        agreeToEarlierMessages(app, earlier);
       }
       return durableSend(app, text, files);
     }

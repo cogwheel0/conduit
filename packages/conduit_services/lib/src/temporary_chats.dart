@@ -127,6 +127,9 @@ final class TemporaryChats {
   void forget(String chatId) {
     _transcripts.remove(chatId);
     _chats.remove(chatId);
+    // Its old ids name nothing any more, least of all a chat of the next
+    // account's.
+    _successors.removeWhere((_, next) => next == chatId);
   }
 
   /// Forgets [chatId] for good: the user deleted it.
@@ -137,15 +140,22 @@ final class TemporaryChats {
 
   /// [next] takes the place of [chatId], which is written no more.
   void goesOnAs(String chatId, String next) {
+    final older = [
+      chatId,
+      for (final MapEntry(:key, :value) in _successors.entries)
+        if (value == chatId) key,
+    ];
     delete(chatId);
-    _successors[chatId] = next;
+    for (final id in older) {
+      _successors[id] = next;
+    }
   }
 
   /// The id [chatId] goes by now: a window can still name the chat by the one
-  /// it had before [goesOnAs].
+  /// it had before [goesOnAs]. Its own, once the chat it went on as is gone.
   String currentId(String chatId) {
     final next = _successors[chatId];
-    return next == null ? chatId : currentId(next);
+    return next != null && contains(next) ? next : chatId;
   }
 
   /// Forgets them all: the account they were had under is no longer the
@@ -153,5 +163,6 @@ final class TemporaryChats {
   void clear() {
     _transcripts.clear();
     _chats.clear();
+    _successors.clear();
   }
 }

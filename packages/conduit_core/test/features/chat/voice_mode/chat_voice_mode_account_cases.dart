@@ -267,6 +267,7 @@ Conversation _chatIn(ChatStorageKind storage, [String id = 'reeds']) =>
     );
 
 void _accountCases() {
+  _earlierMessagesCases();
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 

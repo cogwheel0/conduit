@@ -308,12 +308,19 @@ extension TurnsQueue on TurnsService {
     final scope = session.scope.container;
     session.holds++;
     try {
+      final queue = scope.read(chatDraftQueueProvider.notifier);
+      EarlierMessages? agreed;
       if (scope.read(selectedModelProvider) case final model?
-          when earlierMessagesNotSent(scope) != null) {
-        await _agreedToEarlier(session, model, request.earlierMessages);
+          when scope.read(activeChatDraftQueueProvider) != null) {
+        agreed = _agreedTo(session, model, request.earlierMessages);
       }
+      await Future.wait([...session.changes]);
       if (!session.scope.isDisposed) {
-        scope.read(chatDraftQueueProvider.notifier).retryAdmission();
+        // The batch takes the chat along as it goes out, if one does.
+        queue.retryAdmission(
+          agreed: agreed,
+          requireWanted: () => _refuseDeleted(agreed?.chatId),
+        );
       }
       return _publishQueue(session, force: true);
     } finally {
@@ -723,6 +730,17 @@ typedef _RemovedDraft = ({
 
 extension on _RemovedDraft {
   bool restorable(DateTime now) => now.difference(at) <= _restoreWindow;
+
+  /// The same, once its chat goes on as [chatId].
+  _RemovedDraft inChat(String chatId) => (
+    chatId: chatId,
+    queue: queue,
+    draft: draft,
+    index: index,
+    files: files,
+    seenOrder: seenOrder,
+    at: at,
+  );
 }
 
 /// A queued batch that found its queue held once it could go: nothing was

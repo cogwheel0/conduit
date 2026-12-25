@@ -1540,6 +1540,9 @@ final class ChatsService {
       _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
       return _refresh();
     }
+    // Deleted already, or handed over to a chat that is gone: no server ever
+    // had it, and none hears of it.
+    if (_temporary.isDeleted(id)) return _refresh();
     await _deleteConversation(id);
     return _refresh();
   }

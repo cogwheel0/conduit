@@ -266,6 +266,17 @@ Future<void> regenerateHistoricalMessageById(
     }
   }
 
+  if (readyToTakeEarlierMessages(ref) case final ready?) {
+    final owner = captureChatSendOwner(ref);
+    final picked = ref.read(selectedModelProvider);
+    await ready;
+    if (!chatSendOwnerIsCurrent(ref, owner) ||
+        !identical(ref.read(selectedModelProvider), picked) ||
+        ref.read(isChatAnswerOwedProvider) == true) {
+      return;
+    }
+  }
+
   final originalMessages = List<ChatMessage>.from(
     ref.read(chatMessagesProvider),
     growable: false,
@@ -292,7 +303,7 @@ Future<void> regenerateHistoricalMessageById(
     return;
   }
   // Before the transcript is cut.
-  requireEarlierMessagesSent(ref);
+  takeEarlierMessagesToRegenerate(ref, targetUser);
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,

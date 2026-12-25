@@ -2,11 +2,12 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
-    show chatTurnHoldsProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show earlierMessagesYesProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -36,6 +37,7 @@ void main() {
   late Map<_By, String> models;
   late AuthService auth;
   late ChatsService chats;
+  late DirectFilesService files;
 
   /// What the turn that writes an answer came to, by the answer's id.
   final ended = <String, Completer<TurnFinished>>{};
@@ -54,6 +56,7 @@ void main() {
 
   /// The chats that go on under another id.
   final remaps = <(String, String)>[];
+  final remapWaits = <String, Completer<String>>{};
 
   /// What the Mac's own model was asked: each time every message, oldest first.
   final appleRequests = <List<String>>[];
@@ -105,6 +108,7 @@ void main() {
       if (event == ConduitEvents.routeRemap) {
         final remap = RouteRemap.fromJson(payload);
         remaps.add((remap.fromId, remap.toId));
+        remapWaits.remove(remap.fromId)?.complete(remap.toId);
       }
       if (event == ConduitEvents.queueChanged) {
         final queue = QueueState.fromJson(payload);
@@ -147,16 +151,24 @@ void main() {
     );
     // The waits before a turn pass at once, on a clock of the test's own.
     var now = DateTime(2026, 11, 20, 9);
+    files = DirectFilesService(
+      container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: Directory('${temporary.path}/held')..createSync(),
+    );
     turns = TurnsService(
       container,
       events,
+      directFiles: files,
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
         return Future<void>(() {});
       },
     );
-    chats = ChatsService(container, events: events, temporary: turns.temporary);
+    chats = ChatsService(container, events: events, temporary: turns.temporary)
+      ..directFiles = files;
     models = {
       _By.direct: DirectModelId.encode(
         saved.connections.single.id,
@@ -170,6 +182,7 @@ void main() {
     };
     addTearDown(() async {
       await turns.dispose();
+      await files.dispose();
       chats.dispose();
       auth.dispose();
       accounts.dispose();
@@ -338,11 +351,14 @@ void main() {
     );
     check(owui.chats.completions).length.equals(before);
 
-    final gone = await turns.queueRetry(
-      QueueRetry(id: chatId, earlierMessages: agreement),
-    );
-    check(gone.chatId).not((it) => it.equals(chatId));
+    // The message takes the chat along as it goes out.
+    final moved = Completer<String>();
+    remapWaits[chatId] = moved;
+    await turns.queueRetry(QueueRetry(id: chatId, earlierMessages: agreement));
+    final gone = (chatId: await moved.future);
     await queueOf(gone.chatId, (queue) => queue.drafts.isEmpty);
+    // The queue lets it go as its turn begins, before the server is asked.
+    await turns.settled(gone.chatId);
     check(_wordsOf(owui.chats.completions.last['messages'])).last
         .equals('Egrets?');
     await turns.settled(gone.chatId);
@@ -358,14 +374,14 @@ void main() {
         onError: (Object e) => (e as RpcError).args['agreement']!,
       );
 
-  /// Runs [act] once the handover of [chatId] has begun its waits.
-  void onceHandedOver(String chatId, void Function() act) {
+  /// Runs [act] once a yes in [chatId] has had its waits, before the last step.
+  void beforeHandover(String chatId, void Function() act) {
     var done = false;
-    final watch = turns.scopeOf(chatId)!.listen(chatTurnHoldsProvider, (
+    final watch = turns.scopeOf(chatId)!.listen(earlierMessagesYesProvider, (
       _,
-      held,
+      yes,
     ) {
-      if (done || !held.containsKey(chatId)) return;
+      if (done || yes?.ready == null) return;
       done = true;
       act();
     });
@@ -377,7 +393,7 @@ void main() {
     final chatId = await begunWith(_By.direct);
     final yes = await yesFor(chatId);
     final before = (asked(), remaps.length, turns.temporary.ids.length);
-    onceHandedOver(chatId, () => turns.temporary.delete(chatId));
+    beforeHandover(chatId, () => turns.temporary.delete(chatId));
     await check(
       turns.send(
         SendTurn(
@@ -406,28 +422,160 @@ void main() {
     check(turns.temporary.isDeleted(gone.chatId)).isTrue();
   });
 
-  test('a call ended while its chat is handed over leaves the chat as it '
-      'was', () async {
+  test('a send refused for its files leaves the chat as it was, and they go '
+      'with the chat', () async {
     final chatId = await begunWith(_By.direct);
     final yes = await yesFor(chatId);
-    var wanted = true;
-    onceHandedOver(chatId, () => wanted = false);
+    final file = await files.hold(
+      name: 'herons.txt',
+      bytes: utf8.encode('Herons at dawn.'),
+      model: await turns.modelForTurn(models[_By.direct]!),
+      chatId: chatId,
+      chat: await turns.readChat(chatId),
+    );
+    final moved = remaps.length;
     await check(
-      turns.holdForCall(
-        chatId: chatId,
-        model: models[_By.openWebUi],
-        asked: turns.ask(chatId, wanted: () => wanted),
-        earlierMessages: yes,
+      turns.send(
+        SendTurn(
+          model: models[_By.openWebUi],
+          text: 'Egrets?',
+          chatId: chatId,
+          fileIds: [file.id],
+          earlierMessages: yes,
+        ),
       ),
     ).throws<RpcError>(
-      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.cancelled),
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('notDevice'),
     );
-    check(turns.temporary.contains(chatId)).isTrue();
+    // Nor is a comparison taken in a temporary chat.
+    await check(
+      turns.send(
+        SendTurn(
+          model: models[_By.openWebUi],
+          text: 'Egrets?',
+          chatId: chatId,
+          compareModels: [models[_By.openWebUi]!, models[_By.openWebUi]!],
+          earlierMessages: yes,
+        ),
+      ),
+    ).throws<RpcError>();
+    check(remaps).length.equals(moved);
     check(await yesFor(chatId)).equals(yes);
+
+    final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
+    await endOf(gone.assistantMessageId).future;
+    await turns.settled(gone.chatId);
+    Iterable<File> held() =>
+        Directory('${temporary.path}/held')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => !file.path.endsWith('.owner'));
+    check(held()).length.equals(1);
+    await chats.delete(gone.chatId);
+    check(held()).isEmpty();
   });
 
-  test('a call in it asks too, and after a yes the chat is the account\'s '
-      'before a word was said to it', () async {
+  test(
+    'Try Again moves nothing once the message that waited was removed',
+    () async {
+      final chatId = await begunWith(_By.direct);
+      final running = await turns.send(
+        SendTurn(
+          model: models[_By.direct],
+          text: 'hold:terns Two',
+          chatId: chatId,
+        ),
+      );
+      turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
+      final scope = turns.scopeOf(chatId)!;
+      final account = (await scope.read(modelsProvider.future))
+          .firstWhere((model) => model.id == models[_By.openWebUi]);
+      scope.read(isManualModelSelectionProvider.notifier).set(true);
+      scope.read(selectedModelProvider.notifier).set(account);
+      provider.release('terns');
+      await endOf(running.assistantMessageId).future;
+      final waiting = await queueOf(chatId, (queue) => queue.admissionFailed);
+      final moved = remaps.length;
+      void remove() => turns.queueRemove(
+        QueueDraftRef(chatId: chatId, draftId: waiting.drafts.single.id),
+      );
+      remove();
+      final queue = await turns.queueRetry(
+        QueueRetry(
+          id: chatId,
+          earlierMessages: waiting.refusalArgs!['agreement'],
+        ),
+      );
+      check(queue.chatId).equals(chatId);
+      check(queue.drafts).isEmpty();
+      check(remaps).length.equals(moved);
+      await turns.settled(chatId);
+    },
+  );
+
+  test('Undo puts a removed message back in the chat its own went on '
+      'as', () async {
+    final chatId = await begunWith(_By.direct);
+    final running = await turns.send(
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:gulls Two',
+        chatId: chatId,
+      ),
+    );
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
+    final second = turns
+        .queueAdd(QueueAdd(chatId: chatId, text: 'And gulls?'))
+        .drafts
+        .last;
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    provider.release('gulls');
+    await endOf(running.assistantMessageId).future;
+    final waiting = await queueOf(chatId, (queue) => queue.admissionFailed);
+    turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: second.id));
+    // What is left is tried again by itself, and refused again.
+    await queueOf(chatId, (queue) => queue.admissionFailed);
+    final moved = Completer<String>();
+    remapWaits[chatId] = moved;
+    await turns.queueRetry(
+      QueueRetry(
+        id: chatId,
+        earlierMessages: waiting.refusalArgs!['agreement'],
+      ),
+    );
+    final next = await moved.future;
+    final back = turns.queueRestore(
+      QueueDraftRef(chatId: next, draftId: second.id),
+    );
+    check(back.drafts.map((draft) => draft.text)).contains('And gulls?');
+    await queueOf(next, (queue) => queue.drafts.isEmpty);
+    await turns.settled(next);
+  });
+
+  test('a delete by an old id after its account signed out goes to no '
+      'server', () async {
+    final chatId = await begunWith(_By.direct);
+    final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
+    await endOf(gone.assistantMessageId).future;
+    await turns.settled(gone.chatId);
+    turns.forgetIdle(gone.chatId);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await pumpEventQueue();
+    check(turns.temporary.contains(gone.chatId)).isFalse();
+    final before = owui.requests.length;
+    await chats.delete(chatId);
+    check(owui.requests.skip(before).where((r) => r.startsWith('DELETE')))
+        .isEmpty();
+  });
+
+  test('a call in it asks too, and holding the chat for it moves '
+      'nothing', () async {
     final chatId = await begunWith(_By.direct);
     Future<CallScopeHold> call([String? agreement]) => turns.holdForCall(
       chatId: chatId,
@@ -441,19 +589,11 @@ void main() {
         return e.args['reason'];
       }, 'reason').equals('earlierMessagesNotSent'),
     );
+    // Its own start takes the chat, once it listens.
     final hold = await call(agreement);
-    final next = hold.chatId!;
+    check(hold.chatId).equals(chatId);
     hold.release();
-    check(next).not((it) => it.equals(chatId));
-    turns.forgetIdle(next);
-    check((await turns.readChat(next)).messages.map(_words))
-        .deepEquals(['Herons?', _answer(_By.direct, 'Herons?')]);
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
-    await pumpEventQueue();
-    check(turns.temporary.contains(next)).isFalse();
-    check(turns.temporary.contains(chatId)).isFalse();
+    check(turns.temporary.isDeleted(chatId)).isFalse();
   });
 }
 

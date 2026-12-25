@@ -609,6 +609,45 @@ void main() {
     check(onDisk(rootOf('deleted'))).isEmpty();
   });
 
+  for (final byOldId in [true, false]) {
+    test('a chat that went on as another is deleted by its '
+        '${byOldId ? 'old' : 'new'} id: nothing held for it stays, nor what '
+        'was on its way to the old one', () async {
+      final name = 'went-on-${byOldId ? 'old' : 'new'}';
+      final chatId = await answeredChat('Start a chat that goes on');
+      final chat = (await files.chatOf(chatId)).chat;
+      final reached = Completer<void>();
+      final open = Completer<void>();
+      final service = serviceAt(
+        name,
+        beforeOwned: () {
+          if (!reached.isCompleted) reached.complete();
+          return open.future;
+        },
+      );
+      addTearDown(() {
+        if (!open.isCompleted) open.complete();
+      });
+      Future<UploadedFile> held(String file) => service.hold(
+        name: file,
+        bytes: bytes('Herons at dawn.'),
+        model: shown,
+        chatId: chatId,
+        chat: chat,
+      );
+      final early = held('early.txt');
+      await reached.future;
+      service.goesOnAs(chatId, 'local:next');
+      open.complete();
+      await early;
+      check(onDisk(rootOf(name))).length.equals(1);
+      final late = held('late.txt');
+      await service.releaseChat(byOldId ? chatId : 'local:next');
+      await refused(late, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+      check(onDisk(rootOf(name))).isEmpty();
+    });
+  }
+
   test('a deleted chat stays marked while an upload to it is on its way, '
       'however many chats are deleted after', () async {
     final chatId = await answeredChat('Start a chat to delete later');

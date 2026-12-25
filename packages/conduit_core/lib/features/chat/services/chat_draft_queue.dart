@@ -529,6 +529,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       }
     }
     final active = ref.read(activeConversationProvider);
+    if (active != null) from = _asItIsNow(from, active);
     if (active == null ||
         active.id != from.chatId ||
         !_queueableRoute(ref.read) ||
@@ -633,10 +634,18 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   /// Lets a queue whose last batch was refused try again, or one held after
-  /// a failed answer go (the user's Send).
-  void retryAdmission() {
+  /// a failed answer go (the user's Send). [agreed] is the person's yes to what
+  /// the batch would take along ([agreeToEarlierMessages]), with [requireWanted]:
+  /// the batch's own send makes use of it, and without one nothing does.
+  void retryAdmission({
+    EarlierMessages? agreed,
+    void Function()? requireWanted,
+  }) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
+    if (agreed != null) {
+      agreeToEarlierMessages(ref, agreed, requireWanted: requireWanted);
+    }
     _replace(
       queue.id,
       (queue) => queue._copyWith(
@@ -870,7 +879,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   /// A device's temporary chat that goes on as the account's [chat]
-  /// ([takeEarlierMessagesToAccount]) has its queue under that account.
+  /// ([takeAgreedEarlierMessages]) has its queue under that account.
   void _keepUnderOwnerOf(Conversation chat) {
     final kind = _chatOf(chat);
     for (final queue in state) {
@@ -908,11 +917,34 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
   }
 
+  /// The chats that went on under another id, by the old one: a draft removed
+  /// before that is put back in the chat as it is now ([restoreDraft]).
+  final Map<String, String> _movedChats = <String, String>{};
+
+  /// [from], in the open chat [active] if that is the one it was in.
+  ChatDraftQueue _asItIsNow(ChatDraftQueue from, Conversation active) {
+    var chatId = from.chatId;
+    while (_movedChats.containsKey(chatId)) {
+      chatId = _movedChats[chatId]!;
+    }
+    if (chatId == from.chatId || chatId != active.id) return from;
+    final kind = _chatOf(active);
+    return from._copyWith(
+      chatId: chatId,
+      owner: (
+        kind: kind,
+        account: chatDraftQueueAccount(ref.read, kind),
+        token: captureChatMutationOwner(ref, active),
+      ),
+    );
+  }
+
   /// [fromId] became [toId] in place (a new chat's server id, a temporary
   /// chat renewed, a Hermes answer continued in another session): its queue
   /// follows it.
   void _moveQueue(String fromId, String toId) {
     if (!ref.mounted || fromId == toId) return;
+    _movedChats[fromId] = toId;
     var moved = false;
     final next = [
       for (final queue in state)
@@ -991,6 +1023,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
+        endEarlierMessagesYes(ref);
         // A temporary chat left while its batch waited is gone, and its
         // queue with it ([_leftTemporaryChat] let it be meanwhile).
         final open = ref.read(activeConversationProvider)?.id;

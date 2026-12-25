@@ -366,8 +366,15 @@ Future<bool> resendEditedUserMessage(
     if (isCancelled?.call() ?? false) throw const ChatEditCancelledException();
   }
 
-  final asked = captureChatSendOwner(ref);
-  final prepared = prepareChatTurnBackend(ref);
+  var asked = captureChatSendOwner(ref);
+  Future<void>? prepare() {
+    final prepared = prepareChatTurnBackend(ref);
+    return prepared == null
+        ? readyToTakeEarlierMessages(ref)
+        : prepared.then((_) => readyToTakeEarlierMessages(ref));
+  }
+
+  final prepared = prepare();
   if (prepared != null) {
     try {
       await prepared;
@@ -462,6 +469,7 @@ Future<bool> resendEditedUserMessage(
       messageId,
       includeTarget: false,
     );
+    if (takeAgreedEarlierMessages(ref)) asked = captureChatSendOwner(ref);
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;

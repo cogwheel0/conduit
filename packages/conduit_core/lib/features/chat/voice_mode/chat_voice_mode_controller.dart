@@ -590,6 +590,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return;
           }
 
+          // Its waits, before the microphone is asked for.
+          if (readyToTakeEarlierMessages(ref) case final ready?) {
+            await ready;
+            if (cancellationRequested()) {
+              result = ChatVoiceModeStartResult.cancelled;
+              return;
+            }
+          }
+
           final model = eligibility.model!;
           account.model = model;
 
@@ -731,6 +740,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             if (lostOwnership()) return;
             cancelIfRequested();
+            takeAgreedEarlierMessages(ref);
             if (_isCurrent(startToken) && state.isActive) {
               result = ChatVoiceModeStartResult.started;
             }
@@ -761,12 +771,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             callKitCallId: () => _activeCallId,
             audioSessionManagedExternally: () =>
                 _iosAudioSessionManagedExternally,
-            beforeFirstWords: startNewConversation
-                ? () {
-                    cancelIfRequested();
-                    startNewChat(ref, modelForNewConversation: model);
-                  }
-                : null,
+            // The call listens: nothing refuses it any more.
+            beforeFirstWords: () {
+              cancelIfRequested();
+              if (startNewConversation) {
+                startNewChat(ref, modelForNewConversation: model);
+              } else {
+                takeAgreedEarlierMessages(ref);
+              }
+            },
           );
           _awaitingFirstListen = true;
           await microphone.look();
@@ -825,6 +838,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         )) {
           _pendingStartReadinessCancellation = null;
         }
+        // Taken by now, or refused: a later start asks again.
+        if (!_disposed) endEarlierMessagesYes(ref);
       }
     });
     _starting.remove(account);

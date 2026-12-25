@@ -37,6 +37,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -50,11 +51,21 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:dio/dio.dart' show Dio, InterceptorsWrapper, Response;
+import 'package:dio/dio.dart'
+    show
+        Dio,
+        Headers,
+        HttpClientAdapter,
+        InterceptorsWrapper,
+        RequestOptions,
+        Response,
+        ResponseBody;
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
@@ -65,6 +76,7 @@ import '../../../support/openwebui_session_tokens.dart';
 
 part 'chat_voice_mode_account_cases.dart';
 part 'chat_voice_mode_account_end_cases.dart';
+part 'chat_voice_mode_earlier_cases.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
@@ -4633,18 +4645,6 @@ final class _BargeInCall {
   List<String> get replyChunks =>
       tts.splitTextForSpeech(state.assistantPreview);
 }
-
-/// [text]'s words as a recognizer writes them: lower case, no punctuation.
-List<String> _words(String text) =>
-    RegExp(r"[\w']+")
-        .allMatches(text.toLowerCase())
-        .map((match) => match[0]!)
-        .toList();
-
-bool _endsWith(List<String> words, List<String> tail) =>
-    words.length >= tail.length &&
-    Iterable<int>.generate(tail.length)
-        .every((i) => words[words.length - tail.length + i] == tail[i]);
 
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 300; i++) {
