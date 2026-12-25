@@ -278,10 +278,14 @@ extension TurnsQueue on TurnsService {
   }
 
   QueueState queueRetry(String chatId) {
-    final session = _queueSession(chatId)..queueTakesShownModel = true;
-    session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .retryAdmission();
+    final session = _queueSession(chatId);
+    final scope = session.scope.container;
+    // Any other queue is not sent again: it goes by itself.
+    if (scope.read(activeChatDraftQueueProvider) case final queue?
+        when queue.admissionFailed || queue.held) {
+      session.queueTakesShownModel = true;
+    }
+    scope.read(chatDraftQueueProvider.notifier).retryAdmission();
     return _publishQueue(session, force: true);
   }
 
@@ -559,8 +563,9 @@ extension TurnsQueue on TurnsService {
 
   /// The model [session]'s window shows now, for a queue that was refused or
   /// sent again by the user; null where the batch goes with the chat's own, as
-  /// in the app's open chat. A model that cannot be told is null too: the
-  /// batch is refused for its own then.
+  /// in the app's open chat. Throws when it cannot be told, with the reason
+  /// the queue keeps where there is one: the batch is refused then, and never
+  /// goes to another model than the one shown.
   Future<Model?> _shownModel(_ChatSession session) async {
     final chatId = session.chatId;
     final modelNow = this.modelNow;
@@ -572,8 +577,11 @@ extension TurnsQueue on TurnsService {
     }
     try {
       return await _resolveModel(await modelNow(chatId));
-    } on Object {
-      return null;
+    } on RpcError catch (error) {
+      if (backendRefusalReason(error) case final reason?) {
+        throw ChatBackendNotReadyException(reason);
+      }
+      rethrow;
     }
   }
 
@@ -617,6 +625,7 @@ extension TurnsQueue on TurnsService {
                 pending.committed = true;
                 _project(session);
               }
+              session.queueTakesShownModel = false;
               onCommitted();
             },
     );

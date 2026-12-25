@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show durableSend;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
@@ -13,6 +14,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show isManualModelSelectionProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -223,6 +225,82 @@ void main() {
       check(turns.queueGet(first.chatId).drafts).isEmpty();
     });
   }
+
+  test('a refused queue whose shown model cannot be told is refused for that, '
+      'and does not go to the model the chat used before', () async {
+    final running = provider.asked('hold:kiln Cone six is about');
+    final first = await turns.send(
+      SendTurn(model: model, text: 'hold:kiln Cone six is about'),
+    );
+    subscribeWindow(events, turns, 'window', <String>[first.chatId]);
+    await running;
+    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And cone ten?'));
+    // Refused once for a model that is gone, with the chat's back after it.
+    final scope = turns.scopeOf(first.chatId)!;
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    final selected = scope.read(selectedModelProvider.notifier);
+    final usable = scope.read(selectedModelProvider);
+    selected.set(
+      Model(id: DirectModelId.encode('gone', 'gone-model'), name: 'Gone'),
+    );
+    provider.release('kiln');
+    Future<QueueState> refusedFor(Map<String, String>? args) async =>
+        QueueState.fromJson(
+          (await hears((e) {
+            if (e.event != ConduitEvents.queueChanged) return false;
+            final queue = QueueState.fromJson(e.payload);
+            return queue.admissionFailed &&
+                const MapEquality<String, String>().equals(
+                  queue.refusalArgs,
+                  args,
+                );
+          })).payload,
+        );
+    await refusedFor({'model': ''});
+    selected.set(usable);
+
+    for (final (error, args) in [
+      (
+        const RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: {'reason': 'modelsUnread'},
+        ),
+        {'reason': 'modelsUnread'},
+      ),
+      (const RpcError(code: ConduitErrorCodes.unsupported), null),
+    ]) {
+      turns.modelNow = (_) async => throw error;
+      heard.clear();
+      turns.queueRetry(first.chatId);
+      check((await refusedFor(args)).drafts.single.text).equals('And cone ten?');
+      check(provider.requests).length.equals(1);
+    }
+
+    turns.modelNow = (_) async => model;
+    final asked = provider.asked('And cone ten?');
+    turns.queueRetry(first.chatId);
+    check((await asked)['model']).equals('scripted-model');
+  });
+
+  test('queue.retry of a queue that was not refused changes nothing', () async {
+    final running = provider.asked('hold:kiln Cone six is about');
+    final first = await turns.send(
+      SendTurn(model: model, text: 'hold:kiln Cone six is about'),
+    );
+    subscribeWindow(events, turns, 'window', <String>[first.chatId]);
+    await running;
+    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And cone ten?'));
+    var told = 0;
+    turns.modelNow = (_) async {
+      told++;
+      return model;
+    };
+    turns.queueRetry(first.chatId);
+    final asked = provider.asked('And cone ten?');
+    provider.release('kiln');
+    await asked;
+    check(told).equals(0);
+  });
 
   test('in the app\'s own chat a refused queue goes with the model picked '
       'since, by its Send', () async {
