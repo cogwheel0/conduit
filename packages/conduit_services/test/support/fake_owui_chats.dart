@@ -61,6 +61,10 @@ final class FakeOwuiChats {
   /// then.
   Completer<void>? holdFirstWord;
 
+  /// Whether the first word of the next answer to start is still on its way
+  /// here when it is stopped: saved, but never heard. With [holdStream].
+  bool firstWordUnheard = false;
+
   Map<String, dynamic>? refusal;
 
   /// The summary a Compact (`POST /api/v1/chats/{id}/compact`) writes on
@@ -140,15 +144,21 @@ final class FakeOwuiChats {
 
   /// The running tasks, by id, and the chat each answers in.
   final Map<String, String> _running = <String, String>{};
-  final _written = <String, Map<String, dynamic>>{}; // No word yet.
+  /// Their answers, which a stop finishes with the words written by then, as
+  /// Open WebUI saves a cancelled one before it answers the stop. It says
+  /// before that, too, when the chat has no other task.
+  final _written = <String, Map<String, dynamic>>{};
   /// The next stopped answer's unheard text, saved with its stop or [late].
   ({String text, bool late})? textOfStopped;
-  Future<void> _finishStopped(String task) async {
+  Future<void> _finishStopped(String task, String? chat) async {
     await holdStop?.future;
     final message = _written.remove(task), said = textOfStopped;
     textOfStopped = null;
     void save() => message?.addAll({'content': ?said?.text, 'done': true});
     said?.late ?? false ? _lateSave = save : save();
+    if (chat != null && !_running.containsValue(chat)) {
+      chatActive(chat, active: false);
+    }
   }
 
   var _made = 0;
@@ -339,6 +349,7 @@ final class FakeOwuiChats {
     for (final MapEntry(key: task, value: chatId)
         in _running.entries.toList()) {
       _running.remove(task);
+      _written.remove(task);
       final open = _holds.remove(task);
       if (open != null && !open.isCompleted) open.complete();
       final messages =
@@ -1243,10 +1254,10 @@ final class FakeOwuiChats {
       await request.drain<void>();
       final task = path.substring('/api/tasks/stop/'.length);
       stopped.add(task);
-      _running.remove(task);
+      final chat = _running.remove(task);
       final open = _holds.remove(task);
       if (open != null && !open.isCompleted) open.complete();
-      await _finishStopped(task);
+      await _finishStopped(task, chat);
       return json(<String, dynamic>{'status': true});
     }
     final stopChat = RegExp(r'^/api/tasks/chat/([^/]+)/stop$')
@@ -1262,7 +1273,7 @@ final class FakeOwuiChats {
         _running.remove(task);
         final open = _holds.remove(task);
         if (open != null && !open.isCompleted) open.complete();
-        await _finishStopped(task);
+        await _finishStopped(task, stopChat);
       }
       if (tasks.isEmpty) _finishUnfinished(stopChat, userId);
       return json(<String, dynamic>{'status': true});
@@ -1325,25 +1336,30 @@ final class FakeOwuiChats {
     final open = holdStream;
     holdStream = null;
     if (open != null) _holds[task] = open;
+    final unheard = firstWordUnheard;
+    firstWordUnheard = false;
     final first = holdFirstWord;
     holdFirstWord = null;
+    if (message != null) _written[task] = message;
     if (first != null) {
-      if (message != null) _written[task] = message;
       await first.future;
       if (!_running.containsKey(task)) return;
     }
     for (var i = 0; i < words.length; i++) {
       final content = words.take(i + 1).join(' ');
       message?['content'] = content;
-      _event(chatId, messageId, <String, dynamic>{
-        'type': 'chat:completion',
-        'data': <String, dynamic>{'content': content},
-      });
+      if (i > 0 || !unheard) {
+        _event(chatId, messageId, <String, dynamic>{
+          'type': 'chat:completion',
+          'data': <String, dynamic>{'content': content},
+        });
+      }
       if (i == 0 && open != null) await open.future;
       if (!_running.containsKey(task)) return;
     }
     message?['done'] = true;
     _running.remove(task);
+    _written.remove(task);
     _holds.remove(task);
     _event(chatId, messageId, <String, dynamic>{
       'type': 'chat:completion',
