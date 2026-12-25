@@ -501,7 +501,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       spokenAt,
       whileChatOwes: whileChatOwes,
     );
-    _update(_state.copyWith(userCaption: text, ownReply: false));
+    _update(_state.copyWith(userCaption: text, ownReply: false, missed: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
 
@@ -611,7 +611,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (_ended) return;
     _pending = turn;
     _update(
-      _state.copyWith(working: true, approval: false, ownReply: false),
+      _state.copyWith(
+        working: true,
+        approval: false,
+        ownReply: false,
+        missed: false,
+      ),
     );
     final handle = await _host.delegate(
       input.text,
@@ -623,6 +628,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       return;
     }
     turn.handle = handle;
+    // Stopped while it was handed over.
+    if (turn.finished) {
+      await handle.cancel();
+      return;
+    }
     if (handle.state == DelegatedTurnState.deferred ||
         handle.assistantMessageId == null) {
       _result(
@@ -659,11 +669,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           'The request did not complete successfully.',
         );
       case DelegatedTurnState.cancelled:
-        _result(
-          turn,
-          BridgeTurnStatus.cancelled,
-          'The request was stopped. Anything it already did stays done.',
-        );
+        _result(turn, BridgeTurnStatus.cancelled, _stopped);
       case DelegatedTurnState.deferred:
         _result(
           turn,
@@ -695,7 +701,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _commands.removeWhere((command) => command['type'] == 'bridge.status');
     if (speak) _enqueue(BridgeCommands.respondToResult(turn.callId));
     if (_pending == turn) {
-      _update(_state.copyWith(working: false, approval: false));
+      _update(_state.copyWith(working: false, approval: false, missed: false));
       // Exchanges held back while the answer ran come after it.
       for (final exchange in _heldExchanges) {
         _write(() => _host.recordExchange(exchange));
@@ -704,6 +710,26 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     }
     _mergeTurnSpeech(turn);
   }
+
+  @override
+  Future<void> stopWork() async {
+    final turn = _pending;
+    if (_ended || turn == null || turn.finished) return;
+    final handle = turn.handle;
+    // Still being handed over: stopped as soon as the chat has it.
+    if (handle == null) {
+      return _result(turn, BridgeTurnStatus.cancelled, _stopped);
+    }
+    // The next request waits for this stop, as for that of a replaced one.
+    await (_delegation = _delegation
+        .then((_) async {
+          if (!turn.finished) await handle.cancel();
+        })
+        .catchError((Object _) {}));
+  }
+
+  static const _stopped =
+      'The request was stopped. Anything it already did stays done.';
 
   /// The voice says a turn's result in this reply.
   void _resultTold(String responseId) {
@@ -738,6 +764,16 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           !_interrupted.contains(id)) {
         _answeredAt = input.spokenAt;
         _update(_state.copyWith(ownReply: true));
+      }
+      final pending = _pending;
+      if ((status == 'completed' || _interrupted.contains(id)) &&
+          input != null &&
+          !response.delegated &&
+          pending != null &&
+          !pending.finished &&
+          input.itemId != pending.inputId &&
+          input.spokenAt >= _unheardAt) {
+        _update(_state.copyWith(missed: true));
       }
       // A gesture that could not play leaves the reply to be given in words.
       if (response.animationFailed &&

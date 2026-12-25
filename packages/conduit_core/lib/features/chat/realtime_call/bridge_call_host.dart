@@ -32,8 +32,9 @@ abstract interface class DelegatedTurn {
   /// The answer to read out, once [state] is completed.
   String get answer;
 
-  /// Stops the turn and returns once it is stopped.
-  Future<void> cancel();
+  /// Stops the turn and returns once it is stopped, with true. False, with
+  /// nothing stopped, when the chat would stop another answer instead.
+  Future<bool> cancel();
 
   /// Stops following the turn; the chat goes on with its answer.
   void close();

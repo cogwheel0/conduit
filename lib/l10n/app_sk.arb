@@ -1725,6 +1725,8 @@
   "voiceCallNoticeReplyIncomplete": "Odpoveď hlasu bola prerušená.",
   "voiceCallNoticeTranscriptNotSaved": "Časť hovoru sa nepodarilo uložiť do chatu.",
   "voiceCallAnsweredByVoice": "Odpovedal hlas. Otázka nebola odovzdaná modelu {model}.",
+  "voiceCallModelMissedWords": "Model {model} toto nedostal a ďalej pracuje.",
+  "voiceCallStopWork": "Zastaviť prácu",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

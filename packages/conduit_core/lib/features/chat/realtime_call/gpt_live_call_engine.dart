@@ -123,6 +123,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// Whether the user's latest words went to nobody, so far.
   var _wentToNobody = false;
 
+  /// Whether they came while the chat's model worked on a request.
+  var _cameWhileWorking = false;
+
   /// Whether the voice was given a result and has said nothing since.
   var _resultWaits = false;
   Timer? _quietTimer;
@@ -297,6 +300,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
               userCaption: _fragments.last.text.trim(),
               userSpeaking: true,
               ownReply: false,
+              missed: goesOn ? null : false,
             )
           : _state.copyWith(
               assistantSpeaking: true,
@@ -320,12 +324,19 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (begins) _resultWaits = false;
     } else if (begins) {
       final running = _running;
-      _wentToNobody =
-          !_resultWaits && (running == null || running.settled);
+      _cameWhileWorking = running != null && !running.settled;
+      _wentToNobody = !_resultWaits && !_cameWhileWorking;
     }
+    _awaitQuiet();
+  }
+
+  void _awaitQuiet() {
     _quietTimer?.cancel();
     _quietTimer = Timer(_delegationWait, () {
-      if (!_ended && _wentToNobody && !_fragments.last.user) {
+      if (_ended) return;
+      // Also when the voice said nothing to them: nobody else heard them.
+      if (_cameWhileWorking) return _update(_state.copyWith(missed: true));
+      if (_wentToNobody && !_fragments.last.user) {
         _update(_state.copyWith(ownReply: true));
       }
     });
@@ -379,7 +390,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // answer still running goes on in the chat.
     if (_ended) return;
     _wentToNobody = false;
-    _update(_state.copyWith(ownReply: false));
+    _cameWhileWorking = false;
+    _update(_state.copyWith(ownReply: false, missed: false));
     final request = _latestRequest();
     final previous = _running;
     final delegation = _running = _Delegation(delegationId);
@@ -478,7 +490,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       case DelegatedTurnState.failed:
         _settle(delegation, 'That request failed. Nothing is running now.');
       case DelegatedTurnState.cancelled:
-        _settle(delegation, 'That request was stopped.');
+        _settle(delegation, _stopped);
       case DelegatedTurnState.deferred:
         _settle(
           delegation,
@@ -496,6 +508,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     unawaited(delegation.subscription?.cancel());
     _dropHeldNotices(delegation);
     _resultWaits = true;
+    _cameWhileWorking = false;
     for (final chunk in chunkForCommentary(result)) {
       _send('session.commentary.append', {
         'delegation_id': delegation.id,
@@ -503,9 +516,23 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       });
     }
     if (identical(_running, delegation)) {
-      _update(_state.copyWith(working: false, approval: false));
+      _update(_state.copyWith(working: false, approval: false, missed: false));
     }
   }
+
+  @override
+  Future<void> stopWork() async {
+    final delegation = _running;
+    if (_ended || delegation == null || delegation.settled) return;
+    final turn = delegation.turn;
+    // Still being handed over: stopped as soon as the chat has it.
+    if (turn == null) return _settle(delegation, _stopped);
+    // The next request waits for this stop, as for that of a replaced one.
+    _stopAfter(turn.cancel);
+    await _stopping;
+  }
+
+  static const _stopped = 'That request was stopped.';
 
   @override
   void setMuted(bool muted) {
@@ -533,6 +560,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // A reply cut off is no answer.
     _quietTimer?.cancel();
     _wentToNobody = false;
+    if (_cameWhileWorking) _awaitQuiet();
     _update(_state);
     _send('session.instructions.append', {
       'delegation_id': null,

@@ -469,6 +469,8 @@
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
   "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "voiceCallModelMissedWords": "{model} heeft dit niet gekregen en werkt nog door.",
+  "voiceCallStopWork": "Stop met werken",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

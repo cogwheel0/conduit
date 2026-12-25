@@ -469,6 +469,8 @@
   "voiceCallNoticeReplyIncomplete": "La risposta della voce si è interrotta prima della fine.",
   "voiceCallNoticeTranscriptNotSaved": "Non è stato possibile salvare nella chat una parte della chiamata.",
   "voiceCallAnsweredByVoice": "Ha risposto la voce. La domanda non è stata inoltrata a {model}.",
+  "voiceCallModelMissedWords": "{model} non ha ricevuto questo e sta ancora lavorando.",
+  "voiceCallStopWork": "Interrompi il lavoro",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

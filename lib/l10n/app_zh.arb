@@ -469,6 +469,8 @@
   "voiceCallNoticeReplyIncomplete": "语音回复被中断了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通话内容未能保存到聊天中。",
   "voiceCallAnsweredByVoice": "由语音回答，未询问 {model}。",
+  "voiceCallModelMissedWords": "{model} 未收到这句话，仍在工作。",
+  "voiceCallStopWork": "停止工作",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

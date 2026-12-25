@@ -471,6 +471,8 @@
   "voiceCallNoticeReplyIncomplete": "Die Antwort der Stimme wurde vorzeitig abgebrochen.",
   "voiceCallNoticeTranscriptNotSaved": "Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.",
   "voiceCallAnsweredByVoice": "Von der Stimme beantwortet. {model} wurde nicht gefragt.",
+  "voiceCallModelMissedWords": "Das ging nicht an {model}. Die Arbeit läuft weiter.",
+  "voiceCallStopWork": "Arbeit stoppen",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

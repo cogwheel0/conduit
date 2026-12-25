@@ -22,6 +22,7 @@ final class RealtimeCallState {
     this.userCaption = '',
     this.assistantCaption = '',
     this.ownReply = false,
+    this.missed = false,
     this.error,
     this.errorKind = ChatVoiceModeError.other,
   });
@@ -65,6 +66,18 @@ final class RealtimeCallState {
       !working &&
       phase == RealtimeCallPhase.live;
 
+  /// Whether the user's latest words went to nobody while the chat's model
+  /// works on an earlier request.
+  final bool missed;
+
+  /// [missed], while that work goes on and the voice is not speaking.
+  bool get modelMissedWords =>
+      missed &&
+      working &&
+      !userSpeaking &&
+      !assistantSpeaking &&
+      phase == RealtimeCallPhase.live;
+
   /// Why the call ended, safe to show; null when it ended normally.
   final String? error;
 
@@ -88,6 +101,7 @@ final class RealtimeCallState {
     String? userCaption,
     String? assistantCaption,
     bool? ownReply,
+    bool? missed,
     String? error,
     ChatVoiceModeError? errorKind,
   }) => RealtimeCallState(
@@ -105,6 +119,7 @@ final class RealtimeCallState {
     userCaption: userCaption ?? this.userCaption,
     assistantCaption: assistantCaption ?? this.assistantCaption,
     ownReply: ownReply ?? this.ownReply,
+    missed: missed ?? this.missed,
     error: error ?? this.error,
     errorKind: errorKind ?? this.errorKind,
   );
@@ -127,6 +142,10 @@ abstract interface class RealtimeCallEngine {
 
   /// Stops the voice mid-sentence.
   void interrupt();
+
+  /// Stops the request the chat's model works on now, and no other. The call
+  /// goes on, and the voice is told.
+  Future<void> stopWork();
 
   /// While [paused], the voice stops speaking and holds its answers; it says
   /// them once the call resumes. The microphone is [setMuted]'s.

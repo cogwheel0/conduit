@@ -1584,6 +1584,10 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.callsSkip,
     result: CallState.fromJson,
   );
+  static const callsStopWork = ConduitMethodSpec<void, CallState>(
+    ConduitMethods.callsStopWork,
+    result: CallState.fromJson,
+  );
   // apple.*
 
   static const appleStatus = ConduitMethodSpec<void, AppleModels>(
@@ -3343,6 +3347,7 @@ abstract final class ConduitMethodSpecs {
         callsResume,
         callsMute,
         callsSkip,
+        callsStopWork,
         callsReport,
         calendarAgenda,
         calendarSetVisible,

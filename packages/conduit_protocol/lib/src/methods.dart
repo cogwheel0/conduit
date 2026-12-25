@@ -1183,8 +1183,9 @@ abstract final class ConduitMethods {
   /// Mutes the microphone, or unmutes it.
   static const String callsMute = 'calls.mute';
 
-  /// Stops the answer being said and listens again.
+  /// Stops the answer being said; the request a realtime call waits for.
   static const String callsSkip = 'calls.skip';
+  static const String callsStopWork = 'calls.stopWork';
 
   /// The window answers a `calls.command`, or says what a listen did.
   static const String callsReport = 'calls.report';

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -210,15 +211,21 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       ),
     );
     final assistantMessageId = await placed.future;
-    final chatTurn = turn = _ChatTurn(
-      _ref,
-      assistantMessageId,
-      onClosed: _turns.remove,
-    );
-    _turns.add(chatTurn);
+    final chatTurn = turn = _follows(assistantMessageId);
     if (sendFailed) chatTurn.sendFailed();
     return chatTurn;
   }
+
+  /// The turn that answers in message [assistantMessageId].
+  _ChatTurn _follows(String assistantMessageId) {
+    final turn = _ChatTurn(_ref, assistantMessageId, onClosed: _turns.remove);
+    _turns.add(turn);
+    return turn;
+  }
+
+  @visibleForTesting
+  DelegatedTurn follows(String assistantMessageId) =>
+      _follows(assistantMessageId);
 
   @override
   Future<void> mergeSpeech(
@@ -457,17 +464,29 @@ final class _ChatTurn implements DelegatedTurn {
   Stream<DelegatedTurnState> get changes => _changes.stream;
 
   @override
-  Future<void> cancel() async {
-    if (_changes.isClosed || !_ref.mounted) return;
+  Future<bool> cancel() async {
+    if (_changes.isClosed || !_ref.mounted) return true;
+    final messages = _ref.read(chatMessagesProvider);
+    final running = messages.where((message) => message.isStreaming);
+    // Stopping the chat stops its last answer, which has to be this one.
+    final ours = running.lastOrNull?.id == assistantMessageId;
+    if (!ours &&
+        (!messages.any((message) => message.id == assistantMessageId) ||
+            running.any((message) => message.id == assistantMessageId))) {
+      return false;
+    }
     _cancelled = true;
-    // The answer is the chat's last; stopping the chat stops it. A request
-    // replacing it waits for that stop to settle, so the stop's late effects
-    // cannot reach the new answer.
-    final stopping = _ref.read(stopGenerationSettledProvider)();
+    // A request replacing it waits for that stop to settle, so the stop's
+    // late effects cannot reach the new answer. An answer that only waits for
+    // the user has nothing to stop.
+    final stopping = ours
+        ? _ref.read(stopGenerationSettledProvider)()
+        : Future.value(true);
     _follow(_ref.read(chatMessagesProvider));
     await stopping
         .timeout(const Duration(seconds: 10), onTimeout: () => false)
         .catchError((Object _) => false);
+    return true;
   }
 }
 
@@ -488,7 +507,7 @@ final class _DeferredTurn implements DelegatedTurn {
   String get answer => '';
 
   @override
-  Future<void> cancel() async {}
+  Future<bool> cancel() async => true;
 
   @override
   void close() {}

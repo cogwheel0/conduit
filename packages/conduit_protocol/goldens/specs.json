@@ -1412,6 +1412,11 @@
       "result": "CallState"
     },
     {
+      "name": "calls.stopWork",
+      "params": null,
+      "result": "CallState"
+    },
+    {
       "name": "calls.report",
       "params": "CallReport",
       "result": "OkResult"

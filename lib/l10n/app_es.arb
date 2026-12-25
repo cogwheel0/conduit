@@ -469,6 +469,8 @@
   "voiceCallNoticeReplyIncomplete": "La respuesta de la voz se cortó.",
   "voiceCallNoticeTranscriptNotSaved": "No se pudo guardar parte de la llamada en el chat.",
   "voiceCallAnsweredByVoice": "Ha respondido la voz. No se ha preguntado a {model}.",
+  "voiceCallModelMissedWords": "{model} no ha recibido esto y sigue trabajando.",
+  "voiceCallStopWork": "Detener el trabajo",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
