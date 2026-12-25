@@ -48,6 +48,9 @@ class _HermesComposerPromptOverlayState
     extends ConsumerState<HermesComposerPromptOverlay> {
   Timer? _expiryTimer;
 
+  /// Keeps the card, with what was typed in it, as the reason comes and goes.
+  final _card = GlobalKey();
+
   /// Why the last answer to the prompt [id] was held back.
   ({String id, String why})? _held;
 
@@ -75,27 +78,26 @@ class _HermesComposerPromptOverlayState
     _ => null,
   };
 
-  /// [card], over why its answer was held back. One tree with and without
-  /// that: a card that changed its place would lose what was typed in it.
+  /// [card], over why its answer was held back, if it was.
   Widget _withHeld(String id, Widget card) {
+    final kept = KeyedSubtree(key: _card, child: card);
     final why = _whyHeld(id);
+    if (why == null) return kept;
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        card,
-        if (why != null) ...[
-          const SizedBox(height: Spacing.xs),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              why,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: context.conduitTheme.error,
-              ),
+        kept,
+        const SizedBox(height: Spacing.xs),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            why,
+            style: AppTypography.bodySmallStyle.copyWith(
+              color: context.conduitTheme.error,
             ),
           ),
-        ],
+        ),
       ],
     );
   }

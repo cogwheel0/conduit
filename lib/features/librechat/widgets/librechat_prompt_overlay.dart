@@ -106,10 +106,13 @@ final class _LibreChatComposerPromptOverlayState
         if (_pause.failed)
           Padding(
             padding: const EdgeInsets.only(top: Spacing.xs),
-            child: Text(
-              _held ?? l10n.libreChatAnswerFailed,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: context.conduitTheme.error,
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _held ?? l10n.libreChatAnswerFailed,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: context.conduitTheme.error,
+                ),
               ),
             ),
           ),
