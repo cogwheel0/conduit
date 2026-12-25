@@ -56,4 +56,16 @@ void main() {
       check(decided).equals(testCase['expected'] as bool);
     });
   }
+
+  test('a page held to its server is given at its own address alone', () {
+    bool allowed(String target) => webEmbedShouldAllowAutomaticNavigation(
+      target,
+      network: WebEmbedNetwork.blocked,
+      isForMainFrame: true,
+      address: kWebEmbedHttpBaseUrl,
+    );
+    check(allowed(kWebEmbedHttpBaseUrl)).isTrue();
+    check(allowed(kWebEmbedBaseUrl)).isFalse();
+    check(allowed('http://chat.example.com/')).isFalse();
+  });
 }

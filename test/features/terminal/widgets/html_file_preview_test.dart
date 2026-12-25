@@ -316,6 +316,25 @@ void main() {
     );
     expect(webViews.shown, isEmpty);
     expect(find.text('Unable to load embedded content.'), findsOneWidget);
+
+    // A page with a server of its own is drawn where that needs no rule, but not
+    // when it may ask for any other host as well.
+    for (final anySite in [false, true]) {
+      await show(
+        tester,
+        WebContentFrame.held(
+          key: ValueKey(anySite),
+          document: '<h1>Tides</h1>',
+          address: kWebEmbedBaseUrl,
+          hosts: const ['https://chat.example.com'],
+          anySite: anySite,
+          onLink: (_) {},
+          debugTreatAsSupported: true,
+        ),
+      );
+      await tester.pump();
+      expect(webViews.shown, hasLength(anySite ? 0 : 1));
+    }
   });
 
   testWidgets('the page ends when its source or another file is shown, and '

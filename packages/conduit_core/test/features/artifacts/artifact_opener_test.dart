@@ -268,6 +268,22 @@ void main() {
         .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
   });
 
+  test('a link that carries the address of the page opens the web client '
+      'instead', () async {
+    final server = await _Server.start();
+    final page = await server.open();
+    final own = Uri.parse('http://127.0.0.1:${server.http.port}$_path');
+    for (final link in [
+      own.resolve('about.html'),
+      Uri.parse('https://tides.example/?from=${Uri.encodeComponent('$own')}'),
+      Uri.parse('https://tides.example/${_secret.toUpperCase()}'),
+    ]) {
+      check(page.linkToOpen(link)).equals(page.webAddress);
+    }
+    final other = Uri.parse('https://tides.example/a?b=c');
+    check(page.linkToOpen(other)).equals(other);
+  });
+
   test(
     'only a page held to its own files says that others are missing',
     () async {

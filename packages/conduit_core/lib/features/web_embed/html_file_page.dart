@@ -50,7 +50,14 @@ bool htmlFileLoadsOtherFiles(String html) => _loads(html, _isOutside);
 /// As [htmlFileLoadsOtherFiles], for a page whose own files are under [folder]
 /// and beside it: whether it loads something that is not among them, of another
 /// site or elsewhere on its own.
-bool htmlPageLoadsOtherSites(String html, {required Uri folder}) {
+bool htmlPageLoadsOtherSites(String html, {required Uri folder}) =>
+    _loadsAt(html, folder, own: false);
+
+/// Whether such a page loads any of its own files.
+bool htmlPageLoadsOwnFiles(String html, {required Uri folder}) =>
+    _loadsAt(html, folder, own: true);
+
+bool _loadsAt(String html, Uri folder, {required bool own}) {
   // Where the address read last ends. What looks like one inside it is none,
   // and reading each of those to its end could take for ever.
   var last = '';
@@ -65,7 +72,8 @@ bool htmlPageLoadsOtherSites(String html, {required Uri folder}) {
     last = text;
     past = at + words.length;
     final address = Uri.tryParse(words);
-    return address != null && !_isUnder(folder, folder.resolveUri(address));
+    return address != null &&
+        _isUnder(folder, folder.resolveUri(address)) == own;
   });
 }
 

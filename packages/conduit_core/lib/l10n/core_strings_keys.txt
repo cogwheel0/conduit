@@ -274,3 +274,5 @@ voiceCallNotAllowed
 # What an artifact's page says when it can't save
 # (features/artifacts/artifact_page.dart).
 artifactNoChanges
+artifactMissingFiles
+artifactLeft
