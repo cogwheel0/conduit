@@ -58,6 +58,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -116,6 +117,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -167,6 +169,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "webSearch": false,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -208,6 +211,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": true,
   "webSearch": true,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -249,6 +253,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "webSearch": false,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -290,6 +295,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "webSearch": false,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -336,6 +342,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "webSearch": false,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -1036,7 +1043,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "capabilities": [
     "tools",
     "vision"
-  ]
+  ],
+  "fromDevice": false
 }''',
 
   'modelList': r'''
@@ -1046,7 +1054,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "gpt-4o",
       "name": "GPT-4o",
       "pinned": false,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -1054,6 +1063,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "fromDevice": false,
       "ollama": {
         "profileId": "home",
         "remoteModelId": "llama3"
@@ -1065,6 +1075,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "qwen3:8b",
       "pinned": false,
       "capabilities": [],
+      "fromDevice": false,
       "device": "Studio Mac · Garage lab"
     }
   ],
@@ -8414,6 +8425,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8464,6 +8476,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -8515,6 +8528,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8566,6 +8580,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "imageGeneration": false,
     "webSearch": false,
     "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -10462,7 +10477,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "fake-model",
       "name": "Kestrel 8B",
       "pinned": true,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     }
   ],
   "showImageGenerationModel": false,
@@ -13961,7 +13977,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "fake-model",
       "name": "Kestrel 8B",
       "pinned": false,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     }
   ],
   "showImageGenerationModel": false,
@@ -13975,6 +13992,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Codex · gpt-5.1",
       "pinned": false,
       "capabilities": [],
+      "fromDevice": false,
       "agent": {
         "terminalId": "buildbox",
         "terminalName": "Build box",

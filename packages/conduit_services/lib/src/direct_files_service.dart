@@ -8,7 +8,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show FileUploadState, FileUploadStatus;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat;
+    show askOpenRouterImageList, attachmentRouteForChat;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider, currentUserProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -352,6 +352,8 @@ final class DirectFilesService {
     );
     final refusal = verdict.refusal;
     if (refusal != null) throw _refused(refusal, verdict.limit);
+    // Whether a picture will be made from it is not known before Send.
+    if (image != null) askOpenRouterImageList(_container.read, model);
     // Sent as it is: a picture past what the others leave is refused, not
     // scaled down here.
     final budget = verdict.imageBudgetBytes;

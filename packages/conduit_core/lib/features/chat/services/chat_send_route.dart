@@ -113,6 +113,10 @@ enum ChatSendRefusal {
   /// on (`LibreChatTemporaryChatException`).
   libreChatTemporaryChat,
 
+  /// A new chat with the temporary-chat switch on, which the account may not
+  /// have with this model (`TemporaryChatNotAllowedException`).
+  temporaryChatNotAllowed,
+
   /// A Direct (or Apple) model the app minted whose connection is gone (a
   /// removed profile): `isSendBlocked` refuses it before anything is sent.
   /// Its trusted origin decides, not its id: a server's own model whose id
@@ -130,7 +134,8 @@ enum ChatSendRefusal {
 /// connection. [directModelUnbound]: the chosen model was minted as a Direct
 /// one and its connection is gone ([facts]' `directBinding` is null then),
 /// as `isSendBlocked` reads it. Both are required: `chatSendRefusalFor`
-/// reads them with the facts.
+/// reads them with the facts. [temporaryAllowed]: a new chat with the model
+/// may be a temporary one (`mayStartTemporaryChat`).
 ///
 /// What the facts do not carry is not decided here: an answer still running
 /// (the message waits or is queued), no server session (nothing reaches the
@@ -142,6 +147,7 @@ ChatSendRefusal? chatSendRefusal(
   required bool newChat,
   required bool directLocalChat,
   required bool directModelUnbound,
+  bool temporaryAllowed = true,
 }) {
   if (facts.libreChatModel) {
     if (!newChat && !facts.libreChatChat) {
@@ -157,6 +163,9 @@ ChatSendRefusal? chatSendRefusal(
   if (directModelUnbound) return ChatSendRefusal.directModelUnavailable;
   if (directLocalChat && facts.directBinding != DirectModelSource.device) {
     return ChatSendRefusal.directChatOtherModel;
+  }
+  if (newChat && facts.temporaryChatEnabled && !temporaryAllowed) {
+    return ChatSendRefusal.temporaryChatNotAllowed;
   }
   return null;
 }

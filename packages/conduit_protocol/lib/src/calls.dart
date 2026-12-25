@@ -58,6 +58,10 @@ enum CallStandardReason {
   noSessionToken,
   hermesVoiceLiveOff,
   noAudio,
+
+  /// The chat's Hermes session is on another saved connection than the one
+  /// in use; the call's first words offer to switch.
+  hermesOtherConnection,
 }
 
 /// Why core refused to start a call (the core's `VoiceCallRefusal`), for

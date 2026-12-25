@@ -1,0 +1,17 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../l10n/app_localizations.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
+
+/// Says why a new temporary chat was not sent.
+void showTemporaryChatRefused(BuildContext context, TemporaryChatRefused why) {
+  final l10n = AppLocalizations.of(context)!;
+  AdaptiveSnackBar.show(
+    context,
+    message: why is LibreChatTemporaryChatException
+        ? l10n.libreChatTemporaryChatOff
+        : l10n.temporaryChatNotAllowed,
+    type: AdaptiveSnackBarType.error,
+  );
+}

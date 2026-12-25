@@ -423,6 +423,14 @@ void main() {
           rules: ['unnamed'],
         ),
         (
+          name: 'a wrapper around a named control that is mostly cut away',
+          dump: screen([
+            button('b', label: null),
+            button('in', parent: 'b', extra: {'clip': rect(20, 210, 8, 48)}),
+          ]),
+          rules: ['unnamed'],
+        ),
+        (
           name: 'a control kept from the screen reader on purpose',
           dump: screen([
             {
