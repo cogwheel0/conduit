@@ -408,8 +408,10 @@ void main() {
         onFakeTime(() async {
           var reads = 0;
           var fails = false;
+          Completer<void>? held;
           Future<List<Model>> list() async {
             reads++;
+            await held?.future;
             return fails ? throw StateError('unreachable') : [model];
           }
 
@@ -428,6 +430,18 @@ void main() {
           await Future<void>.delayed(const Duration(seconds: 1));
           check(because: backend, reads).equals(before + 1);
           check(because: backend, shown(container)).contains(model.id);
+
+          // One still under way is shared, however often it is asked for.
+          fails = false;
+          held = Completer<void>();
+          for (var i = 0; i < 3; i++) {
+            unawaited(
+              container.read(modelsProvider.notifier).readAgain(asked: true),
+            );
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+          check(because: backend, reads).equals(before + 2);
+          held.complete();
         });
       }
     });

@@ -27,7 +27,6 @@
 //! [`ComposerStore::take_turn`] collects the turn's options and clears what
 //! applies to one message only (the `@` model, `#` context, attachments).
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -820,6 +819,8 @@ pub struct ComposerStore {
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
+    /// What the model picker shows ([`Self::picker_list`]).
+    picker_list: Option<PickerList>,
     /// The query whose list read failed last, with none shown for it: Send
     /// asks for it again ([`Self::ask_list_again`]).
     list_failed: Option<conduit_protocol::ModelListQuery>,
@@ -1073,6 +1074,7 @@ impl ComposerStore {
             saves_without_draft: false,
             followed_chat: None,
             models_for: None,
+            picker_list: None,
             list_failed: None,
             options_for: None,
             mention_route: None,
@@ -1435,27 +1437,49 @@ impl ComposerStore {
         );
     }
 
-    /// The list a picker opens with, for [`Self::picker_list`].
-    pub fn opened_list(&self) -> Option<OpenedList> {
-        Some(OpenedList {
-            list: self.models.clone()?,
-            scope: self.scope,
-            query: self.models_for.clone(),
-        })
+    /// The list the open picker shows, and Return picks from: the first one
+    /// with models since it opened ([`Self::keep_picker_list`]).
+    pub fn picker_list(&self) -> Option<&ModelList> {
+        match &self.picker_list {
+            Some(kept) if self.keeps(kept) => Some(&kept.list),
+            _ => self.models.as_ref(),
+        }
     }
 
-    /// What a picker that opened with `opened` shows now
-    /// ([`list_while_open`]); another chat's or account's list replaces it.
-    pub fn picker_list<'a>(&'a self, opened: Option<&'a OpenedList>) -> Option<Cow<'a, ModelList>> {
-        let opened = opened.filter(|o| o.scope == self.scope && o.query == self.models_for);
-        let live = self.models.as_ref()?;
-        Some(list_while_open(opened.map(|o| &o.list), live))
+    /// Whether `kept` is still what the picker shows: it has a row, and is
+    /// the chat's and the account's the composer is on.
+    fn keeps(&self, kept: &PickerList) -> bool {
+        kept.scope == self.scope
+            && kept.query == self.models_for
+            && !(kept.list.models.is_empty() && kept.list.agents.is_empty())
+    }
+
+    /// Takes the list for the open picker once: whatever a later read says,
+    /// no row moves, goes or is renamed under the pointer until the picker
+    /// opens again. Only the pins, the person's own, follow.
+    fn keep_picker_list(&mut self) {
+        let Some(live) = &self.models else { return };
+        if !self.picker_list.as_ref().is_some_and(|k| self.keeps(k)) {
+            self.picker_list = Some(PickerList {
+                list: live.clone(),
+                scope: self.scope,
+                query: self.models_for.clone(),
+            });
+        } else if let Some(kept) = &mut self.picker_list {
+            for m in kept.list.models.iter_mut().chain(&mut kept.list.agents) {
+                if let Some(now) = find_model(live, &m.id) {
+                    m.pinned = now.pinned;
+                }
+            }
+        }
     }
 
     /// The model picker opened: what it shows is asked for again, and the
     /// daemon reads the servers' lists behind it once they are a minute old
     /// (`models.changed` tells of a new one).
     pub fn picker_opened(&mut self, cx: &mut Context<Self>) {
+        self.picker_list = None;
+        self.keep_picker_list();
         let read = self
             .rpc
             .call::<methods::ModelsRefresh>(&conduit_protocol::RefreshModels { asked: false });
@@ -1739,6 +1763,7 @@ impl ComposerStore {
         {
             m.pinned = pinned;
         }
+        self.keep_picker_list();
         cx.notify();
         let call = self
             .rpc
@@ -1819,6 +1844,7 @@ impl ComposerStore {
         }
         self.models = Some(list);
         self.models_for = Some(query);
+        self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
         self.release_held(cx);
@@ -5456,33 +5482,11 @@ pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> Stri
     }
 }
 
-/// The list a picker opened with, and whose it is.
-pub struct OpenedList {
+/// The list an open picker keeps, and whose it is.
+struct PickerList {
     list: ModelList,
     scope: u64,
     query: Option<conduit_protocol::ModelListQuery>,
-}
-
-/// The list an open picker shows: `live`, but `opened`, the one it opened
-/// with, once `live` offers other models or another order. A row never moves
-/// under the pointer; what is new is there when the picker opens again. Pins
-/// are the person's own and follow `live`. A picker that opened with nothing
-/// to pick has no row to move.
-fn list_while_open<'a>(opened: Option<&'a ModelList>, live: &'a ModelList) -> Cow<'a, ModelList> {
-    let ids = |list: &'a ModelList| list.models.iter().chain(&list.agents).map(|m| &m.id);
-    let Some(opened) = opened.filter(|o| ids(o).next().is_some()) else {
-        return Cow::Borrowed(live);
-    };
-    if ids(opened).eq(ids(live)) {
-        return Cow::Borrowed(live);
-    }
-    let mut kept = opened.clone();
-    for m in kept.models.iter_mut().chain(&mut kept.agents) {
-        if let Some(now) = find_model(live, &m.id) {
-            m.pinned = now.pinned;
-        }
-    }
-    Cow::Owned(kept)
 }
 
 /// One row of the model picker's list.
@@ -5843,38 +5847,53 @@ mod tests {
         }
     }
 
-    /// The list read again while the picker is open waits for the next
-    /// opening; a pin made in it shows at once.
-    #[test]
-    fn an_open_picker_keeps_its_rows() {
-        let opened = laid_out();
-        let ids = |list: &ModelList| -> Vec<String> {
-            picker_rows(list, "", true, "Agents")
-                .into_iter()
-                .filter_map(|row| match row {
-                    PickerRow::Model(m) => Some(m.id),
-                    PickerRow::Heading(_) => None,
-                })
-                .collect()
-        };
-        let mut live = opened.clone();
-        live.models.retain(|m| m.id != "a");
-        live.models.insert(0, summary("new", false));
-        live.featured_ids.insert(0, "new".into());
-        let c = live.models.iter_mut().find(|m| m.id == "c").unwrap();
-        c.pinned = !c.pinned;
-        let pinned = c.pinned;
-        let kept = list_while_open(Some(&opened), &live);
-        assert_eq!(ids(&kept), ids(&opened));
-        assert_eq!(find_model(&kept, "c").unwrap().pinned, pinned);
+    /// A list read again while the picker is open waits for the next opening,
+    /// so Return picks the row it is on; a pin shows at once.
+    #[gpui_kit::test]
+    fn an_open_picker_keeps_its_rows(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ComposerStore::new(FakeDaemon::new().rpc(), None));
+        store.update(cx, |s, cx| {
+            let query = |chat: &str| conduit_protocol::ModelListQuery {
+                chat_id: Some(chat.into()),
+                ..Default::default()
+            };
+            let found = |s: &ComposerStore| -> Vec<String> {
+                picker_rows(s.picker_list().unwrap(), "alpha", true, "Agents")
+                    .into_iter()
+                    .filter_map(|row| match row {
+                        PickerRow::Model(m) => Some(m.id),
+                        PickerRow::Heading(_) => None,
+                    })
+                    .collect()
+            };
+            let mut list = laid_out();
+            for (i, name) in ["Alpha One", "Alpha Two"].into_iter().enumerate() {
+                list.models[i].name = name.into();
+            }
+            // Opened before any list is there: the first with models stays.
+            s.picker_opened(cx);
+            s.set_models(ModelList::default(), query("c1"), 1, cx);
+            assert!(s.picker_list().unwrap().models.is_empty());
+            s.set_models(list.clone(), query("c1"), 2, cx);
+            assert_eq!(found(s), ["a", "b"]);
 
-        // The same models: laid out as the daemon says now.
-        let mut pinned = opened.clone();
-        pinned.featured_ids.reverse();
-        assert_eq!(*list_while_open(Some(&opened), &pinned), pinned);
-        // Opened with nothing to pick, or not told yet: no row to move.
-        assert_eq!(*list_while_open(Some(&ModelList::default()), &live), live);
-        assert_eq!(*list_while_open(None, &live), live);
+            // Renamed, joined by another, and pinned.
+            let mut live = list.clone();
+            live.models[0].name = "Aardvark One".into();
+            live.models.insert(0, summary("alpha-new", false));
+            live.models[2].pinned = true;
+            s.set_models(live, query("c1"), 3, cx);
+            assert_eq!(found(s), ["a", "b"]);
+            assert!(find_model(s.picker_list().unwrap(), "b").unwrap().pinned);
+            s.set_pinned("b", false, cx);
+            assert!(!find_model(s.picker_list().unwrap(), "b").unwrap().pinned);
+
+            s.picker_opened(cx);
+            assert_eq!(found(s), ["alpha-new", "b"]);
+            // Another chat's list is not this one's.
+            s.set_models(list, query("c2"), 4, cx);
+            assert_eq!(found(s), ["a", "b"]);
+        });
     }
 
     /// A model the chat was saved with and the server hid since comes in

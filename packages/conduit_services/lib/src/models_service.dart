@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
@@ -396,8 +397,7 @@ final class ModelsService {
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
-    List<(String, String)>? last;
-    var images = false;
+    List<core.Model>? last;
     var none = false;
     _watches.add(
       _container.listen<AsyncValue<List<core.Model>>>(modelsProvider, (
@@ -406,33 +406,23 @@ final class ModelsService {
       ) {
         final models = next.value;
         if (models == null) return;
-        final entries = models
-            .map((model) => (model.id, model.name))
-            .toList(growable: false);
         final previous = last;
-        last = entries;
-        final offered = showImageGenerationModel(models);
+        last = models;
         // Whether the server has none decides the default where the list of
         // the other models stays the same.
         final hasNone = _container
             .read(modelsProvider.notifier)
             .openWebUiHasNone;
-        final changed = images != offered || none != hasNone;
-        images = offered;
+        final changed = none != hasNone;
         none = hasNone;
-        if (previous != null && (changed || !_sameEntries(previous, entries))) {
+        // What a model can do counts too: the windows' menus offer it.
+        if (previous != null &&
+            (changed ||
+                !const ListEquality<core.Model>().equals(previous, models))) {
           _announce();
         }
       }, fireImmediately: true),
     );
-  }
-
-  static bool _sameEntries(List<(String, String)> a, List<(String, String)> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 
   /// The models on offer.

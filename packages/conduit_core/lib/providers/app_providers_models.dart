@@ -829,11 +829,12 @@ class Models extends _$Models {
       return;
     }
     _noteAsked();
-    // Its own refresh starts one under way over.
+    // Reading again shares what is under way; a change starts it over.
+    final again = why == _ListRead.again;
     final direct = ref.read(directModelDiscoveryProvider);
     final readingDirect =
         direct.isLoading || (direct.value?.isRefreshing ?? false);
-    if (why != _ListRead.again || !readingDirect) {
+    if (!(again && readingDirect)) {
       await ref.read(directModelDiscoveryProvider.notifier).refresh();
     }
     if (!ref.mounted || !load.isNewest) return;
@@ -841,13 +842,14 @@ class Models extends _$Models {
     if (hermesConfig.isUsable &&
         hermesConfig.mode == HermesBackendMode.desktopGateway) {
       // Asked again but not waited for: its list joins when it arrives.
-      ref.invalidate(hermesDesktopModelsProvider);
+      if (!(again && ref.read(hermesDesktopModelsProvider).isLoading)) {
+        ref.invalidate(hermesDesktopModelsProvider);
+      }
     }
     // LibreChat's catalog is fetched again too: models, agents or specs
     // added on the server since show up without restarting.
     if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
-      if (why != _ListRead.again ||
-          !ref.read(libreChatModelCatalogProvider).isLoading) {
+      if (!(again && ref.read(libreChatModelCatalogProvider).isLoading)) {
         ref.invalidate(libreChatModelCatalogProvider);
       }
       try {

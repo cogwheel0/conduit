@@ -47,6 +47,12 @@ final class _Catalog extends Models {
   void rename(String name) => state = AsyncData(_offers(false, name));
 
   void updateImages(bool images) => state = AsyncData(_offers(images));
+
+  /// The same ids and names, of a gateway whose model now has a Fast tier.
+  void addFastTier() => state = AsyncData([
+    _offers(false).first.copyWith(metadata: const {'hermesFast': true}),
+    _offers(false).last,
+  ]);
 }
 
 final class _Config extends BackendConfigNotifier {
@@ -146,6 +152,10 @@ void main() {
     expect(await offered(), isFalse);
     changes.clear();
     catalog.rename('Tide');
+    expect(changes, [ConduitEvents.modelsChanged]);
+    catalog.rename('A');
+    changes.clear();
+    catalog.addFastTier();
     expect(changes, [ConduitEvents.modelsChanged]);
     catalog.rename('A');
     changes.clear();

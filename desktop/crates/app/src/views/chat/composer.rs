@@ -62,9 +62,9 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, MentionTarget, OpenedList, Trigger, TriggerKind,
-    UploadState, has_more_models, match_models, match_prompts, mentions_in, model_description,
-    model_label, trigger_at,
+    Attachment, ComposerEvent, ComposerStore, MentionTarget, Trigger, TriggerKind, UploadState,
+    has_more_models, match_models, match_prompts, mentions_in, model_description, model_label,
+    trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
 
@@ -218,8 +218,6 @@ struct PromptForm {
 /// The model picker's dropdown.
 struct Picker {
     search: Entity<InputState>,
-    /// The list it opened with ([`ComposerStore::picker_list`]).
-    opened: Option<OpenedList>,
     highlighted: usize,
     /// More Models: every model, past the featured ones.
     more: bool,
@@ -2146,11 +2144,11 @@ impl ChatComposer {
             return vec![];
         };
         let query = picker.search.read(cx).value().to_string();
-        let Some(list) = self.composer.read(cx).picker_list(picker.opened.as_ref()) else {
+        let Some(list) = self.composer.read(cx).picker_list() else {
             return vec![];
         };
         crate::stores::composer::picker_rows(
-            &list,
+            list,
             &query,
             picker.more,
             &cx.l10n().model_picker_coding_agents(),
@@ -2410,9 +2408,9 @@ impl ChatComposer {
                     cx.notify();
                 }
             }));
+        self.composer.update(cx, |c, cx| c.picker_opened(cx));
         self.picker = Some(Picker {
             search,
-            opened: self.composer.read(cx).opened_list(),
             highlighted: 0,
             more: false,
             custom: None,
@@ -2423,7 +2421,6 @@ impl ChatComposer {
         {
             p.highlighted = i;
         }
-        self.composer.update(cx, |c, cx| c.picker_opened(cx));
         cx.emit(ChatComposerEvent::PickerChanged);
         cx.notify();
     }
@@ -4097,9 +4094,7 @@ impl ChatComposer {
         let selected = store.selected_model().map(|m| m.id.clone());
         let can_pin = store.models.as_ref().is_some_and(|l| l.can_pin);
         let searching = !picker.search.read(cx).value().trim().is_empty();
-        let has_more = store
-            .picker_list(picker.opened.as_ref())
-            .is_some_and(|list| has_more_models(&list));
+        let has_more = store.picker_list().is_some_and(has_more_models);
         let options = store.answered_model_options().cloned();
         // A model with an effort control of its own (a coding agent's)
         // takes it from that control, below; the app's would contradict it.
