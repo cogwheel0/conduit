@@ -608,6 +608,17 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[1].sources, [almanac], "a citation in a streaming answer can open")
   }
 
+  func testAnErrorTheServerTakesBackGoes() async {
+    let model = await started("chat-tide", [Self.question("q1", "Low?")])
+    started("chat-tide", "a1")
+    append("chat-tide", "a1", 0, "No")
+    send(
+      .turnFailed(TurnFailed(chatId: "chat-tide", messageId: "a1", code: "provider.failed", partialText: "No")),
+      "turn.failed")
+    send(.turnCompleted(TurnCompleted(chatId: "chat-tide", messageId: "a1", text: "No")), "turn.completed")
+    XCTAssertEqual(model.rows.last?.parts, [.markdown("No")])
+  }
+
   func testAFailedLiveAnswerShowsAnErrorRowButAStoppedOneDoesNot() async {
     let model = await started("chat-tide", [Self.question("q1", "Low?")])
     started("chat-tide", "a1")

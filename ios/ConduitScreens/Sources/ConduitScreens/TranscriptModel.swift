@@ -989,7 +989,10 @@ public final class TranscriptModel {
       live[e.messageId, default: Live(since: readsSent)].blocks = frames.blocks(e.messageId)
       changed(e.messageId)
     case .turnCompleted(let e) where e.chatId == chatId:
-      end(e.messageId) { $0.finalText = e.text }
+      end(e.messageId) {
+        $0.failure = nil
+        $0.finalText = e.text
+      }
     case .turnFailed(let e) where e.chatId == chatId:
       end(e.messageId) {
         $0.failure = e.code
@@ -1198,7 +1201,7 @@ public final class TranscriptModel {
       row.version = shown.isVersion ? activeVersions[message.id] : nil
       row.columns = TranscriptCompare.columns(
         message, id: message.id, version: row.version, running: !row.finished, inRun: inRun.contains(message.id),
-        stops: stops, name: { self.name($0, $1) })
+        cutShort: cutShort, stops: stops, name: { self.name($0, $1) })
       row.merged = TranscriptCompare.merged(message, version: row.version, merge: merges[message.id]?.progress)
       if !message.versions.isEmpty {
         let active = activeVersions[message.id] ?? -1
@@ -1268,8 +1271,7 @@ public final class TranscriptModel {
     let placements = TranscriptGrouping.resolve(groupRows, followsUnloadedRows: hasOlder)
     answering = Self.answering(stored, live: live)
     // One still to come keeps the chat's earlier answers as they are.
-    let told = messageFacts.chatId == chatId ? messageFacts.answering : nil
-    let chatStreaming = Self.owed(stored, live: live, writing: told)
+    let chatStreaming = Self.owed(stored, live: live, writing: toldAnswering)
     groups = [:]
     placementsById = [:]
     for index in built.indices where built[index].kind == .answer && !hiddenIds.contains(built[index].id) {
@@ -1425,7 +1427,7 @@ public final class TranscriptModel {
     } else {
       parts = Self.parts(shown?.blocks ?? [])
     }
-    let running = answer.map { !$0.ended } ?? (shown?.streaming ?? false)
+    let running = answer.map { !$0.ended } ?? (shown?.streaming == true && !cutShort)
     // The core's Thinking rule applies only while the footer shows: never
     // for an answer waiting in the offline queue (`thinking_label.json`).
     if running, !(shown?.queued ?? false) {
