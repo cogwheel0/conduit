@@ -70,7 +70,8 @@ class _Store extends ComposerDraftStore {
     String content,
   ) async {
     await pendingClear?.future;
-    if (values[chatId] == content) values[chatId] = '';
+    final (:shown, :covered) = uncoverDraft(values[chatId] ?? '');
+    if (shown == content) values[chatId] = covered?.draft ?? '';
   }
 
   @override
@@ -959,6 +960,99 @@ void main() {
       expect(hermesStore.values[''], '');
     });
 
+    for (final (how, end) in [
+      ('sent', (ComposerDraftContext chat) async {
+        await binding.markSent(chat, controller.snapshotDraft());
+        controller.clear();
+      }),
+      ('sent from a box emptied for it', (_) async {
+        binding.emptyFor(1);
+        await tick();
+        expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
+        binding.sendTaken(1);
+      }),
+      ('removed', (_) async => controller.clear()),
+    ]) {
+      test('keeps the old draft when the new chat turns temporary before it '
+          'has a store, until the text is $how', () async {
+        final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+        hermesStore.values[''] = snapshot('My draft');
+        await binding.bind(hermesNew);
+        await binding.applyPrefill(
+          hermesNew,
+          'Shared prompt',
+          follows: anyNewChat,
+        );
+        final storeless = newChat('account', 'new:', null);
+        await binding.bind(storeless);
+        final temporary = (
+          owner: storeless.owner,
+          scope: storeless.scope,
+          chatId: '',
+          store: null,
+          temporary: true,
+        );
+        await binding.bind(temporary);
+        await tick();
+        expect(controller.text, 'Shared prompt');
+        expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
+
+        await end(temporary);
+        await tick();
+        expect(hermesStore.values[''], snapshot('My draft'));
+      });
+    }
+
+    test('empties the old draft when the new one showed the same text already',
+        () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(accountNew);
+      await binding.applyPrefill(accountNew, 'Shared prompt');
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      await binding.bind(accountNew);
+      await tick();
+      expect(shownIn(store.values['']), snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+    });
+
+    test('keeps what was dictated into the old draft before the new one is '
+        'saved', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        follows: anyNewChat,
+      );
+      final saves = store.heldSaves = <Completer<void>>[];
+      final moving = binding.bind(accountNew);
+      await tick();
+
+      final said = snapshot('Shared prompt, and said');
+      expect(
+        await binding.applyDictation(
+          hermesNew,
+          snapshot('Shared prompt'),
+          said,
+        ),
+        isTrue,
+      );
+      store.heldSaves = null;
+      saves.single.complete();
+      await moving;
+      await tick();
+
+      expect(shownIn(store.values['']), snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), said);
+    });
+
     test('leaves an edited prefill where it was edited', () async {
       final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
       final accountNew = newChat('account', 'new:', store);
@@ -991,6 +1085,78 @@ void main() {
 
       expect(controller.text, 'Chat two draft');
       expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
+    });
+  });
+
+  group('a draft typed in a chat that changes its store', () {
+    late _Store later;
+    late ComposerDraftContext before;
+    late ComposerDraftContext after;
+
+    setUp(() async {
+      later = _Store(database);
+      before = context('birch');
+      after = context('birch', storage: later);
+      await binding.bind(before);
+      controller.text = 'Fold a paper lantern.';
+      await tick();
+    });
+
+    test('stays in the old one until the new one has it', () async {
+      final saves = later.heldSaves = <Completer<void>>[];
+      final moving = binding.bind(after);
+      await tick();
+      expect(store.values['birch'], snapshot('Fold a paper lantern.'));
+
+      later.heldSaves = null;
+      saves.single.complete();
+      await moving;
+      await tick();
+      expect(later.values['birch'], snapshot('Fold a paper lantern.'));
+      expect(store.values['birch'], '');
+    });
+
+    test('stays in the old one while the new one fails, and is there once '
+        'when the chat goes back', () async {
+      later.failWrite = true;
+      await binding.bind(after);
+      await tick();
+      expect(controller.text, 'Fold a paper lantern.');
+      expect(store.values['birch'], snapshot('Fold a paper lantern.'));
+
+      await binding.bind(before);
+      await tick();
+      expect(controller.text, 'Fold a paper lantern.');
+      expect(store.values['birch'], snapshot('Fold a paper lantern.'));
+      controller.clear();
+      await tick();
+      expect(controller.text, isEmpty);
+    });
+
+    test('is saved at the next try, and only then leaves the old one',
+        () async {
+      later.failWrite = true;
+      await binding.bind(after);
+      await tick();
+      later.failWrite = false;
+      failures.single.retry();
+      await tick();
+      expect(later.values['birch'], snapshot('Fold a paper lantern.'));
+      expect(store.values['birch'], '');
+    });
+
+    test('leaves the old row alone when that holds other words by then',
+        () async {
+      final saves = later.heldSaves = <Completer<void>>[];
+      final moving = binding.bind(after);
+      await tick();
+      store.values['birch'] = snapshot('Said into another box.');
+      later.heldSaves = null;
+      saves.single.complete();
+      await moving;
+      await tick();
+      expect(later.values['birch'], snapshot('Fold a paper lantern.'));
+      expect(store.values['birch'], snapshot('Said into another box.'));
     });
   });
 

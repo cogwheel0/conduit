@@ -125,6 +125,14 @@ void main() {
                       ),
                     ),
                   ),
+                  // Cut to its left half for good: no scrolling brings the rest.
+                  ClipRect(
+                    child: Align(
+                      widthFactor: 0.5,
+                      heightFactor: 1,
+                      child: button('Kiwis'),
+                    ),
+                  ),
                   // Rows 48 tall in a list 110 tall: the third shows its top.
                   SizedBox(
                     width: 200,
@@ -195,6 +203,7 @@ void main() {
           'contrast ${'•' * 15}',
           // Nor does a hint for a button's.
           'unnamed button#10',
+          'small-target Kiwis',
           // Not drawn, and still in the semantics tree; "Faded" is in neither.
           'hidden-reachable Ghost',
         ],

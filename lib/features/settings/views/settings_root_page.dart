@@ -322,19 +322,19 @@ class _AccountCardPicture extends StatelessWidget {
   final String title;
   final String? avatarUrl;
 
-  static const double _size = IconSize.xxl;
-
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    // An iPhone row is this wide for its picture, whatever that asks for.
+    final size = context.usesCupertinoChrome ? IconSize.avatar : IconSize.xxl;
     return switch (kind) {
       AccountCardKind.openWebUi || AccountCardKind.libreChat => UserAvatar(
-        size: _size,
+        size: size,
         imageUrl: kind == AccountCardKind.openWebUi ? avatarUrl : null,
         fallbackText: title,
       ),
       AccountCardKind.hermes => SizedBox.square(
-        dimension: _size,
+        dimension: size,
         child: Center(
           child: Image.asset(
             'assets/icons/hermes_agent.png',
@@ -345,7 +345,7 @@ class _AccountCardPicture extends StatelessWidget {
         ),
       ),
       AccountCardKind.direct => SizedBox.square(
-        dimension: _size,
+        dimension: size,
         child: Icon(
           Icons.hub_outlined,
           color: theme.iconSecondary,
