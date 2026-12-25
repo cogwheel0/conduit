@@ -17,6 +17,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'chat_model_settings_pages.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
+import 'temporary_chat_setting.dart';
 import 'tool_sign_ins_settings_page.dart' show settingsToolSignInsPageId;
 
 export 'settings_page_parts.dart' show SettingsLoad, settingsLoadOf;
@@ -57,6 +58,7 @@ SettingsPage buildChatsPage(
   required AppSettings settings,
   required SettingsLoad load,
   required bool openWebUiAccount,
+  TemporaryChatDefault temporaryDefault = TemporaryChatDefault.free,
   List<Model> models = const <Model>[],
   List<Tool> tools = const <Tool>[],
   List<ToggleFilter> filters = const <ToggleFilter>[],
@@ -112,13 +114,7 @@ SettingsPage buildChatsPage(
           subtitle: strings.computerEnabledDescription,
           symbol: SettingsSymbol.display,
         ),
-        settingsToggle(
-          'temporary-chat-default',
-          strings.temporaryChatByDefault,
-          settings.temporaryChatByDefault,
-          subtitle: strings.temporaryChatByDefaultDescription,
-          symbol: SettingsSymbol.clockArrowCirclepath,
-        ),
+        temporaryChatDefaultRow(strings, settings, temporaryDefault),
         settingsToggle(
           'citation-show-titles',
           strings.citationShowTitles,
@@ -497,6 +493,7 @@ SettingsPage? chatsSettingsPage(
             ? settingsLoadOf(tools)
             : modelsLoad,
         openWebUiAccount: openWebUiAccount,
+        temporaryDefault: temporaryChatDefaultOf(ref.watch),
         models: models.value ?? const <Model>[],
         tools: tools.value ?? const <Tool>[],
         filters: _filtersOf(ref.watch(selectedModelProvider)),
@@ -559,8 +556,10 @@ Future<bool> actOnChatsSettingsPage(
           await settings.setShowModelNameInComposer(on);
         case 'computer-enabled':
           await settings.setComputerEnabled(on);
-        case 'temporary-chat-default':
-          await settings.setTemporaryChatByDefault(on);
+        case settingsTemporaryChatRowId:
+          if (temporaryChatDefaultOf(ref.read) == TemporaryChatDefault.free) {
+            await settings.setTemporaryChatByDefault(on);
+          }
         case 'citation-show-titles':
           await settings.setCitationShowTitles(on);
         case 'disable-haptics-streaming':

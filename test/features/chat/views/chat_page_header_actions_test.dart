@@ -1,11 +1,11 @@
 import 'dart:async';
 
-
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/platform/android_assistant_handler.dart';
 import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -24,6 +24,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -47,6 +48,42 @@ class _Messages extends ChatMessagesNotifier {
 class _Active extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
+}
+
+/// Says which chat is being opened, and opens none.
+class _Opening extends ConversationSelection {
+  void set(String? id) {
+    state = ConversationSelectionState(
+      pendingConversationId: id,
+      isLoading: id != null,
+    );
+    ref.read(isLoadingConversationProvider.notifier).set(id != null);
+  }
+}
+
+/// Saves a temporary chat once [saved] says as what.
+class _Api extends ApiService {
+  _Api()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'header',
+          name: 'Example server',
+          url: 'https://header.example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  Completer<Conversation> saved = Completer();
+
+  @override
+  Future<Conversation> createConversation({
+    required String title,
+    required List<ChatMessage> messages,
+    String? model,
+    String? systemPrompt,
+    String? folderId,
+    Map<String, dynamic>? chatParams,
+  }) => saved.future;
 }
 
 class _Models extends Models {
@@ -133,6 +170,7 @@ Future<ProviderContainer> _pumpChatPage(
   Size size = const Size(402, 874),
   double textScale = 1,
   bool models = true,
+  bool signedIn = false,
   Future<Model?>? Function()? defaultModel,
 }) async {
   tester.view.physicalSize = size;
@@ -149,16 +187,8 @@ Future<ProviderContainer> _pumpChatPage(
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
-      apiServiceProvider.overrideWithValue(
-        ApiService(
-          serverConfig: const ServerConfig(
-            id: 'header',
-            name: 'Example server',
-            url: 'https://header.example.test',
-          ),
-          workerManager: WorkerManager(),
-        ),
-      ),
+      apiServiceProvider.overrideWithValue(_Api()),
+      conversationSelectionProvider.overrideWith(_Opening.new),
       activeConversationProvider.overrideWith(_Active.new),
       openWebUiChatImportAllowedProvider.overrideWith((_) async => true),
       openWebUiChatSettingsMenuEntryProvider.overrideWith(
@@ -166,7 +196,7 @@ Future<ProviderContainer> _pumpChatPage(
       ),
       appDatabaseProvider.overrideWith((ref) => null),
       connectivityServiceProvider.overrideWithValue(_Connectivity()),
-      isAuthenticatedProvider2.overrideWithValue(false),
+      isAuthenticatedProvider2.overrideWithValue(signedIn),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWith(
         models ? _SelectedModel.new : _NoModel.new,
@@ -332,6 +362,89 @@ void main() {
     expect(container.read(chatMessagesProvider), isEmpty);
     await _tearDown(tester);
   });
+
+  // The page can't take the request yet at any of these moments.
+  for (final moment in [
+    'is opening',
+    'is being saved',
+    'gets its first message',
+    'gets another request',
+  ]) {
+    for (final leaves in [false, true]) {
+      testWidgets(
+          'a request to summarize the screen, asked while its chat $moment, '
+          '${leaves ? 'goes to no other' : 'goes there'}', (tester) async {
+        final container = await _pumpChatPage(
+          tester,
+          android: true,
+          signedIn: true,
+        );
+        final requests = container.read(screenRequestProvider.notifier);
+        final active = container.read(activeConversationProvider.notifier);
+        final opening =
+            container.read(conversationSelectionProvider.notifier) as _Opening;
+        final other = _conversation.copyWith(id: 'other-chat');
+
+        switch (moment) {
+          case 'is opening':
+            opening.set(conversationScopedId(_conversation));
+            requests.ask('Sowing dates');
+            await tester.pump();
+            if (leaves) opening.set(conversationScopedId(other));
+            active.set(leaves ? other : _conversation);
+            opening.set(null);
+          case 'is being saved':
+            active.set(_conversation.copyWith(id: 'local:herbs'));
+            (container.read(chatMessagesProvider.notifier) as _Messages)
+                .show(_firstTurn);
+            container.read(temporaryChatEnabledProvider.notifier).set(true);
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+            await tester.tap(find.byIcon(Icons.save_alt));
+            requests.ask('Sowing dates');
+            await tester.pump();
+            if (leaves) active.set(other);
+            (container.read(apiServiceProvider)! as _Api).saved.complete(
+              _conversation,
+            );
+          default:
+            container.read(temporaryChatEnabledProvider.notifier).set(true);
+            if (moment == 'gets another request') {
+              requests.ask('Pruning hours');
+              tester.binding.addPostFrameCallback((_) {
+                requests.ask('Sowing dates');
+                if (leaves) active.set(other);
+              });
+              await tester.pump();
+              break;
+            }
+            tester
+                .widget<ModernChatInput>(find.byType(ModernChatInput))
+                .onSendMessage('Which herbs grow well?');
+            requests.ask('Sowing dates');
+            if (leaves) active.set(other);
+        }
+        final notSent = find.text(
+          "Your screen wasn't sent. Open the chat you want and ask again.",
+        );
+        var said = false;
+        for (var i = 0; i < 24; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+          said |= notSent.tryEvaluate();
+        }
+
+        expect(container.read(screenRequestProvider), isNull);
+        expect(said, leaves);
+        expect(
+          container
+              .read(chatMessagesProvider)
+              .where((message) => message.content.contains('Sowing dates')),
+          leaves ? isEmpty : hasLength(1),
+        );
+        await _tearDown(tester);
+      });
+    }
+  }
 
   test('a screen asked about again is its own request', () {
     final container = ProviderContainer();

@@ -4,7 +4,8 @@
       "id": "fake-model",
       "name": "Kestrel 8B",
       "pinned": false,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     }
   ],
   "showImageGenerationModel": false,
@@ -18,6 +19,7 @@
       "name": "Codex · gpt-5.1",
       "pinned": false,
       "capabilities": [],
+      "fromDevice": false,
       "agent": {
         "terminalId": "buildbox",
         "terminalName": "Build box",

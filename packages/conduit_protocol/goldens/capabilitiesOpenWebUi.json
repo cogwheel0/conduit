@@ -23,6 +23,7 @@
   "imageGeneration": true,
   "webSearch": true,
   "temporaryChatsOnly": false,
+  "temporaryChatsOff": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
