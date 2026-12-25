@@ -10,6 +10,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         openWebUiSettingsOwnerKey,
         openWebUiUserSettingsCacheProvider;
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show ToolsList, toolsListProvider;
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show OpenWebUiChatSettingsAccess;
@@ -73,6 +76,23 @@ void main() {
     );
     addTearDown(container.dispose);
     keepOpenWebUiUserSettings(container, api);
+  });
+
+  test('Settings › Chats on the desktop reads the tools again as it opens, as '
+      'a sign-in can have changed in the web app', () async {
+    var reads = 0;
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        toolsListProvider.overrideWith(() => _Tools(() => reads++)),
+        defaultModelProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(toolsListProvider.future);
+    final options = await CoreSettingsService(container).quickPills();
+    check(options.options.map((o) => o.targetId)).contains('tides');
+    check(reads).equals(1);
   });
 
   test('an unavailable model record is distinct from a missing one', () async {
@@ -234,4 +254,20 @@ void main() {
     check(state.saved).isTrue();
     check(cache.recall(owner)).isNull();
   });
+}
+
+final class _Tools extends ToolsList {
+  _Tools(this._read);
+  final void Function() _read;
+
+  @override
+  Future<List<Tool>> build() async => const [
+    Tool(id: 'tides', name: 'Tide tables'),
+  ];
+
+  @override
+  Future<bool> refresh() async {
+    _read();
+    return true;
+  }
 }
