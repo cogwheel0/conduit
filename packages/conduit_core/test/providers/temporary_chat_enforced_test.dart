@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -120,7 +123,7 @@ void main() {
 
   Future<void> settle(ProviderContainer container) async {
     await container.read(userPermissionsProvider.future);
-    await Future<void>.delayed(Duration.zero);
+    await container.pump();
   }
 
   test('is enforced only for a non-admin with both permissions on', () async {
@@ -206,6 +209,83 @@ void main() {
 
     c.read(temporaryChatEnabledProvider.notifier).startNewChat();
     check(on()).isFalse();
+  });
+
+  group('a new chat the setting started temporary', () {
+    late ProviderContainer c;
+    late Completer<Map<String, dynamic>> permissions;
+    bool on() => c.read(temporaryChatEnabledProvider);
+
+    setUp(() {
+      permissions = Completer<Map<String, dynamic>>();
+      c = containerWith(
+        permissions: () => permissions.future,
+        byDefault: true,
+      );
+      c.listen(temporaryChatEnabledProvider, (_, _) {});
+      check(on()).isTrue();
+    });
+
+    Future<void> denied() async {
+      permissions.complete(_switchedOff);
+      await settle(c);
+      check(c.read(temporaryChatAllowedProvider)).isFalse();
+    }
+
+    // Words begun as temporary are never saved unasked: the switch stays on,
+    // and the send is refused.
+    for (final (what, begin) in <(String, void Function())>[
+      ('a letter', () => c.read(messageBoxHoldsWordsProvider.notifier).set(true)),
+      (
+        'a file',
+        () => c.read(attachedFilesProvider.notifier).addFiles([
+          LocalAttachment(
+            file: File('pubspec.yaml'),
+            displayName: 'tides.txt',
+          ),
+        ]),
+      ),
+      (
+        'a page',
+        () => c
+            .read(contextAttachmentsProvider.notifier)
+            .addWeb(
+              displayName: 'Tides',
+              content: 'High at six.',
+              url: 'https://tides.example',
+            ),
+      ),
+    ]) {
+      test('stays so with $what in it, when the denial comes after', () async {
+        begin();
+        await denied();
+        check(on()).isTrue();
+        // Nor does another model turn it off, or an emptied box.
+        (c.read(selectedModelProvider.notifier) as _Selected).pick(
+          _direct(DirectModelSource.openWebUi),
+        );
+        c.read(messageBoxHoldsWordsProvider.notifier).set(false);
+        c.read(attachedFilesProvider.notifier).clearAll();
+        c.read(contextAttachmentsProvider.notifier).clear();
+        (c.read(selectedModelProvider.notifier) as _Selected).pick(_gpt);
+        await c.pump();
+        check(on()).isTrue();
+
+        c.read(temporaryChatEnabledProvider.notifier).startNewChat();
+        check(on()).isFalse();
+      });
+
+      test('is none when the denial comes before $what', () async {
+        await denied();
+        check(on()).isFalse();
+        begin();
+        (c.read(selectedModelProvider.notifier) as _Selected).pick(
+          _direct(DirectModelSource.device),
+        );
+        await c.pump();
+        check(on()).isFalse();
+      });
+    }
   });
 
   test('a new chat starts temporary once the permissions arrive', () async {

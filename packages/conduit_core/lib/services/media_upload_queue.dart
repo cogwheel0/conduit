@@ -125,6 +125,13 @@ extension _UploadExecution on MediaUploadCoordinator {
       ? null
       : _ref.read(directModelRegistryProvider).resolve(model)?.source;
 
+  /// Whether the open box's message would start a temporary chat with [model]
+  /// that the account may not have. Without a model it is the account's still.
+  bool _refusedAsTemporary(Model? model) =>
+      !mayStartTemporaryChat(_ref.read, model) &&
+      _ref.read(activeConversationProvider) == null &&
+      _ref.read(temporaryChatEnabledProvider);
+
   /// Starts [failed] again once its message could be sent: it was refused, and
   /// went nowhere, for a new temporary chat the account may not have
   /// ([ChatSendRefusal.temporaryChatNotAllowed]). The switch is turned off
@@ -135,12 +142,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     void look() {
       if (watched.isEmpty) return;
       final inTray = _inTray(failed);
-      if (inTray &&
-          chatSendRefusalFor(
-                _ref,
-                chat: _ref.read(activeConversationProvider),
-              ) ==
-              ChatSendRefusal.temporaryChatNotAllowed) {
+      if (inTray && _refusedAsTemporary(_ref.read(selectedModelProvider))) {
         return;
       }
       for (final subscription in watched) {
@@ -222,11 +224,15 @@ extension _UploadExecution on MediaUploadCoordinator {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     // A chat whose send refuses its message: its files go nowhere. A new chat
-    // is refused by LibreChat, or as a temporary one its account may not have.
-    // Hermes's own refusal is said below.
+    // is refused by LibreChat, or as a temporary one its account may not have,
+    // whether or not its model is chosen. Hermes's own refusal is said below.
+    if (chat == null && _refusedAsTemporary(selectedModel)) {
+      throw const AttachmentRouteRefusedException(
+        ChatSendRefusal.temporaryChatNotAllowed,
+      );
+    }
     if (chat != null ||
-        selectedModel != null && isLibreChatModel(selectedModel) ||
-        !mayStartTemporaryChat(_ref.read, selectedModel)) {
+        selectedModel != null && isLibreChatModel(selectedModel)) {
       final route = attachmentRouteForChat(
         _ref,
         chat: chat,

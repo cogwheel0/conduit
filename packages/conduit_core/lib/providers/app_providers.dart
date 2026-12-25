@@ -124,6 +124,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         showChatModel;
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
+    show attachedFilesProvider;
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
+    show contextAttachmentsProvider;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';

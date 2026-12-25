@@ -1683,6 +1683,9 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                       _handleImageAttachment(fromCamera: true),
                   onWebAttachment: _promptAttachWebpage,
                   onPastedAttachments: _handlePastedAttachments,
+                  onHoldsWords: ref
+                      .read(messageBoxHoldsWordsProvider.notifier)
+                      .set,
                   placeholder: placeholder,
                 ),
               ),

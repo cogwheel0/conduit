@@ -5032,6 +5032,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         _handleImageAttachment(fromCamera: true),
                     onWebAttachment: _promptAttachWebpage,
                     onPastedAttachments: _handlePastedAttachments,
+                    onHoldsWords: ref
+                        .read(messageBoxHoldsWordsProvider.notifier)
+                        .set,
                     nativePage: _nativePage,
                   );
                 },

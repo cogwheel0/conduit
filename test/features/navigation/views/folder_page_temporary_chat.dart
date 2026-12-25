@@ -166,4 +166,62 @@ void temporaryChatTests() {
     expect(toggle, findsNothing);
     await close(tester);
   });
+
+  // Written for the switch the user saw, it is never saved unasked.
+  for (final typed in [true, false]) {
+    testWidgets(
+      'a chat the setting made temporary ${typed ? 'stays so' : 'is '
+                'saved'} when the denial comes ${typed ? 'after' : 'before'} the '
+      'first letter',
+      (tester) async {
+        final container = _createContainer(
+          folders: const [Folder(id: 'work', name: 'Work')],
+          settings: const AppSettings(temporaryChatByDefault: true),
+          api: _ProjectApi(null, const {}),
+          isAuthenticated: true,
+          extraOverrides: [
+            temporaryChatAllowedProvider.overrideWith(
+              (ref) => ref.watch(_mayHaveTemporaryChats),
+            ),
+          ],
+        );
+        await show(tester, container);
+        expect(container.read(temporaryChatEnabledProvider), isTrue);
+
+        final field = find.byType(EditableText).first;
+        if (typed) {
+          await tester.enterText(field, 'H');
+          await tester.pump();
+        }
+        container.read(_mayHaveTemporaryChats.notifier).deny();
+        await tester.pumpAndSettle();
+        expect(container.read(temporaryChatEnabledProvider), typed);
+        expect(toggle, typed ? findsOneWidget : findsNothing);
+        if (typed) {
+          final composer = tester.widget<ModernChatInput>(
+            find.byType(ModernChatInput),
+          );
+          await tester.runAsync(
+            () async => composer.onSendMessage('Herons?') as Future<Object?>,
+          );
+          await tester.pumpAndSettle();
+          final l10n = lookupAppLocalizations(const Locale('en'));
+          expect(find.text(l10n.temporaryChatNotAllowed), findsOneWidget);
+          expect(container.read(activeConversationProvider), isNull);
+        }
+        await close(tester);
+      },
+    );
+  }
+}
+
+final _mayHaveTemporaryChats = NotifierProvider<_MayHaveTemporaryChats, bool>(
+  _MayHaveTemporaryChats.new,
+);
+
+final class _MayHaveTemporaryChats extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void deny() => state = false;
 }

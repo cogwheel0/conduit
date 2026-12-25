@@ -27,7 +27,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat, chatSendRefusalFor, chatTurnModel;
+    show attachmentRouteForChat, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
