@@ -85,9 +85,11 @@ class Models extends _$Models {
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
   ({OpenWebUiCacheOwnershipSnapshot owner, bool saidNone})? _answered;
 
-  /// When the list was last asked for, and in which session. No time once the
-  /// server answered with nothing: that is never too fresh to ask again.
-  ({DateTime? at, Object session})? _askedFor;
+  /// When the list was last asked for, and in which session.
+  ({DateTime at, Object session})? _askedFor;
+
+  /// The session of the newest read ([_startLoad]).
+  Object? _loadSession;
 
   /// The empty answer not taken yet, and when the server is asked once more.
   ({OpenWebUiCacheOwnershipSnapshot owner, Timer timer})? _heldEmpty;
@@ -118,7 +120,7 @@ class Models extends _$Models {
     bool current() => buildRef.mounted;
     // Reviewer mode returns mock models
     if (ref.watch(reviewerModeProvider)) {
-      return _demoModels();
+      return _demoModels;
     }
 
     final hermesUsable = ref.watch(
@@ -347,7 +349,7 @@ class Models extends _$Models {
       );
     }
 
-    final load = _loads.start(current: current);
+    final load = _startLoad(current: current);
     final result = await AsyncValue.guard(() => _load(api, load));
     load.finish();
     if (!load.isNewest) {
@@ -722,9 +724,14 @@ class Models extends _$Models {
   /// Completes once the newest read has finished.
   Future<void> refresh() => _read(_ListRead.changed);
 
+  ListLoad _startLoad({bool Function()? current}) {
+    _loadSession = _listSession;
+    return _loads.start(current: current);
+  }
+
   Future<void> _read(_ListRead why) async {
     _retryOwnership = null;
-    final load = _loads.start();
+    final load = _startLoad();
     try {
       await _refresh(load, why);
     } finally {
@@ -735,16 +742,16 @@ class Models extends _$Models {
 
   /// Reads the list again behind the one shown, for somebody who looks at it:
   /// once it is a minute old where a picker opens, at once where they [asked]
-  /// for it (Sync Now, pulling down). Joins a read under way, asks nothing
-  /// while the device is offline, and never throws: a failed read leaves the
-  /// list as it is.
+  /// for it (Sync Now, pulling down). Joins only a read for this session that
+  /// is under way or begins while the list is put together, asks nothing while
+  /// the device is offline, and never throws: a failed read leaves the list.
   Future<void> readAgain({bool asked = false}) async {
     try {
       if (ref.read(reviewerModeProvider) || !ref.read(isOnlineProvider)) return;
-      if (_loads.underWay) return await _loads.settled();
-      if (state.isLoading) {
-        await future;
-        return;
+      final ended = _loads.ended;
+      if (state.isLoading) await future.then((_) {}, onError: (Object _) {});
+      if (_loads.started > ended && _loadSession == _listSession) {
+        return await _loads.settled();
       }
       if (!asked && _isFresh) return;
       await _read(_ListRead.again);
@@ -769,13 +776,20 @@ class Models extends _$Models {
     );
   }
 
+  /// Never while the account's server shows no model: it may be starting.
   bool get _isFresh {
     final asked = _askedFor;
-    final at = asked?.at;
-    return at != null &&
-        asked!.session == _listSession &&
-        clock.now().difference(at) < _listFreshFor;
+    return asked != null &&
+        asked.session == _listSession &&
+        clock.now().difference(asked.at) < _listFreshFor &&
+        (_showsServerModels ||
+            ref.read(primaryAccountKindProvider) ==
+                PrimaryAccountKind.libreChat ||
+            !_openWebUiAccountInUse(ref.read));
   }
+
+  bool get _showsServerModels =>
+      state.value?.any((model) => ModelService.of(model).isOpenWebUi) ?? false;
 
   void _noteAsked() => _askedFor = (at: clock.now(), session: _listSession);
 
@@ -788,10 +802,7 @@ class Models extends _$Models {
     if (held != null && _sameModelCacheOwnership(held.owner, owner)) {
       return held.timer.isActive;
     }
-    final hadModels =
-        state.value?.any((model) => ModelService.of(model).isOpenWebUi) ??
-        false;
-    if (!hadModels) return false;
+    if (!_showsServerModels) return false;
     held?.timer.cancel();
     _heldEmpty = (
       owner: owner,
@@ -815,7 +826,7 @@ class Models extends _$Models {
       return;
     }
     _retryOwnership = null;
-    final load = _loads.start();
+    final load = _startLoad();
     try {
       await _refreshOpenWebUi(owner.api, load, _ListRead.changed);
     } finally {
@@ -825,7 +836,7 @@ class Models extends _$Models {
 
   Future<void> _refresh(ListLoad load, _ListRead why) async {
     if (ref.read(reviewerModeProvider)) {
-      state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels()));
+      state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels));
       return;
     }
     _noteAsked();
@@ -1045,9 +1056,10 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
-      if (models.isEmpty) {
-        _askedFor = (at: null, session: _listSession);
-        if (why != _ListRead.changed && _holdsEmpty(ownership)) return null;
+      if (models.isEmpty &&
+          why != _ListRead.changed &&
+          _holdsEmpty(ownership)) {
+        return null;
       }
       _heldEmpty?.timer.cancel();
       _heldEmpty = null;
@@ -1114,25 +1126,6 @@ class Models extends _$Models {
       }),
     );
   }
-
-  List<Model> _demoModels() => const [
-    Model(
-      id: 'demo/gemma-2-mini',
-      name: 'Gemma 2 Mini (Demo)',
-      description: 'Demo model for reviewer mode',
-      isMultimodal: true,
-      supportsStreaming: true,
-      supportedParameters: ['max_tokens', 'stream'],
-    ),
-    Model(
-      id: 'demo/llama-3-8b',
-      name: 'Llama 3 8B (Demo)',
-      description: 'Fast text model for demo',
-      isMultimodal: false,
-      supportsStreaming: true,
-      supportedParameters: ['max_tokens', 'stream'],
-    ),
-  ];
 }
 
 typedef _OwnedModels = ({

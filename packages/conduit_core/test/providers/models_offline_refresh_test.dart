@@ -114,8 +114,10 @@ final class _Discovery extends DirectModelDiscoveryController {
   Future<DirectModelDiscoveryState> build() async =>
       DirectModelDiscoveryState();
 
+  int reads = 0;
+
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh() async => reads++;
 }
 
 Future<(ProviderContainer, _Api, List<Object>)> _setup({
@@ -383,11 +385,48 @@ void main() {
           check(shown(container))
               .deepEquals(comesBack ? ['cached-model', 'new'] : []);
           check(models.openWebUiHasNone).equals(!comesBack);
-          // With none, the next look at the list waits for no minute.
-          await models.readAgain();
-          check(api.calls).equals(comesBack ? 2 : 3);
+          // With none, the next look at the list waits for no minute, also
+          // after one that failed.
+          api.response = comesBack ? api.response : null;
+          for (var i = 0; i < 3; i++) {
+            await models.readAgain();
+          }
+          check(api.calls).equals(comesBack ? 2 : 5);
         });
       }
+    });
+
+    test('is not taken for done by a list put together from the device', () {
+      onFakeTime(() async {
+        final (container, api, models) = await opened();
+        // A Direct connection's models arrive: the list is built again.
+        api.response = const [_cached, fresh];
+        container.invalidate(modelsProvider);
+        await models.readAgain(asked: true);
+        check(api.calls).equals(2);
+        check(shown(container)).deepEquals(['cached-model', 'new']);
+      });
+    });
+
+    test('is not taken for done by a read of the account before', () {
+      onFakeTime(() async {
+        var token = 'first';
+        final (container, api, models) = await opened(token: () => token);
+        final held = api.held = Completer<void>();
+        final before = models.readAgain(asked: true);
+        await Future<void>.delayed(Duration.zero);
+        check(api.calls).equals(2);
+        token = 'second';
+        container.invalidate(authTokenProvider3);
+        final direct =
+            container.read(directModelDiscoveryProvider.notifier) as _Discovery;
+        final reads = direct.reads;
+        final reading = models.readAgain(asked: true);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(direct.reads).equals(reads + 1);
+        held.complete();
+        await Future.wait([before, reading]);
+      });
     });
 
     test('LibreChat\'s and a Hermes gateway\'s lists too, each kept when its '
@@ -428,6 +467,9 @@ void main() {
           fails = true;
           await container.read(modelsProvider.notifier).readAgain();
           await Future<void>.delayed(const Duration(seconds: 1));
+          if (backend == 'librechat') {
+            await container.read(modelsProvider.notifier).readAgain();
+          }
           check(because: backend, reads).equals(before + 1);
           check(because: backend, shown(container)).contains(model.id);
 
