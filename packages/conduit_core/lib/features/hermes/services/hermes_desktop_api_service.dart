@@ -644,7 +644,7 @@ Uri? parseHermesOAuthUrl(Object? value) {
 /// Hermes Dashboard REST + Desktop Gateway implementation.
 ///
 final class HermesDesktopApiService
-    implements HermesBackendService, HermesDesktopTurnService {
+    implements HermesBackendService, HermesSessionHistoryService {
   HermesDesktopApiService({
     required this.config,
     Dio? dio,
@@ -1045,11 +1045,16 @@ final class HermesDesktopApiService
     String? title,
     HermesDesktopSessionOptions options = const HermesDesktopSessionOptions(),
     CancelToken? cancelToken,
-  }) => _runtimeCreateDesktopSession(
+    List<Map<String, String>> history = const [],
+  }) async => _runtimeCreateDesktopSession(
     title: title,
     options: options,
     cancelToken: cancelToken,
+    history: history.isNotEmpty && await _takesHistory ? history : const [],
   );
+  late final Future<bool> _takesHistory = _askTakesHistory();
+  @override
+  Future<bool> takesSessionHistory() => _takesHistory;
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
