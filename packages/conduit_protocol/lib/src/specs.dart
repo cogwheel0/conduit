@@ -1110,9 +1110,9 @@ abstract final class ConduitMethodSpecs {
         params: QueueDraftRef.fromJson,
         result: QueueSendNowResult.fromJson,
       );
-  static const queueRetry = ConduitMethodSpec<ChatRef, QueueState>(
+  static const queueRetry = ConduitMethodSpec<QueueRetry, QueueState>(
     ConduitMethods.queueRetry,
-    params: ChatRef.fromJson,
+    params: QueueRetry.fromJson,
     result: QueueState.fromJson,
   );
   static const queueRestore = ConduitMethodSpec<QueueDraftRef, QueueState>(

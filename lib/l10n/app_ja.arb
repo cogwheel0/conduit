@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "保存すると、評価とこの会話のコピーが Open WebUI に送信されます。サーバー管理者は両方を読むことができます。",
   "serverIncompatibleTitle": "サーバーは未対応です",
   "serverIncompatibleMessage": "このサーバーは Open WebUI {serverVersion} を実行しており、このアプリが対応するバージョン（{maxVersion} まで）よりも新しいバージョンです。",
-  "serverIncompatibleResolution": "続行するには、サーバーを {maxVersion} 以前にダウングレードするか、対応を追加するアプリの更新をお待ちください。",
-  "serverIncompatibleRecheck": "サーバーを再確認",
-  "serverIncompatibleSwitchServer": "別のサーバーを使用",
-  "serverIncompatibleStillUnsupported": "このサーバーは、まだこのアプリが対応するバージョンよりも新しいバージョンです。",
   "@appTitle": {
     "description": "Application name displayed in the app and OS UI."
   },

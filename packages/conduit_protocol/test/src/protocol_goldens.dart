@@ -1151,6 +1151,26 @@ const Map<String, String> protocolGoldens = <String, String>{
   "followUp": false
 }''',
 
+  'sendTurnAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "text": "And the tide?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": false,
+  "followUp": false,
+  "earlierMessages": "account local:harbour msg-1"
+}''',
+
   'sendTurnInOpenChat': r'''
 {
   "text": "What changed since yesterday?",
@@ -12534,6 +12554,19 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-harbour",
   "temporary": false
+}''',
+
+  'queueRetryAgreed': r'''
+{
+  "id": "local:harbour",
+  "earlierMessages": "account local:harbour msg-1"
+}''',
+
+  'callStartAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "temporary": false,
+  "earlierMessages": "account local:harbour msg-1"
 }''',
 
   'callStartNew': r'''

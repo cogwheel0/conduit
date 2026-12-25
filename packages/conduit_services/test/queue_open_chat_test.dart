@@ -489,7 +489,7 @@ void main() {
     ]) {
       refuseQueue = refusal;
       heard.clear();
-      turns.queueRetry(chatId);
+      turns.queueRetry(QueueRetry(id: chatId));
       final again = QueueState.fromJson(
         (await hears(
           (e) =>
