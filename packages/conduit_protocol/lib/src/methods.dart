@@ -842,11 +842,11 @@ abstract final class ConduitMethods {
   // embeds.* -- the HTML and web pages a tool returned in an answer.
   // ---------------------------------------------------------------------
 
-  /// The page an embed is shown as ([EmbedDocument]). Refused
-  /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
+  /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
   static const String embedsDocument = 'embeds.document';
 
   static const String embedsArtifact = 'embeds.artifact';
+  static const String embedsArtifactMessage = 'embeds.artifactMessage';
 
   // ---------------------------------------------------------------------
   // diagrams.* -- the Mermaid diagrams in an answer, laid out by the core.

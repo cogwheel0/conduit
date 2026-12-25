@@ -288,6 +288,7 @@ void main() {
       anySite: true,
       loadsOtherSites: true,
       webAddress: Uri.parse('https://chat.example.com/artifacts/a1'),
+      opening: 'opened-now',
     );
 
     test('gives the page once its server may be reached', () async {
@@ -296,6 +297,7 @@ void main() {
         MadeArtifact artifact, {
         required bool dark,
         required String language,
+        ArtifactBridge? bridge,
       }) async {
         asked.addAll([artifact.id, dark, language]);
         return page;
@@ -317,8 +319,9 @@ void main() {
         'null',
       ]);
       expect(
-        document,
+        document.copyWith(frameScripts: '', pageId: ''),
         const ArtifactDocument(
+          pageId: '',
           html: '<p>Tides</p>',
           baseUrl: 'https://embed.example/',
           hosts: ['https://chat.example.com'],
@@ -340,7 +343,7 @@ void main() {
         required bool anySite,
         String host = 'chat.example.com',
       }) => service(
-        (artifact, {required dark, required language}) async => ArtifactPage(
+        (artifact, {required dark, required language, bridge}) async => ArtifactPage(
           document: '<p>Tides</p>',
           baseUrl: 'https://embed.example/',
           hosts: ['https://$host'],
@@ -375,7 +378,7 @@ void main() {
         overrides: [
           apiServiceProvider.overrideWithValue(null),
           openArtifactProvider.overrideWithValue(
-            (artifact, {required dark, required language}) async => page,
+            (artifact, {required dark, required language, bridge}) async => page,
           ),
           openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         ],
@@ -403,6 +406,135 @@ void main() {
       await refused;
     });
 
+    group('that saves', () {
+      late _Api api;
+      late Object epoch;
+      late ProviderContainer container;
+      late McpAppsService apps;
+
+      setUp(() {
+        api = _Api();
+        epoch = Object();
+        container = ProviderContainer(
+          overrides: [
+            apiServiceProvider.overrideWith((ref) => api),
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+            openArtifactProvider.overrideWithValue(
+              (artifact, {required dark, required language, bridge}) async =>
+                  page,
+            ),
+          ],
+        );
+        apps = McpAppsService(container, EventBus());
+      });
+      tearDown(() {
+        apps.dispose();
+        container.dispose();
+        api.dispose();
+      });
+
+      Future<String> open() async =>
+          (await apps.openArtifact(query.copyWith(saves: true))).pageId;
+      Future<ArtifactPageAnswer> set(String page, int id) =>
+          apps.artifactMessage(
+            ArtifactPageMessage(
+              pageId: page,
+              payload: '{"type":"set","id":$id,"key":"n","value":$id}',
+            ),
+          );
+      List<Object?> results(ArtifactPageAnswer answer) => [
+        for (final message in answer.deliver)
+          if (jsonDecode(message) case {'type': 'result', 'id': final id}) id,
+      ];
+
+      test('asks in the reply to the first save, and answers it in the reply '
+          'to the yes', () async {
+        final id = await open();
+        // An answer to no question changes nothing.
+        await apps.artifactMessage(
+          ArtifactPageMessage(pageId: id, allow: true),
+        );
+        final first = set(id, 1);
+        final second = set(id, 2);
+        expect(await first, const ArtifactPageAnswer(ask: 'Tides'));
+        expect(api.saved, isEmpty);
+        final yes = await apps.artifactMessage(
+          ArtifactPageMessage(pageId: id, allow: true),
+        );
+        expect(results(yes), [1]);
+        expect(results(await second), [2]);
+        expect(results(await set(id, 3)), [3]);
+        expect(api.saved, [1, 2, 3]);
+      });
+
+      test("is without WebRTC on a server set to Always", () async {
+        final router = container.read(tailscaleRouterProvider);
+        addTearDown(() => router.setServerOverrides(const []));
+        Future<String> scripts(String always) async {
+          router.setServerOverrides([
+            (url: always, routing: ServerTailscaleRouting.always),
+          ]);
+          return (await apps.openArtifact(query)).frameScripts;
+        }
+
+        expect(
+          await scripts('https://chat.example.com'),
+          startsWith(webEmbedBlockedNetworkScript),
+        );
+        // Another one can still be shown in a frame of the page.
+        expect(
+          await scripts('https://quay.example'),
+          allOf(contains('quay.example'), contains('ancestorOrigins')),
+        );
+      });
+
+      test('says where a link of the page may lead', () async {
+        final id = await open();
+        Future<String?> link(String address) async =>
+            (await apps.artifactMessage(
+              ArtifactPageMessage(pageId: id, link: address),
+            )).link;
+        expect(await link('https://tides.example/a'), 'https://tides.example/a');
+        expect(
+          await link('https://chat.example.com/view/opened-now/about.html'),
+          'https://chat.example.com/artifacts/a1',
+        );
+        expect(await link('tel:555'), isNull);
+      });
+
+      test('ends with its window and with the account', () async {
+        final closed = await open();
+        expect((await set(closed, 1)).ask, 'Tides');
+        await apps.artifactMessage(
+          ArtifactPageMessage(pageId: closed, closed: true),
+        );
+        final next = await open();
+        expect(
+          await apps.artifactMessage(ArtifactPageMessage(pageId: next)),
+          const ArtifactPageAnswer(),
+        );
+        expect((await set(next, 1)).ask, 'Tides');
+        epoch = Object();
+        container
+          ..invalidate(openWebUiAuthSessionEpochProvider)
+          ..read(openWebUiAuthSessionEpochProvider);
+        await pumpEventQueue();
+        for (final id in [closed, next]) {
+          expect(
+            await apps.artifactMessage(
+              ArtifactPageMessage(pageId: id, allow: true),
+            ),
+            const ArtifactPageAnswer(closed: true),
+          );
+          expect(
+            await set(id, 2),
+            const ArtifactPageAnswer(closed: true),
+          );
+        }
+        expect(api.saved, isEmpty);
+      });
+    });
+
     test('a refusal says why', () async {
       for (final (reason, code) in [
         (ArtifactRefusal.offline, ConduitErrorCodes.offline),
@@ -413,7 +545,7 @@ void main() {
       ]) {
         await expectLater(
           service(
-            (artifact, {required dark, required language}) async =>
+            (artifact, {required dark, required language, bridge}) async =>
                 throw ArtifactRefusedException(reason),
           ).openArtifact(query),
           throwsA(
@@ -635,6 +767,21 @@ final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
 
   Future<Map<String, dynamic>> Function() page = () async => _page;
+
+  /// The values an artifact's page saved.
+  final List<Object?> saved = [];
+
+  @override
+  Future<({String title, bool mayWrite})> getArtifactAccess(String id) async =>
+      (title: 'Tides', mayWrite: true);
+
+  @override
+  Future<void> saveArtifactState(
+    String id,
+    String key,
+    Object? value, {
+    required String client,
+  }) async => saved.add(value);
 
   @override
   Future<Map<String, dynamic>> runMcpAppRequest(

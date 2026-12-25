@@ -1517,6 +1517,13 @@ abstract final class ConduitMethodSpecs {
         result: ArtifactDocument.fromJson,
       );
 
+  static const embedsArtifactMessage =
+      ConduitMethodSpec<ArtifactPageMessage, ArtifactPageAnswer>(
+        ConduitMethods.embedsArtifactMessage,
+        params: ArtifactPageMessage.fromJson,
+        result: ArtifactPageAnswer.fromJson,
+      );
+
   // diagrams.*
 
   static const diagramsRender =
@@ -3349,6 +3356,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsClose,
         embedsDocument,
         embedsArtifact,
+        embedsArtifactMessage,
         diagramsRender,
         speechGet,
         speechToggle,

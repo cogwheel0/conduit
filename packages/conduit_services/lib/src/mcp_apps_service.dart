@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/artifact_saving.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
@@ -18,6 +20,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'event_bus.dart';
+import 'open_artifact_page.dart';
 import 'ui_requests_service.dart';
 
 /// MCP Apps in Open WebUI chats, hosted here with the core's [McpAppHost],
@@ -50,7 +53,9 @@ final class McpAppsService {
       previous,
       next,
     ) {
-      if (!identical(previous, next)) closeAll();
+      // An open artifact stays: the client changes with the server's address
+      // too, and [ArtifactSaving] goes by the account.
+      if (!identical(previous, next)) _closeApps();
     });
     _epoch = _container.listen<Object>(openWebUiAuthSessionEpochProvider, (
       previous,
@@ -78,7 +83,14 @@ final class McpAppsService {
   late final ProviderSubscription<Object> _epoch;
   final Map<String, _Running> _running = <String, _Running>{};
 
+  final Map<String, OpenArtifactPage> _artifacts = {};
+
   static const Uuid _uuid = Uuid();
+  static const int _maxArtifacts = 20;
+
+  static const String _pageToHost =
+      '(m) => window.webkit.messageHandlers.conduitHost.postMessage(m)';
+  static const String _deliverName = 'conduitDeliver';
 
   /// The most an app's page may ask to be, in points.
   static const double maxHeight = 1600;
@@ -222,8 +234,8 @@ final class McpAppsService {
   }) => mcpAppHostPage(
     resource,
     title: app.toolName,
-    bridge: '(m) => window.webkit.messageHandlers.conduitHost.postMessage(m)',
-    deliverName: 'conduitDeliver',
+    bridge: _pageToHost,
+    deliverName: _deliverName,
     dark: dark,
   );
 
@@ -321,6 +333,12 @@ final class McpAppsService {
         MadeArtifact(id: request.artifact.id, title: request.artifact.title),
         dark: request.theme == 'dark',
         language: request.locale,
+        bridge: request.saves
+            ? const ArtifactBridge(
+                toHost: _pageToHost,
+                deliverName: _deliverName,
+              )
+            : null,
       );
       final ready = embedReady ?? ([_]) async => true;
       if (!await ready(Uri.parse(page.hosts.single))) {
@@ -338,13 +356,33 @@ final class McpAppsService {
           )) {
         throw const ArtifactRefusedException(ArtifactRefusal.signedOut);
       }
+      final pageId = _uuid.v4();
+      // A window that went without a word leaves its pages here.
+      while (_artifacts.length >= _maxArtifacts) {
+        _artifacts.remove(_artifacts.keys.first)!.close();
+      }
+      _artifacts[pageId] = OpenArtifactPage(
+        _container.read(artifactSavingProvider),
+        page,
+      );
       return ArtifactDocument(
         html: page.document,
         baseUrl: page.baseUrl,
         hosts: page.hosts,
         anySite: page.anySite,
+        // A page held to its own files is without WebRTC anyway.
+        frameScripts: [
+          if (page.anySite)
+            tailscalePageScript(
+              _container.read(tailscaleRouterProvider),
+              page: Uri.parse(page.hosts.single),
+            ),
+          page.frameScripts,
+        ].join('\n'),
+        contentRules: page.contentRules,
         loadsOtherSites: page.loadsOtherSites,
         webAddress: '${page.webAddress}',
+        pageId: pageId,
       );
     } on ArtifactRefusedException catch (refused) {
       throw RpcError(
@@ -354,10 +392,31 @@ final class McpAppsService {
           ArtifactRefusal.gone => ConduitErrorCodes.notFound,
           _ => ConduitErrorCodes.serverError,
         },
-        args: <String, String>{'reason': refused.reason.name},
+        args: <String, String>{
+          'reason': refused.reason.name,
+          if (api != null && isArtifactId(request.artifact.id))
+            'webAddress':
+                '${artifactWebAddress(Uri.parse(api.serverConfig.url), request.artifact.id)}',
+        },
         debugMessage: 'the artifact was not opened',
       );
     }
+  }
+
+  /// `embeds.artifactMessage`: a message of an open artifact page, the user's
+  /// answer to its question, or its end.
+  Future<ArtifactPageAnswer> artifactMessage(
+    ArtifactPageMessage request,
+  ) async {
+    if (request.closed) {
+      _artifacts.remove(request.pageId)?.close();
+      return const ArtifactPageAnswer();
+    }
+    final page = _artifacts[request.pageId];
+    if (page == null) return const ArtifactPageAnswer(closed: true);
+    if (request.allow case final allow?) return page.answered(allow);
+    if (request.link case final link?) return page.link(link);
+    return page.message(request.payload ?? '');
   }
 
   /// `mcpApps.close`: the app hears it is going, then its host stops.
@@ -369,10 +428,22 @@ final class McpAppsService {
 
   /// Stops every app: the account changed, or the daemon is going.
   void closeAll() {
+    _closeApps();
+    _closeArtifacts();
+  }
+
+  void _closeApps() {
     for (final appId in _running.keys.toList()) {
       _emit(appId, McpAppEventKind.closed);
       _stop(appId);
     }
+  }
+
+  void _closeArtifacts() {
+    for (final page in _artifacts.values) {
+      page.close();
+    }
+    _artifacts.clear();
   }
 
   void dispose() {
@@ -381,6 +452,7 @@ final class McpAppsService {
     for (final appId in _running.keys.toList()) {
       _stop(appId);
     }
+    _closeArtifacts();
   }
 
   void _stop(String appId) {

@@ -281,3 +281,9 @@ artifactNoChanges
 artifactMissingFiles
 artifactLeft
 artifactNotOpened
+artifactGone
+artifactNoTools
+artifactSaveDeclined
+artifactSaveFailed
+artifactSaveNotAllowed
+artifactSaveOffline

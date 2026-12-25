@@ -1187,6 +1187,10 @@ class RpcSession {
       ConduitMethodSpecs.embedsArtifact,
       (r) => _need(_mcpApps).openArtifact(r),
     );
+    _on(
+      ConduitMethodSpecs.embedsArtifactMessage,
+      (r) => _need(_mcpApps).artifactMessage(r),
+    );
     // diagrams.*: pure, one layout service for every session in the process.
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
 

@@ -1342,6 +1342,11 @@
       "result": "ArtifactDocument"
     },
     {
+      "name": "embeds.artifactMessage",
+      "params": "ArtifactPageMessage",
+      "result": "ArtifactPageAnswer"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"

@@ -6,6 +6,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/artifacts/artifact_opener.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -226,6 +227,8 @@ void main() {
       // The saved words end no script of ours.
       ..not((it) => it.contains('</script>Ada'));
     check(page.anySite).isTrue();
+    check(page.contentRules).isNull();
+    check(page.frameScripts).equals(webEmbedBlockedLinksScript);
     check(_policies(page.document)).deepEquals(["form-action 'none'"]);
     check(_policies(_frame(page.document))).isEmpty();
 
@@ -247,6 +250,10 @@ void main() {
       ..closed = true;
     final page = await server.open();
     check(page.anySite).isFalse();
+    check(page.contentRules!).contains('127');
+    check(page.frameScripts)
+      ..contains(webEmbedBlockedNetworkScript)
+      ..contains(webEmbedBlockedLinksScript);
     check(page.hosts).deepEquals([server.origin]);
     final [policy, scripts] = _policies(page.document);
     check(policy)
@@ -429,6 +436,22 @@ ${_running((await server.open()).document)}
       }
     },
   );
+
+  test('a save sends one key, and the page that sent it', () async {
+    final server = await _Server.start();
+    await server.container
+        .read(apiServiceProvider)!
+        .saveArtifactState(_id, 'packed', null, client: 'page-1');
+    check(server.asked).deepEquals([
+      [
+        '/api/v1/artifacts/$_id/state/update',
+        {
+          'changes': {'packed': null},
+          'client_id': 'page-1',
+        },
+      ],
+    ]);
+  });
 
   test('each refusal says why, and nothing of the address', () async {
     final server = await _Server.start();
