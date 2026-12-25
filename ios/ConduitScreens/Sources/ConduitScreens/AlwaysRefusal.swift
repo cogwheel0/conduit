@@ -7,14 +7,23 @@ import ConduitStrings
 /// list of saved servers couldn't be read (`reason: savedServersUnread`). A
 /// screen says it in these words, as Flutter's screens and the Mac do,
 /// instead of its own failure line.
-public enum AlwaysRefusal: Equatable, Sendable {
+public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
   case notConnected, notInBuild, noRoute, listUnread
+
+  /// The `reason` words the services name them with.
+  static let reasons: Set<String> = ["off", "notInBuild", "noRoute", "savedServersUnread"]
 
   /// Nil for any other error.
   public init?(_ error: Error?) {
     guard let error = error as? RpcError, error.code == .tailscaleNotConnected else { return nil }
-    let reason = error.args["reason"]
-    guard error.args["routing"] == "always" || reason == "savedServersUnread" else { return nil }
+    self.init(args: error.args)
+  }
+
+  /// The same for an error of which only the args are kept (a queue's
+  /// `refusalArgs`).
+  public init?(args: [String: String]) {
+    let reason = args["reason"]
+    guard args["routing"] == "always" || reason == "savedServersUnread" else { return nil }
     self.init(naming: reason)
   }
 

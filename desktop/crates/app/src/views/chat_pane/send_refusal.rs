@@ -238,7 +238,7 @@ mod tests {
                     serde_json::from_value(case.take(&["args"])["args"].clone()).unwrap();
                 let reason = args.get("reason").map(String::as_str);
                 let said = if reason.is_some() {
-                    not_ready_text(reason, &l10n)
+                    tailscale_always_words(&args, &l10n).or_else(|| not_ready_text(reason, &l10n))
                 } else {
                     let said = send_failure_text(&args, None, &l10n);
                     (said == l10n.chat_backend_model_unavailable()).then_some(said)
