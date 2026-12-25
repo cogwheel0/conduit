@@ -30,7 +30,7 @@ type ShowKey = (String, String, Option<String>);
 
 /// Handles attached for showing files, or being attached: a chat's file
 /// requests reuse its session. One goes on without the click that asked for
-/// it, so no handle is left in the daemon unknown here.
+/// it, so that the next request has it.
 /// They belong to the account session they were attached in.
 #[derive(Default)]
 struct ShowHandles {
@@ -60,7 +60,7 @@ pub fn display_file(
 ) {
     let rpc = stores.connection.read(cx).rpc();
     let until = Until::new(&stores, |_| true, cx);
-    let turn = Turn::new(false, until.clone(), cx);
+    let turn = Turn::new(window, false, until.clone(), cx);
     cx.spawn(async move |cx| {
         let chat = request.chat_id;
         let servers = match rpc
@@ -88,7 +88,7 @@ pub fn display_file(
         cx.update(|cx| {
             let opening =
                 cx.spawn(async move |cx| open_file(stores, key, asked, until, window, cx).await);
-            super::viewer::opens(window, turn, opening, cx);
+            super::viewer::opens(turn, opening, cx);
         });
     })
     .detach();
@@ -114,9 +114,9 @@ pub fn open_shown_file(
     let key = (chat, at.server_id, at.model_id);
     let window = window.window_handle();
     let until = Until::new(&stores, still, cx);
-    let turn = Turn::new(true, until.clone(), cx);
+    let turn = Turn::new(window, true, until.clone(), cx);
     let opening = cx.spawn(async move |cx| open_file(stores, key, asked, until, window, cx).await);
-    super::viewer::opens(window, turn, opening, cx);
+    super::viewer::opens(turn, opening, cx);
 }
 
 async fn open_file(
@@ -161,7 +161,9 @@ async fn open_file(
 }
 
 /// The handle kept for `key`, or a new one. A refused one, which says whether
-/// the session had ended, isn't kept: the next ask tries again.
+/// the session had ended, isn't kept: the next ask tries again. Nor is one
+/// asked for with no model: it is on the machine of the model the chat has as
+/// the daemon attaches, and may have another by the next.
 fn attached(rpc: &Rpc, key: ShowKey, began: &InSession, cx: &mut App) -> Attached {
     let kept = cx.try_global::<ShowHandles>().and_then(|h| h.of.clone());
     if !kept.is_some_and(|of| of.lasts(cx)) {
@@ -170,6 +172,7 @@ fn attached(rpc: &Rpc, key: ShowKey, began: &InSession, cx: &mut App) -> Attache
             ..Default::default()
         });
     }
+    let keeps = key.2.is_some();
     if let Some((_, known)) = cx.default_global::<ShowHandles>().by_key.get(&key) {
         return known.clone();
     }
@@ -197,8 +200,10 @@ fn attached(rpc: &Rpc, key: ShowKey, began: &InSession, cx: &mut App) -> Attache
         }
     });
     let attaching = attaching.shared();
-    let handles = cx.default_global::<ShowHandles>();
-    handles.by_key.insert(key, (mine, attaching.clone()));
+    if keeps {
+        let handles = cx.default_global::<ShowHandles>();
+        handles.by_key.insert(key, (mine, attaching.clone()));
+    }
     attaching
 }
 
@@ -434,13 +439,16 @@ mod tests {
             let task = cx.update(|cx| attached(&rpc, key, &began, cx));
             cx.foreground_executor().block_test(task)
         };
-        for model in [Some("nova-reply"), Some("nova-reply"), None] {
+        // One that names no model is on the machine of the chat's, which may
+        // be another each time.
+        for model in [Some("nova-reply"), Some("nova-reply"), None, None] {
             assert_eq!(open(model, cx).as_deref(), Ok("h1"));
         }
         assert_eq!(
             daemon.calls::<methods::TerminalAttach>(),
             [
                 serde_json::json!({"serverId": "box", "scopeId": "c1", "modelId": "nova-reply"}),
+                serde_json::json!({"serverId": "box", "scopeId": "c1"}),
                 serde_json::json!({"serverId": "box", "scopeId": "c1"}),
             ]
         );
@@ -531,14 +539,15 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
 
-        // Each is on its own model's machine.
+        // Each is on its own model's machine, one with none on the chat's.
         display("otter", vcx);
         let models: Vec<_> = daemon
             .calls::<methods::TerminalAttach>()
             .into_iter()
             .map(|asked| asked["modelId"].clone())
+            .filter(|model| !model.is_null())
             .collect();
-        assert_eq!(models, [json!(null), json!("nova"), json!("otter")]);
+        assert_eq!(models, [json!("nova"), json!("otter")]);
     }
 
     /// A bench whose chats' terminal answers any file with a text, and what is
@@ -690,6 +699,15 @@ mod tests {
         lookup.release();
         vcx.run_until_parked();
         assert_eq!(opened(vcx), None, "an earlier file opened over a later one");
+
+        // The later one had no terminal: the earlier one has its place.
+        let lookup = daemon.hold_one::<methods::TerminalServers>(0);
+        show(&stores, "first.txt", vcx);
+        daemon.once::<methods::TerminalServers>(Ok(TerminalServers::default()));
+        show(&stores, "nowhere.txt", vcx);
+        lookup.release();
+        vcx.run_until_parked();
+        assert_eq!(opened(vcx).as_deref(), Some("first.txt"));
     }
 
     /// A clicked file gives way to none a model shows while it may still

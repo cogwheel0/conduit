@@ -15,6 +15,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{IconButton, bare_input};
+use conduit_daemon::RpcError;
 use conduit_protocol::{TerminalEntry, TerminalFileAction, TerminalFileOp, TerminalPath, methods};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -220,6 +221,7 @@ impl FilesView {
         };
         self.generation += 1;
         let generation = self.generation;
+        let began = InSession::now(&self.stores.accounts, cx);
         self.loading = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
@@ -248,8 +250,10 @@ impl FilesView {
                     Err(e) => {
                         log::warn!("terminal.list: {e}");
                         f.failed = true;
-                        let text = cx.l10n().terminal_failed_to_load_files();
-                        f.toast(text, cx);
+                        if !over(&began, &e, cx) {
+                            let text = cx.l10n().terminal_failed_to_load_files();
+                            f.toast(text, cx);
+                        }
                     }
                 }
                 cx.notify();
@@ -289,7 +293,7 @@ impl FilesView {
         };
         let failed = cx.l10n().terminal_failed_to_load_files();
         let until = Until::new(&self.stores, |_| true, cx);
-        let turn = Turn::new(true, until.clone(), cx);
+        let turn = Turn::new(window.window_handle(), true, until.clone(), cx);
         let opening = super::viewer::show(
             self.stores.clone(),
             handle,
@@ -302,7 +306,7 @@ impl FilesView {
             window,
             cx,
         );
-        super::viewer::opens(window.window_handle(), turn, opening, cx);
+        super::viewer::opens(turn, opening, cx);
     }
 
     /// Download…: the file's bytes, where the save panel says.
@@ -322,11 +326,17 @@ impl FilesView {
             multiple: true,
             prompt: None,
         });
+        let began = InSession::now(&self.stores.accounts, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
-            this.update(cx, |f, cx| f.upload(paths, cx)).ok();
+            this.update(cx, |f, cx| {
+                if began.lasts(cx) {
+                    f.upload(paths, cx);
+                }
+            })
+            .ok();
         })
         .detach();
     }
@@ -354,6 +364,7 @@ impl FilesView {
             return;
         }
         let dir = self.path.clone();
+        let began = InSession::now(&self.stores.accounts, cx);
         self.busy = true;
         cx.notify();
         let reads = cx.background_executor().spawn(async move {
@@ -371,6 +382,9 @@ impl FilesView {
             let mut failed = files.is_empty();
             let mut last = None;
             for (name, bytes) in files {
+                if !cx.update(|cx| began.lasts(cx)) {
+                    break;
+                }
                 let sent = conduit_daemon::runtime::shared()
                     .spawn({
                         let http = http.clone();
@@ -385,6 +399,9 @@ impl FilesView {
                     Ok(Ok(())) => last = Some(format!("{dir}{name}")),
                     Ok(Err(e)) => {
                         log::warn!("terminal upload: {e}");
+                        if cx.update(|cx| over(&began, &e, cx)) {
+                            break;
+                        }
                         failed = true;
                     }
                     Err(e) => {
@@ -394,15 +411,11 @@ impl FilesView {
                 }
             }
             this.update(cx, |f, cx| {
-                f.busy = false;
-                if failed {
-                    let text = cx.l10n().terminal_upload_failed();
-                    f.toast(text, cx);
-                }
                 if last.is_some() {
                     f.selected = last;
                 }
-                f.refresh(cx);
+                let failed = failed.then(|| cx.l10n().terminal_upload_failed());
+                f.changed(&began, failed, cx);
             })
             .ok();
         }));
@@ -529,11 +542,15 @@ impl FilesView {
         )
         .destructive();
         let answer = present_sheet(window, spec, cx);
+        let began = InSession::now(&self.stores.accounts, cx);
         cx.spawn(async move |this, cx| {
             if !answer.await {
                 return;
             }
             this.update(cx, |f, cx| {
+                if !began.lasts(cx) {
+                    return;
+                }
                 let failed = cx.l10n().terminal_delete_failed();
                 f.file_action(
                     TerminalFileOp::Delete,
@@ -566,20 +583,35 @@ impl FilesView {
             path,
             destination,
         });
+        let began = InSession::now(&self.stores.accounts, cx);
         self.busy = true;
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = call.await;
             this.update(cx, |f, cx| {
-                f.busy = false;
-                if let Err(e) = result {
+                let failed = result.err().and_then(|e| {
                     log::warn!("terminal.fileAction: {e}");
-                    f.toast(failed, cx);
-                }
-                f.refresh(cx);
+                    (!over(&began, &e, cx)).then_some(failed)
+                });
+                f.changed(&began, failed, cx);
             })
             .ok();
         }));
+    }
+
+    /// A change of this folder's files asked for in `began` has ended: reads
+    /// the folder again, and says what `failed`. Once that session is over it
+    /// does neither: nobody is left to tell whether it was done.
+    fn changed(&mut self, began: &InSession, failed: Option<String>, cx: &mut Context<Self>) {
+        self.busy = false;
+        cx.notify();
+        if !began.lasts(cx) {
+            return;
+        }
+        if let Some(text) = failed {
+            self.toast(text, cx);
+        }
+        self.refresh(cx);
     }
 
     fn run(&mut self, menu: &FileMenu, window: &mut Window, cx: &mut Context<Self>) {
@@ -711,6 +743,12 @@ impl FilesView {
         }
         cx.stop_propagation();
     }
+}
+
+/// Whether the account session something `began` in is over, by what this
+/// window knows or by the daemon's word in `e`, which may come first.
+fn over(began: &InSession, e: &RpcError, cx: &App) -> bool {
+    !began.lasts(cx) || e.code.as_str() == super::viewer::SESSION_ENDED
 }
 
 /// Test hook: when set, Download… saves into this folder without asking
@@ -1179,138 +1217,4 @@ fn renames(entry: &TerminalEntry, name: &str, destination: &str, submitted: bool
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_disguised_file_is_renamed_to_the_name_offered_when_submitted() {
-        let entry = |name: &str, path: &str| TerminalEntry {
-            name: name.into(),
-            path: path.into(),
-            directory: path.ends_with('/'),
-            size: None,
-            modified_at_ms: None,
-        };
-        let disguised = entry("report_gnp.exe", "/srv/report\u{202e}gnp.exe");
-        let clean = "/srv/report_gnp.exe";
-        assert!(renames(&disguised, "report_gnp.exe", clean, true));
-        assert!(!renames(&disguised, "report_gnp.exe", clean, false));
-        assert!(renames(&disguised, "a.exe", "/srv/a.exe", false));
-        let plain = entry("notes", "/srv/notes/");
-        assert!(!renames(&plain, "notes", "/srv/notes", true));
-        assert_eq!(last_of("/srv/notes/"), "notes");
-    }
-
-    #[test]
-    fn paths_split_into_crumbs_and_parents() {
-        assert_eq!(as_dir("/home/demo"), "/home/demo/");
-        assert_eq!(as_dir("/"), "/");
-        assert_eq!(parent_of("/home/demo/"), "/home/");
-        assert_eq!(parent_of("/home/demo/notes.txt"), "/home/demo/");
-        assert_eq!(parent_of("/home/"), "/");
-        assert_eq!(parent_of("/"), "/");
-        assert_eq!(
-            crumbs("/home/demo/"),
-            vec![
-                ("/".to_string(), "/".to_string()),
-                ("home".to_string(), "/home/".to_string()),
-                ("demo".to_string(), "/home/demo/".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn names_must_name_one_entry() {
-        assert!(valid_name("notes.txt"));
-        assert!(valid_name(" spaced "));
-        assert!(!valid_name(""));
-        assert!(!valid_name("   "));
-        assert!(!valid_name("a/b"));
-        assert!(!valid_name(".."));
-    }
-
-    #[test]
-    fn sizes_read_as_finder_writes_them() {
-        assert_eq!(human_size(12), "12 bytes");
-        assert_eq!(human_size(1_500), "1.5 KB");
-        assert_eq!(human_size(48_213), "48 KB");
-        assert_eq!(human_size(3_200_000), "3.2 MB");
-    }
-
-    /// A download ends with the account session it began in: nothing is asked
-    /// and nothing said after a switch, and what a save panel open by then
-    /// answers isn't written.
-    #[gpui_kit::test]
-    fn a_download_ends_with_the_session_it_began_in(cx: &mut gpui_kit::TestAppContext) {
-        use crate::stores::accounts::tests::{other, two};
-        use crate::stores::rpc::fake::FakeDaemon;
-        let daemon = FakeDaemon::new();
-        daemon.on::<methods::TerminalDownload>(|_| {
-            Ok(serde_json::json!({
-                "name": "tides.txt", "contentType": "text/plain", "text": "High water"
-            }))
-        });
-        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
-        let temp = crate::temp_dir_for_test();
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        enum Switch {
-            Never,
-            BeforeTheAnswer,
-            BeforeARefusal,
-            WithThePanelOpen,
-        }
-        for switch in [
-            Switch::Never,
-            Switch::BeforeTheAnswer,
-            Switch::BeforeARefusal,
-            Switch::WithThePanelOpen,
-        ] {
-            // To the other account and back: the same id again.
-            let away = |vcx: &mut gpui_kit::VisualTestContext| {
-                for list in [other(), two()] {
-                    stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
-                }
-            };
-            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
-            let slow = daemon.hold_one::<methods::TerminalDownload>(0);
-            if switch == Switch::BeforeARefusal {
-                let error = conduit_daemon::protocol::error("server.error", "away");
-                daemon.once::<methods::TerminalDownload>(Err(error));
-            }
-            vcx.update(|_, cx| {
-                let began = InSession::now(&stores.accounts, cx);
-                download(
-                    stores.clone(),
-                    "0.h1".into(),
-                    "/srv/tides.txt".into(),
-                    began,
-                    cx,
-                );
-            });
-            vcx.run_until_parked();
-            if matches!(switch, Switch::BeforeTheAnswer | Switch::BeforeARefusal) {
-                away(vcx);
-            }
-            slow.release();
-            vcx.run_until_parked();
-            let asks = matches!(switch, Switch::Never | Switch::WithThePanelOpen);
-            assert_eq!(vcx.did_prompt_for_new_path(), asks, "{switch:?}");
-            let target = temp.path().join(format!("{switch:?}.txt"));
-            if asks {
-                if switch == Switch::WithThePanelOpen {
-                    away(vcx);
-                }
-                let chosen = target.clone();
-                vcx.simulate_new_path_selection(move |_| Some(chosen));
-                vcx.run_until_parked();
-            }
-            assert_eq!(target.exists(), switch == Switch::Never, "{switch:?}");
-            let said = vcx.update(|_, cx| {
-                let failed = cx.l10n().terminal_download_failed();
-                let toasts = &stores.toasts.read(cx).toasts;
-                toasts.iter().any(|t| failed == t.message)
-            });
-            assert!(!said, "{switch:?}");
-        }
-    }
-}
+mod tests;

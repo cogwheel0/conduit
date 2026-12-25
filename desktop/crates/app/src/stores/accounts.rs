@@ -255,6 +255,8 @@ pub struct AccountsStore {
     /// WebUI account, whether it is signed in, and the account in charge.
     session: u64,
     session_of: SessionOf,
+    /// The daemon's process the session is of.
+    daemon: Option<u32>,
     _fetch: Option<Task<()>>,
 }
 
@@ -298,6 +300,7 @@ impl AccountsStore {
             generation: 0,
             session: 0,
             session_of: SessionOf::default(),
+            daemon: None,
             _fetch: None,
         }
     }
@@ -397,10 +400,21 @@ impl AccountsStore {
         self.libre_chat_active()
     }
 
-    /// Forgets the list: a new daemon session may hold another state.
+    /// Connected to the daemon with this process id. The same one again keeps
+    /// its account session and its handles; another, or one not known, has
+    /// neither.
+    pub fn on_daemon(&mut self, process: Option<u32>) {
+        if process.is_none() || self.daemon != process {
+            self.session += 1;
+        }
+        self.daemon = process;
+    }
+
+    /// Forgets the list: a new daemon session may hold another state. The
+    /// account session goes on until the next list tells of another
+    /// ([`Self::on_daemon`]).
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
-        self.session += 1;
         self.list = None;
         self.busy = None;
         self.blocked = None;
@@ -1100,7 +1114,7 @@ pub(crate) mod tests {
     #[gpui_kit::test]
     fn a_session_ends_once_and_for_all(cx: &mut gpui_kit::TestAppContext) {
         type Change = fn(&mut AccountsStore, &mut Context<AccountsStore>);
-        let cases: [(&str, Change, bool); 6] = [
+        let cases: [(&str, Change, bool); 9] = [
             (
                 "another name",
                 |s, cx| {
@@ -1149,8 +1163,36 @@ pub(crate) mod tests {
                 false,
             ),
             (
+                "the same daemon again",
+                |s, cx| {
+                    s.on_daemon(Some(7));
+                    s.reset(cx);
+                    s.set_list(two(), cx);
+                },
+                true,
+            ),
+            (
+                "the same daemon again, with another account",
+                |s, cx| {
+                    s.on_daemon(Some(7));
+                    s.reset(cx);
+                    s.set_list(other(), cx);
+                },
+                false,
+            ),
+            (
                 "a new daemon",
                 |s, cx| {
+                    s.on_daemon(Some(8));
+                    s.reset(cx);
+                    s.set_list(two(), cx);
+                },
+                false,
+            ),
+            (
+                "a daemon that isn't known",
+                |s, cx| {
+                    s.on_daemon(None);
                     s.reset(cx);
                     s.set_list(two(), cx);
                 },
@@ -1160,7 +1202,10 @@ pub(crate) mod tests {
         for (what, change, lasts) in cases {
             let daemon = crate::stores::rpc::fake::FakeDaemon::new();
             let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
-            accounts.update(cx, |s, cx| s.set_list(two(), cx));
+            accounts.update(cx, |s, cx| {
+                s.on_daemon(Some(7));
+                s.set_list(two(), cx);
+            });
             let began = cx.update(|cx| InSession::now(&accounts, cx));
             accounts.update(cx, change);
             assert_eq!(cx.update(|cx| began.lasts(cx)), lasts, "{what}");

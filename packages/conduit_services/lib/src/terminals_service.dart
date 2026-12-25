@@ -339,17 +339,21 @@ final class TerminalsService {
   /// One directory, folders first. The shell's working directory follows,
   /// as mobile's does, so the next `ls` in a new shell is there too.
   Future<TerminalListing> list(TerminalPath request) async {
-    final h = _handle(request.handle);
-    final service = _service();
     final path = ensureTerminalDirectoryPath(request.path);
-    final entries = await _guard(
-      () => service.listFiles(h.server, path, sessionScopeId: h.scopeId),
-    );
-    unawaited(
-      service
-          .setCwd(h.server, path, sessionScopeId: h.scopeId)
-          .catchError((Object _) {}),
-    );
+    final entries = await _inItsSession(request.handle, (h) async {
+      final service = _service();
+      final entries = await service.listFiles(
+        h.server,
+        path,
+        sessionScopeId: h.scopeId,
+      );
+      unawaited(
+        service
+            .setCwd(h.server, path, sessionScopeId: h.scopeId)
+            .catchError((Object _) {}),
+      );
+      return entries;
+    });
     final sorted = [...entries]
       ..sort((a, b) {
         if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
@@ -424,9 +428,8 @@ final class TerminalsService {
   }
 
   Future<void> fileAction(TerminalFileAction action) async {
-    final h = _handle(action.handle);
-    final service = _service();
-    await _guard(() async {
+    await _inItsSession(action.handle, (h) async {
+      final service = _service();
       switch (action.op) {
         case TerminalFileOp.mkdir:
           await service.createDirectory(
@@ -600,9 +603,9 @@ final class TerminalsService {
     required String name,
     required List<int> bytes,
   }) async {
-    final h = _handle(handle);
-    await _guard(
-      () => _service().uploadBytes(
+    await _inItsSession(
+      handle,
+      (h) => _service().uploadBytes(
         h.server,
         directory,
         bytes,

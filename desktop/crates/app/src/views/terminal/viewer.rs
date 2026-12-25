@@ -8,7 +8,7 @@
 //! at the page the model names.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -88,19 +88,28 @@ impl Until {
     }
 }
 
-/// A file's turn to be opened, asked for as it is clicked or shown.
+/// A file's turn to be opened in a window, asked for as it is clicked or
+/// shown. Until it is dropped, none asked for before it opens there.
 pub struct Turn {
-    asked: u64,
+    window: WindowId,
+    asked: Rc<u64>,
     clicked: bool,
     until: Until,
 }
 
 impl Turn {
-    pub fn new(clicked: bool, until: Until, cx: &mut App) -> Self {
+    pub fn new(window: AnyWindowHandle, clicked: bool, until: Until, cx: &mut App) -> Self {
+        let window = window.window_id();
         let openings = cx.default_global::<Openings>();
-        openings.asked += 1;
+        openings.count += 1;
+        let asked = Rc::new(openings.count);
+        let latest = Rc::downgrade(&asked);
+        let turns = openings.turns.entry(window).or_default();
+        turns.retain(|turn| turn.strong_count() > 0);
+        turns.push(latest);
         Self {
-            asked: openings.asked,
+            window,
+            asked,
             clicked,
             until,
         }
@@ -111,22 +120,28 @@ impl Turn {
 /// its task goes all it would have shown or said.
 #[derive(Default)]
 struct Openings {
-    asked: u64,
+    count: u64,
+    /// The turns there are, by window: some still look for their terminal.
+    turns: HashMap<WindowId, Vec<Weak<u64>>>,
     by_window: HashMap<WindowId, (Turn, Task<()>)>,
 }
 
 impl Global for Openings {}
 
-/// `opening` is the file `window` opens now, unless one asked for after it has
-/// been, or, for one nobody clicked, a clicked one still may.
-pub fn opens(window: AnyWindowHandle, turn: Turn, opening: Task<()>, cx: &mut App) {
-    let id = window.window_id();
-    let waits = |(of, task): &(Turn, Task<()>)| {
-        of.asked > turn.asked
-            || (of.clicked && !turn.clicked && !task.is_ready() && of.until.holds(cx))
+/// `opening` is the file its window opens now, unless one was asked for after
+/// it, which has been or may still, or, for one nobody clicked, a clicked one
+/// still may.
+pub fn opens(turn: Turn, opening: Task<()>, cx: &mut App) {
+    let id = turn.window;
+    let later = |of: &Weak<u64>| of.upgrade().is_some_and(|asked| asked > turn.asked);
+    let clicked = |(of, task): &(Turn, Task<()>)| {
+        of.clicked && !turn.clicked && !task.is_ready() && of.until.holds(cx)
     };
-    let openings = cx.try_global::<Openings>();
-    if !openings.is_some_and(|o| o.by_window.get(&id).is_some_and(waits)) {
+    let gives_way = cx.try_global::<Openings>().is_some_and(|o| {
+        o.turns.get(&id).is_some_and(|t| t.iter().any(later))
+            || o.by_window.get(&id).is_some_and(clicked)
+    });
+    if !gives_way {
         let openings = cx.default_global::<Openings>();
         openings.by_window.insert(id, (turn, opening));
     }
@@ -488,6 +503,34 @@ mod tests {
                 sheet::dismiss(cx);
             });
             vcx.run_until_parked();
+        }
+    }
+
+    /// A file gives way to one asked for after it in its window while that one
+    /// still looks for its terminal, and only for so long.
+    #[gpui_kit::test]
+    fn a_file_gives_way_from_the_moment_a_later_one_is_asked_for(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        for later_looks in [true, false] {
+            let opened = Rc::new(std::cell::Cell::new(false));
+            let later = vcx.update(|window, cx| {
+                let turn = |cx: &mut App| {
+                    let until = Until::new(&stores, |_| true, cx);
+                    Turn::new(window.window_handle(), false, until, cx)
+                };
+                let (first, later) = (turn(cx), turn(cx));
+                let later = later_looks.then_some(later);
+                let done = opened.clone();
+                let opening = cx.spawn(async move |_| done.set(true));
+                opens(first, opening, cx);
+                later
+            });
+            vcx.run_until_parked();
+            assert_eq!(opened.get(), !later_looks);
+            drop(later);
         }
     }
 
