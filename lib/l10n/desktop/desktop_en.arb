@@ -6100,9 +6100,9 @@
   "@desktopServerSpeechUnavailable": {
     "description": "Settings › Audio, under Text to Speech when Server is chosen but the server does not speak."
   },
-  "desktopServerSpeechUnavailablePc": "This server doesn’t speak text, and Conduit can’t speak on this computer yet.",
-  "@desktopServerSpeechUnavailablePc": {
-    "description": "Settings › Audio, under Text to Speech on Windows and Linux when the server does not speak. It names no engine to choose: off the Mac, Conduit's on-device speech can't speak yet, so the Mac's \"Choose On This Mac\" would send people to an engine that stays silent."
+  "desktopNoSpeechHere": "Conduit can’t speak on this computer yet.",
+  "@desktopNoSpeechHere": {
+    "description": "Settings › Audio, under Text to Speech on Windows and Linux, in place of its choices: Conduit has no way to speak there yet, neither with a voice of the computer's nor by playing the server's."
   },
   "desktopServerDoesNotSpeak": "This server doesn’t speak text.",
   "@desktopServerDoesNotSpeak": {
