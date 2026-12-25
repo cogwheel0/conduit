@@ -196,6 +196,8 @@ Future<void> regenerateHistoricalMessageById(
   dynamic ref,
   String assistantMessageId, {
   String? columnAnswerId,
+  void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
 }) async {
   if (ref.read(isChatAnswerOwedProvider)) {
     DebugLogger.log(
@@ -352,6 +354,7 @@ Future<void> regenerateHistoricalMessageById(
         ownsPreparationState: () =>
             mutation.ownsCurrentState(ref, mutationRegistry),
         comparisonAnswerId: columnAnswerId,
+        onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       );
       // It gave up without an error: nothing took the answer's place.
       if (mutation.ownsCurrentState(ref, mutationRegistry)) {

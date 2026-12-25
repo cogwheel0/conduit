@@ -19,8 +19,18 @@ final class _PendingTurn {
   ChatSendPlaceholderHandle? _handle;
   set handle(ChatSendPlaceholderHandle? handle) {
     _handle = handle;
-    if (withdrawn) handle?.withdraw();
-    handle?.whenTaken.then((_) {
+    if (handle != null) follow(handle);
+  }
+
+  /// What says whether the turn went out: [handle], or that of a turn whose
+  /// failure the core settles itself (an edit, a regeneration, a
+  /// continuation).
+  ChatSendPlaceholderHandle? followed;
+
+  void follow(ChatSendPlaceholderHandle handle) {
+    followed = handle;
+    if (withdrawn) handle.withdraw();
+    handle.whenTaken.then((_) {
       if (!stored.isCompleted) stored.complete();
     });
   }
@@ -29,7 +39,7 @@ final class _PendingTurn {
   /// ([ChatSendPlaceholderHandle.whenTaken]).
   final Completer<void> stored = Completer<void>();
 
-  /// Told as not sent: a placeholder made after that is taken back too.
+  /// It took too long: a placeholder made after that is taken back too.
   bool withdrawn = false;
 
   /// The answers in the transcript before this turn, as they were; the turn
@@ -208,8 +218,8 @@ extension _FailedSend on TurnsService {
   /// Ends [session]'s send still on its way: its account went. A message
   /// stored under an Open WebUI account is told as taken, as it goes by itself
   /// once the account signs in; a refusal would put its words back in the box,
-  /// to be sent twice. One not stored within [_storingWait] is refused, and
-  /// never stored after that.
+  /// to be sent twice. One not stored within [_storingWait] is taken back, and
+  /// only then refused: what can't be taken back is told by its own end.
   void _expirePending(_ChatSession session) {
     final pending = session.pending;
     if (pending == null || pending.started.isCompleted || pending.expired) {
@@ -222,12 +232,11 @@ extension _FailedSend on TurnsService {
         await Future.any([decided, _pause(_storingWait)]);
         if (!pending.stored.isCompleted && !pending.sendSettled) {
           pending.withdrawn = true;
-          // Being written right now: that ends by itself.
-          if (pending.handle?.withdraw() == false) await decided;
+          if (pending.followed?.withdraw() != true) await decided;
         }
       }
       if (pending.started.isCompleted) return;
-      final handle = pending.handle;
+      final handle = pending.followed;
       final chatId = handle?.chatId;
       if (!pending.queues ||
           handle == null ||
@@ -249,6 +258,10 @@ extension _FailedSend on TurnsService {
         userMessageId: handle.userMessageId ?? pending.userMessageId,
         clientOwned: false,
       );
+      for (final id in pending.columns) {
+        if (id == turn.messageId) continue;
+        turn.companions[id] = _Companion(streamId: _nextStreamId++);
+      }
       pending.started.complete(turn);
       _endExpired(session, turn);
     }

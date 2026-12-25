@@ -1947,6 +1947,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (_) => regenerateHistoricalMessageById(
           session.scope.container,
           request.messageId,
+          onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
     } finally {
@@ -2054,6 +2055,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               session.scope.container,
               request.messageId,
               stopped: () => ask.stopped || (pending?.dropped ?? false),
+              onAssistantPlaceholderCreated: pending?.follow,
             );
           },
         );
@@ -2145,6 +2147,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               newText: text,
               isStillCurrent: () => !session.scope.isDisposed,
               isCancelled: () => pending?.dropped ?? false,
+              onAssistantPlaceholderCreated: pending?.follow,
               onTaken: () {
                 pending?.taken = true;
                 _project(session);

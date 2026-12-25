@@ -198,11 +198,11 @@ void main() {
     await ended;
   }
 
-  /// Sends [turn] into the chat while something else holds its rows, and ends
-  /// the session once the message waits for them. Returns the send's answer,
+  /// Asks for a turn in the chat while something else holds its rows, and ends
+  /// the session once the message waits for them. Returns the turn's answer,
   /// and what lets go of the rows.
-  Future<(Future<SendTurnAccepted>, Future<void> Function())> sendHeld(
-    SendTurn turn,
+  Future<(Future<SendTurnAccepted>, Future<void> Function())> held(
+    Future<SendTurnAccepted> Function() ask,
   ) async {
     // No sync takes the rows in between.
     final lists = owui.chats.holdChatLists = Completer<void>();
@@ -211,21 +211,21 @@ void main() {
     });
     await clock.during(turns.settled(chatId));
     await pumpEventQueue();
-    final held = Completer<void>();
+    final rows = Completer<void>();
     addTearDown(() {
-      if (!held.isCompleted) held.complete();
+      if (!rows.isCompleted) rows.complete();
     });
     final holding = runtime.container
         .read(chatLocksProvider)
-        .runExclusive(chatId, () => held.future);
+        .runExclusive(chatId, () => rows.future);
     final waits = locks.nextAsked = Completer<void>();
-    final sending = turns.send(turn)..ignore();
+    final sending = ask()..ignore();
     await clock.during(waits.future);
     await endSession();
     return (
       sending,
       () async {
-        held.complete();
+        rows.complete();
         await holding;
         lists.complete();
         owui.chats.holdChatLists = null;
@@ -249,6 +249,42 @@ void main() {
 
   Future<String> draftInTheBox() async =>
       (await drafts.get(const DraftRef(chatId: chatId))).text;
+
+  final refused = throwsA(
+    isA<RpcError>().having(
+      (e) => e.code,
+      'code',
+      ConduitErrorCodes.sessionExpired,
+    ),
+  );
+
+  /// The first question and its answer, by id.
+  Future<(String, String)> firstTurn() async {
+    final database = runtime.container.read(appDatabaseProvider)!;
+    final rows = await database.select(database.messages).get();
+    return (
+      rows.singleWhere((m) => m.role == 'user').id,
+      rows.singleWhere((m) => m.role == 'assistant').id,
+    );
+  }
+
+  /// Nothing of the second message is here or went out, after a sign-in too.
+  Future<void> neverStored() async {
+    await signIn('ada');
+    final database = await openedFor('user-ada');
+    await outboxEmpties(database);
+    expect(owui.chats.completions, hasLength(1));
+    expect(
+      await database.select(database.messages).get(),
+      everyElement(
+        isA<MessageRow>().having(
+          (m) => m.content,
+          'content',
+          isNot(contains('fly')),
+        ),
+      ),
+    );
+  }
 
   test('the draft and the refused message are there after signing in again, '
       'and the message goes once', () async {
@@ -277,41 +313,106 @@ void main() {
   test('a message told as not sent, as it could not be stored in time, is '
       'never stored', () async {
     await chatWithAnAnswer();
-    final (sending, letGo) = await sendHeld(
-      const SendTurn(
-        chatId: chatId,
-        model: 'harbor-model',
-        text: 'Do herons fly?',
+    final (sending, letGo) = await held(
+      () => turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'harbor-model',
+          text: 'Do herons fly?',
+        ),
       ),
     );
     clock.advance(const Duration(seconds: 5));
-    await expectLater(
-      sending,
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
-        ),
-      ),
-    );
+    await expectLater(sending, refused);
 
     await letGo();
-    await signIn('ada');
-    final database = await openedFor('user-ada');
-    await outboxEmpties(database);
-    expect(owui.chats.completions, hasLength(1));
-    expect(
-      await database.select(database.messages).get(),
-      everyElement(
-        isA<MessageRow>().having(
-          (m) => m.content,
-          'content',
-          isNot(contains('fly')),
+    await neverStored();
+  });
+
+  test('an edit told as not sent is never stored either', () async {
+    await chatWithAnAnswer();
+    final (question, _) = await firstTurn();
+    final (editing, letGo) = await held(
+      () => turns.edit(
+        EditTurn(
+          chatId: chatId,
+          messageId: question,
+          model: 'harbor-model',
+          text: 'Do herons fly?',
         ),
       ),
     );
+    clock.advance(const Duration(seconds: 5));
+    await expectLater(editing, refused);
+
+    await letGo();
+    await neverStored();
   });
+
+  test(
+    'an edit stored as the session ends is told as sent, and goes once',
+    () async {
+      await chatWithAnAnswer();
+      final (question, _) = await firstTurn();
+      final (editing, letGo) = await held(
+        () => turns.edit(
+          EditTurn(
+            chatId: chatId,
+            messageId: question,
+            model: 'harbor-model',
+            text: 'Do herons fly?',
+          ),
+        ),
+      );
+      await letGo();
+      expect((await clock.during(editing)).chatId, chatId);
+
+      await signIn('ada');
+      await outboxEmpties(await openedFor('user-ada'));
+      expect(owui.chats.completions, hasLength(2));
+    },
+  );
+
+  for (final (what, again) in [
+    (
+      'a regeneration',
+      (TurnsService turns, String answer) => turns.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: answer,
+          model: 'harbor-model',
+        ),
+      ),
+    ),
+    (
+      'a continuation',
+      (TurnsService turns, String answer) =>
+          turns.continueAnswer(ContinueTurn(chatId: chatId, messageId: answer)),
+    ),
+  ]) {
+    test('$what the server takes as the session ends is told as sent, however '
+        'long it takes', () async {
+      await chatWithAnAnswer();
+      final (_, answer) = await firstTurn();
+      await clock.during(turns.settled(chatId));
+      final admitted = owui.chats.holdAdmission = Completer<void>();
+      final asked = owui.chats.admissionAsked = Completer<void>();
+      final going = again(turns, answer);
+      Object? told;
+      unawaited(
+        going.then<void>((it) => told = it, onError: (Object e) => told = e),
+      );
+      await clock.during(asked.future);
+      await endSession();
+      clock.advance(const Duration(seconds: 5));
+      await pumpEventQueue();
+      expect(told, isNull);
+
+      admitted.complete();
+      expect((await clock.during(going)).chatId, chatId);
+      expect(owui.chats.completions, hasLength(2));
+    });
+  }
 
   test('a message to two models, stored as the session ends, is told as sent '
       'and goes once', () async {
@@ -319,15 +420,28 @@ void main() {
     await chatWithAnAnswer();
     // As a window's `models.current` does.
     await runtime.container.read(defaultModelProvider.future);
-    final (sending, letGo) = await sendHeld(
-      const SendTurn(
-        chatId: chatId,
-        text: 'Do herons fly?',
-        compareModels: ['harbor-model', 'kiln-model'],
+    final (sending, letGo) = await held(
+      () => turns.send(
+        const SendTurn(
+          chatId: chatId,
+          text: 'Do herons fly?',
+          compareModels: ['harbor-model', 'kiln-model'],
+        ),
       ),
     );
+    final failed = <Object?>[];
+    events.attach('columns', (event) {
+      if (event.event == ConduitEvents.turnFailed) {
+        failed.add(event.payload['messageId']);
+      }
+    });
+    subscribeWindow(events, turns, 'columns', const [chatId]);
     await letGo();
-    expect((await clock.during(sending)).chatId, chatId);
+    final accepted = await clock.during(sending);
+    expect(accepted.chatId, chatId);
+    // Each column's answer ends in the window, not the first one's alone.
+    expect(failed, hasLength(2));
+    expect(failed.first, accepted.assistantMessageId);
 
     await signIn('ada');
     await outboxEmpties(await openedFor('user-ada'));
