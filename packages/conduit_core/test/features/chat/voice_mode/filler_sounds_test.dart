@@ -42,12 +42,24 @@ void main() {
     (
       'en-US',
       ['Oh.', 'OH!', 'Eh?', 'Mm.', 'Mmm', 'Er…', 'Erm', 'Uhm.', 'Oh, um.'],
-      ['A', 'Mm-hm.', 'Uh-huh', 'Uh-uh', 'Oh no', 'O', 'M', 'No.', 'Oh 👍'],
+      [
+        'A',
+        'Mm-hm.',
+        'Mm hm.',
+        'Mm hmm',
+        'Uh-huh',
+        'Uh-uh',
+        'Oh no',
+        'O',
+        'M',
+        'No.',
+        'Oh 👍',
+      ],
     ),
     (
       'de_AT',
-      ['Äh.', 'Ähm', 'Öh', 'Öhm.', 'Oh.', 'Mm', 'Hm, äh'],
-      ['Ja', 'Ach', 'Mhm', 'Eh', 'Er', 'Äh, ja'],
+      ['Äh.', 'Ähm', 'Öh', 'Öhm.', 'Oh.', 'Mm', 'Hm, äh', 'Hm, mm'],
+      ['Ja', 'Ach', 'Mhm', 'Mm hm', 'Eh', 'Er', 'Äh, ja'],
     ),
     ('fr-FR', ['Euh…', 'Heu', 'Oh !', 'Ah'], ['Hein ?', 'Eh', 'Eu', 'Bah']),
     ('nl', ['Eh', 'Ehm', 'Uhm', 'Euh'], ['Hè?', 'Ja', 'Er']),
@@ -59,7 +71,7 @@ void main() {
     (
       'ru-RU',
       ['Э', 'Эээ…', 'Эм', 'Хм.', 'Гм', 'Мм', 'Ah'],
-      ['А', 'А?', 'Ага', 'Да', 'И'],
+      ['А', 'А?', 'Ага', 'Да', 'И', 'Мм хм'],
     ),
     // "Um" is Portuguese for "one".
     ('pt-BR', ['Ah', 'Uh', 'Hm'], ['Um.', 'É', 'E', 'O', 'Eh', 'Uhum']),
