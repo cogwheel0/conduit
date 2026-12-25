@@ -962,8 +962,7 @@ void main() {
 
     // The switch is offered in a chat the account's server keeps, the earlier
     // messages are asked about in one it has not been sent: never both.
-    test('a temporary chat a Direct model answered in last is asked about its '
-        'earlier messages alone', () async {
+    test('a temporary chat asks only about its earlier messages', () async {
       final bound = await bind(
         accept: true,
         connectionIdentity: otherIdentity,
@@ -982,7 +981,6 @@ void main() {
             .read(activeConversationProvider)!
             .copyWith(id: 'local:mixed', metadata: const {'backend': 'direct'}),
       );
-
       await prepared();
       check(bound.asked).isEmpty();
       pick.set(const Model(id: 'harbor', name: 'Harbor'));
