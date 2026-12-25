@@ -797,7 +797,6 @@ public struct PageNotices: Equatable, Sendable {
   /// No alert waits.
   public var isEmpty: Bool { waiting.isEmpty }
 
-  /// The composer's notice `revision`, said once.
   /// The composer's notice `revision`, said once, for the app's `chat` (nil
   /// on a new chat) and the page's `conversation` it came in.
   public mutating func composer(
@@ -818,6 +817,13 @@ public struct PageNotices: Equatable, Sendable {
     return notice.revision
   }
 
+  /// The app shows `chat` in the page's `conversation`. A new chat's notice
+  /// is the chat's from the moment it gets its id: New Chat right after it
+  /// has none either.
+  public mutating func shows(chat: String?, conversation: Int?) {
+    if passingFrom?.chat == nil, passingFrom?.conversation == conversation { passingFrom?.chat = chat }
+  }
+
   /// `elapsed` seconds went by: they count only if the notice could be
   /// `seen` (no sheet, picker or alert over the page, the page and the app in
   /// front); VoiceOver on it (`held`) keeps it at least two seconds more;
@@ -833,8 +839,6 @@ public struct PageNotices: Equatable, Sendable {
       passing = nil
       return true
     }
-    // A new chat got its id: the notice is that chat's from now on.
-    if passingFrom?.chat == nil, passingFrom?.conversation == conversation { passingFrom?.chat = chat }
     if held {
       passingLeft = max(passingLeft, 2)
       return false
