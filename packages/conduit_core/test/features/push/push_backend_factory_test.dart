@@ -413,7 +413,7 @@ final class _SettingsServer implements HttpClientAdapter {
       settings = Map<String, dynamic>.from(options.data as Map);
     }
     return ResponseBody.fromString(
-      jsonEncode(settings),
+      jsonEncode({'ui': const {}, ...settings}),
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],

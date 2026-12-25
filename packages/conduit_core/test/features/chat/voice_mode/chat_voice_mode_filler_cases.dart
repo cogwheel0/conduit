@@ -130,4 +130,26 @@ void _fillerSoundTests() {
     }
     await _stopsAtOnce(call.controller);
   }));
+
+  test('a cough before words that were sent does not excuse the silences '
+      'after them', () => onFakeTime(() async {
+    final call = await _startBargeInCall();
+    await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+    await call.input.completeCurrent('Ah.', close: false);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await call.input.completeCurrent('Um, stop there', close: false);
+    await _until(() => call.userMessages.length == 2);
+    await _until(() => call.tts.finishedTexts.length == 2);
+    call.tts.emitCompleted();
+    await _until(() => call.state.phase == ChatVoiceModePhase.listening);
+
+    for (var i = 1; i <= 5; i++) {
+      check(because: 'silence $i', call.state.phase)
+          .equals(ChatVoiceModePhase.listening);
+      await call.input.completeCurrent('', finalResult: false);
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    check(call.state.errorKind).equals(ChatVoiceModeError.noSpeech);
+    await _stopsAtOnce(call.controller);
+  }));
 }

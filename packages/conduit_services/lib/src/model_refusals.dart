@@ -1,8 +1,11 @@
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
+
+import 'tailscale_refusal_error.dart';
 
 /// Why a turn has no model to run with, or its backend cannot take it, as the
 /// windows and pages are told: by [reason]'s name. A `model` with no reason
@@ -19,6 +22,18 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
     ChatBackendNotReady.hermesAwaitsSignIn => notReady('hermes'),
     ChatBackendNotReady.libreChatSignedOut => notReady('libreChat'),
     ChatBackendNotReady.openWebUiSignedOut => notReady('openWebUi'),
+    ChatBackendNotReady.tailscaleNotConnected => _outOfReach(
+      TailscaleRefusalReason.off,
+    ),
+    ChatBackendNotReady.tailscaleNotInBuild => _outOfReach(
+      TailscaleRefusalReason.notInBuild,
+    ),
+    ChatBackendNotReady.tailscaleNoRoute => _outOfReach(
+      TailscaleRefusalReason.noRoute,
+    ),
+    ChatBackendNotReady.savedServersUnread => _outOfReach(
+      TailscaleRefusalReason.savedServersUnread,
+    ),
     ChatBackendNotReady.modelUnavailable => RpcError(
       code: ConduitErrorCodes.notFound,
       args: <String, String>{'model': model},
@@ -43,9 +58,24 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
   };
 }
 
+/// As a request to the connection would be refused.
+RpcError _outOfReach(TailscaleRefusalReason reason) =>
+    tailscaleRefusalRpcError(TailscaleRouteRefused(reason, always: true))!;
+
 /// The reason [backendRefusal] made [error] of, or null for any other error.
 ChatBackendNotReady? backendRefusalReason(RpcError error) =>
     switch (error.args['reason']) {
+      final reason?
+          when error.code == ConduitErrorCodes.tailscaleNotConnected =>
+        switch (TailscaleRefusalReason.values.asNameMap()[reason]) {
+          TailscaleRefusalReason.notInBuild =>
+            ChatBackendNotReady.tailscaleNotInBuild,
+          TailscaleRefusalReason.noRoute =>
+            ChatBackendNotReady.tailscaleNoRoute,
+          TailscaleRefusalReason.savedServersUnread =>
+            ChatBackendNotReady.savedServersUnread,
+          _ => ChatBackendNotReady.tailscaleNotConnected,
+        },
       final reason? => ChatBackendNotReady.values.asNameMap()[reason],
       null when error.args.containsKey('model') =>
         ChatBackendNotReady.modelUnavailable,

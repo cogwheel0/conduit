@@ -227,6 +227,9 @@ final class OpenWebUiUserSettingsCache {
   _SettingsCopy? _copy;
   _SettingsRead? _last;
 
+  /// Whose settings the server gave in this session: it has the route.
+  Object? _given;
+
   /// The ledger: every read takes a number as it begins, and an answer counts
   /// only from a read that began after the line. [clear] moves it for all, a
   /// save for its account, as it begins and again as it ends.
@@ -259,7 +262,7 @@ final class OpenWebUiUserSettingsCache {
   /// Forgets everything at once, as the account signs out or gives way to
   /// another. A read still out makes no copy any more.
   void clear() {
-    _copy = _last = null;
+    _copy = _last = _given = null;
     _saves.clear();
     _cleared = begin();
     _tellMoved();
@@ -290,9 +293,15 @@ final class OpenWebUiUserSettingsCache {
   /// [began] (now, when none is given), unless that is before the line or the
   /// copy comes from a later read. The copy is never made or changed any other
   /// way: neither what was saved nor what the server says it stored shows which
-  /// of its defaults are in effect.
-  void remember(Object ownerKey, Map<String, dynamic> settings, {int? began}) {
+  /// of its defaults are in effect. With [none], the server has no such route.
+  void remember(
+    Object ownerKey,
+    Map<String, dynamic> settings, {
+    int? began,
+    bool none = false,
+  }) {
     final at = began ?? begin();
+    if (!none && at > _cleared) _given = ownerKey;
     final copy = _copy;
     if (!_counts(ownerKey, at) ||
         copy != null && copy.owner == ownerKey && copy.began > at) {
@@ -412,9 +421,15 @@ final class OpenWebUiUserSettingsCache {
               () => runZoned(first, zoneValues: {this: true}),
               () => runZoned(again, zoneValues: {this: true}),
               counts: counts,
+              mayHaveNone: () => ownerKey == null || _given != ownerKey,
               onAnswer: (read) {
                 if (ownerKey != null && current()) {
-                  remember(ownerKey, read.answer!, began: read.began);
+                  remember(
+                    ownerKey,
+                    read.answer!,
+                    began: read.began,
+                    none: read.saysThereAreNone,
+                  );
                 }
               },
             );
@@ -463,9 +478,10 @@ final class _SettingsRead {
     Future<Map<String, dynamic>> Function() first,
     Future<Map<String, dynamic>> Function() again, {
     required bool Function(_SettingsRead read) counts,
+    required bool Function() mayHaveNone,
     required void Function(_SettingsRead read) onAnswer,
   }) : _age = time.stopwatch()..start() {
-    unawaited(_run(first, again, counts, onAnswer));
+    unawaited(_run(first, again, counts, mayHaveNone, onAnswer));
   }
 
   final Object? owner;
@@ -476,6 +492,9 @@ final class _SettingsRead {
   Map<String, dynamic>? answer;
   Object? error;
 
+  /// Whether [answer] is that the server keeps no such settings.
+  bool saysThereAreNone = false;
+
   final _ended = Completer<void>();
   Future<void> get ended => _ended.future;
   bool get hasEnded => _ended.isCompleted;
@@ -484,6 +503,7 @@ final class _SettingsRead {
     Future<Map<String, dynamic>> Function() first,
     Future<Map<String, dynamic>> Function() again,
     bool Function(_SettingsRead read) counts,
+    bool Function() mayHaveNone,
     void Function(_SettingsRead read) onAnswer,
   ) async {
     var retry = false;
@@ -493,7 +513,10 @@ final class _SettingsRead {
       try {
         return await read();
       } catch (error) {
-        if (_saysThereAreNone(error)) return const {};
+        if (_isWithoutRoute(error) && mayHaveNone()) {
+          saysThereAreNone = true;
+          return const {};
+        }
         this.error = error;
         retry = tailscaleRefusalIn(error) == null && !_timedOut(error);
         return null;
@@ -528,9 +551,9 @@ final class _SettingsRead {
 
   /// Whether the server keeps no such settings: FastAPI's own answer for a route
   /// it lacks, which Open WebUI leaves as it is. Anything else with that status
-  /// is a proxy speaking. (Before 0.2.0, which brought these settings, a server
+  /// is a proxy speaking, and so is this from a server that gave them before. (Before 0.2.0, which brought these settings, a server
   /// with its web client answers with that client's page, and a 200.)
-  static bool _saysThereAreNone(Object error) {
+  static bool _isWithoutRoute(Object error) {
     final response = error is DioException ? error.response : null;
     return switch ((response?.statusCode, response?.data)) {
       (404, {'detail': 'Not Found'} && Map(length: 1)) => true,

@@ -130,8 +130,7 @@ extension on ModelsService {
             model: null,
             runs: null,
             refusal: backendRefusal(
-              _backendOff(pick, read.chat) ??
-                  ChatBackendNotReady.modelUnavailable,
+              _backendOff(pick, read.chat) ?? whyModelIsGone(_container, id),
               model: id,
             ),
           );

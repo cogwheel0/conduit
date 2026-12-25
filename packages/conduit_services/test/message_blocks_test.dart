@@ -217,6 +217,50 @@ void main() {
       expect(entries, hasLength(3));
     });
 
+    test('an artifact made, renamed or gone, with the same text, is read '
+        'again', () {
+      List<Map<String, dynamic>> made(String title) => [
+        {
+          'type': 'function_call',
+          'call_id': 'c1',
+          'name': 'manage_artifact',
+          'tool_id': 'builtin:manage_artifact',
+          'arguments': '{"method":"create"}',
+        },
+        {
+          'type': 'function_call_output',
+          'call_id': 'c1',
+          'output': jsonEncode({
+            'status': 'success',
+            'id': '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+            'title': title,
+          }),
+        },
+      ];
+      List<String> titles(List<MessageBlockDto> blocks) => [
+        for (final block in blocks)
+          for (final artifact in block.madeArtifacts ?? const []) artifact.title,
+      ];
+
+      final blocks = MessageBlocks();
+      for (final (output, expected) in [
+        (null, <String>[]),
+        (made('Tides'), ['Tides']),
+        (made('High tides'), ['High tides']),
+        (made('High tides').sublist(0, 1), <String>[]),
+      ]) {
+        final message = answer().copyWith(output: output);
+        final version = ChatMessageVersion(
+          id: 'msg-v0',
+          content: message.content,
+          timestamp: DateTime.utc(2026, 11, 7),
+          output: output,
+        );
+        expect(titles(blocks.forMessage(message)), expected);
+        expect(titles(blocks.forVersion(message, version)), expected);
+      }
+    });
+
     test('keeps versions apart from the message they hang on', () {
       final blocks = MessageBlocks();
       final message = answer();
@@ -364,6 +408,49 @@ void main() {
         ),
       ]);
       expect((dtos[2].type, dtos[2].markdown), ('tip', 'Leave early.'));
+    });
+
+    test('an artifact the model made comes after the words', () {
+      final dtos = MessageBlocks().forMessage(
+        answer().copyWith(
+          output: [
+            {
+              'type': 'function_call',
+              'call_id': 'c1',
+              'name': 'manage_artifact',
+              'tool_id': 'builtin:manage_artifact',
+              'arguments': '{"method":"create"}',
+            },
+            {
+              'type': 'function_call_output',
+              'call_id': 'c1',
+              'output': jsonEncode({
+                'status': 'success',
+                'id': '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+                'title': 'Tides',
+              }),
+            },
+          ],
+        ),
+      );
+      expect(
+        dtos.map((block) => block.kind),
+        containsAllInOrder([
+          MessageBlockKind.text,
+          MessageBlockKind.madeArtifacts,
+        ]),
+      );
+      expect(
+        dtos
+            .singleWhere((b) => b.kind == MessageBlockKind.madeArtifacts)
+            .madeArtifacts,
+        const [
+          MadeArtifactDto(
+            id: '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+            title: 'Tides',
+          ),
+        ],
+      );
     });
 
     test('Open WebUI\'s visualization tool says what to draw in its row', () {
