@@ -19,6 +19,7 @@ pub struct Hole {
 impl Hole {
     /// Whether the point `x`, `y` from the container's top left is in it, as
     /// its round corners leave it out.
+    #[cfg(any(target_os = "macos", test))]
     fn contains(&self, x: f32, y: f32) -> bool {
         let f = |p: Pixels| f32::from(p);
         let (half_w, half_h) = (
