@@ -190,7 +190,9 @@ void main() {
         view.widget.params.initialUserScripts!.map((script) => script.source),
         containsAll([
           contains(webEmbedBlockedNetworkScript),
-          webEmbedBlockedLinksScript,
+          defaultTargetPlatform == TargetPlatform.android
+              ? webEmbedBlockedLinksScriptForAndroid
+              : webEmbedBlockedLinksScript,
         ]),
       );
       final navigate = view.widget.params.shouldOverrideUrlLoading!;

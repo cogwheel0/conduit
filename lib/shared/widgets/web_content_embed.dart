@@ -816,7 +816,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       resolved = true;
       try {
         if (mounted && requestId == _loadRequestId) {
-          await _openLink(rawUrl);
+          await _openLink(webEmbedWindowLink(rawUrl));
         }
       } finally {
         await disposePopup();
@@ -986,7 +986,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
         if (widget.offline) ...[
           if (!widget.anySite) heldNetworkScript(),
           UserScript(
-            source: webEmbedBlockedLinksScript,
+            source: defaultTargetPlatform == TargetPlatform.android
+                ? webEmbedBlockedLinksScriptForAndroid
+                : webEmbedBlockedLinksScript,
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
             forMainFrameOnly: false,
             allowedOriginRules: const {'*'},
