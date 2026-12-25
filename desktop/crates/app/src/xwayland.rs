@@ -8,6 +8,10 @@
 //! milliseconds `Xft.dpi` is missing, or is the 96 of the system's Xresources,
 //! and everything is drawn half as large as it should be. So the size is
 //! waited for here, and handed to GPUI.
+//!
+//! GPUI looks for the input method (Chinese, Japanese, Korean) once as well,
+//! and GNOME starts iBus' part for X11 with XWayland, just before it writes
+//! the settings. It takes some milliseconds longer, so it is waited for too.
 
 use std::ffi::OsStr;
 #[cfg(target_os = "linux")]
@@ -69,6 +73,12 @@ fn scale_in(settings: &[u8]) -> Option<f32> {
     None
 }
 
+/// The input method X11 apps are to use, as `XMODIFIERS` names it (`@im=ibus`).
+fn input_method(modifiers: &str) -> Option<&str> {
+    let name = modifiers.strip_prefix("@im=")?;
+    (!matches!(name, "" | "none")).then_some(name)
+}
+
 /// Takes the app to XWayland where the session has it, at the size GNOME gives
 /// X11 apps. `CONDUIT_WAYLAND=1` keeps Wayland, and a `GPUI_X11_SCALE_FACTOR`
 /// set already is left as it is.
@@ -103,7 +113,8 @@ pub unsafe fn enter() {
 
 /// The size GNOME's settings daemon gives X11 apps, once it has: a fraction of
 /// a second after the first of them started XWayland, else at once. None if it
-/// isn't known within `limit`; GPUI then takes what it finds.
+/// isn't known within `limit`; GPUI then takes what it finds. If it had to be
+/// waited for, so is the input method, for a second at most.
 ///
 /// Nothing ends a wait for an X server that takes the connection and says
 /// nothing, so a thread of its own asks, and is left behind then. It reads the
@@ -113,13 +124,22 @@ fn gnomes_scale(display: String, limit: Duration) -> Option<f32> {
     let until = Instant::now() + limit;
     let (tell, told) = std::sync::mpsc::channel();
     std::thread::Builder::new()
-        .spawn(move || tell.send(ask_for_scale(&display, until)))
+        .spawn(move || ask(&display, until, &tell))
         .ok()?;
-    told.recv_timeout(limit).ok()?
+    let scale = told.recv_timeout(limit).ok()?;
+    // Nothing more is told: this ends with the thread.
+    let _ = told.recv_timeout(INPUT_METHOD_LIMIT);
+    Some(scale)
 }
 
 #[cfg(target_os = "linux")]
-fn ask_for_scale(display: &str, until: Instant) -> Option<f32> {
+const INPUT_METHOD_LIMIT: Duration = Duration::from_secs(1);
+
+/// Tells the scale, and returns when the input method is there too, or none is
+/// to be waited for.
+#[cfg(target_os = "linux")]
+fn ask(display: &str, until: Instant, tell: &std::sync::mpsc::Sender<f32>) -> Option<()> {
+    use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
 
     let (x, screen) = x11rb::connect(Some(display)).ok()?;
@@ -140,10 +160,29 @@ fn ask_for_scale(display: &str, until: Instant) -> Option<f32> {
         let found = x.get_property(false, owner, settings, AtomEnum::ANY, 0, all);
         scale_in(&found.ok()?.reply().ok()?.value)
     };
+    if let Some(scale) = read() {
+        return tell.send(scale).ok();
+    }
+    tell.send(wait_for(until, read)?).ok()?;
+
+    let modifiers = std::env::var("XMODIFIERS").ok()?;
+    let server = atom(&format!("@server={}", input_method(&modifiers)?))?;
+    let servers = atom("XIM_SERVERS")?;
+    let root = x.setup().roots[screen].root;
+    wait_for(Instant::now() + INPUT_METHOD_LIMIT, || {
+        let found = x.get_property(false, root, servers, AtomEnum::ATOM, 0, u32::MAX / 4);
+        let found = found.ok()?.reply().ok()?;
+        found.value32()?.any(|s| s == server).then_some(())
+    })
+}
+
+/// Looks every few milliseconds until there is something, or the time is up.
+#[cfg(target_os = "linux")]
+fn wait_for<T>(until: Instant, look: impl Fn() -> Option<T>) -> Option<T> {
     loop {
-        let scale = read();
-        if scale.is_some() || Instant::now() >= until {
-            return scale;
+        let found = look();
+        if found.is_some() || Instant::now() >= until {
+            return found;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -171,6 +210,14 @@ mod tests {
     fn gnome_is_known_under_a_distributions_name_too() {
         assert!(is_gnome("GNOME") && is_gnome("ubuntu:GNOME"));
         assert!(!is_gnome("KDE") && !is_gnome("sway") && !is_gnome(""));
+    }
+
+    #[test]
+    fn the_input_method_is_the_one_xmodifiers_names() {
+        assert_eq!(input_method("@im=ibus"), Some("ibus"));
+        for none in ["", "@im=", "@im=none", "ibus"] {
+            assert_eq!(input_method(none), None, "{none:?}");
+        }
     }
 
     /// An XSETTINGS property as GNOME writes it: a string, a colour, a number
