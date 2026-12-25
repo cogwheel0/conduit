@@ -71,6 +71,8 @@ class VoiceCallLauncher {
           admittedModel: eligibility.model!,
           accounts: accounts,
         );
+    // Ended while it started: by the user, or with its account.
+    if (result == ChatVoiceModeStartResult.cancelled) return;
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (!snapshot.launchSucceeded(result)) {
       throw VoiceCallStartException(

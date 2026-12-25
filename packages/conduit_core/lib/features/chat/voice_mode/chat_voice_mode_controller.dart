@@ -321,6 +321,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   ChatBridgeCallHost? _realtimeHost;
   StreamSubscription<RealtimeCallState>? _realtimeSub;
   ProviderSubscription<Conversation?>? _realtimeChatSub;
+
+  /// Those of starts under way: closed with the provider, which they read.
+  final _starting = <VoiceCallAccount>{};
   VoiceCallAccount? _account;
 
   /// What the person asked for, and what the call is doing: all the
@@ -438,6 +441,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _realtimeChatSub = null;
       realtimeChatSub?.close();
       _account?.close();
+      for (final account in _starting) {
+        account.close();
+      }
       // The voice's microphone and connection end with the provider; the
       // host skips the chat writes a disposed provider can no longer make.
       unawaited(realtimeSub?.cancel());
@@ -507,6 +513,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     bool Function()? shouldStart,
     Model? admittedModel,
     ChatAccounts? accounts,
+    bool? temporary,
   }) async {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
@@ -518,14 +525,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     var result = ChatVoiceModeStartResult.failed;
     // From the request on: an account that goes while the call starts ends it.
-    final account = VoiceCallAccount(
+    late final VoiceCallAccount account;
+    account = VoiceCallAccount(
       ref,
       chat: startNewConversation ? null : openChat,
       leaving: startNewConversation ? openChat : null,
       accounts: accounts,
       model: admittedModel,
-      onGone: _accountGone,
-    )..look();
+      temporary: temporary,
+      onGone: () => _accountGone(account),
+    );
+    _starting.add(account);
+    account.look();
     var keepsAccount = false;
     await _enqueue(() async {
       if (cancellationRequested()) {
@@ -815,6 +826,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         }
       }
     });
+    _starting.remove(account);
     if (!keepsAccount) account.close();
     return result;
   }
@@ -1033,9 +1045,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool get isWaitingForStartReadiness =>
       _pendingStartReadinessCancellation != null;
 
-  /// The account the call belongs to went ([VoiceCallAccount]), or all of
-  /// them.
-  void _accountGone() => unawaited(stop());
+  /// An account of the call or of a start went ([VoiceCallAccount]), or all
+  /// of them. A start that waits while another call is on leaves that alone:
+  /// it goes no further itself.
+  void _accountGone(VoiceCallAccount account) {
+    if (state.isActive && !identical(account, _account)) return;
+    unawaited(stop());
+  }
 
   Future<void> stop() {
     _hangUp();

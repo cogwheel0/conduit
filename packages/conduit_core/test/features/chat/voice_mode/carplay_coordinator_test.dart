@@ -451,6 +451,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     bool Function()? shouldStart,
     Model? admittedModel,
     ChatAccounts? accounts,
+    bool? temporary,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

@@ -242,4 +242,47 @@ void _accountEndCases() {
           .isNull();
     }
   });
+
+  test(
+    'a start whose account is gone leaves the call that is on alone',
+    () async {
+      final call = _AccountCall(_CallKind.ordinary);
+      await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+      await call.controller.start(
+        startNewConversation: false,
+        admittedModel: _model,
+        accounts: const {ChatOwner.device: 'before'},
+      );
+      await call.checkGoesOn();
+    },
+  );
+
+  test('a start waiting behind another asks no more after its account once its '
+      'window is closed', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    await call.controller.stop();
+    final window = ProviderContainer(
+      parent: call.container,
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          ChatVoiceModeController.new,
+        ),
+      ],
+    );
+    final controller = window.read(chatVoiceModeControllerProvider.notifier);
+    final held = call.input.initializeGate = Completer<bool>();
+    final starts = [
+      for (var i = 0; i < 2; i++)
+        controller.start(startNewConversation: false, admittedModel: _model),
+    ];
+    await pumpEventQueue();
+    window.dispose();
+    call.publish(signedOut);
+    await pumpEventQueue();
+    held.complete(true);
+    // The listener would throw into this test: the start's own `ref` is gone.
+    await starts.wait;
+    check(call.listens).isFalse();
+  });
 }
