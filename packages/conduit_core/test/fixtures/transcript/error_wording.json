@@ -167,6 +167,7 @@
     {"code": "serverProblem", "key": "answerErrorServerProblem", "named": true, "words": "Tide data needs a paid plan."},
     {"code": "refused", "key": "answerErrorRefused", "named": true, "words": "Tide data needs a paid plan."},
     {"code": "modelUnavailable", "key": "answerErrorModelUnavailable", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "imageModelUnavailable", "key": "answerErrorImageModelUnavailable", "named": true, "words": "Tide data needs a paid plan."},
     {"code": "chatTooLong", "key": "answerErrorChatTooLong", "named": false, "words": "Tide data needs a paid plan."},
     {"code": "declined", "key": "answerErrorDeclined", "named": true, "words": "Tide data needs a paid plan."},
     {"code": "unreadable", "key": "answerErrorUnreadable", "named": true},

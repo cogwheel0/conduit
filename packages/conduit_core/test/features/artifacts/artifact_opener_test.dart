@@ -6,6 +6,8 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/artifacts/artifact_opener.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -112,11 +114,13 @@ final class _Server {
         authToken: 'signed-in',
       );
 
-  Future<ArtifactPage> open() => container.read(openArtifactProvider)(
-    const MadeArtifact(id: _id, title: 'Gift "card"'),
-    dark: true,
-    language: 'en',
-  );
+  Future<ArtifactPage> open({ArtifactBridge? bridge}) =>
+      container.read(openArtifactProvider)(
+        const MadeArtifact(id: _id, title: 'Gift "card"'),
+        dark: true,
+        language: 'en',
+        bridge: bridge,
+      );
 }
 
 /// The policies of the page [html], in order.
@@ -155,7 +159,7 @@ const passes = (time) => {
   waits = waits.filter((wait) => wait.at > now);
   for (const wait of due) wait.run();
 };
-const parts = {}, heard = [], got = [], closed = [];
+const parts = {}, heard = [], got = [], closed = [], pages = [];
 const inFrame = {postMessage: () => got.push('by the window')};
 const frame = parts.artifact = {contentWindow: inFrame, srcdoc: 'page',
   remove() { this.removed = true; }};
@@ -176,6 +180,9 @@ const start = () => new Function('document', 'parent', 'addEventListener',
   ({data, ports}) => {
     got.push(data.type + ' ' + JSON.stringify(data.state).includes('Ada'));
     ports[0].on('close', () => closed.push(got.length));
+    const page = {port: ports[0], state: data.state, told: []};
+    ports[0].on('message', (message) => page.told.push(message));
+    pages.push(page);
     ports[0].start();
   },
   function (_, init) { Object.assign(this, init); });
@@ -226,6 +233,8 @@ void main() {
       // The saved words end no script of ours.
       ..not((it) => it.contains('</script>Ada'));
     check(page.anySite).isTrue();
+    check(page.contentRules).isNull();
+    check(page.frameScripts).equals(webEmbedBlockedLinksScript);
     check(_policies(page.document)).deepEquals(["form-action 'none'"]);
     check(_policies(_frame(page.document))).isEmpty();
 
@@ -247,6 +256,10 @@ void main() {
       ..closed = true;
     final page = await server.open();
     check(page.anySite).isFalse();
+    check(page.contentRules!).contains('127');
+    check(page.frameScripts)
+      ..contains(webEmbedBlockedNetworkScript)
+      ..contains(webEmbedBlockedLinksScript);
     check(page.hosts).deepEquals([server.origin]);
     final [policy, scripts] = _policies(page.document);
     check(policy)
@@ -358,6 +371,244 @@ ${_running((await server.open()).document)}
     });
   });
 
+  test('a page shows the newest value it has on its way, whatever comes of '
+      'the ones before it', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  const connect = async () => {
+    start();
+    await asks();
+    passes(500);
+    await tick();
+    return pages.at(-1);
+  };
+  const set = async (page, id, key, value) => {
+    page.port.postMessage({type: 'set', id, key, value});
+    await tick();
+    return sent.at(-1).id;
+  };
+  const deliver = async (message) => {
+    window.deliver(JSON.stringify(message));
+    await tick();
+  };
+  const page = await connect();
+  page.told.length = 0;
+  const saved = (id) => deliver({type: 'result', id, value: null});
+  const refuse = async (id, state) => {
+    window.deliver(JSON.stringify({type: 'state', without: id, state}));
+    // However long the host page takes to hear the page.
+    passes(5000);
+    await deliver({type: 'result', id, error: 'no'});
+  };
+  // Nothing else was said: the page is only told that it is saved.
+  await saved(await set(page, 0, 'items', 2));
+  const first = await set(page, 1, 'name', 'x');
+  const older = await set(page, 2, 'items', 3);
+  await refuse(first, {items: 2});
+  const newer = await set(page, 3, 'items', 4);
+  await saved(older);
+  await deliver({type: 'change', changes: {items: 7, done: true}});
+  await saved(newer);
+  // Set as the page is put back: the host page hears of it after that.
+  const refused = await set(page, 4, 'name', 'y');
+  page.port.postMessage({type: 'set', id: 5, key: 'items', value: 5});
+  await refuse(refused, {items: 4});
+  await saved(sent.at(-1).id);
+  console.log(JSON.stringify(page.told.map(({type, state, changes, id}) =>
+    state ?? changes ?? id)));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as List<Object?>).deepEquals([
+      0,
+      {'items': 3},
+      1,
+      2,
+      {'done': true},
+      {'items': 4},
+      3,
+      {'items': 4},
+      4,
+      {'items': 5},
+      5,
+    ]);
+  });
+
+  test('a page that asks to save too much is told so at once, and what was '
+      'taken goes on', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  start();
+  await asks();
+  const page = pages.at(-1);
+  page.told.length = 0;
+  const set = (id, key, value) =>
+    page.port.postMessage({type: 'set', id, key, value});
+  const seen = async () => {
+    await tick();
+    const told = page.told.splice(0).map(({type, changes, error}) =>
+      changes ?? (error === undefined ? type : 'refused'));
+    return {sent: sent.length, told,
+      note: parts.saving?.hidden === false ? parts.saving.textContent : ''};
+  };
+  const saved = (id) => {
+    window.deliver(JSON.stringify({type: 'result', id, value: null}));
+    window.deliver(JSON.stringify({type: 'saving', note: ''}));
+  };
+  const looks = [];
+  for (let id = 1; id <= $kArtifactSavesWaiting; id++) set(id, 'n', id);
+  looks.push(await seen());
+  set(101, 'n', 'late');
+  set(102, 'name', 'late');
+  set(103, 'toString', 'late');
+  looks.push(await seen());
+  saved(sent[0].id);
+  looks.push(await seen());
+  set(104, 'n', 104);
+  await tick();
+  for (const {id} of sent.slice(1, -1)) saved(id);
+  const before = await seen();
+  looks.push({...before, told: before.told.length});
+  saved(sent.at(-1).id);
+  looks.push(await seen());
+  set(105, 'n', 'a'.repeat($kArtifactSaveMaxLength));
+  looks.push(await seen());
+  console.log(JSON.stringify(looks));
+  process.exit();
+})();''');
+    if (did == null) return;
+    final note = CoreStrings.of('en').artifactSaveFailed;
+    check(did as List<Object?>).deepEquals([
+      {'sent': 100, 'told': <Object?>[], 'note': ''},
+      {
+        'sent': 100,
+        'told': [
+          {'n': 100},
+          'refused',
+          {'name': '</script>Ada'},
+          'refused',
+          {'toString': null},
+          'refused',
+        ],
+        'note': note,
+      },
+      {
+        'sent': 100,
+        'told': ['result'],
+        'note': note,
+      },
+      {'sent': 101, 'told': 99, 'note': note},
+      {
+        'sent': 101,
+        'told': [
+          {'n': 104},
+          'result',
+        ],
+        'note': '',
+      },
+      {
+        'sent': 101,
+        'told': [
+          {'n': 104},
+          'refused',
+        ],
+        'note': note,
+      },
+    ]);
+  });
+
+  test('a page that loaded itself again hears what was saved before, but not '
+      'over what it asked to save since', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  const connect = async () => {
+    start();
+    await asks();
+    passes(500);
+    await tick();
+    return pages.at(-1);
+  };
+  const set = async (page, id, key, value) => {
+    page.port.postMessage({type: 'set', id, key, value});
+    await tick();
+    return sent.at(-1).id;
+  };
+  const deliver = async (message) => {
+    window.deliver(JSON.stringify(message));
+    await tick();
+  };
+  const first = await connect();
+  const shown = await set(first, 1, 'shown', 1);
+  const over = await set(first, 2, 'over', 1);
+  const lost = await set(first, 3, 'lost', 1);
+  say('conduit:left');
+  const second = await connect();
+  const later = await set(second, 1, 'over', 2);
+  second.told.length = 0;
+  await deliver({type: 'result', id: shown, value: null});
+  await deliver({type: 'result', id: over, value: null});
+  await deliver({type: 'result', id: lost, error: 'who knows', kept: true});
+  await deliver({type: 'result', id: later, value: null});
+  await deliver({type: 'change', changes: {gone: null, name: null, more: 5}});
+  say('conduit:left');
+  const third = await connect();
+  console.log(JSON.stringify({told: second.told, state: third.state}));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'told': [
+        {
+          'type': 'change',
+          'changes': {'shown': 1},
+        },
+        {
+          'type': 'change',
+          'changes': {'lost': 1},
+        },
+        {'type': 'result', 'id': 1, 'value': null},
+        {
+          'type': 'change',
+          'changes': {'gone': null, 'name': null, 'more': 5},
+        },
+      ],
+      'state': {'shown': 1, 'over': 2, 'lost': 1, 'more': 5},
+    });
+  });
+
   test('a frame may do what the app and every policy allow', () async {
     final server = await _Server.start();
     const all = 'allow-scripts allow-forms allow-modals allow-popups';
@@ -429,6 +680,42 @@ ${_running((await server.open()).document)}
       }
     },
   );
+
+  test('a save sends one key as it is, and the page that sent it', () async {
+    final server = await _Server.start();
+    for (final (key, value) in [
+      ('packed', null),
+      // Names the app keeps things of its own under in a chat.
+      (
+        'metadata',
+        {
+          'z': 1,
+          'metadata': {'openrouterFileAnnotationsV1': 'example'},
+          'files': [
+            {'name': 'a.txt', 'direct_extracted_text': 'example'},
+          ],
+          'error': {'conduitError': 'example'},
+          'a': [1e21, 0.1, 9007199254740991, -1, null, '\u2028'],
+        },
+      ),
+    ]) {
+      server.asked.clear();
+      await server.container
+          .read(apiServiceProvider)!
+          .saveArtifactState(_id, key, value, client: 'page-1');
+      check(jsonEncode(server.asked)).equals(
+        jsonEncode([
+          [
+            '/api/v1/artifacts/$_id/state/update',
+            {
+              'changes': {key: value},
+              'client_id': 'page-1',
+            },
+          ],
+        ]),
+      );
+    }
+  });
 
   test('each refusal says why, and nothing of the address', () async {
     final server = await _Server.start();
