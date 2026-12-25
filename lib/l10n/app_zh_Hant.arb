@@ -5776,6 +5776,8 @@
   "hermesFilesOnlyForHermesModels": "為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。",
   "fileRefusalImagesNotTaken": "此 Hermes 伺服器無法讀取圖片。請移除圖片後再傳送訊息。",
   "fileRefusalModelReadsNoImages": "此模型無法讀取圖片。請移除圖片，或選擇能讀取圖片的模型。",
+  "fileRefusalImageModelTakesNoImages": "此圖像生成模型只能依文字生成圖片。請移除圖片，或在設定中選擇其他圖像生成模型。",
+  "fileRefusalPictureNeedsWords": "請寫下圖片應顯示的內容。圖像生成模型無法僅憑附加的圖片產生圖像。",
   "fileRefusalPdfNotTaken": "此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。",
   "fileRefusalTooManyImages": "{count, plural, other{最多可以附加 {count} 張圖片。}}",
   "fileRefusalTooManyFiles": "{count, plural, other{最多可以附加 {count} 個檔案。}}",
