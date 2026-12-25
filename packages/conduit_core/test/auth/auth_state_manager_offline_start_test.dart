@@ -58,6 +58,8 @@ void main() {
     server.offline = !online;
     await beforeStart?.call();
     final process = await device.start(openWebUi: server);
+    // As the sidebar reads the server's settings, from the start on.
+    process.container.listen(backendConfigProvider, (_, _) {});
     // Past the start's own check of the token, retries included.
     await Future<void>.delayed(const Duration(seconds: 30));
     return (process: process, began: began);
@@ -99,10 +101,17 @@ void main() {
         online: false,
       );
 
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value).isNull();
+
       server.offline = false;
       // Four fifths of the token's 15 minutes after it was kept, then
       // every 30 seconds while it stays.
       await Future<void>.delayed(const Duration(minutes: 13));
+      check(settings.read().value?.enableCalendar).equals(true);
 
       final renewed = process.current.token!;
       check(renewed).not((it) => it.equals(began));
@@ -128,10 +137,73 @@ void main() {
         check(sameOpenWebUiSession(token, began)).isTrue();
         check(process.current.status).equals(AuthStatus.authenticated);
         check(process.current.user?.id).equals('user-a');
+        // What the server tells only an account is read with the renewal.
+        final settings = process.container.read(backendConfigProvider).value;
+        check(settings?.enableCalendar).equals(true);
         check(server.refreshes).length.equals(1);
       });
     });
   }
+
+  test('settings read as anybody are read again when another read of them '
+      'renews the session', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 20),
+        online: true,
+        beforeStart: () => server.refreshOffline = true,
+      );
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value).isNotNull();
+      check(settings.read().value?.enableCalendar).isNull();
+
+      server.refreshOffline = false;
+      final other = await process.container
+          .read(apiServiceProvider)!
+          .getBackendConfig(withAudio: false);
+      check(other?.enableCalendar).equals(true);
+      check(server.refreshes).length.equals(1);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      check(settings.read().value?.enableCalendar).equals(true);
+    });
+  });
+
+  test('a server that tells an account no more than anybody is read twice and '
+      'renews once, however long the app is open; a new sign-in asks anew', () {
+    onFakeTime(() async {
+      server
+        ..namesAccountSettings = false
+        ..configAnswersLeft = 50;
+      int reads() => server.requests.where((r) => r == 'GET /api/config').length;
+      late int before;
+      final (:process, :began) = await startedAfter(
+        const Duration(minutes: 20),
+        online: true,
+        beforeStart: () => before = reads(),
+      );
+      check(reads() - before).isLessOrEqual(2);
+      check(server.refreshes).length.equals(1);
+      check(process.current.token).not((it) => it.equals(began));
+
+      before = reads();
+      await Future<void>.delayed(const Duration(minutes: 35));
+      // The session's own renewals go on, and are followed by no read.
+      check(server.refreshes.length).isGreaterThan(2);
+      check(server.refreshes.length).isLessThan(6);
+      check(reads()).equals(before);
+      check(process.current.status).equals(AuthStatus.authenticated);
+
+      server.namesAccountSettings = true;
+      check(await process.auth.login(email, password, rememberCredentials: true))
+          .isTrue();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      final settings = process.container.read(backendConfigProvider).value;
+      check(settings?.enableCalendar).equals(true);
+    });
+  });
 
   test('started while the server refuses the token and its refresh cannot '
       'get through: the account stays open with what it holds, and renews '
@@ -148,6 +220,11 @@ void main() {
       check(process.current.user?.id).equals('user-a');
       check((await device.secure.readAll())['auth_token_v2']).equals(began);
       check(server.refreshes).isEmpty();
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value?.enableCalendar).isNull();
 
       server.refreshOffline = false;
       await Future<void>.delayed(const Duration(minutes: 13));
@@ -157,6 +234,7 @@ void main() {
       check(sameOpenWebUiSession(renewed, began)).isTrue();
       check(process.current.status).equals(AuthStatus.authenticated);
       check(process.current.user?.id).equals('user-a');
+      check(settings.read().value?.enableCalendar).equals(true);
     });
   });
 

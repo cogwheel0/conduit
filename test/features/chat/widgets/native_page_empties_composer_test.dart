@@ -17,8 +17,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_database.dart';
 
 void main() {
-  testWidgets('the native page empties the box for a send, and the draft under '
-      'a shared text does not come up before the answer', (tester) async {
+  testWidgets('the draft under a shared text comes back once the native page '
+      'empties the box by hand, and not before the answer to a send', (
+    tester,
+  ) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
     final link = NativeChatPageLink(
@@ -72,12 +74,47 @@ void main() {
 
       expect(link.composer!.applyDraft(null, ''), isTrue);
       await tester.pumpAndSettle();
+      expect(text(), 'My draft');
+
+      container.read(prefilledInputTextProvider.notifier).set('Shared');
+      await tester.pumpAndSettle();
+      // Another chat's send leaves the box as it is.
+      link.composer!.sendStarted(1, 'another', queued: false);
+      await tester.pumpAndSettle();
+      expect(text(), 'Shared');
+      link.composer!.sendStarted(2, null, queued: false);
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
       expect(text(), isEmpty);
       final kept = await pumpDatabaseOperation(
         tester,
         () => store.read('new:', ''),
       );
       expect(kept, contains('My draft'));
+
+      // Refused, the page puts its words back; emptied by hand from there, or
+      // sent once more and taken, the draft is back.
+      link.composer!.sendSettled(2, false);
+      expect(link.composer!.applyDraft(null, 'Shared'), isTrue);
+      await tester.pumpAndSettle();
+      link.composer!.sendStarted(3, null, queued: false);
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
+      expect(text(), isEmpty);
+      link.composer!.sendSettled(3, true);
+      await tester.pumpAndSettle();
+      expect(text(), 'My draft');
+
+      // Queued, or handed to a running turn, it was taken too.
+      container.read(prefilledInputTextProvider.notifier).set('Shared');
+      await tester.pumpAndSettle();
+      link.composer!.sendStarted(4, null, queued: true);
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
+      expect(text(), isEmpty);
+      link.composer!.sendSettled(4, true);
+      await tester.pumpAndSettle();
+      expect(text(), 'My draft');
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();

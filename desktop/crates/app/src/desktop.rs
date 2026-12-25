@@ -436,23 +436,23 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
 }
 
 /// The Quick Ask panel, as the menu-bar item and the hotkey show it; with
-/// `text`, a new question with the text in its message box.
+/// `text`, a new question with the text in its message box. While the panel
+/// holds something of the user's, the text goes to a new chat of its own.
 fn quick_ask_with(text: Option<String>, cx: &mut App) {
-    show_quick_ask(cx);
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
-        return;
+        return show_quick_ask(cx);
     };
     let text: String = text.chars().take(deep_link::MAX_TEXT).collect();
-    let Some((handle, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) else {
-        return;
+    let Some((handle, view)) = quick_ask_window(cx) else {
+        return show_quick_ask(cx);
     };
-    let _ = handle.update(cx, |_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.new_chat(window, cx);
-            v.composer.update(cx, |c, cx| c.set_text(&text, window, cx));
-            v.focus_composer(window, cx);
-        })
+    let asked = handle.update(cx, |_, window, cx| {
+        view.update(cx, |v, cx| v.ask_about(&text, window, cx))
     });
+    match asked {
+        Ok(false) => new_chat_with(text, cx),
+        _ => show_quick_ask(cx),
+    }
 }
 
 /// `conduit://call` (the widget's Voice Call, mobile's `mic`) and

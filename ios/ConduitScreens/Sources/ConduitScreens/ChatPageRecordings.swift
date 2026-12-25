@@ -1,6 +1,7 @@
 #if os(iOS)
   import ConduitProtocol
   import ConduitStrings
+  import LinkPresentation
   import UIKit
   import UniformTypeIdentifiers
 
@@ -267,7 +268,14 @@
           done(body, nil)
           return nil
         }
-        let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        let shared = UIActivityItemsConfiguration(itemProviders: [item])
+        shared.metadataProvider = { key in
+          guard key == .linkPresentationMetadata else { return nil }
+          let named = LPLinkMetadata()
+          named.title = item.suggestedName
+          return named
+        }
+        let sheet = UIActivityViewController(activityItemsConfiguration: shared)
         sheet.popoverPresentationController?.sourceView = source
         sheet.popoverPresentationController?.sourceRect = source.bounds
         self.chatOpened.add(sheet)
