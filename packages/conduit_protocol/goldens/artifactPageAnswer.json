@@ -1,0 +1,6 @@
+{
+  "deliver": [
+    "one message for the page, as JSON"
+  ],
+  "closed": false
+}

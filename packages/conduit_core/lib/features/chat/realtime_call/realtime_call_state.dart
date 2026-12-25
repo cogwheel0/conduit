@@ -16,6 +16,11 @@ bool requestMissesWords({
   required int finished,
 }) => given != null && latest > given && finished >= latest;
 
+/// The number of the next request a call hands to the chat's model: no two are
+/// alike, in one call or two.
+int nextRealtimeRequest() => ++_requests;
+var _requests = 0;
+
 /// What a realtime call shows: whether it is up, who is talking, what each
 /// side last said, and whether the chat's model is working on something.
 @immutable
@@ -34,6 +39,8 @@ final class RealtimeCallState {
     this.voice,
     this.userCaption = '',
     this.assistantCaption = '',
+    this.request,
+    this.stopping = false,
     this.ownReply = false,
     this.missed = false,
     this.error,
@@ -83,6 +90,13 @@ final class RealtimeCallState {
   /// works on an earlier request ([requestMissesWords]).
   final bool missed;
 
+  /// The newest request that is not over ([nextRealtimeRequest]), for
+  /// [RealtimeCallEngine.stopWork]; null when there is none.
+  final int? request;
+
+  /// A stop of [request] was asked for, and it isn't known yet what came of it.
+  final bool stopping;
+
   /// [missed], while that work goes on and the voice is not speaking.
   bool get modelMissedWords =>
       missed &&
@@ -115,6 +129,8 @@ final class RealtimeCallState {
     String? assistantCaption,
     bool? ownReply,
     bool? missed,
+    int? Function()? request,
+    bool? stopping,
     String? error,
     ChatVoiceModeError? errorKind,
   }) => RealtimeCallState(
@@ -133,10 +149,16 @@ final class RealtimeCallState {
     assistantCaption: assistantCaption ?? this.assistantCaption,
     ownReply: ownReply ?? this.ownReply,
     missed: missed ?? this.missed,
+    request: request == null ? this.request : request(),
+    stopping: stopping ?? this.stopping,
     error: error ?? this.error,
     errorKind: errorKind ?? this.errorKind,
   );
 }
+
+/// How long the voice waits to hear whether a request was stopped. What comes
+/// later it is not told.
+const stopAnswerWait = Duration(seconds: 10);
 
 /// A realtime call's engine, whichever protocol its voice speaks.
 abstract interface class RealtimeCallEngine {
@@ -156,9 +178,10 @@ abstract interface class RealtimeCallEngine {
   /// Stops the voice mid-sentence.
   void interrupt();
 
-  /// Stops the request the chat's model works on now, and no other. The call
-  /// goes on, and the voice is told.
-  Future<void> stopWork();
+  /// Stops [request] ([RealtimeCallState.request]) and what it replaces, and
+  /// nothing once it is over. The call goes on, and the voice is told once the
+  /// chat has answered the stop, or [stopAnswerWait] is over.
+  Future<void> stopWork(int request);
 
   /// While [paused], the voice stops speaking and holds its answers; it says
   /// them once the call resumes. The microphone is [setMuted]'s.

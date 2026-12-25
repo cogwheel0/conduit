@@ -161,6 +161,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         given: _works ? _running!.given : null,
         finished: _answered,
       ),
+      request: () => _works ? _running!.request : null,
+      stopping: _works && _running!.stopping,
     );
     if (!_states.isClosed) _states.add(_state);
   }
@@ -434,7 +436,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       return;
     }
     // Replaced or stopped meanwhile, which stops it now that it is there.
-    if (delegation.settled) return;
+    if (delegation.settled || delegation.stopping) return;
     // The call ended meanwhile; the answer goes on in the chat.
     if (_ended) {
       turn.close();
@@ -458,14 +460,16 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// next request, and once the chat has it if it is still being handed over.
   void _stopTold(_Delegation delegation) => _stopAfter(() async {
     await delegation.subscription?.cancel();
-    final turn =
-        delegation.turn ??
-        await delegation.placing?.then<DelegatedTurn?>(
-          (turn) => turn,
-          onError: (Object _) => null,
-        );
-    await turn?.cancel(owed: true);
+    await (await _placed(delegation))?.cancel(owed: true);
   });
+
+  /// [delegation]'s turn once the chat has it; null when it was never sent.
+  Future<DelegatedTurn?> _placed(_Delegation delegation) async =>
+      delegation.turn ??
+      await delegation.placing?.then<DelegatedTurn?>(
+        (turn) => turn,
+        onError: (Object _) => null,
+      );
 
   void _stopAfter(Future<void> Function() stop) {
     _stopping = _stopping.then((_) => stop()).catchError((Object _) {});
@@ -495,8 +499,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         );
       case DelegatedTurnState.failed:
         _settle(delegation, 'That request failed. Nothing is running now.');
+      // Told by whoever stopped it.
       case DelegatedTurnState.cancelled:
-        _settle(delegation, _stopped);
+        break;
       case DelegatedTurnState.deferred:
         _settle(
           delegation,
@@ -526,20 +531,68 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   }
 
   @override
-  Future<void> stopWork() async {
+  Future<void> stopWork(int request) async {
     final delegation = _running;
-    if (_ended || delegation == null || delegation.settled) return;
-    final turn = delegation.turn;
-    if (turn == null) {
-      _stopTold(delegation);
-      return _settle(delegation, _stopped);
+    if (_ended ||
+        delegation == null ||
+        delegation.settled ||
+        delegation.request != request ||
+        delegation.stopping) {
+      return;
     }
+    delegation.stopping = true;
+    _update(_state);
+    final told = Completer<void>();
+    final wait = Timer(stopAnswerWait, () {
+      _stopAnswered(delegation, DelegatedStop.unconfirmed);
+      if (!told.isCompleted) told.complete();
+    });
     // The next request waits for this stop, as for that of a replaced one.
-    _stopAfter(turn.cancel);
-    await _stopping;
+    _stopAfter(() async {
+      final turn = await _placed(delegation);
+      final handedOver = delegation.turn == null;
+      _stopAnswered(
+        delegation,
+        // Never sent, or it could not be.
+        await turn?.cancel(owed: handedOver || delegation.settled) ??
+            DelegatedStop.stopped,
+      );
+    });
+    unawaited(
+      _stopping.whenComplete(() {
+        wait.cancel();
+        if (!told.isCompleted) told.complete();
+      }),
+    );
+    await told.future;
+  }
+
+  /// Tells the voice what came of stopping [delegation], once.
+  void _stopAnswered(_Delegation delegation, DelegatedStop stop) {
+    delegation.stopping = false;
+    if (delegation.settled) return;
+    switch (stop) {
+      case DelegatedStop.stopped:
+        _settle(delegation, _stopped);
+      case DelegatedStop.unconfirmed:
+        _settle(delegation, _unconfirmed);
+      case DelegatedStop.notAsked:
+        // Still owed when it was being handed over, else it goes on.
+        if (delegation.turn == null) return _settle(delegation, _unconfirmed);
+        _send('session.commentary.append', {
+          'delegation_id': delegation.id,
+          'content':
+              'That request could not be stopped just now, as the chat works '
+              'on another answer too. It goes on.',
+        });
+        _update(_state);
+    }
   }
 
   static const _stopped = 'That request was stopped.';
+  static const _unconfirmed =
+      'That request was asked to stop, but the chat has not confirmed it. It '
+      'may still be running.';
 
   @override
   void setMuted(bool muted) {
@@ -731,4 +784,9 @@ final class _Delegation {
   StreamSubscription<DelegatedTurnState>? subscription;
   var settled = false;
   var askedForApproval = false;
+
+  final request = nextRealtimeRequest();
+
+  /// A stop of it is not answered yet.
+  var stopping = false;
 }

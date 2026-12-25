@@ -512,9 +512,8 @@ bool _mixedHermesMessageHasLocalProvenance(
   _HermesMixedSessionProvenance provenance,
 ) {
   if (message.role != 'assistant') return false;
-  final sessionId = validateHermesOpaqueIdentifier(
-    message.metadata?['hermesSessionId'],
-  );
+  final named = hermesSessionCandidate(message.metadata ?? const {});
+  final sessionId = validateHermesOpaqueIdentifier(named?['hermesSessionId']);
   final connectionIdentity =
       message.metadata?[kHermesConnectionIdentityMetadataKey];
   if (sessionId == null ||
@@ -522,18 +521,15 @@ bool _mixedHermesMessageHasLocalProvenance(
       connectionIdentity.isEmpty) {
     return false;
   }
-  final responseId = message.metadata?['hermesResponseId'];
-  final runId = message.metadata?['hermesRunId'];
-  final transportMode = message.metadata?['hermesTransportMode'];
   return HermesMixedSessionBindingTrustStore.trusts(
     storageAccountIdentity: provenance.storageAccountIdentity,
     conversationId: provenance.conversationId,
     assistantMessageId: message.id,
     sessionId: sessionId,
     connectionIdentity: connectionIdentity,
-    responseId: responseId is String ? responseId : null,
-    runId: runId is String ? runId : null,
-    transportMode: transportMode is String ? transportMode : null,
+    responseId: named?['hermesResponseId'],
+    runId: named?['hermesRunId'],
+    transportMode: named?['hermesTransportMode'],
   );
 }
 
@@ -615,7 +611,7 @@ String? _hermesTrustedMixedSession(Ref ref) {
     }),
   );
   final sessionId = validateHermesOpaqueIdentifier(
-    latest?.metadata?['hermesSessionId'],
+    hermesSessionCandidate(latest?.metadata ?? const {})?['hermesSessionId'],
   );
   final identity = latest?.metadata?[kHermesConnectionIdentityMetadataKey];
   // Checked before the account-owner providers below are read at all.
@@ -654,7 +650,8 @@ String? _hermesTrustedMixedSession(Ref ref) {
 }
 
 /// The inactive saved connection that owns [chat]'s last trusted Hermes
-/// session, or null. [chat] is a mixed one, the open chat when not given.
+/// session, or null. [chat] is a mixed one or a Hermes session's own
+/// ([_nativeHermesOwnerElsewhere]), the open chat when not given.
 ///
 /// A mixed Open WebUI chat reuses its Hermes session only while the session's
 /// connection identity matches the active connection (see
@@ -673,8 +670,9 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
   if (controller.connections.length < 2) return null;
   final open = ref.read(activeConversationProvider) as Conversation?;
   final conversation = chat ?? open;
-  if (conversation == null || isNativeHermesConversation(conversation)) {
-    return null;
+  if (conversation == null) return null;
+  if (isNativeHermesConversation(conversation)) {
+    return _nativeHermesOwnerElsewhere(ref, conversation);
   }
   final messages = isSameStoredConversation(conversation, open)
       ? ref.read(chatMessagesProvider) as List<ChatMessage>
@@ -712,32 +710,6 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
   return target == null || target.id == config.connectionId ? null : target;
 }
 
-/// Whether a send in [chat] on a Hermes model, whether or not this connection
-/// offers it, will be offered a switch of connection
-/// ([_offerHermesConnectionSwitchForMixedChat]): it answers on the one the
-/// offer ends on, not on the active one.
-bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
-  final ChatModelRead read = ref.read;
-  final savedId = _savedModelId(chat);
-  final model =
-      _knownIn(read, chat) ??
-      (savedId.isEmpty ? read(selectedModelProvider) : null);
-  final onHermes = model == null
-      ? ModelService.saved(savedId, chat).isHermes
-      : isHermesModel(model);
-  return onHermes && _hermesSessionIsElsewhere(ref);
-}
-
-/// Whether the session of [chat], a mixed one (the open chat when not given),
-/// is on another saved connection than the active one.
-bool _hermesSessionIsElsewhere(dynamic ref, [Conversation? chat]) {
-  try {
-    return _hermesConnectionOwningMixedChatSession(ref, chat) != null;
-  } catch (_) {
-    return false;
-  }
-}
-
 Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   final answering = ref.read(selectedModelProvider) as Model?;
   final owner = captureChatSendOwner(ref);
@@ -758,66 +730,6 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   });
 }
 
-/// Before a Hermes send, offers to switch to the saved connection that owns
-/// the mixed chat's session. Declining, an unknown connection, or a failed
-/// switch leave the send to start a new session on the active connection.
-///
-/// Must run before the send registers its run: switching cancels every live
-/// Hermes run. Completes synchronously when there is nothing to offer.
-FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
-  dynamic ref, {
-  bool Function()? wanted,
-}) {
-  final HermesConnectionProfile? target;
-  try {
-    target = _hermesConnectionOwningMixedChatSession(ref);
-  } catch (_) {
-    // Provenance lookup needs the OpenWebUI account owner; without it the
-    // session could not be reused anyway.
-    return null;
-  }
-  if (target == null || !(wanted?.call() ?? true)) return null;
-  return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
-}
-
-@visibleForTesting
-Future<void> offerHermesConnectionSwitchForMixedChatForTest(
-  dynamic ref,
-) async => _offerHermesConnectionSwitchForMixedChat(ref);
-
-Future<void> _promptHermesConnectionSwitch(
-  dynamic ref,
-  HermesConnectionProfile target, {
-  bool Function()? wanted,
-}) async {
-  final conversationId =
-      (ref.read(activeConversationProvider) as Conversation?)?.id;
-  final prompt =
-      ref.read(hermesConnectionSwitchPromptProvider)
-          as HermesConnectionSwitchPrompt;
-  bool stillAsked() =>
-      (wanted?.call() ?? true) &&
-      (ref.read(activeConversationProvider) as Conversation?)?.id ==
-          conversationId;
-  bool accepted;
-  try {
-    accepted = await prompt(target.name);
-  } catch (_) {
-    accepted = false;
-  }
-  if (!accepted || !stillAsked()) return;
-  try {
-    await (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-        .setActiveConnection(target.id, wanted: stillAsked);
-  } catch (error) {
-    DebugLogger.warning(
-      'mixed-chat-connection-switch-failed',
-      scope: 'hermes/connections',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-  }
-}
-
 String? _lastHermesMetadataId(
   Iterable<ChatMessage> messages,
   String key, {
@@ -826,7 +738,10 @@ String? _lastHermesMetadataId(
 }) {
   for (final message in messages.toList(growable: false).reversed) {
     if (message.role != 'assistant') continue;
-    final value = message.metadata?[key];
+    final metadata = message.metadata ?? const <String, dynamic>{};
+    final value = (allowNativeHermesMetadata
+        ? metadata
+        : hermesSessionCandidate(metadata))?[key];
     final validated = validateHermesOpaqueIdentifier(value);
     if (validated == null) continue;
     if (allowNativeHermesMetadata ||
@@ -848,7 +763,7 @@ String? _lastHermesMetadataId(
   for (final message in messages.toList(growable: false).reversed) {
     if (message.role != 'assistant') continue;
     final sessionId = validateHermesOpaqueIdentifier(
-      message.metadata?['hermesSessionId'],
+      hermesSessionCandidate(message.metadata ?? const {})?['hermesSessionId'],
     );
     if (sessionId == null) continue;
     final connectionIdentity =
@@ -1363,6 +1278,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
         )
       : null;
   final originIsHermes = isNativeHermesConversation(originConversation);
+  final leavesConnection = _leavesHermesConnection(ref, originConversation);
   final originSessionValue = originConversation?.metadata['hermesSessionId'];
   final originConnectionIdentityValue =
       originConversation?.metadata[kHermesConnectionIdentityMetadataKey];
@@ -1548,6 +1464,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       capturedSessionId: capturedSessionId,
       capturedSessionConnectionIdentity: capturedSessionConnectionIdentity,
       capturedSessionRequiresConnectionIdentity: !originIsHermes,
+      leavesConnection: leavesConnection,
       mixedSessionProvenance: persistenceContext?.mixedSessionProvenance,
       notifier: notifier,
       registry: registry,
@@ -1680,6 +1597,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required String? capturedSessionId,
   required String? capturedSessionConnectionIdentity,
   required bool capturedSessionRequiresConnectionIdentity,
+  required bool leavesConnection,
   required _HermesMixedSessionProvenance? mixedSessionProvenance,
   required ChatMessagesNotifier notifier,
   required HermesRunRegistry registry,
@@ -2037,6 +1955,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // reloadable from the sessions browser. For a Hermes segment embedded in an
   // OpenWebUI chat, reuse only a session recorded by that segment—not global
   // session state that may belong to another conversation.
+  final ownedSessionId =
+      capturedSessionConnectionIdentity == null ||
+          capturedSessionConnectionIdentity ==
+              documentTrustConnectionIdentity ||
+          _nativeHermesOwner(ref, capturedSessionConnectionIdentity)?.id ==
+              (ref.read(hermesConfigProvider) as HermesConfig).connectionId
+      ? capturedSessionId
+      : null;
   var sessionId = capturedSessionRequiresConnectionIdentity
       ? reusableHermesSessionId(
           candidateSessionId: capturedSessionId,
@@ -2045,13 +1971,17 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         )
       : validateHermesOpaqueIdentifier(
-          capturedSessionId,
+          ownedSessionId,
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         );
   var responsePreviousResponseId = responseInput == null
       ? null
       : previousResponseIdOverride;
-  responsePreviousResponseId ??= responseInput == null || forceNewSession
+  // Nor a response of a session that is not reused.
+  responsePreviousResponseId ??=
+      responseInput == null ||
+          forceNewSession ||
+          (capturedSessionId != null && sessionId == null)
       ? null
       : _lastHermesMetadataId(
           existingMessages,
@@ -2076,7 +2006,24 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final title = existingMessages.isEmpty
           ? _deriveHermesSessionTitle(input, ownerMessages)
           : null;
-      final createdSessionId = service is HermesDesktopTurnService
+      // A chat that leaves another connection's session goes on with what was
+      // said so far, as text.
+      final history =
+          service is HermesSessionHistoryService && leavesConnection
+          ? _hermesVisibleHistory(existingMessages, inputImagesSupported: false)
+          : null;
+      final seeded = service is HermesSessionHistoryService &&
+          history != null &&
+          history.history.isNotEmpty &&
+          await service.takesSessionHistory();
+      if (seeded) noteLeftOut(history);
+      final createdSessionId = seeded
+          ? await service.createDesktopSession(
+              options: desktopOptions!,
+              cancelToken: cancelToken,
+              history: _hermesHistoryAsText(history.history),
+            )
+          : service is HermesDesktopTurnService
           ? await service.createDesktopSession(
               title: title,
               options: desktopOptions!,

@@ -212,29 +212,53 @@ pub fn own_document(url: &str) -> bool {
 /// `snippet` placed at the start of `html`'s head: after `<head>` when it
 /// has one, else after `<html>`, else after a doctype, else first.
 fn into_head(html: &str, snippet: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    let after_tag = |tag: &str| -> Option<usize> {
-        let mut from = 0;
-        while let Some(at) = lower[from..].find(tag).map(|i| i + from) {
-            let next = lower[at + tag.len()..].chars().next();
-            if matches!(next, Some('>') | Some(' ') | Some('\n') | Some('\t')) {
-                return lower[at..].find('>').map(|end| at + end + 1);
-            }
-            from = at + tag.len();
-        }
-        None
-    };
-    let at = after_tag("<head")
-        .or_else(|| after_tag("<html"))
-        .or_else(|| {
-            lower
-                .trim_start()
-                .starts_with("<!doctype")
-                .then(|| lower.find('>').map(|e| e + 1))
-                .flatten()
-        })
-        .unwrap_or(0);
+    let at = head_start(html);
     format!("{}{snippet}{}", &html[..at], &html[at..])
+}
+
+/// Where the head of a page begins: after its doctype, `<html>` and `<head>`,
+/// those it has, with nothing but comments between them. One that comes later
+/// is none: it stands in a comment, a value or a script.
+fn head_start(html: &str) -> usize {
+    let (mut at, mut from) = (0, 0);
+    loop {
+        let rest = html[from..].trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let start = html.len() - rest.len();
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            let Some(end) = comment.find("-->") else {
+                return at;
+            };
+            from = start + "<!--".len() + end + "-->".len();
+            continue;
+        }
+        let tag = ["<!doctype", "<html", "<head"].into_iter().find(|tag| {
+            let named = rest.get(..tag.len());
+            named.is_some_and(|named| named.eq_ignore_ascii_case(tag))
+                && rest[tag.len()..].starts_with(|c: char| c == '>' || c.is_whitespace())
+        });
+        let Some((tag, end)) = tag.zip(tag_end(rest)) else {
+            return at;
+        };
+        (at, from) = (start + end, start + end);
+        if tag == "<head" {
+            return at;
+        }
+    }
+}
+
+/// Where the tag `html` begins with ends, quoted values aside.
+fn tag_end(html: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in html.char_indices() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '>' => return Some(i + 1),
+            None => {}
+        }
+    }
+    None
 }
 
 /// The page that previews `code` as `kind`.
@@ -378,6 +402,16 @@ const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return
 const url=a.href;if(!/^https?:/i.test(url))return;\
 if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
+
+/// Tells the app of an Esc in any of the page's frames, those the page makes
+/// too, once the page has had the key and left it unused:
+/// `{"type":"escape"}`. A page can post the same, so the app asks
+/// `web_guard` whether the key was pressed.
+pub const ESCAPE_SCRIPT: &str = "(()=>{\
+addEventListener('keydown',(e)=>{if(!e.isTrusted||e.key!=='Escape')return;\
+setTimeout(()=>{if(!e.defaultPrevented)top.postMessage({type:'conduit-escape'},'*');},0);},true);\
+if(top===window)addEventListener('message',(e)=>{if((e.data||{}).type==='conduit-escape')\
+window.webkit.messageHandlers.conduitHost.postMessage('{\"type\":\"escape\"}');});})();";
 
 /// The host page's half: what the embed's frame posts goes on to the app
 /// through its own handler (the top document's only: see `web_guard`), as
@@ -1367,6 +1401,21 @@ mod tests {
             into_head("<!doctype html><p>a</p>", "<!--s-->"),
             "<!doctype html><!--s--><p>a</p>"
         );
+        // What stands in a comment, a quoted value or a script is no head.
+        for (before, after) in [
+            ("<!-- <head> --><html><head>", "<title>x</title>"),
+            (
+                "<!-- a page --><!doctype html>\n<!-- <head> --><HTML>",
+                "<p>a</p>",
+            ),
+            ("<html data-old=\"<head>\">", "<p>a</p>"),
+            ("<html><head data-of='a > b'>", "<title>x</title>"),
+            ("", "<script>const page = '<html><head>';</script>"),
+            ("", "<!-- never closed <head>"),
+        ] {
+            let placed = into_head(&format!("{before}{after}"), "<!--s-->");
+            assert_eq!(placed, format!("{before}<!--s-->{after}"));
+        }
         // <header> is not <head>.
         assert_eq!(
             into_head("<header>h</header>", "<!--s-->"),

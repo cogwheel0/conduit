@@ -544,6 +544,48 @@ bool _accountMay(FeatureAvailabilityReader read, String permission) {
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
 }
 
+/// What the Open WebUI account may do with its chats and their messages.
+typedef OpenWebUiChatPermissions = ({
+  bool delete,
+  bool deleteMessage,
+  bool edit,
+  bool rate,
+  bool readAloud,
+  bool regenerate,
+  bool share,
+});
+
+/// Nothing is switched off, as in a chat of any other backend.
+const OpenWebUiChatPermissions kEveryChatPermission = (
+  delete: true,
+  deleteMessage: true,
+  edit: true,
+  rate: true,
+  readAloud: true,
+  regenerate: true,
+  share: true,
+);
+
+/// The active Open WebUI account's [OpenWebUiChatPermissions]. The server
+/// itself refuses only to delete, to share and to read aloud; the rest its web
+/// client only hides, and so do we.
+final openWebUiChatPermissionsProvider = Provider<OpenWebUiChatPermissions>((
+  ref,
+) {
+  bool may(String permission) => _accountMay(ref.watch, permission);
+  return (
+    delete: may('delete'),
+    deleteMessage: may('delete_message'),
+    edit: may('edit'),
+    rate:
+        _activeServersConfig(ref.watch)?.enableMessageRating != false &&
+        may('rate_response'),
+    readAloud: may('tts'),
+    regenerate: may('regenerate_response'),
+    share: may('share'),
+  );
+});
+
 /// Whether the Open WebUI account may have its server transcribe, whatever
 /// model is selected.
 final openWebUiDictationSwitchedOnProvider = Provider<bool>(

@@ -18,6 +18,7 @@ import 'package:conduit_core/models/connection_attempt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1293,11 +1294,13 @@ class HermesSettingsPages extends SettingsPageModule {
       await _ref.read(hermesConfigProvider.notifier).setEnabled(value);
       // Turned off with nothing else to use, the backend chooser comes back
       // rather than a stale preference.
-      if (!value &&
-          _ref.read(preferredBackendProvider) == PreferredBackend.hermes) {
+      if (!value) {
         await _ref
-            .read(preferredBackendProvider.notifier)
-            .set(PreferredBackend.unset);
+            .read(primaryAccountSwitcherProvider)
+            .chooseBackend(
+              PreferredBackend.unset,
+              from: PreferredBackend.hermes,
+            );
       }
       _rootNotice = null;
     } catch (error) {
@@ -1353,11 +1356,13 @@ class HermesSettingsPages extends SettingsPageModule {
       await _ref
           .read(hermesConfigProvider.notifier)
           .deleteConnection(connectionId);
-      if (_ref.read(hermesConnectionsProvider).isEmpty &&
-          _ref.read(preferredBackendProvider) == PreferredBackend.hermes) {
+      if (_ref.read(hermesConnectionsProvider).isEmpty) {
         await _ref
-            .read(preferredBackendProvider.notifier)
-            .set(PreferredBackend.unset);
+            .read(primaryAccountSwitcherProvider)
+            .chooseBackend(
+              PreferredBackend.unset,
+              from: PreferredBackend.hermes,
+            );
       }
       return true;
     } catch (error) {
@@ -1825,11 +1830,9 @@ class HermesSettingsPages extends SettingsPageModule {
       await _ref.read(hermesConfigProvider.notifier).setEnabled(true);
       // The primary backend only where there was none: next to Open WebUI or
       // Direct, it joins them.
-      if (_ref.read(preferredBackendProvider) == PreferredBackend.unset) {
-        await _ref
-            .read(preferredBackendProvider.notifier)
-            .set(PreferredBackend.hermes);
-      }
+      await _ref
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
       return true;
     } catch (error) {
       DebugLogger.warning(

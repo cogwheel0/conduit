@@ -407,6 +407,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
     String? profile,
     bool hidden = false,
+    List<Map<String, String>> history = const [],
   }) async {
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     final selection = hermesDesktopSessionModelSelection(
@@ -425,9 +426,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final Map<String, Object?> params;
     String? createKey;
     if (_canonical) {
-      // A session authority treats a titled create as "open the session
-      // with this title, or make it": only a bot's Bot Chat wants that.
-      // Other chats are titled by Hermes from their first prompt.
+      // A session authority opens the session a create's title names, if
+      // any: only a bot's Bot Chat wants that. Hermes titles the others.
       final canonicalTitle = hidden && trimmedTitle?.isNotEmpty == true
           ? trimmedTitle
           : null;
@@ -444,8 +444,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       createKey = jsonEncode(identity);
       params = {
         ...identity,
-        // Claimed by one create only: another chat's create with the same
-        // options gets its own id, and so its own session.
+        // Claimed by one create only: another chat's gets its own session.
         'request_id':
             _canonicalCreateIds.remove(createKey) ?? const Uuid().v4(),
       };
@@ -459,6 +458,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         'fast': ?normalized.fast,
         'profile': ?profile,
         if (hidden) 'hidden': true,
+        if (history.isNotEmpty) 'messages': history,
         if (trimmedTitle != null && trimmedTitle.isNotEmpty)
           'title': trimmedTitle,
       };

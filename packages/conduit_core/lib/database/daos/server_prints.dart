@@ -10,31 +10,45 @@ import 'messages_dao.dart';
 extension ServerPrints on MessagesDao {
   /// The server has chat [chatId] with [prints], by message id: known of a
   /// message it does not have is nothing.
-  Future<void> noteServerCopy(String chatId, Map<String, String> prints) =>
-      transaction(() async {
-        final copy = Variable.withString(jsonEncode(prints));
-        await customUpdate(
-          'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
-          'AND server_print IS NOT NULL '
-          'AND id NOT IN (SELECT key FROM json_each(?))',
-          variables: [Variable.withString(chatId), copy],
-        );
-        await customUpdate(
-          // MATERIALIZED: otherwise the list is read through for each message.
-          'WITH copy AS MATERIALIZED (SELECT key, value FROM json_each(?)) '
-          'UPDATE messages SET server_print = copy.value '
-          'FROM copy WHERE messages.chat_id = ? '
-          'AND messages.id = copy.key '
-          'AND messages.server_print IS NOT copy.value',
-          variables: [copy, Variable.withString(chatId)],
-        );
-      });
+  ///
+  /// With [rowsKept] the messages here were left as they are, though the server
+  /// may have others by now: what they came from stays noted.
+  Future<void> noteServerCopy(
+    String chatId,
+    Map<String, String> prints, {
+    bool rowsKept = false,
+  }) => transaction(() async {
+    final copy = Variable.withString(jsonEncode(prints));
+    if (!rowsKept) {
+      await customUpdate(
+        'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
+        'AND server_print IS NOT NULL '
+        'AND id NOT IN (SELECT key FROM json_each(?))',
+        variables: [Variable.withString(chatId), copy],
+      );
+    }
+    await customUpdate(
+      // MATERIALIZED: otherwise the list is read through for each message.
+      'WITH copy AS MATERIALIZED (SELECT key, value FROM json_each(?)) '
+      'UPDATE messages SET server_print = copy.value '
+      'FROM copy WHERE messages.chat_id = ? '
+      'AND messages.id = copy.key '
+      'AND messages.server_print IS NOT copy.value'
+      "${rowsKept ? ' AND messages.server_print IS NULL' : ''}",
+      variables: [copy, Variable.withString(chatId)],
+    );
+  });
 
-  /// The server's copy of chat [chatId] is about to change, and whether it does
-  /// may never be heard.
-  Future<void> forgetServerCopy(String chatId) => customUpdate(
-    'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
-    'AND server_print IS NOT NULL',
-    variables: [Variable.withString(chatId)],
-  );
+  /// The server's copy of chat [chatId], but for the messages [but], is about to
+  /// change, and whether it does may never be heard.
+  Future<void> forgetServerCopy(String chatId, {Set<String> but = const {}}) =>
+      customUpdate(
+        'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
+        'AND server_print IS NOT NULL '
+        'AND id NOT IN (SELECT value FROM json_each(?))',
+        variables: [
+          Variable.withString(chatId),
+          Variable.withString(jsonEncode([...but])),
+        ],
+      );
 }

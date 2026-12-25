@@ -223,6 +223,8 @@ class RpcSession {
     _data?.forgetWindow(this);
     // The import it read, passwords and all, goes with it.
     _admin?.forgetWindow(sessionId);
+    // What its open pages still wanted to save is not sent.
+    _mcpApps?.forgetWindow(sessionId);
     // What this window was recording is kept for its next launch.
     await _recordings?.closeOwnedBy(sessionId);
     await _peer.close();
@@ -1183,9 +1185,16 @@ class RpcSession {
       ConduitMethodSpecs.embedsDocument,
       (r) => _need(_mcpApps).embedDocument(r),
     );
+    _on(ConduitMethodSpecs.embedsArtifact, (r) async {
+      final apps = _need(_mcpApps);
+      final page = await apps.openArtifact(r, window: sessionId);
+      // The window may have gone while the server was asked.
+      if (_closing != null) apps.forgetWindow(sessionId);
+      return page;
+    });
     _on(
-      ConduitMethodSpecs.embedsArtifact,
-      (r) => _need(_mcpApps).openArtifact(r),
+      ConduitMethodSpecs.embedsArtifactMessage,
+      (r) => _need(_mcpApps).artifactMessage(r, window: sessionId),
     );
     // diagrams.*: pure, one layout service for every session in the process.
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
@@ -1817,6 +1826,10 @@ class RpcSession {
       ConduitMethodSpecs.recordingsTranscribe,
       (p) => _requireRecordings().transcribe(p),
     );
+    _on(
+      ConduitMethodSpecs.recordingsClearFailure,
+      (p) => _requireRecordings().clearFailure(p),
+    );
 
     // speech.*: read aloud, run here; the window speaks and plays.
     _on(ConduitMethodSpecs.speechGet, (_) async => _need(_speech).get());
@@ -1848,7 +1861,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.callsResume, (_) => _need(_calls).resume());
     _on(ConduitMethodSpecs.callsMute, (_) => _need(_calls).mute());
     _on(ConduitMethodSpecs.callsSkip, (_) => _need(_calls).skip());
-    _on(ConduitMethodSpecs.callsStopWork, (_) => _need(_calls).stopWork());
+    _on(ConduitMethodSpecs.callsStopWork, (p) => _need(_calls).stopWork(p));
     _on(ConduitMethodSpecs.callsReport, (p) async {
       _need(_services().callsReports).report(p);
       return const OkResult(ok: true);

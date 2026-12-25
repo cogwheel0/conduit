@@ -1227,16 +1227,19 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => storage.getActiveServerId()).thenAnswer((_) async => active);
-    when(() => storage.getEffectiveActiveServerId())
-        .thenAnswer((_) async => active);
+    // A sign-in to B lands once A was found in use, before A is removed.
+    when(() => storage.getEffectiveActiveServerId()).thenAnswer((_) async {
+      final now = active;
+      if (isolation.recorded.isNotEmpty) {
+        active = 'account-b';
+        token = _tokenB;
+      }
+      return now;
+    });
     when(() => storage.removeInactiveAccount('account-a'))
         .thenAnswer((_) async => true);
     final workerManager = WorkerManager();
-    // A switch to B finishes while the server is asked to end A's session.
-    final api = _LoggingOutApi(workerManager, onLogout: () {
-      active = 'account-b';
-      token = _tokenB;
-    });
+    final api = _LoggingOutApi(workerManager, onLogout: () {});
     addTearDown(() {
       api.dispose();
       workerManager.dispose();
@@ -1270,6 +1273,7 @@ void main() {
       'settles tokenless', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    late final ProviderContainer container;
     String? active = 'account-a';
     String? token = _tokenA;
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => token);
@@ -1309,19 +1313,22 @@ void main() {
       token = _tokenB;
       return true;
     });
-    // Storage decides under its own lock whether B is active.
+    // B is made active just before storage decides, under its own lock,
+    // whether it is.
     when(() => storage.removeInactiveAccount('account-b'))
-        .thenAnswer((_) async => active != 'account-b');
+        .thenAnswer((_) async {
+      await container
+          .read(authStateManagerProvider.notifier)
+          .switchToAccount('account-b');
+      return active != 'account-b';
+    });
     when(() => storage.removeAccount('account-b')).thenAnswer((_) async {
       active = null;
       token = null;
       return false;
     });
-    late final ProviderContainer container;
     final workerManager = WorkerManager();
     addTearDown(workerManager.dispose);
-    // The user switches to B while its vaulted session is ended on the
-    // server.
     final api = _LoggingOutApi(
       workerManager,
       serverConfig: const ServerConfig(
@@ -1329,9 +1336,7 @@ void main() {
         name: 'B',
         url: 'https://b.example',
       ),
-      onLogout: () => container
-          .read(authStateManagerProvider.notifier)
-          .switchToAccount('account-b'),
+      onLogout: () {},
     );
 
     container = ProviderContainer(

@@ -206,6 +206,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// It is no edit, so the pull replaces it. It is marked as stopped here, the
   /// server not having taken the Stop yet: if it becomes one, as what the voice
   /// said is added, its push leaves the server's copy as it is until then.
+  /// A write that failed stays owed ([settlePendingStoppedAnswers]).
   Future<bool> _storeStoppedEnds(Iterable<String> ids) async {
     if (ids.isEmpty) return true;
     // On screen at once: its request can still go out before the stop reaches
@@ -273,6 +274,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         stackTrace: stackTrace,
         data: {'chatId': target.chatId},
       );
+      _owedStoppedAnswers.add(target..stopAccepted = false);
       return false;
     }
   }

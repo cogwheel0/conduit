@@ -11,6 +11,8 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
+import '../models/chat_comparison.dart' show kStoppedHereMetadataKey;
+import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
 import 'refused_answers.dart';
@@ -393,15 +395,39 @@ ChatRows withAnswersFinishedHere(
 /// until an answer lands there, if only as output, a file or an error. Over
 /// text finished here those do not count: a task saves some of them before its
 /// text, and may have died then.
+/// One marked as stopped here, by a Stop the server is not known to have taken,
+/// is kept over an unfinished copy with text as well, unless that holds more:
+/// only this device knows that it ended.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
     local.role == 'assistant' &&
     local.payload['done'] == true &&
     server.payload['done'] != true &&
-    server.content.isEmpty &&
-    (local.content.isNotEmpty ||
-        isRefusedHere(local) && !savedAnswerLanded(server.payload));
+    (server.content.isEmpty &&
+            (local.content.isNotEmpty ||
+                isRefusedHere(local) && !savedAnswerLanded(server.payload)) ||
+        _isStoppedHere(local) &&
+            !storedAnswerHoldsMoreThan(
+              server.content,
+              _outputOf(server),
+              local.content,
+              _outputOf(local),
+            ));
+
+bool _isStoppedHere(MessageRowData row) => switch (row.payload['metadata']) {
+  final Map metadata => metadata[kStoppedHereMetadataKey] == true,
+  _ => false,
+};
+
+List<Map<String, dynamic>>? _outputOf(MessageRowData row) =>
+    switch (row.payload['output']) {
+      final List items => [
+        for (final item in items)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ],
+      _ => null,
+    };
 
 /// The payload keys that place a message in the graph.
 const _graphKeys = {'parentId', 'childrenIds', 'timestamp'};

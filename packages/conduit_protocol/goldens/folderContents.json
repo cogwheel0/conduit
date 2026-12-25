@@ -27,7 +27,8 @@
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     }
   ]

@@ -1,5 +1,6 @@
-# Scope codegen to lib/ so build_runner skips test/ and tool/, and skip
-# drift_dev (all Drift tables and DAOs live in packages/conduit_core).
+# Scope codegen to lib/ so build_runner skips test/ and tool/, and skip what
+# only the packages use: drift_dev (all Drift tables and DAOs live in
+# packages/conduit_core), freezed and json_serializable.
 targets:
   $default:
     sources:
@@ -10,4 +11,8 @@ targets:
       drift_dev:
         enabled: false
       drift_dev:preparing_builder:
+        enabled: false
+      freezed:
+        enabled: false
+      json_serializable:
         enabled: false

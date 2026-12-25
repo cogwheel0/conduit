@@ -13,6 +13,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -25,6 +26,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -40,6 +42,8 @@ import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
 
 import '../../../support/openwebui_session_tokens.dart';
+
+part 'support/hermes_session_read_back_tests.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -593,6 +597,8 @@ void main() {
     },
   );
 
+  _readBackTests();
+
   // A reopened mixed chat finds its session by the stored binding, never by
   // the reply's server-held metadata alone.
   test('a reopened mixed chat names only its locally bound session', () async {
@@ -626,12 +632,22 @@ void main() {
       container.read(hermesTrustedMixedSessionProvider),
     ).equals('trusted-session');
 
-    // A reply the server wrote, naming another session.
     container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
-      trusted,
-      reply('forged-assistant', 'forged-session'),
+      _readBack(trusted),
     ]);
-    check(container.read(hermesTrustedMixedSessionProvider)).isNull();
+    check(
+      container.read(hermesTrustedMixedSessionProvider),
+    ).equals('trusted-session');
+
+    // A reply the server wrote, naming another session.
+    final forged = reply('forged-assistant', 'forged-session');
+    for (final forgery in [forged, _readBack(forged)]) {
+      container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+        trusted,
+        forgery,
+      ]);
+      check(container.read(hermesTrustedMixedSessionProvider)).isNull();
+    }
   });
 
   test('deleting a mixed chat forgets its bound session before the server '
@@ -827,7 +843,11 @@ void main() {
               ),
             ),
           ),
-          hermesConnectionSwitchPromptProvider.overrideWithValue((name) async {
+          hermesConnectionSwitchPromptProvider.overrideWithValue((
+            name, {
+            required removed,
+            required withoutHistory,
+          }) async {
             asked.add(name);
             return prompt == null ? accept : prompt();
           }),
@@ -1031,6 +1051,70 @@ void main() {
 
         check(bound.asked).deepEquals(<String>['Other agent']);
         check(bound.config.switchedTo).isEmpty();
+      });
+    }
+
+    test('a switch that fails sends nothing', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+      );
+      addTearDown(bound.container.dispose);
+      bound.config.failsToSwitch = true;
+      final before = bound.container.read(chatMessagesProvider);
+
+      await check(
+        durableSend(bound.container, 'for the bound chat', null),
+      ).throws<ChatSendNotSent>();
+
+      check(bound.service.sessionIds).isEmpty();
+      check(bound.container.read(chatMessagesProvider)).deepEquals(before);
+    });
+
+    for (final (what, accept) in [
+      ('address', true),
+      ('address', false),
+      ('name', true),
+    ]) {
+      test('a connection whose $what is edited while it is offered is '
+          '${what == 'name' ? 'asked about again' : 'not the one agreed to'}, '
+          '${accept ? 'a yes' : 'a no'}', () async {
+        late _SwitchableHermesConfig config;
+        var answers = 0;
+        final bound = await bind(
+          accept: accept,
+          connectionIdentity: otherIdentity,
+          prompt: () async {
+            if (answers++ == 0) {
+              config.other = config.other.copyWith(
+                name: what == 'name' ? 'Renamed agent' : null,
+                baseUrl: what == 'address' ? 'https://moved.example' : null,
+              );
+            }
+            return accept;
+          },
+        );
+        config = bound.config;
+        addTearDown(bound.container.dispose);
+
+        final sending = durableSend(
+          bound.container,
+          'for the bound chat',
+          null,
+        );
+        if (what == 'name') {
+          await sending.then<void>((_) {}, onError: (Object _) {});
+          check(bound.asked).deepEquals(['Other agent', 'Renamed agent']);
+          check(bound.config.switchedTo).deepEquals([otherId]);
+        } else if (accept) {
+          await check(sending).throws<ChatSendNotSent>();
+          check(bound.config.switchedTo).isEmpty();
+          check(bound.service.sessionIds).isEmpty();
+        } else {
+          await sending.then<void>((_) {}, onError: (Object _) {});
+          check(bound.asked).deepEquals(['Other agent']);
+          check(bound.config.switchedTo).isEmpty();
+        }
       });
     }
 
@@ -1311,9 +1395,10 @@ final class _SwitchableHermesConfig extends _FixedHermesConfig {
 
   static const activePrincipal = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
-  final HermesConnectionProfile other;
+  HermesConnectionProfile other;
   final List<String> switchedTo = <String>[];
   void Function()? onSwitch;
+  bool failsToSwitch = false;
 
   @override
   String documentTrustPrincipalId() => activePrincipal;
@@ -1345,7 +1430,9 @@ final class _SwitchableHermesConfig extends _FixedHermesConfig {
   }) async {
     beforeSwitch?.call();
     if (!(wanted?.call() ?? true)) return;
+    if (failsToSwitch) throw StateError('the keychain is locked');
     switchedTo.add(connectionId);
+    state = state.copyWith(connectionId: connectionId);
     onSwitch?.call();
   }
 }

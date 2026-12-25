@@ -329,13 +329,11 @@ jobs:
             working-directory: .
             run: |
               df -h / | tail -1
-              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
-              rm_pid=$!
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
                 libwayland-dev libfontconfig-dev libfreetype-dev
-              wait "$rm_pid"
               df -h / | tail -1
           - name: Install the pinned Rust toolchain
             run: rustup toolchain install && rustup show active-toolchain
@@ -370,13 +368,16 @@ jobs:
             cargo clean -p gpui-pre
           fi
       - run: cargo fmt --all --check
+      # With the test harness on Linux only: elsewhere the tests below compile
+      # it, and Clippy looks at the app as it ships.
       - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
+        if: runner.os == 'Linux'
       - name: Clippy without the test harness (as a release would build)
-        run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
+        run: cargo clippy --workspace --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
       # recompiling GPUI per crate), while skipping the macOS-only UI integration
-      # tests (clippy --all-targets above already type-checks and lints them).
+      # tests.
       - name: Run workspace unit and integration tests
         shell: bash
         run: |
@@ -490,15 +491,20 @@ jobs:
         run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
-      # Tests build the app with its test harness (the `harness` feature); the
-      # release bundle builds it without. Lint that configuration too.
+      # The harness itself is linted on Linux and compiled by the tests below.
       - name: Clippy without the test harness (as the release bundle builds)
-        run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
+        run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+      # Only macOS has these, and the tests below leave them out: nothing else
+      # would compile them.
+      - name: Clippy for the UI tests that need a screen
+        run: >-
+          cargo clippy -p conduit-desktop -p conduit-gallery
+          --test a11y --test chat_a11y --test shell_a11y --test web_media
+          --features conduit-desktop/harness --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
       # recompiling GPUI per crate), while skipping the 4 UI-skipped integration
-      # tests (clippy --all-targets above already type-checks and lints them).
+      # tests (Clippy above already type-checks and lints them).
       - name: Run workspace unit and integration tests
         shell: bash
         run: |
@@ -786,14 +792,12 @@ jobs:
           - name: Install the build and packaging tools
             run: |
               df -h / | tail -1
-              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
-              rm_pid=$!
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
                 libwayland-dev libfontconfig-dev libfreetype-dev \
                 dpkg-dev desktop-file-utils lintian rpm rpmlint
-              wait "$rm_pid"
               df -h / | tail -1
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:

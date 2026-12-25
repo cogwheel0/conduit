@@ -49,7 +49,7 @@ class RecordingSyncApiClient implements SyncApiClient {
   @override
   SyncApiClient? ownedBy(AppDatabase db) => this;
   @override
-  Future<bool> keepsAnswersLeftOut() async => true;
+  Future<bool> keepsAnswersLeftOut({bool again = false}) async => true;
   final calls = <String>[], events = <String>[];
 
   /// chatIds whose next write throws the given error (transient unless a

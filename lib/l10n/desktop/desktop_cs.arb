@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Vytváření názvu…",
   "desktopNoteLoadFailed": "Tuto poznámku nelze otevřít.",
   "desktopNoteMissingMessage": "Možná byla smazána v jiném zařízení.",
+  "desktopNoteCopyKept": "Tato poznámka byla změněna na dvou místech. Druhá verze je v konfliktní kopii.",
+  "desktopNoteOpenCopy": "Otevřít kopii",
   "desktopNoteRecovered": "Tato poznámka byla smazána v jiném zařízení. Vaše změny byly uloženy jako nová poznámka.",
   "desktopNoteUnsavedTitle": "Ponechat změny poznámky „{title}“?",
   "desktopNoteUnsavedMessage": "Do této poznámky je už nelze uložit. Můžete si je ponechat jako vlastní poznámku.",

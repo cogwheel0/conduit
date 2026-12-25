@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -13,12 +14,14 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:drift/native.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -75,6 +78,7 @@ _Reads _account({
   openWebUiChatImportAllowedProvider: import,
   isOnlineProvider: online,
   foldersAvailableProvider: true,
+  openWebUiChatPermissionsProvider: kEveryChatPermission,
 });
 
 void main() {
@@ -111,6 +115,16 @@ void main() {
       account.values[foldersAvailableProvider] = row['folders'] != false;
       account.values[chatMarkUnreadSupportedProvider] =
           row['markUnread'] != false;
+      final off = (row['off'] as List?) ?? const [];
+      account.values[openWebUiChatPermissionsProvider] = (
+        delete: !off.contains('delete'),
+        deleteMessage: true,
+        edit: true,
+        rate: true,
+        readAloud: true,
+        regenerate: true,
+        share: !off.contains('share'),
+      );
       final storage = row['storage'] as String?;
       final chat = Conversation(
         id: row['id'] as String? ?? 'c1',
@@ -139,9 +153,107 @@ void main() {
         if (menu.generateTitle) 'generateTitle',
         if (menu.export) 'export',
         if (menu.tags) 'tags',
+        if (menu.delete) 'delete',
       }).deepEquals((row['enabled'] as List).cast<String>().toSet());
     });
   }
+
+  test('what the account may not do is left out of its own chats only', () async {
+    const nothing = (
+      delete: false,
+      deleteMessage: false,
+      edit: false,
+      rate: false,
+      readAloud: false,
+      regenerate: false,
+      share: false,
+    );
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    Future<Set<String>> offered(
+      Conversation chat,
+      OpenWebUiChatPermissions permissions, {
+      bool temporary = false,
+    }) async {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(_Api()),
+          currentUserProvider2.overrideWithValue(_quinn),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          appDatabaseProvider.overrideWith((ref) => database),
+          libreChatSyncEngineProvider.overrideWithValue(null),
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.minimal,
+          ),
+          openWebUiChatActionAllowedProvider.overrideWith(
+            (ref, action) async => true,
+          ),
+          openWebUiChatPermissionsProvider.overrideWithValue(permissions),
+        ],
+      );
+      addTearDown(container.dispose);
+      final actions = await chatActionAvailability(
+        container,
+        chat,
+        temporary: temporary,
+      );
+      return {
+        if (actions.editMessages) 'edit',
+        if (actions.regenerate) 'regenerate',
+        if (actions.readAloud) 'readAloud',
+        if (actions.rate) 'rate',
+        if (actions.deleteMessages) 'deleteMessages',
+      };
+    }
+
+    final own = _chat('c1', ChatStorageKind.openWebUi);
+    const every = {'edit', 'regenerate', 'readAloud', 'rate', 'deleteMessages'};
+    check(await offered(own, kEveryChatPermission)).deepEquals(every);
+    check(await offered(own, nothing)).isEmpty();
+    // A chat of another account, still open while this one took over.
+    check(
+      await offered(own.copyWith(userId: 'user-2'), kEveryChatPermission),
+    ).deepEquals({'edit', 'regenerate', 'readAloud'});
+
+    const others = {'edit', 'regenerate', 'readAloud', 'deleteMessages'};
+    check(
+      await offered(_chat('c2', ChatStorageKind.directLocal), nothing),
+    ).deepEquals(others);
+    check(
+      await offered(_chat('c3', ChatStorageKind.libreChat), nothing),
+    ).deepEquals({...others}..remove('deleteMessages'));
+
+    final temporary = Conversation(
+      id: 'local:t',
+      title: 'Tide tables',
+      createdAt: DateTime.utc(2026, 4, 2),
+      updatedAt: DateTime.utc(2026, 4, 2),
+      messages: [
+        ChatMessage(
+          id: 'a',
+          role: 'assistant',
+          content: 'High at noon.',
+          timestamp: DateTime.utc(2026, 4, 2),
+        ),
+      ],
+    );
+    check(await offered(temporary, nothing, temporary: true)).isEmpty();
+    check(
+      await offered(
+        temporary.copyWith(
+          messages: [
+            temporary.messages.single.copyWith(
+              metadata: {'transport': 'direct'},
+            ),
+          ],
+        ),
+        nothing,
+        temporary: true,
+      ),
+    ).deepEquals(others);
+  });
 
   test(
     'the open chat\'s actions wait only on permissions that count',

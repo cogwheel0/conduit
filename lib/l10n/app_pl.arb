@@ -3903,7 +3903,7 @@
   "@defaultImageGenerationModelDescription": {
     "description": "Instructions for entering an OpenRouter image model identifier."
   },
-  "openRouterDefaultImageGenerationModel": "Domyślny model OpenRouter (openai/gpt-5-image)",
+  "openRouterDefaultImageGenerationModel": "Domyślny model OpenRouter (openai/gpt-5.4-image-2)",
   "@openRouterDefaultImageGenerationModel": {
     "description": "Label for using OpenRouter's default image generation model."
   },
@@ -8601,6 +8601,28 @@
       }
     }
   },
+  "hermesKeepCurrentWithoutHistory": "Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.",
+  "hermesConnectionRemovedPromptTitle": "Kontynuować z połączeniem „{name}”?",
+  "@hermesConnectionRemovedPromptTitle": {
+    "description": "Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
+  "hermesConnectionRemovedPromptMessage": "Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.",
+  "hermesConnectionRemovedSendsHistory": "Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „{name}”, które rozpocznie z tym nową sesję.",
+  "@hermesConnectionRemovedSendsHistory": {
+    "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
   "hermesSwitchConnectionConfirm": "Przełącz",
   "hermesKeepCurrentConnection": "Zostań przy obecnym",
   "hermesModelSwitchConfirmTitle": "Przełączyć na „{model}”?",
@@ -10696,6 +10718,12 @@
   "artifactTooLarge": "Ta strona jest zbyt duża, aby ją tu pokazać.",
   "artifactNotOpened": "Nie udało się otworzyć tej strony.",
   "artifactWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę. Może pomóc aktualizacja Android System WebView.",
+  "artifactNoTools": "Ta strona nie może tu używać Twoich narzędzi. W tym celu otwórz ją w przeglądarce.",
+  "artifactSaveOffline": "Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.",
+  "artifactSaveUnknown": "Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.",
+  "artifactSaveNotAllowed": "Zmiany nie są zapisywane. To konto może otworzyć tę stronę, ale nie może jej zmieniać.",
+  "artifactSaveDeclined": "Zmiany nie są zapisywane, zgodnie z Twoim wyborem. Aby na to zezwolić, zamknij tę stronę i otwórz ją ponownie.",
+  "artifactSaveFailed": "Zmiana nie została zapisana.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -10773,6 +10801,14 @@
   "answerErrorModelUnavailable": "Ten model nie jest dostępny w {name}. Wybierz inny model.",
   "@answerErrorModelUnavailable": {
     "description": "Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorImageModelUnavailable": "{name} nie ma tego modelu generowania obrazów. Wybierz inny w Ustawieniach, w pozycji „Domyślny model generowania obrazów”.",
+  "@answerErrorImageModelUnavailable": {
     "placeholders": {
       "name": {
         "type": "String"
