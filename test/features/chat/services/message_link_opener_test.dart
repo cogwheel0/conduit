@@ -8,6 +8,7 @@ import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/message_link_opener.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/enhanced_image_attachment.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -16,6 +17,8 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show SharedChatLink;
 import 'package:conduit_core/models/channel_app.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -44,6 +47,19 @@ const _link = '[summary.pdf](/api/v1/files/f-42/content)';
 class _InactiveTts extends TextToSpeechController {
   @override
   TextToSpeechState build() => const TextToSpeechState();
+}
+
+/// Opens a shared chat only once [opening] says so.
+class _HeldShare extends ConversationSelection {
+  final opening = Completer<SharedLinkOpening>();
+
+  @override
+  Future<SharedLinkOpening> selectShared(SharedChatLink link) => opening.future;
+
+  @override
+  void cancelShared() {
+    if (!opening.isCompleted) opening.complete(SharedLinkOpening.canceled);
+  }
 }
 
 class _Storage extends Fake implements OptimizedStorageService {}
@@ -195,7 +211,12 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> pumpPage(WidgetTester tester, _Api api, Widget child) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    _Api api,
+    Widget child, {
+    _HeldShare? share,
+  }) async {
     client = api;
     container = ProviderContainer(
       overrides: [
@@ -229,6 +250,8 @@ void main() {
               ),
           ],
         ),
+        if (share != null)
+          conversationSelectionProvider.overrideWith(() => share),
         textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
         streamingHapticsEnabledProvider.overrideWithValue(false),
         appSettingsProvider.overrideWith(_Settings.new),
@@ -271,6 +294,7 @@ void main() {
     _Api api, {
     String? url,
     Future<void> Function(Future<void> Function(String url) tap)? afterTap,
+    _HeldShare Function()? share,
   }) async {
     late BuildContext context;
     late WidgetRef ref;
@@ -284,6 +308,7 @@ void main() {
           return const SizedBox(width: 10, height: 10);
         },
       ),
+      share: share?.call(),
     );
     await tester.runAsync(() async {
       sharing = Completer<void>();
@@ -550,6 +575,31 @@ void main() {
         );
       });
     }
+
+    testWidgets('tapped while a shared chat is being opened is what opens', (
+      tester,
+    ) async {
+      final api = _Api()..holdsFirstRead = true;
+      late _HeldShare share;
+      await openLink(
+        tester,
+        api,
+        url: 'https://public.example.test/chat/s/share-1',
+        share: () => share = _HeldShare(),
+        afterTap: (tap) async {
+          final channel = tap('/channels/c-1');
+          // The shared chat's answer comes before the channel's.
+          if (!share.opening.isCompleted) {
+            share.opening.complete(SharedLinkOpening.opened);
+          }
+          await share.opening.future;
+          api.firstRead.complete();
+          await channel;
+        },
+      );
+      expect(await share.opening.future, SharedLinkOpening.canceled);
+      expect(opened(), ('c-1', null));
+    });
 
     testWidgets("opens from an app card's title and its button", (
       tester,
