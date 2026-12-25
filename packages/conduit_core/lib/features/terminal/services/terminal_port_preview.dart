@@ -44,23 +44,20 @@ enum TerminalPreviewRoute {
 /// | Terminal                                  | iOS  | Android |
 /// |-------------------------------------------|------|---------|
 /// | Open WebUI machine, 0.14.1 and later      | -    | -       |
-/// | Open WebUI 0.13.0-0.14.0, browser session | S, P | S       |
+/// | Open WebUI 0.13.0-0.14.0, browser session | S, P | -       |
 /// | Open WebUI 0.13.0-0.14.0, no browser      | P    | -       |
 /// | Open WebUI before 0.13.0, or unknown      | P    | -       |
 /// | Direct terminal on another host           | S, P | S, P    |
 /// | Direct terminal on an Open WebUI host     | S, P | -       |
 ///
 /// S: a session, P: the port proxy, -: listed only.
-/// (A direct terminal's session needs [browserFeature] too.) Through the
-/// proxy an Open WebUI machine's page runs top-level, with its scripts on,
-/// at the server's own address. Android's web view shares one cookie and
-/// storage jar with single sign-on, whose `token` cookie (not HttpOnly) and
-/// `localStorage.token` that page could read or use; a direct terminal on
-/// the same host name as an Open WebUI server gets that cookie too, as
-/// cookies are kept per host and not per port. So on Android the proxy is
-/// never a route there, not even when a session fails to open. A session's
-/// pages carry only a signed ticket for that session (see
-/// [TerminalBrowserSession] on sandboxing). iOS gives each preview a store
+/// (A direct terminal's session needs [browserFeature] too.) An Open WebUI
+/// machine's page is served from the server's own address, by either route
+/// (see [TerminalBrowserSession] on sandboxing). Android's web view shares
+/// one cookie and storage jar with single sign-on, and cookies are kept per
+/// host and not per port, so a direct terminal on the same host name as an
+/// Open WebUI server is in it too. A preview keeps to itself, so on Android
+/// neither route is open to those. iOS gives each preview a store
 /// of its own, so nothing of the account's is in it, and a sign-in proxy's
 /// cookies are seeded there only for a session. From 0.14.1 the server has no
 /// sessions, and a sign-in proxy's cookies would reach a proxied page only
@@ -82,10 +79,8 @@ Set<TerminalPreviewRoute> terminalPreviewRoutes({
     return {if (browserFeature) session, proxy};
   }
   if (liveFeatures && !browserFrames) return const {};
-  return {
-    if (browserFrames && browserFeature) session,
-    if (!sharesAppStore) proxy,
-  };
+  if (sharesAppStore) return const {};
+  return {if (browserFrames && browserFeature) session, proxy};
 }
 
 /// What a listening port of a terminal opens in on a phone.
@@ -118,7 +113,7 @@ enum TerminalPhonePortOpening {
 /// | Terminal                                  | iOS     | Android  |
 /// |-------------------------------------------|---------|----------|
 /// | Open WebUI machine, 0.14.1 and later      | C / -!  | C / -!   |
-/// | Open WebUI 0.13.0-0.14.0, browser session | preview | preview  |
+/// | Open WebUI 0.13.0-0.14.0, browser session | preview | C        |
 /// | Open WebUI 0.13.0-0.14.0, no browser      | preview | -!       |
 /// | Open WebUI before 0.13.0, or unknown      | preview | -        |
 /// | Direct terminal on another host           | preview | preview  |
