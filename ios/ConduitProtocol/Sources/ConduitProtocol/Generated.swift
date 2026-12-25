@@ -45114,6 +45114,39 @@ public struct TerminalListing: Codable, Equatable, Sendable {
   }
 }
 
+/// An HTML file's text as a page. The page may load nothing.
+public struct TerminalHtmlFile: Codable, Equatable, Sendable {
+  /// Too long to be drawn: its source alone.
+  public var tooLong: Bool
+  /// It would load something it doesn't hold itself.
+  public var missesParts: Bool
+
+  public init(
+    tooLong: Bool = false,
+    missesParts: Bool = false
+  ) {
+    self.tooLong = tooLong
+    self.missesParts = missesParts
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case tooLong
+    case missesParts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.tooLong = try container.decodeIfPresent(Bool.self, forKey: .tooLong) ?? false
+    self.missesParts = try container.decodeIfPresent(Bool.self, forKey: .missesParts) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.tooLong, forKey: .tooLong)
+    try container.encode(self.missesParts, forKey: .missesParts)
+  }
+}
+
 /// Reply to `terminal.read` and `terminal.download`: [text] when the
 /// server read it as text, otherwise the bytes as [base64].
 public struct TerminalFileContent: Codable, Equatable, Sendable {
@@ -45124,19 +45157,23 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
   public var path: String?
   public var text: String?
   public var base64: String?
+  /// Set for an HTML file read as [text], which can be drawn as a page.
+  public var html: TerminalHtmlFile?
 
   public init(
     name: String,
     contentType: String = "application/octet-stream",
     path: String? = nil,
     text: String? = nil,
-    base64: String? = nil
+    base64: String? = nil,
+    html: TerminalHtmlFile? = nil
   ) {
     self.name = name
     self.contentType = contentType
     self.path = path
     self.text = text
     self.base64 = base64
+    self.html = html
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -45145,6 +45182,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     case path
     case text
     case base64
+    case html
   }
 
   public init(from decoder: Decoder) throws {
@@ -45154,6 +45192,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     self.path = try container.decodeIfPresent(String.self, forKey: .path)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.base64 = try container.decodeIfPresent(String.self, forKey: .base64)
+    self.html = try container.decodeIfPresent(TerminalHtmlFile.self, forKey: .html)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -45163,6 +45202,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.path, forKey: .path)
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.base64, forKey: .base64)
+    try container.encodeIfPresent(self.html, forKey: .html)
   }
 }
 
@@ -58037,6 +58077,7 @@ public enum Conformance {
     "TerminalFileAction",
     "TerminalFileContent",
     "TerminalHandleRef",
+    "TerminalHtmlFile",
     "TerminalListing",
     "TerminalPath",
     "TerminalPort",
@@ -58907,6 +58948,7 @@ public enum Conformance {
     case "TerminalFileAction": return try json.roundTrip(TerminalFileAction.self)
     case "TerminalFileContent": return try json.roundTrip(TerminalFileContent.self)
     case "TerminalHandleRef": return try json.roundTrip(TerminalHandleRef.self)
+    case "TerminalHtmlFile": return try json.roundTrip(TerminalHtmlFile.self)
     case "TerminalListing": return try json.roundTrip(TerminalListing.self)
     case "TerminalPath": return try json.roundTrip(TerminalPath.self)
     case "TerminalPort": return try json.roundTrip(TerminalPort.self)
@@ -59787,8 +59829,9 @@ let wireEntries: [UInt64] = [
   0x60458438364c, // dto TerminalDisplayFile
   0xd948ee6e4f8a, // dto TerminalEntry
   0x1d58786f0f6a, // dto TerminalFileAction
-  0x4504f15c7ba2, // dto TerminalFileContent
+  0x561f90469b0c, // dto TerminalFileContent
   0xcbc56226716d, // dto TerminalHandleRef
+  0xcf5912503f4c, // dto TerminalHtmlFile
   0xf58b64b647f4, // dto TerminalListing
   0x4ec48a1de5de, // dto TerminalPath
   0xe3c46244959d, // dto TerminalPort

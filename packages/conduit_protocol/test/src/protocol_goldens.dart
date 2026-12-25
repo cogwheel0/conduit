@@ -3865,7 +3865,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "contentType": "image/png",
   "path": "/srv/logo.png",
   "text": "hello",
-  "base64": "iVBORw0K"
+  "base64": "iVBORw0K",
+  "html": {
+    "tooLong": false,
+    "missesParts": true
+  }
+}''',
+
+  'terminalHtmlFile': r'''
+{
+  "tooLong": true,
+  "missesParts": true
 }''',
 
   'terminalFileAction': r'''
