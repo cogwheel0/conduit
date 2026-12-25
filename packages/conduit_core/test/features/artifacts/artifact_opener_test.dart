@@ -203,6 +203,17 @@ void main() {
       ..not((it) => it.contains('https:'));
     check(scripts).startsWith('script-src');
 
+    check(_policies(_frame(page.document))).isEmpty();
+
+    // The server's own words for it are not repeated, those of an admin are.
+    server.policies = [
+      "sandbox allow-scripts; default-src 'none'; "
+          'img-src data: ${server.origin}/api/v1/artifacts/view/',
+      "connect-src 'none'; img-src 'self'",
+    ];
+    check(_policies(_frame((await server.open()).document)))
+        .deepEquals(["connect-src 'none'; img-src ${server.origin}"]);
+
     // One that does not say is held too.
     server.closed = null;
     check((await server.open()).anySite).isFalse();
@@ -217,34 +228,14 @@ void main() {
         .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
   });
 
-  test(
-    'a page held to its own files that asks for others is told of',
-    () async {
-      final server = await _Server.start()
-        ..closed = true;
-      for (final (html, others) in [
-        ('<script src="https://cdn.example/chart.js"></script>', true),
-        ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
-        ('<script>fetch("https://tides.example/now")</script>', true),
-        ('<script src="assets/app.js"></script><img src="/a.png">', false),
-        ('<a href="https://tides.example">Tides</a>', false),
-        ('<img src="${server.origin}/x.png">', false),
-        ('<img src="//127.0.0.1:${server.http.port}/x.png">', false),
-        ('<img src="${server.origin}0/x.png">', true),
-        ('<img src="https&#58;//cdn.example/x.png">', true),
-        ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
-      ]) {
-        server.page = html;
-        check(
-          because: html,
-          (await server.open()).loadsOtherSites,
-        ).equals(others);
-      }
-      server.closed = false;
-      server.page = '<img src="//cdn.example/a.png">';
-      check((await server.open()).loadsOtherSites).isFalse();
-    },
-  );
+  test('only a page held to its own files says that others are missing', () async {
+    final server = await _Server.start()
+      ..page = '<img src="//cdn.example/a.png">';
+    for (final closed in [true, false]) {
+      server.closed = closed;
+      check((await server.open()).loadsOtherSites).equals(closed);
+    }
+  });
 
   test('each refusal says why, and nothing of the address', () async {
     final server = await _Server.start();

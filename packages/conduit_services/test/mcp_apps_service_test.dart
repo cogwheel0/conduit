@@ -288,7 +288,14 @@ void main() {
           return true;
         },
       ).openArtifact(query);
-      expect(asked, ['a1', true, 'de', 'https://chat.example.com']);
+      // Without a destination too: the page may ask for any host.
+      expect(asked, [
+        'a1',
+        true,
+        'de',
+        'https://chat.example.com',
+        'null',
+      ]);
       expect(
         document,
         const ArtifactDocument(
@@ -300,19 +307,48 @@ void main() {
           webAddress: 'https://chat.example.com/artifacts/a1',
         ),
       );
-      await expectLater(
-        service(open, ready: ([page]) async => false).openArtifact(query),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.offline,
-          ),
+    });
+
+    test('without the rule for web views in force, only a page held to a server '
+        'that needs none is given', () async {
+      // As the app's gate answers while no rule is acknowledged: a page of the
+      // app's own loads only where the system takes no such rule.
+      var takesRules = true;
+      Future<bool> ready([Uri? page]) async =>
+          page == null ? !takesRules : page.host == 'chat.example.com';
+      Future<ArtifactDocument> open({
+        required bool anySite,
+        String host = 'chat.example.com',
+      }) => service(
+        (artifact, {required dark, required language}) async => ArtifactPage(
+          document: '<p>Tides</p>',
+          baseUrl: 'https://embed.example/',
+          hosts: ['https://$host'],
+          anySite: anySite,
+          loadsOtherSites: false,
+          webAddress: Uri.parse('https://$host/artifacts/a1'),
         ),
+        ready: ready,
+      ).openArtifact(query);
+      Matcher refused(String reason) => throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', reason),
+      );
+      expect((await open(anySite: false)).html, '<p>Tides</p>');
+      await expectLater(open(anySite: true), refused('failed'));
+      await expectLater(
+        open(anySite: false, host: 'ai.internal.lan'),
+        refused('offline'),
+      );
+      takesRules = false;
+      expect((await open(anySite: true)).html, '<p>Tides</p>');
+      await expectLater(
+        open(anySite: true, host: 'ai.internal.lan'),
+        refused('offline'),
       );
     });
 
     test('a page is not given once the account changed while it waited', () async {
+      final waiting = Completer<void>();
       final ready = Completer<bool>();
       var epoch = Object();
       final container = ProviderContainer(
@@ -328,7 +364,10 @@ void main() {
       final apps = McpAppsService(
         container,
         EventBus(),
-        embedReady: ([page]) => ready.future,
+        embedReady: ([page]) {
+          if (!waiting.isCompleted) waiting.complete();
+          return ready.future;
+        },
       );
       addTearDown(apps.dispose);
       final refused = expectLater(
@@ -337,7 +376,7 @@ void main() {
           isA<RpcError>().having((e) => e.args['reason'], 'reason', 'signedOut'),
         ),
       );
-      await pumpEventQueue();
+      await waiting.future;
       epoch = Object();
       container.invalidate(openWebUiAuthSessionEpochProvider);
       ready.complete(true);

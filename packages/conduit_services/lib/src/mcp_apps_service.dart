@@ -312,8 +312,14 @@ final class McpAppsService {
         dark: request.theme == 'dark',
         language: request.locale,
       );
-      if (!(await embedReady?.call(Uri.parse(page.hosts.single)) ?? true)) {
+      final ready = embedReady ?? ([_]) async => true;
+      if (!await ready(Uri.parse(page.hosts.single))) {
         throw const ArtifactRefusedException(ArtifactRefusal.offline);
+      }
+      // One that may load from any site may also ask for a host the rule is for.
+      // Not asked alone: where no rule can be set, that is no reason to refuse.
+      if (page.anySite && !await ready()) {
+        throw const ArtifactRefusedException(ArtifactRefusal.failed);
       }
       if (!identical(api, _container.read(apiServiceProvider)) ||
           !identical(

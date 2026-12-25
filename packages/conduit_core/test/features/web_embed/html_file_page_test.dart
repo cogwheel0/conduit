@@ -102,6 +102,26 @@ void main() {
     }
   });
 
+  test("a page beside its server's files says when it loads from other sites", () {
+    for (final (html, others) in [
+      ('<script src="https://cdn.example/chart.js"></script>', true),
+      ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
+      ('<script>fetch("https://tides.example/now")</script>', true),
+      ('<script src="assets/app.js"></script><img src="/a.png">', false),
+      ('<a href="https://tides.example">Tides</a>', false),
+      ('<img src="http://chat.example:80/x.png">', false),
+      ('<img src="//chat.example:80/x.png">', false),
+      ('<img src="http://chat.example:808/x.png">', true),
+      ('<img src="https&#58;//cdn.example/x.png">', true),
+      ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
+    ]) {
+      check(
+        because: html,
+        htmlPageLoadsOtherSites(html, own: 'http://chat.example:80'),
+      ).equals(others);
+    }
+  });
+
   test('a long text written to be slow is read in no time', () {
     const length = 1 << 20;
     // Read again from each place, one of these would outlast the test's time.

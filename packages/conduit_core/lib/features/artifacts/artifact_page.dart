@@ -71,8 +71,9 @@ final class ArtifactPage {
 
 /// The host page for the server's page [html], named [title], whose files are
 /// under [folder], and which the server holds to [policies]. One that is
-/// [closed] is held to its own files here: the server's words for that name an
-/// address a proxy may have changed.
+/// [closed] is held to its own files here: the server's own policy for that,
+/// known by [_artifactFolders], names an address a proxy may have changed. What
+/// stands beside it, as an admin's proxy adds, holds the page too.
 ///
 /// It answers the script the server puts into every page (`artifact_page.js`):
 /// the page gets [state], what it saved, and the look. It cannot save or use
@@ -103,13 +104,18 @@ String artifactHostPage(
           pageScriptPolicy(hosts: ["'unsafe-eval'", 'blob:', files]),
         ]
       : ["form-action 'none'"];
+  final served = [
+    for (final header in policies)
+      for (final policy in header.split(','))
+        if (!closed || !policy.contains(_artifactFolders))
+          _asText(policy, folder),
+  ];
   final start = leadingDoctype.firstMatch(html)?.end ?? 0;
   final page = html.replaceRange(
     start,
     start,
     '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
-    '${_policyTags(closed ? const [] : [for (final header in policies)
-            for (final policy in header.split(',')) _asText(policy, folder)])}',
+    '${_policyTags(served)}',
   );
   final relay =
       '''
@@ -168,6 +174,8 @@ String _policyTags(List<String> policies) => [
       '<meta http-equiv="Content-Security-Policy" '
           'content="${escapeHtmlAttribute(policy)}">',
 ].join();
+
+const _artifactFolders = '/api/v1/artifacts/view/';
 
 /// A policy the server gave the page as a header, for the page as text: that
 /// has no address of its own to be `'self'`, and its frame has the sandbox.
