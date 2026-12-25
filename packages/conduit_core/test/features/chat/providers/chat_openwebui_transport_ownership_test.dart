@@ -13308,9 +13308,7 @@ void main() {
       unawaited(container.read(syncEngineProvider.notifier).drainOutbox());
       final blob = await pushed.future;
 
-      final messages =
-          (blob['history'] as Map<String, dynamic>)['messages']
-              as Map<String, dynamic>;
+      final messages = client.server.savedOver(serverId, blob);
       for (final id in [a, b]) {
         final message = messages[id] as Map<String, dynamic>;
         check(message['content']).equals('');
@@ -13360,9 +13358,7 @@ void main() {
       unawaited(container.read(syncEngineProvider.notifier).drainOutbox());
       final blob = await pushed.future;
 
-      final messages =
-          (blob['history'] as Map<String, dynamic>)['messages']
-              as Map<String, dynamic>;
+      final messages = client.server.savedOver(serverId, blob);
       for (final (id, content) in [(a, 'A in full'), (b, 'B in full')]) {
         final message = messages[id] as Map<String, dynamic>;
         check(message['content']).equals(content);
@@ -13426,9 +13422,7 @@ void main() {
       unawaited(container.read(syncEngineProvider.notifier).drainOutbox());
       final blob = await pushed.future;
 
-      final messages =
-          (blob['history'] as Map<String, dynamic>)['messages']
-              as Map<String, dynamic>;
+      final messages = client.server.savedOver(serverId, blob);
       final answer = messages[shown] as Map<String, dynamic>;
       check(answer['content']).equals('In full, shelf by shelf');
       check(answer['childrenIds'] as List).contains(followUp.id);

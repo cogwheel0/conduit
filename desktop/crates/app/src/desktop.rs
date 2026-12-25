@@ -545,7 +545,6 @@ fn open_new_chat(
             let (too_many, too_large) = (plan.too_many, plan.too_large);
             let content = NewChatContent {
                 text,
-                fresh,
                 paths: plan.accepted,
                 images,
                 context,

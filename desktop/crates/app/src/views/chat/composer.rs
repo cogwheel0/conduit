@@ -40,6 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
+use conduit_components::views::overlays::popover_marker;
 use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
@@ -62,8 +63,9 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, MentionTarget, Trigger, TriggerKind, UploadState,
-    match_models, match_prompts, mentions_in, model_description, model_label, trigger_at,
+    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
+    TriggerKind, UploadState, match_models, match_prompts, mentions_in, model_description,
+    model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
 
@@ -107,6 +109,8 @@ pub enum ChatComposerEvent {
     CompareModels,
     /// The call button: a voice call in this chat.
     StartCall,
+    /// What came from outside was emptied by hand, or kept as a note.
+    OutsideEmptied,
 }
 
 /// What the + menu's items do. The menu is native (NSMenu), as the panel
@@ -241,8 +245,11 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod given;
+mod outside;
 mod picker;
 mod round_button;
+pub(crate) use given::Given;
 use round_button::RoundButton;
 
 /// The model picker's width.
@@ -336,7 +343,7 @@ pub struct ChatComposer {
     /// Text given while the chat's draft was read ([`Self::give_text`]),
     /// for the composition it was given in: it goes in, in order, after the
     /// draft once the read has ended.
-    waiting: Vec<(crate::stores::composer::CompositionTicket, Given)>,
+    waiting: Vec<(CompositionTicket, Given)>,
     /// The field's placeholder, put back after "Listening…".
     placeholder: String,
     /// A host chose the placeholder (Quick Ask's "Ask Conduit…"): the
@@ -380,15 +387,6 @@ impl Focusable for ChatComposer {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
-}
-
-/// Text given to the field ([`ChatComposer::give_text`]).
-#[derive(Clone, Debug)]
-pub(crate) enum Given {
-    /// At the caret.
-    AtCaret(String),
-    /// A saved recording's words, after what the field holds.
-    Dictated(String),
 }
 
 /// What a quick pill turns on (the daemon's `QuickPillOption::kind`).
@@ -435,7 +433,10 @@ impl ChatComposer {
                             this.submit(window, cx);
                         }
                     }
-                    InputEvent::Change => this.text_changed(cx),
+                    InputEvent::Change => {
+                        this.text_changed(cx);
+                        this.outside_emptied(cx);
+                    }
                     _ => {}
                 },
             ),
@@ -445,9 +446,14 @@ impl ChatComposer {
                 &composer,
                 window,
                 |this, store, e: &ComposerEvent, window, cx| match e {
+                    ComposerEvent::OutsideLeft => {
+                        let mentions = this.mentions(cx);
+                        store.update(cx, |s, _| s.leave_mentions(mentions));
+                    }
                     ComposerEvent::DraftSwitched => {
-                        // What waited for the last draft's read was its.
-                        this.waiting.clear();
+                        // What waits is the draft's it was given for.
+                        let store = store.read(cx);
+                        this.waiting.retain(|(ticket, _)| store.keeps(*ticket));
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         this.menu = None;
                         // The last draft's prompt form and panel go with it:
@@ -476,6 +482,15 @@ impl ChatComposer {
                     // However the read ended: what was given meanwhile goes
                     // in now, after the draft.
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
+                    ComposerEvent::DraftBack(text, mentions) => {
+                        this.input.update(cx, |s, cx| s.set_value("", window, cx));
+                        let left = store.read(cx).left_mentions();
+                        let mentions = left.as_ref().unwrap_or(mentions);
+                        this.restore_with(text, mentions, window, cx);
+                        this.text_changed(cx);
+                        this.give_waiting(window, cx);
+                    }
+                    ComposerEvent::ItemRemoved => this.outside_emptied(cx),
                     _ => {}
                 },
             ),
@@ -814,8 +829,8 @@ impl ChatComposer {
             DictationEvent::Transcribed(text) => {
                 // Only into the composition it was asked for in.
                 match self.transcribing.take() {
-                    Some(ticket) if self.composer.read(cx).holds(ticket) => {
-                        self.give(Given::Dictated(text.clone()), window, cx);
+                    Some(ticket) if self.composer.read(cx).keeps(ticket) => {
+                        self.give_for(ticket, Given::Dictated(text.clone()), window, cx);
                     }
                     _ => log::info!("dictation: a transcription for another composition; dropped"),
                 }
@@ -1225,14 +1240,17 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mentions = used.mentions.clone();
         // Not sent: the draft's recordings stay, whoever's draft it is now.
         if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
-        if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
-            self.restore_with(text, &mentions, window, cx);
-        }
+        let ticket = self.composer.read(cx).goes_back_to(&used);
+        self.give_for(
+            ticket,
+            Given::Refused(text.into(), Box::new(used)),
+            window,
+            cx,
+        );
     }
 
     /// A turn's send that failed with `error`: [`Self::give_back`], and a
@@ -2082,28 +2100,6 @@ impl ChatComposer {
         self.render_prompt(prompt, at, values, window, cx);
     }
 
-    /// A fresh request's content lands, in the composition its request
-    /// started ([`ComposerStore::await_content`]), even in the new chat
-    /// already shown (the same draft, so no draft switch): `text` alone is
-    /// in the message box, the last composition's prompt form, panel and
-    /// menu go, a prompt still being rendered for it and its dictation land
-    /// nowhere, and what applied to the last message is cleared. (Writing
-    /// the text replaces a draft read still on its way:
-    /// [`ComposerStore::draft_changed`].)
-    pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.discard_message(cx));
-        self.form = None;
-        self.prompt_request += 1;
-        self.panel = None;
-        self.menu = None;
-        // Dictation for the last composition ends: with no base left, its
-        // later words and its cancel write nothing.
-        self.dictation_base = None;
-        self.cancel_dictation(window, cx);
-        self.set_text(text, window, cx);
-        cx.notify();
-    }
-
     /// Another account: drops a prompt form filled for the last one, and
     /// any render still on its way. (A refresh of the same account keeps it.)
     pub fn forget_account(&mut self, cx: &mut Context<Self>) {
@@ -2118,6 +2114,7 @@ impl ChatComposer {
         self.form = None;
         self.prompt_request += 1;
         self.focus_input(window, cx);
+        self.outside_emptied(cx);
         cx.notify();
     }
 
@@ -3203,48 +3200,6 @@ impl ChatComposer {
         self.text_changed(cx);
     }
 
-    /// Text the app gives the field, at the caret: the one way in besides
-    /// typing (Ask Conduit, a prefill, a handoff's prompt, MCP Content's
-    /// Insert). While the chat's draft is read it waits, in order, and goes
-    /// in after the draft once the read has ended.
-    pub fn give_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() {
-            return;
-        }
-        self.give(Given::AtCaret(text.to_string()), window, cx);
-    }
-
-    /// [`Self::give_text`] for any [`Given`].
-    pub(crate) fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
-        let store = self.composer.read(cx);
-        if store.draft_reading() {
-            self.waiting.push((store.ticket(), given));
-            return;
-        }
-        self.put_given(given, window, cx);
-    }
-
-    fn put_given(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
-        match given {
-            Given::AtCaret(text) => self.insert_at_caret(&text, window, cx),
-            Given::Dictated(text) => {
-                let current = self.text(cx);
-                self.set_text(&join_dictated(&current, &text), window, cx);
-                self.focus_input(window, cx);
-            }
-        }
-    }
-
-    /// What was given while the draft was read, for the composition shown.
-    fn give_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ticket = self.composer.read(cx).ticket();
-        for (given_for, given) in std::mem::take(&mut self.waiting) {
-            if given_for == ticket {
-                self.put_given(given, window, cx);
-            }
-        }
-    }
-
     /// MCP Content › Insert: the prompt's or resource's text, at the caret.
     pub(crate) fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.panel = None;
@@ -3276,15 +3231,12 @@ impl ChatComposer {
             multiple: true,
             prompt: Some(prompt.into()),
         });
-        let composer = self.composer.clone();
         // Chosen for this composition: not attached to one that replaced it.
-        let ticket = composer.read(cx).ticket();
-        cx.spawn_in(window, async move |_, cx| {
+        let ticket = self.composer.read(cx).ticket();
+        cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                composer.update(cx, |c, cx| {
-                    if c.holds(ticket) {
-                        c.add_paths(&paths, cx);
-                    }
+                let _ = this.update_in(cx, |c, window, cx| {
+                    c.give_for(ticket, Given::Files(paths), window, cx)
                 });
             }
         })
@@ -3794,51 +3746,47 @@ impl ChatComposer {
                     .into_any_element(),
             );
         }
-        Some(
-            div()
-                .id("composer-menu")
-                .role(Role::Menu)
-                .aria_label(SharedString::from(label.clone()))
-                .absolute()
-                .bottom(px(bottom))
-                .left(px(left))
-                .w(px(WIDTH))
-                .max_h(px(340.))
-                .overflow_y_scroll()
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
-                .shadow(overlay_shadow(t))
-                .occlude()
-                .when(!grouped, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .pt(px(4.))
-                            .pb(px(4.))
-                            .text_size(px(m.caption))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(label)),
-                    )
-                })
-                .when(total == 0, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .py(px(6.))
-                            .text_size(px(m.control))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(empty)),
-                    )
-                })
-                .children(rows)
-                .into_any_element(),
-        )
+        let menu = div()
+            .id("composer-menu")
+            .role(Role::Menu)
+            .aria_label(SharedString::from(label.clone()))
+            .w(px(WIDTH))
+            .max_h(px(340.))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .rounded(t.overlay_radius())
+            .border_1()
+            .border_color(r.border_strong)
+            .bg(r.overlay)
+            .shadow(overlay_shadow(t))
+            .occlude()
+            .when(!grouped, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .pb(px(4.))
+                        .text_size(px(m.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(label)),
+                )
+            })
+            .when(total == 0, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_size(px(m.control))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(empty)),
+                )
+            })
+            .children(rows);
+        let at = gpui_kit::point(px(left), px(bottom));
+        Some(Self::hung_menu(at, menu, t, cx))
     }
 
     fn form_view(
@@ -4299,6 +4247,7 @@ impl ChatComposer {
                 .border_color(r.border)
                 .bg(r.content)
                 .shadow(overlay_shadow(t))
+                .child(popover_marker(px(12.)))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
                     this.on_picker_action(a, window, cx)
@@ -5648,8 +5597,11 @@ mod tests {
         cx: &mut Context<ChatComposer>,
     ) {
         let ticket = c.composer.update(cx, |s, cx| s.await_content(cx));
-        c.start_fresh(text, window, cx);
-        c.composer.update(cx, |s, cx| s.stop_awaiting(ticket, cx));
+        c.start_outside(text, window, cx);
+        c.composer.update(cx, |s, cx| {
+            s.outside_landed(text);
+            s.stop_awaiting(ticket, cx)
+        });
     }
 
     fn composer(cx: &mut TestAppContext) -> (Entity<ChatComposer>, &mut VisualTestContext, Seen) {

@@ -43,12 +43,13 @@ use std::collections::{HashMap, HashSet};
 use conduit_components::ActiveConduitTheme as _;
 
 use conduit_components::motion::{self, Chase, specs};
+use conduit_components::views::overlays::{Overlay, card_marker, note_overlay, popover_marker};
 use conduit_protocol::ChatSourceDto;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, FollowMode,
     FontWeight, ListAlignment, ListState, PathBuilder, Pixels, Point, Role, SharedString,
-    Subscription, Window, anchored, canvas, deferred, div, list, point, px,
+    Subscription, Window, anchored, canvas, deferred, div, list, point, px, size,
 };
 
 use super::CitationTarget;
@@ -289,7 +290,20 @@ pub(crate) fn popover_tail(
 ) -> AnyElement {
     let half = px(TAIL_HEIGHT);
     canvas(
-        |_, _, _| {},
+        move |bounds, window, cx| {
+            let at = if up {
+                bounds.top()
+            } else {
+                bounds.bottom() - half
+            };
+            let tail = Bounds::new(point(bounds.left() + x - half, at), size(half * 2., half));
+            let tail = Overlay {
+                bounds: tail,
+                radius: px(0.),
+                popover: true,
+            };
+            note_overlay(tail, window, cx);
+        },
         move |bounds, _, window, _| {
             let o = bounds.origin;
             let (base_y, tip_y) = if up {
@@ -1220,6 +1234,7 @@ impl Transcript {
                     div()
                         .debug_selector(|| "scroll-to-bottom".into())
                         .opacity(shown)
+                        .child(card_marker(px(100.)))
                         .child(
                             conduit_components::views::primitives::GlassButton::new(
                                 "scroll-to-bottom",
@@ -1492,6 +1507,7 @@ impl Transcript {
             .border_color(r.border_strong)
             .bg(r.overlay)
             .shadow(conduit_components::views::kit::overlay_shadow(&t))
+            .child(popover_marker(t.overlay_radius()))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.citation_preview_hovered = *hovered;
                 if *hovered {
@@ -1729,6 +1745,7 @@ impl Transcript {
             .border_color(r.border_strong)
             .bg(r.overlay)
             .shadow(conduit_components::views::kit::overlay_shadow(&t))
+            .child(popover_marker(t.overlay_radius()))
             .on_mouse_down_out(move |_, _, cx| {
                 let _ = close.update(cx, |t, cx| t.close_row_popover(cx));
             })
@@ -2070,17 +2087,19 @@ impl Render for Transcript {
                 .flex()
                 .justify_center()
                 .child(
-                    conduit_components::views::kit::Button::new(
-                        "load-older",
-                        l10n.desktop_load_older_messages(),
-                    )
-                    .disabled(loading_older)
-                    .on_click(std::rc::Rc::new({
-                        let weak = cx.entity().downgrade();
-                        move |_, _, cx| {
-                            let _ = weak.update(cx, |t, cx| t.load_older(cx));
-                        }
-                    })),
+                    div().child(card_marker(t.control_radius())).child(
+                        conduit_components::views::kit::Button::new(
+                            "load-older",
+                            l10n.desktop_load_older_messages(),
+                        )
+                        .disabled(loading_older)
+                        .on_click(std::rc::Rc::new({
+                            let weak = cx.entity().downgrade();
+                            move |_, _, cx| {
+                                let _ = weak.update(cx, |t, cx| t.load_older(cx));
+                            }
+                        })),
+                    ),
                 )
         });
         let popover = self.citation_popover(window, cx);
