@@ -485,6 +485,52 @@ void main() {
     });
   });
 
+  test(
+    'the first edit of a note made here makes no copy over a rename there',
+    () async {
+      server.notePagesEnabled = true;
+      await locks.runExclusive(
+        'local:1',
+        () => db.notesDao.insertLocalNoteWithCreateOp(
+          note: NotesCompanion.insert(
+            id: 'local:1',
+            title: 'Herons',
+            data: Value(
+              jsonEncode({
+                'content': {'json': null, 'html': '', 'md': 'One'},
+              }),
+            ),
+            createdAt: _t1,
+            updatedAt: _t1,
+          ),
+        ),
+      );
+      final id = (await push().pushNoteCreate('local:1'))!;
+      await locks.runExclusive(id, () async {
+        final row = (await db.notesDao.getNote(id))!;
+        await db.notesDao.updateNoteWithOutbox(
+          id,
+          data: Value(
+            jsonEncode(
+              applyNoteContentEdit(decodeNoteData(row.data), {
+                'content': {'json': null, 'html': '', 'md': 'Two'},
+              }),
+            ),
+          ),
+          localUpdatedAtNs: _t1 + 1,
+          enqueue: true,
+        );
+      });
+      server
+        ..tickNoteNs()
+        ..updateNote(id, {'title': 'Grey herons'});
+
+      await push().pushNoteUpdate(id, const {});
+
+      check(await here()).deepEquals(['Grey herons: Two']);
+    },
+  );
+
   test('a save the server refused is no word on whose text is there', () async {
     server.notePagesEnabled = true;
     await seed('One');

@@ -351,6 +351,13 @@ class NotePushSync {
             serverCreatedAt: serverCreatedAt,
             serverUpdatedAt: serverUpdatedAt,
           );
+          // Its pages, so that the next edit is made from their revisions.
+          // Nothing was edited here since it was sent: the lock is held.
+          if (resp['data'] case final Map<String, dynamic> made
+              when noteDataHasPages(made)) {
+            await (_db.update(_db.notes)..where((t) => t.id.equals(serverId)))
+                .write(NotesCompanion(data: Value(jsonEncode(made))));
+          }
         }
         _noteLocks.remapKeyInPlace(fromId: localId, toId: serverId);
       });
