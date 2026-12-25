@@ -42,6 +42,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
+use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
@@ -92,6 +93,10 @@ pub struct LibreChatSignInView {
     /// Bumped each time the form starts over: an answer to an earlier
     /// start (a probe, a sign-in) is dropped, never applied to this one.
     round: u64,
+    /// The account in charge when last seen, and the single sign-on's window,
+    /// which another one leaves behind.
+    scope: Option<String>,
+    attempt: Attempt,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,7 +129,18 @@ impl LibreChatSignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&code, window, on_input),
             cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
+            // Its window goes with the form, and with the account in charge as
+            // it was opened. A list not read yet says nothing of either.
+            cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
+            cx.observe(&stores.accounts, |this, accounts, cx| {
+                if let Some(now) = accounts.read(cx).known_scope()
+                    && std::mem::replace(&mut this.scope, now.clone()) != now
+                {
+                    this.attempt.form_gone(cx);
+                }
+            }),
         ];
+        let scope = stores.accounts.read(cx).scope_key();
         Self {
             stores,
             step: Step::Server,
@@ -141,6 +157,8 @@ impl LibreChatSignInView {
             sheet: false,
             ended: None,
             round: 0,
+            scope,
+            attempt: Attempt::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -159,6 +177,7 @@ impl LibreChatSignInView {
         self.error = None;
         self.ended = None;
         self.round += 1;
+        self.attempt.form_gone(cx);
         cx.notify();
     }
 
@@ -353,6 +372,8 @@ impl LibreChatSignInView {
         });
         let title = l10n.desktop_sso_window_title(&server.title);
         let round = self.round;
+        self.attempt = Attempt::default();
+        let attempt = self.attempt.clone();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -382,12 +403,21 @@ impl LibreChatSignInView {
                 // The start these cookies belong to: conduitd completes only
                 // the single sign-on it started last.
                 let start_id = plan.start_id.clone();
-                let Ok(outcome) = cx.update(|_, cx| run_librechat_sso(plan, title, cx)) else {
+                let window = attempt.clone();
+                let Ok(outcome) = cx.update(|_, cx| run_librechat_sso(plan, title, window, cx))
+                else {
                     return;
                 };
-                let outcome = outcome.await;
+                let outcome = match outcome.await {
+                    _ if attempt.ended() => SsoOutcome::Cancelled,
+                    outcome => outcome,
+                };
                 let cookies = match outcome {
-                    SsoOutcome::Captured { cookies, .. } => cookies,
+                    SsoOutcome::Captured { cookies, .. } => {
+                        // Signing in puts the account in charge: no leaving.
+                        attempt.answered();
+                        cookies
+                    }
                     other => {
                         let _ = this.update(cx, |s, cx| {
                             if s.round != round {

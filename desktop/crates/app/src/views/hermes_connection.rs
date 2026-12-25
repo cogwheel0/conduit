@@ -41,7 +41,7 @@ use gpui_kit::{
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
-use crate::shell::sso::{self, DashboardOutcome};
+use crate::shell::sso::{self, DashboardOutcome, attempt::Attempt};
 use crate::stores::Stores;
 use crate::stores::hermes_admin;
 use crate::views::forms::{self, HeaderRow};
@@ -238,6 +238,10 @@ pub struct HermesConnectionSheet {
     pub busy: bool,
     pub note: Option<Note>,
     pub error: Option<String>,
+    /// The account in charge when last seen, and the dashboard's sign-in
+    /// window, which another one leaves behind.
+    scope: Option<String>,
+    attempt: Attempt,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -254,6 +258,7 @@ impl HermesConnectionSheet {
         let api_key = forms::input(l.hermes_api_key_placeholder(), true, window, cx);
         let memory_key = forms::input(l.desktop_optional(), true, window, cx);
         let token = forms::input(l.hermes_legacy_session_token_hint(), true, window, cx);
+        let scope = stores.accounts.read(cx).scope_key();
         let mut this = Self {
             stores,
             existing: existing.clone(),
@@ -281,10 +286,23 @@ impl HermesConnectionSheet {
             busy: false,
             note: None,
             error: None,
+            scope,
+            attempt: Attempt::default(),
             _subscriptions: vec![],
         };
-        this._subscriptions
-            .push(cx.observe(&this.stores.tailscale, |_, _, cx| cx.notify()));
+        this._subscriptions.extend([
+            cx.observe(&this.stores.tailscale, |_, _, cx| cx.notify()),
+            // Its window goes with the form, and with the account in charge as
+            // it was opened. A list not read yet says nothing of either.
+            cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
+            cx.observe(&this.stores.accounts, |this, accounts, cx| {
+                if let Some(now) = accounts.read(cx).known_scope()
+                    && std::mem::replace(&mut this.scope, now.clone()) != now
+                {
+                    this.attempt.form_gone(cx);
+                }
+            }),
+        ]);
         for input in [
             this.name.clone(),
             this.url.clone(),
@@ -1122,6 +1140,8 @@ impl HermesConnectionSheet {
             let mut connection = list.connection.clone();
             s.busy = true;
             s.note = Some(Note::SigningInDashboard);
+            s.attempt = Attempt::default();
+            let attempt = s.attempt.clone();
             cx.notify();
             let handle = window.window_handle();
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1151,7 +1171,7 @@ impl HermesConnectionSheet {
                         let title =
                             cx.update(|cx| cx.l10n().desktop_hermes_dashboard_window_title());
                         let task = cx.update(|cx| {
-                            sso::run_hermes_dashboard(plan, id, connection, title, rpc, cx)
+                            sso::run_hermes_dashboard(plan, id, connection, title, rpc, attempt, cx)
                         });
                         Some(Ok(task.await))
                     }
