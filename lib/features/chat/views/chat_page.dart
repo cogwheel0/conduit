@@ -1753,7 +1753,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final currentContext = ref.read(screenContextProvider);
       _screenContextInFlight = null;
       if (debugShouldConsumeScreenContextForTesting(
-        sendDispatched: result.dispatched,
+        sendAdmitted: result.admitted,
         submittedContext: screenContext,
         currentContext: currentContext,
       )) {
@@ -1762,7 +1762,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
       if (debugShouldRetryScreenContextForTesting(
-        sendDispatched: result.dispatched,
+        sendAdmitted: result.admitted,
         submittedContext: screenContext,
         currentContext: currentContext,
         sendAdmissionHeld: _messageSendAdmission.isHeld,
@@ -1773,7 +1773,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (currentContext != null && currentContext.isNotEmpty) {
             _scheduleScreenContextSubmission();
           }
-        } else if (!result.dispatched) {
+        } else {
           _scheduleScreenContextRetry(screenContext);
         }
       }
@@ -1907,7 +1907,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final sendOwner = _messageSendAdmission.tryAcquire();
     if (sendOwner == null) return (admitted: false, dispatched: false);
     if (mounted) setState(() {});
-    late final bool dispatched;
+    late final bool? dispatched;
     try {
       dispatched = await _sendMessageAfterAdmission(
         text,
@@ -1923,10 +1923,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } finally {
       _releaseMessageSendAdmission(sendOwner);
     }
-    return (admitted: true, dispatched: dispatched);
+    return (admitted: dispatched != null, dispatched: dispatched ?? false);
   }
 
-  Future<bool> _sendMessageAfterAdmission(
+  /// Null: another chat was opened first, and nothing was said.
+  Future<bool?> _sendMessageAfterAdmission(
     String text, {
     required ChatSendOwner owner,
     required MediaAttachmentOwnershipSnapshot? sentFiles,
@@ -1953,7 +1954,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             mounted &&
             (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
       );
-      if (!mounted || model == ModelForSend.overtaken) return false;
+      if (!mounted || model == ModelForSend.overtaken) return null;
       if (model == ModelForSend.none) {
         showNoModelToSendWith(context);
         return false;
@@ -6897,16 +6898,16 @@ bool debugCanUsePersistedOpenWebUiPromptForTesting({
 
 @visibleForTesting
 bool debugShouldConsumeScreenContextForTesting({
-  required bool sendDispatched,
+  required bool sendAdmitted,
   required String submittedContext,
   required String? currentContext,
 }) {
-  return sendDispatched && currentContext == submittedContext;
+  return sendAdmitted && currentContext == submittedContext;
 }
 
 @visibleForTesting
 bool debugShouldRetryScreenContextForTesting({
-  required bool sendDispatched,
+  required bool sendAdmitted,
   required String submittedContext,
   required String? currentContext,
   required bool sendAdmissionHeld,
@@ -6914,7 +6915,7 @@ bool debugShouldRetryScreenContextForTesting({
   required bool isLoadingConversation,
 }) {
   return !debugShouldConsumeScreenContextForTesting(
-        sendDispatched: sendDispatched,
+        sendAdmitted: sendAdmitted,
         submittedContext: submittedContext,
         currentContext: currentContext,
       ) &&

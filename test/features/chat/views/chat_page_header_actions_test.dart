@@ -1,4 +1,5 @@
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/platform/android_assistant_handler.dart';
 import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -55,6 +56,16 @@ class _Models extends Models {
 class _SelectedModel extends SelectedModel {
   @override
   Model? build() => const Model(id: 'fixture-model', name: 'Fixture model');
+}
+
+class _NoModels extends Models {
+  @override
+  Future<List<Model>> build() async => const [];
+}
+
+class _NoModel extends SelectedModel {
+  @override
+  Model? build() => null;
 }
 
 class _Conversations extends Conversations {
@@ -118,6 +129,7 @@ Future<ProviderContainer> _pumpChatPage(
   bool android = false,
   Size size = const Size(402, 874),
   double textScale = 1,
+  bool models = true,
 }) async {
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -152,12 +164,15 @@ Future<ProviderContainer> _pumpChatPage(
       connectivityServiceProvider.overrideWithValue(_Connectivity()),
       isAuthenticatedProvider2.overrideWithValue(false),
       reviewerModeProvider.overrideWithValue(false),
-      selectedModelProvider.overrideWith(_SelectedModel.new),
+      selectedModelProvider.overrideWith(
+        models ? _SelectedModel.new : _NoModel.new,
+      ),
+      if (!models) defaultModelProvider.overrideWith((ref) async => null),
       chatMessagesProvider.overrideWith(_Messages.new),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isChatStreamingProvider.overrideWith((ref) => false),
       conversationsProvider.overrideWith(_Conversations.new),
-      modelsProvider.overrideWith(_Models.new),
+      modelsProvider.overrideWith(models ? _Models.new : _NoModels.new),
       foldersProvider.overrideWith(_Folders.new),
       toolsListProvider.overrideWith(_Tools.new),
       textToSpeechControllerProvider.overrideWith(_Speech.new),
@@ -244,6 +259,19 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  testWidgets('a refused request to summarize the screen is said once, and '
+      'goes to no chat opened later', (tester) async {
+    final container = await _pumpChatPage(tester, android: true, models: false);
+    final said = find.text('No models available');
+    container.read(screenContextProvider.notifier).setContext('Sowing dates');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(said, findsOneWidget);
+    expect(container.read(screenContextProvider), isNull);
+    await _tearDown(tester);
   });
 
   testWidgets(

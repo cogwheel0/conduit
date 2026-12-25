@@ -193,24 +193,24 @@ void main() {
     expect(guard.isHeld, isFalse);
   });
 
-  test('screen context is consumed only by its accepted send', () {
+  test('screen context is over once its send was tried, sent or refused', () {
     check(
       debugShouldConsumeScreenContextForTesting(
-        sendDispatched: false,
+        sendAdmitted: false,
         submittedContext: 'screen-a',
         currentContext: 'screen-a',
       ),
     ).isFalse();
     check(
       debugShouldConsumeScreenContextForTesting(
-        sendDispatched: true,
+        sendAdmitted: true,
         submittedContext: 'screen-a',
         currentContext: 'screen-b',
       ),
     ).isFalse();
     check(
       debugShouldConsumeScreenContextForTesting(
-        sendDispatched: true,
+        sendAdmitted: true,
         submittedContext: 'screen-a',
         currentContext: 'screen-a',
       ),
@@ -220,7 +220,7 @@ void main() {
   test('pending screen context retries after non-consumption', () {
     check(
       debugShouldRetryScreenContextForTesting(
-        sendDispatched: false,
+        sendAdmitted: false,
         submittedContext: 'screen-a',
         currentContext: 'screen-a',
         sendAdmissionHeld: false,
@@ -230,7 +230,7 @@ void main() {
     ).isTrue();
     check(
       debugShouldRetryScreenContextForTesting(
-        sendDispatched: true,
+        sendAdmitted: true,
         submittedContext: 'screen-a',
         currentContext: 'screen-b',
         sendAdmissionHeld: false,
@@ -240,7 +240,7 @@ void main() {
     ).isTrue();
     check(
       debugShouldRetryScreenContextForTesting(
-        sendDispatched: true,
+        sendAdmitted: true,
         submittedContext: 'screen-a',
         currentContext: 'screen-a',
         sendAdmissionHeld: false,
@@ -250,7 +250,7 @@ void main() {
     ).isFalse();
     check(
       debugShouldRetryScreenContextForTesting(
-        sendDispatched: false,
+        sendAdmitted: false,
         submittedContext: 'screen-a',
         currentContext: 'screen-a',
         sendAdmissionHeld: true,
@@ -260,7 +260,7 @@ void main() {
     ).isFalse();
   });
 
-  test('undispatched screen context retries use bounded backoff', () {
+  test('a screen context the page was not ready for is tried a few times', () {
     check(debugScreenContextRetryDelayForTesting(completedRetries: 0))
         .equals(const Duration(milliseconds: 250));
     check(debugScreenContextRetryDelayForTesting(completedRetries: 1))
