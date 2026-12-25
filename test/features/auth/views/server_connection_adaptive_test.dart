@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -64,49 +66,53 @@ void main() {
 
   // The iOS engine of Flutter before 3.50.3 can empty the whole accessibility
   // tree over an overlay's node that is there before what it belongs to.
-  testWidgets('advanced settings open without a stray accessibility node', (
-    tester,
-  ) async {
-    PlatformVersion.debugForceFallbacks = false;
-    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
-    PlatformUiCapabilities.debugNativeIOS26Override = true;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform_views,
-      (_) async => null,
-    );
-    addTearDown(() {
-      PlatformVersion.debugForceFallbacks = true;
-      PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
-      PlatformUiCapabilities.debugNativeIOS26Override = null;
+  testWidgets(
+    'advanced settings open without a stray accessibility node',
+    (tester) async {
+      PlatformVersion.debugForceFallbacks = false;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
+      PlatformUiCapabilities.debugNativeIOS26Override = true;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform_views,
-        null,
+        (_) async => null,
       );
-    });
-    final harness = AdaptiveAuthHarness(
-      server: _server,
-      platform: TargetPlatform.iOS,
-    );
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(
-      harness.build(initialLocation: Routes.serverConnection),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('advanced-settings-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.byType(UiKitView), findsWidgets);
+      addTearDown(() {
+        PlatformVersion.debugForceFallbacks = true;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
+        PlatformUiCapabilities.debugNativeIOS26Override = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform_views,
+          null,
+        );
+      });
+      final harness = AdaptiveAuthHarness(
+        server: _server,
+        platform: TargetPlatform.iOS,
+      );
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.serverConnection),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('advanced-settings-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byType(UiKitView), findsWidgets);
 
-    final overlays = <SemanticsNode>[];
-    bool visit(SemanticsNode node) {
-      if (node.traversalChildIdentifier != null) overlays.add(node);
-      node.visitChildren(visit);
-      return true;
-    }
+      final overlays = <SemanticsNode>[];
+      bool visit(SemanticsNode node) {
+        if (node.traversalChildIdentifier != null) overlays.add(node);
+        node.visitChildren(visit);
+        return true;
+      }
 
-    visit(tester.binding.renderViews.first.debugSemantics!);
-    expect(overlays, isEmpty);
-    await harness.unmount(tester);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      visit(tester.binding.renderViews.first.debugSemantics!);
+      expect(overlays, isEmpty);
+      await harness.unmount(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    // The package shows its native controls only on an Apple host.
+    skip: !Platform.isMacOS,
+  );
 
   testWidgets('a wrong server address says why in the language of the app', (
     tester,
