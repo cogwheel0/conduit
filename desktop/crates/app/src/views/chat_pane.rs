@@ -8356,6 +8356,7 @@ mod tests {
                 s.on_event(&turn_started("chat-a", "a1", &[]), cx);
                 s.on_event(
                     &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                        open_web_ui_links: None,
                         artifacts: vec![],
                         chat_id: "chat-a".into(),
                         message_id: "a1".into(),

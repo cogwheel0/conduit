@@ -349,7 +349,7 @@ pub fn draw(
                 .into_any_element(),
             _ => div()
                 .text_size(px(m.small))
-                .child(super::markdown::chat_text(
+                .child(super::markdown::server_text(
                     &state.body(index, &row.body, cx),
                     SharedString::from(format!("server-row-text-{key}-{index}")),
                 ))

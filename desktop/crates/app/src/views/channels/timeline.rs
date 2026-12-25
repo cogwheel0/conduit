@@ -240,7 +240,7 @@ impl ChannelTimeline {
                         .map(|t| t.list.version(id))
                         .unwrap_or(0),
                 },
-                TimelineRow::Parent(id) => store.list.version(id),
+                TimelineRow::Parent(id) => store.parent_version(id),
                 TimelineRow::AppReply {
                     message_id, app_id, ..
                 } => store
@@ -682,7 +682,7 @@ impl ChannelTimeline {
         } else if !message.display.trim().is_empty() {
             let state = self.text_state(&key, &message.display, cx);
             column = column.child(div().text_size(px(m.body)).text_color(r.text).child(
-                crate::views::chat::markdown::chat_text(&state, key.clone().into()),
+                crate::views::chat::markdown::server_text(&state, key.clone().into()),
             ));
         }
         if !message.files.is_empty() {

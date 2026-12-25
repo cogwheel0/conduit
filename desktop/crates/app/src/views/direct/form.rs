@@ -557,30 +557,61 @@ impl DirectView {
         !self.busy && !self.testing && forms::filled(&[&self.base_url], cx)
     }
 
-    /// The saved connection has a key, a header or a PEM the daemon keeps.
-    fn has_saved_secrets(&self) -> bool {
-        self.editing.as_ref().is_some_and(|c| {
-            c.has_api_key || !c.custom_header_names.is_empty() || c.certificate_label.is_some()
-        })
+    /// Whether the address names another server than the saved one.
+    fn moved(&self, cx: &App) -> bool {
+        let typed = forms::text(&self.base_url, cx);
+        self.editing
+            .as_ref()
+            .is_some_and(|c| forms::another_server(&typed, &c.base_url))
     }
 
-    /// The address moved to another server: the saved secrets stay behind
-    /// unless typed again (the daemon's rule), and the form says so.
-    pub fn secrets_stay_behind(&self, cx: &App) -> bool {
-        let Some(saved) = &self.editing else {
-            return false;
-        };
-        if !self.has_saved_secrets() {
-            return false;
+    /// The key as the edit carries it: typed, or empty to clear the saved one
+    /// (No Authentication). None leaves the saved one where it is.
+    fn key_edit(&self, cx: &App) -> Option<String> {
+        if self.auth == Auth::None {
+            let saved = self.editing.as_ref().is_some_and(|c| c.has_api_key);
+            return saved.then(String::new);
         }
-        let origin = |u: &str| {
-            url::Url::parse(u)
-                .ok()
-                .map(|u| u.origin().ascii_serialization())
+        Some(forms::text(&self.api_key, cx)).filter(|key| !key.is_empty())
+    }
+
+    /// The same for a PEM, with the name it was picked under.
+    fn pem_edit(&self, file: &Option<PemFile>, clear: bool) -> (Option<String>, Option<String>) {
+        match file {
+            Some(f) if !self.open_web_ui => (Some(f.pem.clone()), Some(f.label.clone())),
+            None if clear => (Some(String::new()), None),
+            _ => (None, None),
+        }
+    }
+
+    fn certificate_edit(&self) -> (Option<String>, Option<String>) {
+        self.pem_edit(&self.certificate, self.clear_certificate)
+    }
+
+    fn private_key_edit(&self) -> (Option<String>, Option<String>) {
+        self.pem_edit(&self.private_key, self.clear_private_key)
+    }
+
+    /// The saved key, headers, certificate and private key another server
+    /// does not get: those the edit neither gives anew nor clears (the
+    /// daemon's rule), named as the form names them.
+    pub fn not_sent(&self, cx: &App) -> Vec<String> {
+        let Some(saved) = self.editing.as_ref().filter(|_| self.moved(cx)) else {
+            return vec![];
         };
-        let typed = normalize_url(&forms::text(&self.base_url, cx));
-        let moved = typed.is_some_and(|t| origin(&t) != origin(&saved.base_url));
-        moved && forms::raw(&self.api_key, cx).is_empty() && self.headers.is_empty()
+        let l = cx.l10n();
+        let key = saved.has_api_key && self.key_edit(cx).is_none();
+        let names = saved.custom_header_names.iter();
+        let headers =
+            forms::headers_left_behind(names.filter(|_| !self.clear_headers), &self.headers, cx);
+        let certificate = saved.certificate_label.is_some() && self.certificate_edit().0.is_none();
+        let private_key = saved.private_key_label.is_some() && self.private_key_edit().0.is_none();
+        key.then(|| l.desktop_api_key())
+            .into_iter()
+            .chain(headers)
+            .chain(certificate.then(|| l.mutual_tls_certificate_ready()))
+            .chain(private_key.then(|| l.desktop_private_key()))
+            .collect()
     }
 
     /// The edit to send, or why not (with the field to fix).
@@ -616,17 +647,11 @@ impl DirectView {
                 cx,
             );
         }
-        let key = forms::raw(&self.api_key, cx).trim().to_string();
+        let api_key = self.key_edit(cx);
         let saved_key = self.editing.as_ref().is_some_and(|c| c.has_api_key);
-        let api_key = match self.auth {
-            // No key at all: clear one that was saved.
-            Auth::None => saved_key.then(String::new),
-            _ if !key.is_empty() => Some(key),
-            _ if saved_key => None,
-            _ => {
-                return fail(self, Invalid::Key, l10n.desktop_direct_key_required(), cx);
-            }
-        };
+        if api_key.is_none() && !saved_key && self.auth != Auth::None {
+            return fail(self, Invalid::Key, l10n.desktop_direct_key_required(), cx);
+        }
         let custom_headers = {
             let rows: Vec<(String, String)> = self
                 .headers
@@ -668,18 +693,8 @@ impl DirectView {
             .collect();
         let optional = |s: String| (!s.is_empty()).then_some(s);
         let local = !self.open_web_ui;
-        let (certificate_pem, certificate_label) = match (&self.certificate, self.clear_certificate)
-        {
-            (Some(f), _) if local => (Some(f.pem.clone()), Some(f.label.clone())),
-            (None, true) => (Some(String::new()), None),
-            _ => (None, None),
-        };
-        let (private_key_pem, private_key_label) = match (&self.private_key, self.clear_private_key)
-        {
-            (Some(f), _) if local => (Some(f.pem.clone()), Some(f.label.clone())),
-            (None, true) => (Some(String::new()), None),
-            _ => (None, None),
-        };
+        let (certificate_pem, certificate_label) = self.certificate_edit();
+        let (private_key_pem, private_key_label) = self.private_key_edit();
         let password = forms::raw(&self.key_password, cx);
         self.invalid = None;
         Some(DirectConnectionEdit {
@@ -872,7 +887,19 @@ impl DirectView {
         // The fields are labelled; no placeholders restating the labels.
         let name = forms::input("X-Custom-Header", false, window, cx);
         let value = forms::input("", true, window, cx);
-        self.headers.push(HeaderRow { name, value });
+        // What is typed here can take a header out of [`Self::not_sent`].
+        let watched = [&name, &value].map(|input| {
+            cx.subscribe(input, |_, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
+        self.headers.push(HeaderRow {
+            name,
+            value,
+            watched: watched.into(),
+        });
         if matches!(self.invalid, Some(Invalid::Header(_))) {
             self.invalid = None;
             self.error = None;
@@ -955,11 +982,7 @@ impl DirectView {
         }
         let url_help: SharedString =
             url_help(self.preset, l10n, crate::keymap::KeyOs::CURRENT).into();
-        let url_help = if self.secrets_stay_behind(cx) {
-            l10n.desktop_direct_secrets_stay_behind().into()
-        } else {
-            url_help
-        };
+        let url_help = forms::not_sent(&self.not_sent(cx), l10n).map_or(url_help, Into::into);
         rows.push(
             field_locked(
                 l10n.desktop_server_address(),
@@ -1142,7 +1165,7 @@ impl DirectView {
                 });
             })
         };
-        let configured = (!saved.is_empty() && !self.clear_headers).then(|| {
+        let configured = (!saved.is_empty() && !self.clear_headers && !self.moved(cx)).then(|| {
             let clear = self.listener(cx, |s, _, cx| {
                 s.clear_headers = true;
                 cx.notify();

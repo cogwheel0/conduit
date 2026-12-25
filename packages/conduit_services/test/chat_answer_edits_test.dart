@@ -6,8 +6,12 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -24,6 +28,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
 
 /// Duplicate (Open WebUI's clone), an edited answer saved in place or as a
 /// copy, and a message pair added by hand: each reaches the server's copy of
@@ -237,6 +242,96 @@ void main() {
       'parts-root',
     ]);
     expect(serverCurrentId(), 'reply');
+  });
+
+  test('an answer and its versions each say whose their links are', () async {
+    await signIn();
+    await answeredChat();
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final messages =
+        (chat['history'] as Map)['messages'] as Map<String, dynamic>;
+    messages['glaze-b'] = <String, dynamic>{
+      ...messages['glaze-a'] as Map<String, dynamic>,
+      'id': 'glaze-b',
+      'model': 'direct:studio:kiln-model',
+      'content': 'Two days.',
+    };
+    (messages['glaze-q'] as Map)['childrenIds'] = ['glaze-b', 'glaze-a'];
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+
+    final [question, answer] = (await chats.get(chatId))!.messages;
+    expect(question.openWebUiLinks, isFalse);
+    expect(answer.id, 'glaze-a');
+    expect(answer.openWebUiLinks, isTrue);
+    expect(answer.versions.single.openWebUiLinks, isFalse);
+  });
+
+  test('each answer being written says whose its links are', () async {
+    await signIn();
+    final events = EventBus();
+    Map<Object?, Object?> links(List<EventEnvelope> to) => {
+      for (final e in to)
+        if (e.event == ConduitEvents.turnBlocks)
+          e.payload['messageId']: e.payload['openWebUiLinks'],
+    };
+    final heard = <EventEnvelope>[];
+    final both = Completer<void>();
+    events.attach('window', (event) {
+      heard.add(event);
+      if (links(heard).length == 2 && !both.isCompleted) both.complete();
+    });
+    final turns = TurnsService(runtime.container, events, followsAppChat: true);
+    addTearDown(turns.dispose);
+    final now = DateTime.utc(2026, 1, 1);
+    // An ordinary model's name, but a Hermes run's answer.
+    ChatMessage answer(int slot, String content, {String? transport}) =>
+        ChatMessage(
+          id: 'slot-$slot',
+          role: 'assistant',
+          timestamp: now,
+          content: content,
+          isStreaming: true,
+          model: 'model-$slot',
+          metadata: {
+            'parentId': 'question',
+            kMessageModelIdxMetadataKey: slot,
+            'transport': ?transport,
+          },
+        );
+    final chat = Conversation(
+      id: 'wood',
+      title: 'Garden',
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        ChatMessage(
+          id: 'question',
+          role: 'user',
+          timestamp: now,
+          content: 'Trees',
+        ),
+      ],
+    );
+    runtime.container.read(activeConversationProvider.notifier).set(chat);
+    subscribeWindow(events, turns, 'window', [chat.id]);
+    for (final content in ['Part', 'Part of it']) {
+      runtime.container.read(chatMessagesProvider.notifier).setMessages([
+        ...chat.messages,
+        answer(0, content),
+        answer(1, content, transport: 'hermesRun'),
+      ]);
+      await pumpEventQueue();
+    }
+    const said = {'slot-0': true, 'slot-1': false};
+    await both.future;
+    expect(links(heard), said);
+    // A window that comes later is told by a snapshot of its own.
+    final late = <EventEnvelope>[];
+    events.attach('late', late.add);
+    subscribeWindow(events, turns, 'late', [chat.id]);
+    expect(links(late), said);
   });
 
   test('reading an ordinary chat does not inherit another active chat\'s terminal-agent selection', () async {

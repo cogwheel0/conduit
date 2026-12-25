@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatBarTemporaryAction, chatBarActions;
@@ -103,6 +104,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -870,13 +873,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (turn.hasParsedBlocks &&
         turn.parsedText == turn.text &&
         (answer == null || turn.parsedBlockInputs == inputs)) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        blocks: turn.lastBlocks,
-        artifacts: turn.lastArtifacts,
-        tasks: _tasksOf(session),
-      );
+      return _lastBlocks(session, turn);
     }
     return _blocksSync(session, turn);
   }
@@ -1348,7 +1345,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (request.chatId == null) {
       await _requireChatParamsAccess(model, request, account);
     }
-    await _requireBackendFor(model);
+    await _requireBackendFor(model, request.chatId);
     if (request.chatId == null) {
       await _accountStoreFor(request, model, account, appAsked);
     }
@@ -1911,7 +1908,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'that model cannot answer in this chat',
         );
       }
-      await _requireBackendFor(model);
+      await _requireBackendFor(model, session.chatId);
       _choose(
         _actOn(session),
         model,
@@ -2039,7 +2036,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         final model = await _resolveModel(continuedAnswerModelId(answer));
         requireGoing();
-        await _requireBackendFor(model);
+        await _requireBackendFor(model, session.chatId);
         requireGoing();
         return await _run(
           session,
@@ -2115,7 +2112,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ?? (session.root ? null : await selectedNow?.call()),
         asked: session.root ? ask(session.chatId) : null,
       );
-      await _requireBackendFor(model);
+      await _requireBackendFor(model, session.chatId);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
       _choose(
         _actOn(session),
@@ -3449,7 +3446,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_moved(chatId) case final moved?) chatId = await moved;
     final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
-    await _requireBackendFor(chosen);
+    await _requireBackendFor(chosen, chatId);
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
@@ -4058,12 +4055,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.parsedText == companion.text &&
         (answer == null || companion.parsedBlockInputs == inputs) &&
         companion.parsedFinished == finished) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: id,
-        blocks: companion.lastBlocks,
-        artifacts: companion.lastArtifacts,
-      );
+      return _lastCompanionBlocks(session, turn, id);
     }
     return _companionBlocksSync(session, turn, id, finished: finished);
   }
@@ -4101,12 +4093,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.parsedFinished = finished;
       companion.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: id,
-      blocks: companion.lastBlocks,
-      artifacts: companion.lastArtifacts,
-    );
+    return _lastCompanionBlocks(session, turn, id);
   }
 
   /// Ends companion [id] of [turn]: its whole answer, then its own
@@ -4555,13 +4542,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: turn.messageId,
-          blocks: turn.lastBlocks,
-          artifacts: turn.lastArtifacts,
-          tasks: _tasksOf(session),
-        ),
+        _lastBlocks(session, turn),
         scope: turn.chatId,
       );
       return;
@@ -4652,6 +4633,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: turn.messageId,
+        openWebUiLinks: _openWebUiLinks(session, turn),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
         tasks: _tasksOf(session),
@@ -4683,12 +4665,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: id,
-          blocks: companion.lastBlocks,
-          artifacts: companion.lastArtifacts,
-        ),
+        _lastCompanionBlocks(session, turn, id),
         scope: turn.chatId,
       );
       return;
@@ -4786,6 +4763,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: id,
+        openWebUiLinks: _openWebUiLinks(session, turn, id),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
       ),
@@ -4827,13 +4805,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.parsedBlockInputs = messageBlockInputsHash(answer);
       turn.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: turn.messageId,
-      blocks: turn.lastBlocks,
-      artifacts: turn.lastArtifacts,
-      tasks: _tasksOf(session),
-    );
+    return _lastBlocks(session, turn);
   }
 
   void _finish(
@@ -6368,27 +6340,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         args: <String, String>{'reason': 'changed'},
         debugMessage: 'the account was not ready, or what was asked for changed',
       );
-    }
-  }
-
-  /// Refuses a turn its backend cannot take, saying why, before the core
-  /// starts one ([chatBackendNotReady]): signed out of Open WebUI or
-  /// LibreChat, Hermes not set up or waiting for its sign-in.
-  Future<void> _requireBackendFor(Model model) async {
-    if (isHermesModel(model)) {
-      final config = _container.read(hermesConfigProvider.notifier);
-      // Before anything reads the connection: on a cold start the saved
-      // tokens are still loading, and loading them rebuilds the service.
-      await config.waitForSecretsHydration();
-      if (_container.read(hermesConfigProvider).mode ==
-          HermesBackendMode.responsesApi) {
-        // The long-term memory key, made before the first turn as mobile
-        // does; made later it would rebuild the service underneath.
-        await config.ensureSessionKey();
-      }
-    }
-    if (chatBackendNotReady(_container, model) case final reason?) {
-      throw backendRefusal(reason, model: model.id);
     }
   }
 

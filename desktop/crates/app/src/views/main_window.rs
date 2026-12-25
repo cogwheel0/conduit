@@ -2205,6 +2205,32 @@ pub(crate) mod chat_menu_tests {
         );
     }
 
+    /// A link to a thread, clicked: its channel opens in the main window with
+    /// the thread beside it.
+    #[gpui_kit::test]
+    fn a_clicked_link_to_a_thread_opens_it_in_its_channel(cx: &mut TestAppContext) {
+        use conduit_protocol::{ChannelLinkTarget, methods};
+        let daemon = chats();
+        daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {
+            channel_id: Some("c1".into()),
+            thread_id: Some("m7".into()),
+        });
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores, settings, view.clone(), vcx);
+        vcx.cx
+            .update(|cx| crate::views::channels::link::clicked("/channels/c1?thread=m7", true, cx));
+        vcx.run_until_parked();
+        let threads: Vec<_> = daemon
+            .calls::<methods::ChannelsMessages>()
+            .into_iter()
+            .filter(|c| c["parentId"] == "m7" && c["channelId"] == "c1")
+            .collect();
+        assert_eq!(threads.len(), 1);
+        view.read_with(vcx, |v, cx| {
+            assert!(v.area_pane.read(cx).channel.is_some());
+        });
+    }
+
     /// `conduit://clipboard`, then a chat link, in one batch: the chat
     /// opened after the new chat keeps its own draft, and the clipboard's
     /// text goes nowhere (its new chat isn't shown any more).

@@ -1,12 +1,18 @@
 //! A connection's form is sent with what it was filled with. Refused as
-//! changed elsewhere, it says so and keeps what was typed.
+//! changed elsewhere, it says so and keeps what was typed. With another
+//! server's address, it names the saved secrets that stay behind.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     DirectConnectionList, DirectConnectionSummary, ErrorCode, HermesConnections, McpServerList,
     methods,
 };
-use gpui_kit::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
 use serde_json::{Value, json};
 
 use crate::l10n::ActiveL10n as _;
@@ -346,7 +352,14 @@ fn a_direct_form_keeps_no_secret_it_saved(cx: &mut TestAppContext) {
         v.base_url.update(cx, |i, cx| {
             i.set_value("https://other.example.com/v1", window, cx)
         });
-        assert!(v.secrets_stay_behind(cx), "the form says so");
+        let l = cx.l10n();
+        let left = [
+            l.desktop_api_key(),
+            "X-Team".to_string(),
+            l.mutual_tls_certificate_ready(),
+            l.desktop_private_key(),
+        ];
+        assert_eq!(v.not_sent(cx), left, "the form says so");
         v.save(window, cx);
     });
     vcx.run_until_parked();
@@ -445,4 +458,189 @@ fn settings_reads_its_list_again_after_a_refusal(cx: &mut TestAppContext) {
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
     }
+}
+
+/// Another server gets no saved header and no saved token: the form names the
+/// ones not typed again, and none at the saved address.
+#[gpui_kit::test]
+fn a_hermes_form_names_what_another_server_does_not_get(cx: &mut TestAppContext) {
+    let (_daemon, editor, vcx) = opened(cx);
+    let token = vcx.update(|_, cx| cx.l10n().hermes_legacy_session_token());
+    let team = "X-Team".to_string();
+    let address = |url: &'static str, vcx: &mut VisualTestContext| {
+        on_sheet(&editor, vcx, |s, window, cx| {
+            s.url.update(cx, |i, cx| i.set_value(url, window, cx))
+        });
+        editor.read_with(vcx, |s, cx| s.not_sent(cx))
+    };
+    assert!(address("https://agent.example.com/other", vcx).is_empty());
+    let both = vec![team.clone(), token];
+    assert_eq!(address("https://new.example.com", vcx), both);
+    // Another sign-in does not use the token, and it is removed all the same.
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.auth = hermes_connection::Auth::Dashboard
+    });
+    assert_eq!(address("https://new.example.com", vcx), both);
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.auth = hermes_connection::Auth::Token;
+        assert!(s.can_save(cx), "saving stays possible");
+        s.token
+            .update(cx, |i, cx| i.set_value("typed-token", window, cx));
+    });
+    assert_eq!(address("https://new.example.com", vcx), [team]);
+    // A token typed for a sign-in that does not use it is not sent.
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.auth = hermes_connection::Auth::Dashboard
+    });
+    assert_eq!(address("https://new.example.com", vcx), both);
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.auth = hermes_connection::Auth::Token
+    });
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.headers[0]
+            .value
+            .update(cx, |i, cx| i.set_value("typed", window, cx));
+    });
+    assert!(address("https://new.example.com", vcx).is_empty());
+    // Typed again in another row, under the name the first one had.
+    on_sheet(&editor, vcx, |s, window, cx| {
+        let first = &s.headers[0];
+        first
+            .name
+            .update(cx, |i, cx| i.set_value("X-Crew", window, cx));
+        first.value.update(cx, |i, cx| i.set_value("", window, cx));
+        s.add_header(window, cx);
+        let again = &s.headers[1];
+        again
+            .name
+            .update(cx, |i, cx| i.set_value("X-Team", window, cx));
+        again
+            .value
+            .update(cx, |i, cx| i.set_value("typed", window, cx));
+    });
+    assert!(address("https://new.example.com", vcx).is_empty());
+    // A saved API key is removed too, also while a Gateway does not use it.
+    let key = vcx.update(|_, cx| cx.l10n().hermes_api_key_title());
+    on_sheet(&editor, vcx, |s, _, _| {
+        s.existing.as_mut().unwrap().has_api_key = true
+    });
+    assert_eq!(address("https://new.example.com", vcx), [key]);
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.token.update(cx, |i, cx| i.set_value("", window, cx));
+    });
+    assert!(address("https://agent.example.com", vcx).is_empty());
+}
+
+/// Types `text` into `input`: setting a value alone tells no one.
+fn type_over(input: &Entity<InputState>, text: &'static str, window: &mut Window, cx: &mut App) {
+    input.update(cx, |i, cx| {
+        i.set_value(text, window, cx);
+        cx.emit(InputEvent::Change);
+    });
+}
+
+/// An address half typed gets no header or token by itself: the profiles are
+/// read there only when asked for.
+#[gpui_kit::test]
+fn a_hermes_form_reads_no_profiles_of_another_server_unasked(cx: &mut TestAppContext) {
+    let (daemon, editor, vcx) = opened(cx);
+    let rest = |url: &'static str, vcx: &mut VisualTestContext| {
+        on_sheet(&editor, vcx, |s, window, cx| {
+            type_over(&s.url, url, window, cx);
+            type_over(&s.headers[0].value, "typed", window, cx);
+        });
+        vcx.executor().advance_clock(Duration::from_secs(2));
+        vcx.run_until_parked();
+        daemon.calls::<methods::HermesConnectionsProfiles>().len()
+    };
+    let opening = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    assert_eq!(rest("https://new.example.co", vcx), opening);
+    assert_eq!(rest("https://agent.example.com", vcx), opening + 1);
+    on_sheet(&editor, vcx, |s, window, cx| {
+        type_over(&s.url, "https://new.example.com", window, cx)
+    });
+    // Nor does a change of mode ask there.
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.choose_mode(false, window, cx);
+        s.choose_mode(true, window, cx);
+    });
+    let unasked = daemon.calls::<methods::HermesConnectionsProfiles>().len();
+    assert_eq!(unasked, opening + 1);
+    on_sheet(&editor, vcx, |s, window, cx| s.load_profiles(window, cx));
+    let asked = daemon.calls::<methods::HermesConnectionsProfiles>();
+    assert_eq!(asked.len(), opening + 2);
+    assert_eq!(asked[opening + 1]["baseUrl"], "https://new.example.com");
+}
+
+#[gpui_kit::test]
+fn a_direct_form_names_what_another_server_does_not_get(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let scratch = crate::temp_dir_kept_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let summary: DirectConnectionSummary = serde_json::from_value(json!({
+        "id": "c1", "name": "Lab models", "kind": "openai",
+        "baseUrl": "https://models.example.com/v1", "hasApiKey": true,
+        "customHeaderNames": ["X-Team", "X-Gate"], "certificateLabel": "lab.pem",
+        "privateKeyLabel": "lab.key",
+    }))
+    .unwrap();
+    let (view, vcx) =
+        cx.add_window_view(move |window, cx| DirectView::editing(stores, summary, window, cx));
+    let key = vcx.update(|_, cx| cx.l10n().desktop_api_key());
+    let certificate = vcx.update(|_, cx| cx.l10n().mutual_tls_certificate_ready());
+    let private_key = vcx.update(|_, cx| cx.l10n().desktop_private_key());
+    let (certificate, private_key) = (certificate.as_str(), private_key.as_str());
+    view.update_in(vcx, |v, window, cx| {
+        fn go(v: &DirectView, url: &'static str, window: &mut Window, cx: &mut App) {
+            v.base_url.update(cx, |i, cx| i.set_value(url, window, cx));
+        }
+        go(v, "https://models.example.com/v2", window, cx);
+        assert!(v.not_sent(cx).is_empty());
+        go(v, "https://new.example.com/v1", window, cx);
+        assert_eq!(
+            v.not_sent(cx),
+            [key.as_str(), "X-Team", "X-Gate", certificate, private_key]
+        );
+        // A new key takes no saved header along: they are still named.
+        v.api_key
+            .update(cx, |i, cx| i.set_value("typed-key", window, cx));
+        v.add_header(window, cx);
+        let row = &v.headers[0];
+        row.name
+            .update(cx, |i, cx| i.set_value("x-team", window, cx));
+        row.value
+            .update(cx, |i, cx| i.set_value("typed", window, cx));
+        assert_eq!(v.not_sent(cx), ["X-Gate", certificate, private_key]);
+        v.clear_headers = true;
+        assert_eq!(v.not_sent(cx), [certificate, private_key]);
+        // A file picked for the new server goes there; one cleared is meant
+        // to go.
+        v.certificate = Some(PemFile {
+            label: "new.pem".into(),
+            pem: "synthetic".into(),
+        });
+        assert_eq!(v.not_sent(cx), [private_key]);
+        assert_eq!(v.edit(cx).unwrap().certificate_label.unwrap(), "new.pem");
+        v.clear_private_key = true;
+        assert!(v.not_sent(cx).is_empty());
+        v.clear_headers = false;
+        go(v, "https://models.example.com/v1", window, cx);
+        assert!(v.not_sent(cx).is_empty());
+    });
+    // A header typed redraws the form, which names what is left.
+    let drawn = Rc::new(Cell::new(0));
+    let counted = drawn.clone();
+    vcx.update(|_, cx| cx.observe(&view, move |_, _| counted.set(counted.get() + 1)))
+        .detach();
+    vcx.run_until_parked();
+    let before = drawn.get();
+    view.update_in(vcx, |v, window, cx| {
+        let value = v.headers[0].value.clone();
+        type_over(&value, "", window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(drawn.get() > before, "typing a header redraws the form");
 }

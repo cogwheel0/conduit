@@ -490,9 +490,15 @@ final class OpenWebUiWebSignInRequest {
 
   bool get atProxy => _refusal != null;
 
-  /// The proxy in front of [server] turned it away: it waits there.
-  OpenWebUiWebSignInException turnedAway() =>
-      OpenWebUiWebSignInException._atProxy(this, _refusal = oidcRandomToken());
+  /// The proxy in front of [server] turned it away: it waits there, without
+  /// the cookies that did not pass.
+  OpenWebUiWebSignInException turnedAway() {
+    through = null;
+    return OpenWebUiWebSignInException._atProxy(
+      this,
+      _refusal = oidcRandomToken(),
+    );
+  }
 
   /// What it waits at the proxy with, when that is [refusal] and nothing
   /// ended it.

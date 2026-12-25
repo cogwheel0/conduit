@@ -2416,12 +2416,18 @@ pub struct WebSignInStarted {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Its code and state are secret: no description
-/// of it prints them.
+/// caught, exactly as it was. Its code, state and cookies are secret: no
+/// description of it prints them.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInCallback {
     pub callback_url: String,
+    /// The cookies the window would send to the account's address as the
+    /// callback came, by name, when it began at a sign-in proxy
+    /// (`WebSignInStart.proxyCookies`), which may have renewed them since.
+    /// Not taken for any other sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cookies: Option<BTreeMap<String, String>>,
 }
 
 impl std::fmt::Debug for WebSignInCallback {
@@ -4666,6 +4672,10 @@ pub struct ChannelMessages {
     pub messages: Vec<ChannelMessageDto>,
     #[serde(default)]
     pub has_older: bool,
+    /// A thread's newest page: the message it hangs off, which can be older
+    /// than the channel's page. Null when it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ChannelMessageDto>,
 }
 
 /// Params for `channels.post`.
@@ -6062,6 +6072,13 @@ pub struct ChatMessageDto {
     /// Current assistant rows only. Absent means no footer actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AnswerPresentationDto>,
+    /// The links in this answer are its Open WebUI server's (the core's
+    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
+    /// `channels.resolveLink`. In any other answer a link is a web link. A
+    /// version, and an answer being written, say it for themselves
+    /// (`ChatMessageVersionDto.openWebUiLinks`, `TurnBlocks.openWebUiLinks`).
+    #[serde(default)]
+    pub open_web_ui_links: bool,
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
     /// unknown ids. Absent or empty means no actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6329,6 +6346,9 @@ pub struct ChatMessageVersionDto {
     /// Set when this answer failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// Its links, as `ChatMessageDto.openWebUiLinks`.
+    #[serde(default)]
+    pub open_web_ui_links: bool,
 }
 
 /// Reply to `chats.get`: one conversation with its transcript.
@@ -15655,8 +15675,9 @@ pub struct QueueState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
     /// The same reason for a UI to say in its own language, as the `args` of
-    /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
-    /// (which file reason) and the `name` and `limit` its sentence takes.
+    /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
+    /// (which file reason) and the `name` and `limit` its sentence takes, or
+    /// `reason` `directChatOtherModel` alone.
     /// Null where there is none; `refusal` is for one a UI does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_args: Option<BTreeMap<String, String>>,
@@ -19233,6 +19254,10 @@ pub struct TurnBlocks {
     /// null when the turn has not touched it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<ChatTaskDto>>,
+    /// Its links, as `ChatMessageDto.openWebUiLinks`; null when the answer
+    /// can't be read any more: what was said before stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_web_ui_links: Option<bool>,
     /// Only for a session that asked for `ConduitFeatures.turnDeltaAppend`,
     /// on every frame, with `blocks` empty. `artifacts` and `tasks` stay
     /// whole.
@@ -33246,7 +33271,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6888bc1a25b4, // dto ChannelMessageDto
     0x6ec1b9e03883, // dto ChannelMessageEdit
     0xd84f636ce5ee, // dto ChannelMessageRef
-    0x7912396faa86, // dto ChannelMessages
+    0xe231b69473c8, // dto ChannelMessages
     0x7ba84b742c65, // dto ChannelMessagesChanged
     0x05a82657761b, // dto ChannelMessagesQuery
     0x20e0853491ec, // dto ChannelMute
@@ -33276,8 +33301,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
-    0x3e926ef0fcbb, // dto ChatMessageDto
-    0xdab556b4882c, // dto ChatMessageVersionDto
+    0xe5d17f66f040, // dto ChatMessageDto
+    0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -33827,7 +33852,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x120b0c1d078f, // dto ToolSignInStart
     0x9dd41ef34a3d, // dto ToolSignInStarted
     0x61487160ed1b, // dto ToolSummary
-    0x68bcdf1b1951, // dto TurnBlocks
+    0xe4c5a977cecd, // dto TurnBlocks
     0x88c41af1414d, // dto TurnCompleted
     0xc27d3b12cefc, // dto TurnDelta
     0x844025287f40, // dto TurnFailed
@@ -33873,7 +33898,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2a51137767d1, // dto WebSearchRegionDto
     0x491a84c4a4ca, // dto WebSearchSettings
     0x0de53fb8c378, // dto WebSearchSettingsPatch
-    0x844d51801f4c, // dto WebSignInCallback
+    0xfc8695bf8dc6, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
     0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted

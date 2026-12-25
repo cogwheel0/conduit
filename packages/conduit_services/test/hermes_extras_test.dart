@@ -274,6 +274,44 @@ void main() {
     );
   });
 
+  test('the same headers in another order are no change', () async {
+    final id = await apiConnection('Ordered headers');
+    Future<List<String>> saved(List<HermesAccessHeaderEdit> headers) async =>
+        row(
+          await admin.saveConnection(
+            HermesConnectionEdit(
+              id: id,
+              baseUrl: api.baseUrl,
+              accessHeaders: headers,
+            ),
+          ),
+          id,
+        ).accessHeaderNames;
+    const both = ['X-Gate', 'X-Team'];
+    expect(
+      await saved(const [
+        HermesAccessHeaderEdit(name: 'X-Gate', value: 'one'),
+        HermesAccessHeaderEdit(name: 'X-Team', value: 'blue'),
+      ]),
+      both,
+    );
+    // The first removed and added back: they stay as they were saved.
+    expect(
+      await saved(const [
+        HermesAccessHeaderEdit(name: 'X-Team'),
+        HermesAccessHeaderEdit(name: 'X-Gate', value: 'one'),
+      ]),
+      both,
+    );
+    expect(
+      await saved(const [
+        HermesAccessHeaderEdit(name: 'X-Team'),
+        HermesAccessHeaderEdit(name: 'X-Gate', value: 'two'),
+      ]),
+      both.reversed,
+    );
+  });
+
   test('saved header values never follow a connection elsewhere', () async {
     final id = await apiConnection('Moved headers');
     await admin.saveConnection(
@@ -299,6 +337,32 @@ void main() {
       ),
     );
     expect(row(moved, id).accessHeaderNames, ['X-Typed']);
+    // A new one needs its value there too.
+    await expectLater(
+      admin.saveConnection(
+        HermesConnectionEdit(
+          id: id,
+          baseUrl: api.baseUrl,
+          apiKey: api.key,
+          accessHeaders: const [HermesAccessHeaderEdit(name: 'X-New')],
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.args['header'], 'header', 'X-New'),
+      ),
+    );
+    // Typed again, the same value goes along.
+    final back = await admin.saveConnection(
+      HermesConnectionEdit(
+        id: id,
+        baseUrl: api.baseUrl,
+        apiKey: api.key,
+        accessHeaders: const [
+          HermesAccessHeaderEdit(name: 'X-Typed', value: 'typed-here'),
+        ],
+      ),
+    );
+    expect(row(back, id).accessHeaderNames, ['X-Typed']);
   });
 
   test('a profile list that cannot load says why', () async {

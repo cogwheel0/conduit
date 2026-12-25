@@ -77,6 +77,7 @@ final class DirectConnectionProfileStore {
     DirectConnectionProfile profile, {
     DirectConnectionProfile? expectedPrevious,
     bool secretsConfirmedForNewOrigin = false,
+    bool certificateConfirmedForNewOrigin = false,
   }) => _serializeMutation(() async {
     profile.validate();
     final current = await load();
@@ -94,6 +95,7 @@ final class DirectConnectionProfileStore {
             previous: previous,
             next: profile,
             secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
+            certificateConfirmedForNewOrigin: certificateConfirmedForNewOrigin,
           );
     safeProfile.validate();
     final updated = [...current];

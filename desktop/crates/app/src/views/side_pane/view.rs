@@ -812,6 +812,7 @@ mod tests {
     /// An answer streaming in `chat` with `n` artifacts so far.
     fn frame(chat: &str, n: usize) -> Event {
         Event::TurnBlocks(TurnBlocks {
+            open_web_ui_links: None,
             chat_id: chat.into(),
             message_id: format!("{chat}-answer"),
             blocks: vec![],
@@ -1156,6 +1157,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
                     blocks: vec![text],
@@ -1223,6 +1225,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
                     blocks: vec![text],
@@ -1314,6 +1317,7 @@ mod tests {
     /// An answer `id` streaming with these pages.
     fn frame_of(id: &str, pages: Vec<&str>) -> Event {
         Event::TurnBlocks(TurnBlocks {
+            open_web_ui_links: None,
             chat_id: "c1".into(),
             message_id: id.into(),
             blocks: vec![],
@@ -1371,6 +1375,7 @@ mod tests {
         store.update(vcx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
                     blocks: vec![],

@@ -13,6 +13,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show durableSend;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueSendProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -475,18 +477,28 @@ void main() {
     });
     check(told.refusal).isNotNull().contains('tides.txt');
 
-    // Another reason has the text alone.
-    refuseQueue = StateError('out of reach');
-    heard.clear();
-    turns.queueRetry(chatId);
-    final again = QueueState.fromJson(
-      (await hears(
-        (e) =>
-            e.event == ConduitEvents.queueChanged &&
-            QueueState.fromJson(e.payload).admissionFailed,
-      )).payload,
-    );
-    check(again.refusalArgs).isNull();
+    // A chat that takes no such model has its reason; another, the text alone.
+    for (final (refusal, reason) in [
+      (
+        const ChatBackendNotReadyException(
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+        'directChatOtherModel',
+      ),
+      (StateError('out of reach'), null),
+    ]) {
+      refuseQueue = refusal;
+      heard.clear();
+      turns.queueRetry(chatId);
+      final again = QueueState.fromJson(
+        (await hears(
+          (e) =>
+              e.event == ConduitEvents.queueChanged &&
+              QueueState.fromJson(e.payload).admissionFailed,
+        )).payload,
+      );
+      check(again.refusalArgs?['reason']).equals(reason);
+    }
     emptyQueue(chatId);
     await appIdle(chatId);
   });
