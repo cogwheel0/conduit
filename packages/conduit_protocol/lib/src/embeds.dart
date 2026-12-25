@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'blocks.dart';
+import 'redacted.dart';
 
 part 'embeds.freezed.dart';
 part 'embeds.g.dart';
@@ -55,8 +56,14 @@ abstract class ArtifactDocumentQuery with _$ArtifactDocumentQuery {
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
 /// `gone`, `tooLarge` or `failed`.
+///
+/// It holds the address it was opened at and what the page saved: no description
+/// of it prints them.
 @freezed
+@redactedOutsideDart
 abstract class ArtifactDocument with _$ArtifactDocument {
+  const ArtifactDocument._();
+
   const factory ArtifactDocument({
     /// The page, to load as a string.
     required String html,
@@ -72,8 +79,9 @@ abstract class ArtifactDocument with _$ArtifactDocument {
     /// the network. Links and windows still go to the user first.
     @Default(false) bool anySite,
 
-    /// The page asks for files of other sites, which it does not get: say that
-    /// parts of it may be missing. Never with [anySite].
+    /// The page asks for files that are not its own, on other sites or elsewhere
+    /// on the server, which it does not get: say that parts of it may be missing.
+    /// Never with [anySite].
     @Default(false) bool loadsOtherSites,
 
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what
@@ -83,4 +91,7 @@ abstract class ArtifactDocument with _$ArtifactDocument {
 
   factory ArtifactDocument.fromJson(Map<String, dynamic> json) =>
       _$ArtifactDocumentFromJson(json);
+
+  @override
+  String toString() => 'ArtifactDocument(<redacted>)';
 }

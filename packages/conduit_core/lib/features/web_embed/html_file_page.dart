@@ -4,6 +4,8 @@
 /// [WebEmbedNetwork.blocked]; its text is untrusted.
 library;
 
+import 'dart:math' show min;
+
 import 'html_tags.dart';
 import 'web_embed_document.dart';
 
@@ -45,22 +47,36 @@ final _htmlName = RegExp(r'\.html?$', caseSensitive: false);
 /// and written to be slow to read.
 bool htmlFileLoadsOtherFiles(String html) => _loads(html, _isOutside);
 
-/// As [htmlFileLoadsOtherFiles], for a page whose own files are at the site
-/// [own] and beside it: whether it loads something of another site.
-bool htmlPageLoadsOtherSites(String html, {required String own}) {
-  // Without its scheme an address means the same: the page has `own`'s.
-  final here = RegExp(
-    '(?:${RegExp.escape(own)}|${RegExp.escape(own.substring(own.indexOf('//')))})'
-    r'(?![\w.:@-])',
-    caseSensitive: false,
-  );
-  return _loads(
-    html,
-    (text, at) =>
-        _site.matchAsPrefix(text, at) != null &&
-        here.matchAsPrefix(text, at) == null,
-  );
+/// As [htmlFileLoadsOtherFiles], for a page whose own files are under [folder]
+/// and beside it: whether it loads something that is not among them, of another
+/// site or elsewhere on its own.
+bool htmlPageLoadsOtherSites(String html, {required Uri folder}) {
+  // Where the address read last ends. What looks like one inside it is none,
+  // and reading each of those to its end could take for ever.
+  var last = '';
+  var past = 0;
+  return _loads(html, (text, at) {
+    if (!_isOutside(text, at) || identical(text, last) && at < past) {
+      return false;
+    }
+    final ahead = text.substring(at, min(at + _longestAddress, text.length));
+    final end = ahead.indexOf(_addressEnd);
+    final words = end < 0 ? ahead : ahead.substring(0, end);
+    last = text;
+    past = at + words.length;
+    final address = Uri.tryParse(words);
+    return address != null && !_isUnder(folder, folder.resolveUri(address));
+  });
 }
+
+bool _isUnder(Uri folder, Uri target) =>
+    target.scheme == folder.scheme &&
+    target.host == folder.host &&
+    target.port == folder.port &&
+    target.path.startsWith(folder.path);
+
+const _longestAddress = 4096;
+final _addressEnd = RegExp('["\'`)\\s]');
 
 /// Whether the address in a text at a place is one that is asked about.
 typedef _AsksFor = bool Function(String text, int at);
@@ -131,8 +147,6 @@ bool _scriptLoads(String script, _AsksFor asks, {required bool module}) =>
 /// in there is not known to be.
 bool _isOutside(String text, int at) =>
     at < text.length && _notOutside.matchAsPrefix(text, at) == null;
-
-final _site = RegExp('(?:https?:)?//', caseSensitive: false);
 
 // Beside an address: how wide or dense its picture is.
 final _srcsetSize = RegExp(r'^[\d.]+[wxh],?$|^,$');

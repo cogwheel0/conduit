@@ -57,8 +57,9 @@ final class ArtifactPage {
   /// The page may load from any site.
   final bool anySite;
 
-  /// The page asks for files of other sites and does not get them, on the web
-  /// neither, so parts of it may be missing. Never with [anySite].
+  /// The page asks for files that are not its own, on other sites or elsewhere on
+  /// the server, and does not get them, on the web neither: parts of it may be
+  /// missing. Never with [anySite].
   final bool loadsOtherSites;
 
   /// The artifact in Open WebUI's web client, which asks for a sign-in: the one
@@ -219,7 +220,7 @@ ArtifactPage artifactPage(
     hosts: [folder.origin],
     anySite: !closed,
     loadsOtherSites:
-        closed && htmlPageLoadsOtherSites(html, own: folder.origin),
+        closed && htmlPageLoadsOtherSites(html, folder: folder),
     webAddress: _under(server, '/artifacts/$id'),
   );
 }

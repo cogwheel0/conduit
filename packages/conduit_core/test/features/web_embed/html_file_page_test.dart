@@ -102,22 +102,31 @@ void main() {
     }
   });
 
-  test("a page beside its server's files says when it loads from other sites", () {
+  test("a page beside its server's files says when it loads others", () {
+    final folder = Uri.parse('http://chat.example/ui/view/a1/');
     for (final (html, others) in [
       ('<script src="https://cdn.example/chart.js"></script>', true),
       ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
       ('<script>fetch("https://tides.example/now")</script>', true),
-      ('<script src="assets/app.js"></script><img src="/a.png">', false),
+      ('<script src="assets/app.js"></script><img src="./a b.png">', false),
+      ('<script>fetch("data.json?x=/ui")</script>', false),
       ('<a href="https://tides.example">Tides</a>', false),
-      ('<img src="http://chat.example:80/x.png">', false),
-      ('<img src="//chat.example:80/x.png">', false),
-      ('<img src="http://chat.example:808/x.png">', true),
+      ('<img src="http://chat.example:80/ui/view/a1/x.png">', false),
+      ('<img src="//CHAT.example/ui/view/a1/x.png">', false),
+      ('<img src="http://chat.example:808/ui/view/a1/x.png">', true),
       ('<img src="https&#58;//cdn.example/x.png">', true),
       ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
+      // On its own server, and not its own.
+      ('<link rel="stylesheet" href="/style.css">', true),
+      ('<style>b{background:url(/static/x.png)}</style>', true),
+      ('<img src="../a2/x.png">', true),
+      ('<img src="assets/../x.png">', false),
+      ('<img src="/ui/view/a1/x.png">', false),
+      ('<img src="http://chat.example/ui/view/a10/x.png">', true),
     ]) {
       check(
         because: html,
-        htmlPageLoadsOtherSites(html, own: 'http://chat.example:80'),
+        htmlPageLoadsOtherSites(html, folder: folder),
       ).equals(others);
     }
   });
@@ -141,6 +150,12 @@ void main() {
       final html = start + unit * (length ~/ unit.length);
       check(because: '$start$unit', htmlFileLoadsOtherFiles(html)).isFalse();
     }
+    check(
+      htmlPageLoadsOtherSites(
+        '<style>${'url(a' * (length ~/ 5)}',
+        folder: Uri.parse('https://chat.example/view/a1/'),
+      ),
+    ).isFalse();
   });
 
   test('a page runs its own script elements and handlers, and no other '

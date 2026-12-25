@@ -9147,7 +9147,10 @@ fn default_artifact_document_query_locale() -> String {
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
 /// `gone`, `tooLarge` or `failed`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// It holds the address it was opened at and what the page saved: no description
+/// of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactDocument {
     /// The page, to load as a string.
@@ -9162,13 +9165,20 @@ pub struct ArtifactDocument {
     /// the network. Links and windows still go to the user first.
     #[serde(default)]
     pub any_site: bool,
-    /// The page asks for files of other sites, which it does not get: say that
-    /// parts of it may be missing. Never with `anySite`.
+    /// The page asks for files that are not its own, on other sites or elsewhere
+    /// on the server, which it does not get: say that parts of it may be missing.
+    /// Never with `anySite`.
     #[serde(default)]
     pub loads_other_sites: bool,
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what
     /// Open in Browser and sharing use.
     pub web_address: String,
+}
+
+impl std::fmt::Debug for ArtifactDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArtifactDocument(<redacted>)")
+    }
 }
 
 /// Wrapper around every notification payload.

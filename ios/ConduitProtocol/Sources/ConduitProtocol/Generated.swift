@@ -21466,7 +21466,13 @@ public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
 /// `gone`, `tooLarge` or `failed`.
-public struct ArtifactDocument: Codable, Equatable, Sendable {
+///
+/// It holds the address it was opened at and what the page saved: no description
+/// of it prints them.
+public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ArtifactDocument(<redacted>)" }
+  public var debugDescription: String { description }
+
   /// The page, to load as a string.
   public var html: String
   /// The address to load [html] at.
@@ -21477,8 +21483,9 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
   /// web view to no hosts, and leave out the scripts that keep a page from
   /// the network. Links and windows still go to the user first.
   public var anySite: Bool
-  /// The page asks for files of other sites, which it does not get: say that
-  /// parts of it may be missing. Never with [anySite].
+  /// The page asks for files that are not its own, on other sites or elsewhere
+  /// on the server, which it does not get: say that parts of it may be missing.
+  /// Never with [anySite].
   public var loadsOtherSites: Bool
   /// The artifact in Open WebUI's web client, which asks for a sign-in: what
   /// Open in Browser and sharing use.

@@ -49,6 +49,7 @@ import 'package:conduit_core/services/structured_output.dart'
         ShownTerminalFile,
         displayedChatFiles,
         displayedTerminalFiles,
+        madeArtifacts,
         outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_core/utils/structured_json.dart';
@@ -566,8 +567,8 @@ int _structuredHash(Object? value) =>
     isBoundedJson(value) ? _deep.hash(value) : identityHashCode(value);
 
 /// A hash of everything besides the content that [message]'s blocks are
-/// made from: whether it is still streaming, its model, files, status timeline,
-/// error, code executions, sources, follow-ups and the visualizations its
+/// made from: whether it is still streaming, its model, files, the artifacts it
+/// made, status timeline, error, code executions, sources, follow-ups and the visualizations its
 /// output records. Two messages with the same content and the same hash
 /// have the same blocks.
 int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
@@ -578,6 +579,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
   _deep.hash(displayedTerminalFiles(message.output)),
+  _deep.hash(madeArtifacts(message.output)),
   message.model,
   _compactionInputsHash(message.output),
   _deep.hash(recordedVisualizations(message.output)),
@@ -603,6 +605,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
   _deep.hash(displayedTerminalFiles(version.output)),
+  _deep.hash(madeArtifacts(version.output)),
   version.model,
   _compactionInputsHash(version.output),
   _deep.hash(recordedVisualizations(version.output)),
