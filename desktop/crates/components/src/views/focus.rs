@@ -528,8 +528,8 @@ impl Render for Tip {
                 .id("tooltip")
                 .debug_selector(|| "tooltip".into())
                 .relative()
-                // Kept whole by a mask that fades a list's edges.
-                .child(crate::views::overlays::overlay_marker())
+                // Kept whole by a list's faded edge, and over a page.
+                .child(crate::views::overlays::card_marker(px(5.)))
                 .flex()
                 .items_center()
                 .gap(px(10.))

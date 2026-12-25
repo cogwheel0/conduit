@@ -198,6 +198,39 @@ void main() {
       ).equals(2);
     });
 
+    test('a change of the host context reaches the app however early', () async {
+      final rig = _Rig();
+      List<Object?> told() => [
+        for (final message in rig.sent)
+          if (message['method'] == 'ui/notifications/host-context-changed')
+            message['params'],
+      ];
+
+      // The answer to the handshake has this one.
+      rig.host.hostContextChanged({'theme': 'light'});
+      await rig.request(1, 'ui/initialize');
+      rig.host
+        ..hostContextChanged({'theme': 'light'})
+        ..hostContextChanged({'theme': 'dark', 'locale': 'nb'});
+      check(told()).isEmpty();
+      await rig.notify('ui/notifications/initialized');
+      check(told()).deepEquals([
+        {'theme': 'dark', 'locale': 'nb'},
+      ]);
+      check(rig.sent.last['method'])
+          .equals('ui/notifications/host-context-changed');
+
+      rig.host.hostContextChanged({'theme': 'light'});
+      check(told()).last.isA<Map<String, dynamic>>().deepEquals({
+        'theme': 'light',
+      });
+
+      // A page that starts over asks anew, and is told nothing twice.
+      await rig.request(2, 'ui/initialize');
+      await rig.notify('ui/notifications/initialized');
+      check(told()).length.equals(2);
+    });
+
     test('refuses a tool call the user declines, without asking the server', () async {
       final rig = _Rig(allow: false);
 

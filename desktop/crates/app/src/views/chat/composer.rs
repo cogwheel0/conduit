@@ -40,6 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
+use conduit_components::views::overlays::popover_marker;
 use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
@@ -1055,7 +1056,8 @@ impl ChatComposer {
 
     /// Hermes on a Desktop Gateway takes a message while it works.
     pub fn steers(&self, cx: &App) -> bool {
-        self.follow_ups && self.composer.read(cx).options.steer
+        let composer = self.composer.read(cx);
+        self.follow_ups && composer.options.steer && composer.queueable()
     }
 
     /// Whether the Send button takes a click: Send can send, or, behind an
@@ -1065,8 +1067,8 @@ impl ChatComposer {
         self.can_send(cx) || (self.queues(cx) && self.busy_action(cx).is_some())
     }
 
-    /// Queue is offered, and the message may be queued (not with a file held
-    /// on this computer for an `@` model).
+    /// Queue is offered, and the message may be queued
+    /// ([`ComposerStore::queueable`]).
     fn queues(&self, cx: &App) -> bool {
         self.queue_offer && self.composer.read(cx).queueable()
     }
@@ -1171,6 +1173,11 @@ impl ChatComposer {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
             self.composer.update(cx, |c, cx| c.ask_list_again(cx));
+            if self.streaming && self.has_message(cx) {
+                let waits = self.waits;
+                self.composer
+                    .update(cx, |c, cx| c.say_not_queueable(waits, cx));
+            }
             return;
         }
         let (text, mentions) = self.take_text(window, cx);
@@ -3788,51 +3795,47 @@ impl ChatComposer {
                     .into_any_element(),
             );
         }
-        Some(
-            div()
-                .id("composer-menu")
-                .role(Role::Menu)
-                .aria_label(SharedString::from(label.clone()))
-                .absolute()
-                .bottom(px(bottom))
-                .left(px(left))
-                .w(px(WIDTH))
-                .max_h(px(340.))
-                .overflow_y_scroll()
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
-                .shadow(overlay_shadow(t))
-                .occlude()
-                .when(!grouped, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .pt(px(4.))
-                            .pb(px(4.))
-                            .text_size(px(m.caption))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(label)),
-                    )
-                })
-                .when(total == 0, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .py(px(6.))
-                            .text_size(px(m.control))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(empty)),
-                    )
-                })
-                .children(rows)
-                .into_any_element(),
-        )
+        let menu = div()
+            .id("composer-menu")
+            .role(Role::Menu)
+            .aria_label(SharedString::from(label.clone()))
+            .w(px(WIDTH))
+            .max_h(px(340.))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .rounded(t.overlay_radius())
+            .border_1()
+            .border_color(r.border_strong)
+            .bg(r.overlay)
+            .shadow(overlay_shadow(t))
+            .occlude()
+            .when(!grouped, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .pb(px(4.))
+                        .text_size(px(m.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(label)),
+                )
+            })
+            .when(total == 0, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_size(px(m.control))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(empty)),
+                )
+            })
+            .children(rows);
+        let at = gpui_kit::point(px(left), px(bottom));
+        Some(Self::hung_menu(at, menu, t, cx))
     }
 
     fn form_view(
@@ -4293,6 +4296,7 @@ impl ChatComposer {
                 .border_color(r.border)
                 .bg(r.content)
                 .shadow(overlay_shadow(t))
+                .child(popover_marker(px(12.)))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
                     this.on_picker_action(a, window, cx)

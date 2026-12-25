@@ -87,6 +87,9 @@ pub fn card(
         .border_color(r.border_strong)
         .bg(r.overlay)
         .shadow(conduit_components::views::kit::overlay_shadow(t))
+        .child(conduit_components::views::overlays::popover_marker(
+            t.overlay_radius(),
+        ))
         .child(
             div()
                 .flex()

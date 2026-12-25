@@ -55,9 +55,10 @@ bool serverIsKnownOnlyByAddress(OpenWebUiServer server) {
 }
 
 /// What the LibreChat server of [account] is called: its own title, or its
-/// host when it has none. Most servers keep the title "LibreChat", so one that
-/// another server of the [accounts] has too gives way to the host, with port
-/// and path when that is what another one is called or reached at.
+/// host when it has none. Most servers keep the title "LibreChat", which counts
+/// as none: it says no more than the kind, shown beside it. A title that another
+/// server of the [accounts] has too gives way to the host as well, with port and
+/// path when that is what another one is called or reached at.
 String libreChatServerName(
   LibreChatAccount account, {
   Iterable<LibreChatAccount> accounts = const [],
@@ -77,7 +78,9 @@ String libreChatServerName(
 
 String? _titleOf(LibreChatAccount account) {
   final title = account.serverTitle?.trim();
-  return title == null || title.isEmpty ? null : title;
+  return title == null || title.isEmpty || title.toLowerCase() == 'librechat'
+      ? null
+      : title;
 }
 
 String _hostOf(String url) => Uri.tryParse(url)?.host ?? '';
