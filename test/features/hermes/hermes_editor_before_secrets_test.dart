@@ -27,8 +27,8 @@ final _advanced = '$hermesConnectionAdvancedPagePrefix$_key';
 const _urlField = ValueKey<String>('hermes-server-url-field');
 const _retry = ValueKey<String>('hermes-retry-load-connection');
 
-/// The device's secure storage, which answers once [opened], and fails while
-/// [locked].
+/// The device's secure storage. A read answers once the [opened] it began with
+/// is complete, and fails while [locked].
 class _Storage extends InMemorySecureKeyValueStore {
   _Storage()
     : super({
@@ -39,7 +39,7 @@ class _Storage extends InMemorySecureKeyValueStore {
       });
 
   /// Made in the test's own zone, whose clock it then follows.
-  late final opened = Completer<void>();
+  late var opened = Completer<void>();
   bool locked = false;
 
   @override
@@ -174,7 +174,49 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byKey(_urlField), findsOneWidget);
+      expect(find.text('X-Gate'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1));
+    });
+  }
+
+  for (final (what, use) in [
+    (
+      'the form opens with the saved headers',
+      (HermesConfigController config) => config.savedConnectionConfig(_agent),
+    ),
+    (
+      'a save keeps the saved headers',
+      (HermesConfigController config) =>
+          config.saveConnection(baseUrl: 'https://old.example', name: 'New'),
+    ),
+  ]) {
+    test('$what when the read it waits for is replaced', () async {
+      final config = container.read(hermesConfigProvider.notifier);
+      storage.locked = true;
+      storage.opened.complete();
+      await pumpEventQueue();
+      expect(container.read(hermesSecretsErrorProvider), isNotNull);
+
+      storage.locked = false;
+      final first = storage.opened = Completer<void>();
+      unawaited(config.retrySecrets());
+      final used = use(config);
+      await pumpEventQueue();
+      final second = storage.opened = Completer<void>();
+      unawaited(config.retrySecrets());
+      first.complete();
+      await pumpEventQueue();
+      second.complete();
+      final result = await used;
+
+      final shown = result is HermesConfig
+          ? result
+          : container.read(hermesConfigProvider);
+      expect(shown.accessHeaders, {'X-Gate': 'saved'});
+      expect(
+        await storage.read(key: 'hermes_desktop_credentials_v1:$_agent'),
+        contains('X-Gate'),
+      );
     });
   }
 
