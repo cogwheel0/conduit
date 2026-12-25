@@ -864,11 +864,12 @@ final class _Auth extends AuthStateManager {
       const AuthState(status: AuthStatus.authenticated, token: 'owui');
 
   @override
-  Future<void> parkActiveAccount() async {
+  Future<bool> parkActiveAccount({String? only}) async {
     await duringPark?.call();
-    await storage.parkActiveServer(
-      fromServerId: await storage.getEffectiveActiveServerId(),
-    );
+    final active = await storage.getEffectiveActiveServerId();
+    if (only != null && active != only) return false;
+    await storage.parkActiveServer(fromServerId: active);
+    return true;
   }
 }
 
