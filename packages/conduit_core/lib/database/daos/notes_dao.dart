@@ -469,6 +469,10 @@ LIMIT 1
           _ => false,
         };
         if (!unsent) continue;
+        await attachedDatabase.syncMetaDao.setFilledConflictCopy(
+          note.id,
+          copy.id,
+        );
         return updateNoteWithOutbox(
           copy.id,
           data: Value(jsonEncode(text)),
@@ -481,20 +485,16 @@ LIMIT 1
     });
   }
 
-  /// The latest conflict copy of note [noteId], or null.
+  /// The conflict copy of note [noteId] that was filled last on this device,
+  /// or null, also once that one is deleted. The rows can't tell: a copy has
+  /// the date of its note, and keeps its own when it is filled again.
   Future<String?> conflictCopyOf(String noteId) async {
-    final copy =
-        await (select(notes)
-              ..where(
-                (t) =>
-                    t.conflictOf.equals(noteId) &
-                    t.isConflictCopy.equals(true) &
-                    t.deleted.equals(false),
-              )
-              ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
-              ..limit(1))
-            .getSingleOrNull();
-    return copy?.id;
+    final filled = await attachedDatabase.syncMetaDao.getFilledConflictCopy(
+      noteId,
+    );
+    if (filled == null) return null;
+    final copy = await getNote(await _resolveLocalRemapTarget(filled));
+    return copy == null || copy.deleted ? null : copy.id;
   }
 
   /// Keeps the local edit of [existing] as a note of its own: a `local:` row
@@ -533,6 +533,10 @@ LIMIT 1
           isConflictCopy: const Value(true),
           conflictOf: Value(existing.id),
         ),
+      );
+      await attachedDatabase.syncMetaDao.setFilledConflictCopy(
+        existing.id,
+        copyId,
       );
       final copy = await getNote(copyId);
       await _outboxDao.enqueue(
@@ -789,6 +793,7 @@ LIMIT 1
   Future<void> dropLocalNote(String localId) {
     return transaction(() async {
       await attachedDatabase.syncMetaDao.deleteNoteRemapTarget(localId);
+      await attachedDatabase.syncMetaDao.deleteFilledConflictCopy(localId);
       await _outboxDao.purgeFor([localId], OutboxKind.noteDelete);
       await (delete(notes)..where((t) => t.id.equals(localId))).go();
     });
@@ -799,6 +804,7 @@ LIMIT 1
   Future<void> purgeReconciledNote(String id) {
     return transaction(() async {
       await attachedDatabase.syncMetaDao.deleteNoteRemapTarget(id);
+      await attachedDatabase.syncMetaDao.deleteFilledConflictCopy(id);
       await attachedDatabase.syncMetaDao.deleteNoteRemapTargetsForServer(id);
       await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
       await (delete(notes)..where((t) => t.id.equals(id))).go();

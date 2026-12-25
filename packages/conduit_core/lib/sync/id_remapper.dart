@@ -572,8 +572,13 @@ class IdRemapper {
   /// [toId] when the CANONICAL note it copied was itself remapped. (A conflict
   /// copy references its canonical by id; if that canonical was a `local:` note
   /// that just got a server id, keep the pointer valid.)
-  Future<void> _rewriteNoteConflictOf(String fromId, String toId) {
-    return _db.customUpdate(
+  Future<void> _rewriteNoteConflictOf(String fromId, String toId) async {
+    final filled = await _db.syncMetaDao.getFilledConflictCopy(fromId);
+    if (filled != null) {
+      await _db.syncMetaDao.setFilledConflictCopy(toId, filled);
+      await _db.syncMetaDao.deleteFilledConflictCopy(fromId);
+    }
+    await _db.customUpdate(
       'UPDATE notes SET conflict_of = ? WHERE conflict_of = ?',
       variables: [Variable.withString(toId), Variable.withString(fromId)],
       updates: {_db.notes},

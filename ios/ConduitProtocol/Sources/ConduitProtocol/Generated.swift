@@ -35332,9 +35332,9 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// Set by `notes.save` when the note had been deleted elsewhere: the
   /// text was kept as this new note, and this is the deleted one's id.
   public var recoveredFrom: String?
-  /// The latest note this device keeps beside it as its conflict copy, with
-  /// the text that gave way when it was changed in two places. Null without
-  /// one, or once that one is deleted. A copy's id can change as it reaches
+  /// The note this device keeps beside it as its conflict copy, with the text
+  /// that gave way when it was last changed in two places. Null without one,
+  /// or once that one is deleted. A copy's id can change as it reaches
   /// the server; `notes.get` takes the old one too.
   public var conflictCopyId: String?
 

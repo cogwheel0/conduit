@@ -174,6 +174,7 @@ final class NotesService {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
         return _withCopy(
+          account,
           db,
           _detail(
             Note.fromJson(noteRowToServer(row)),
@@ -193,6 +194,7 @@ final class NotesService {
       return note == null
           ? null
           : await _withCopy(
+              account,
               db,
               _detail(note, access, pageId: pageId, scope: scope),
             );
@@ -203,11 +205,17 @@ final class NotesService {
   }
 
   /// [detail] with its conflict copy, as [db], the store it was read from or
-  /// written to, has it.
-  Future<NoteDetail> _withCopy(AppDatabase? db, NoteDetail detail) async =>
-      detail.copyWith(
-        conflictCopyId: await db?.notesDao.conflictCopyOf(detail.summary.id),
-      );
+  /// written to, has it. Refused once another account than [account] is active.
+  Future<NoteDetail> _withCopy(
+    AccountScope account,
+    AppDatabase? db,
+    NoteDetail detail,
+  ) async {
+    final id = detail.summary.id;
+    final copy = await db?.notesDao.conflictCopyOf(id);
+    account.require('the conflict copy of note $id was read');
+    return detail.copyWith(conflictCopyId: copy);
+  }
 
   /// The note as the editor shows page [pageId] of it (the main page when
   /// it has no such page), remembered for a recovery.
@@ -398,10 +406,14 @@ final class NotesService {
     );
     _container.invalidate(noteByIdProvider(id));
     final row = await db.notesDao.getNote(id);
-    return _detail(
-      Note.fromJson(noteRowToServer(row!)),
-      await _access(),
-      pageId: pageId,
+    return _withCopy(
+      account,
+      db,
+      _detail(
+        Note.fromJson(noteRowToServer(row!)),
+        await _access(),
+        pageId: pageId,
+      ),
     );
   }
 
@@ -459,7 +471,11 @@ final class NotesService {
           .updateNote(id, title: title, markdownContent: markdown);
       _container.invalidate(noteByIdProvider(id));
       if (saved == null) throw _saveFailed(creating: false);
-      return _detail(saved, access, pageId: request.pageId, scope: scope);
+      return _withCopy(
+        account,
+        db,
+        _detail(saved, access, pageId: request.pageId, scope: scope),
+      );
     }
     // A note deleted meanwhile -- by another device (a pull removed its
     // row) or behind this editor (its row is a tombstone) -- has nowhere
@@ -533,6 +549,7 @@ final class NotesService {
     if (saved != null) {
       _container.invalidate(noteByIdProvider(id));
       return _withCopy(
+        account,
         db,
         _detail(saved, access, pageId: pageId, scope: scope),
       );

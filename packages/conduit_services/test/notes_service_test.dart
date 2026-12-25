@@ -489,6 +489,50 @@ void main() {
       },
     );
 
+    test('a read that still looks for the conflict copy as the account '
+        'changes answers nobody', () async {
+      final gate = _ReadGate();
+      final gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+      addTearDown(gated.close);
+      active = gated;
+      container.invalidate(appDatabaseProvider);
+      await gated
+          .into(gated.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'trail-log',
+              'title': 'Trail log',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Ridge at dawn'},
+              },
+              'created_at': 1,
+              'updated_at': 1,
+            }).copyWith(dirtyData: const Value(true)),
+          );
+      final notes = NotesService(container);
+      expect(await notes.get('trail-log'), isNotNull);
+      final held = gate.hold(
+        of: RegExp('note_conflict_copy:|WHERE "conflict_of"'),
+      );
+      final asked = notes.get('trail-log');
+      final refused = expectLater(
+        asked,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      await gate.asked;
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+      active = second;
+      container.invalidate(appDatabaseProvider);
+      held.complete();
+      await refused;
+    });
+
     test('writes no save begun under one account into the next one\'s note '
         'of the same id, even once that account has read it', () async {
       Future<void> seed(AppDatabase db, String md) => db
@@ -832,6 +876,15 @@ void main() {
       (note) => note.id != row.id,
     );
     expect((await notes.get(row.id))!.conflictCopyId, copy.id);
+    final titled = await notes.save(NoteSave(id: row.id, title: 'Seeds'));
+    expect(titled.conflictCopyId, copy.id);
+    final attached = await notes.attach(
+      NoteAttach(
+        noteId: row.id,
+        file: const NoteFile(id: 'f1', name: 'seeds.pdf'),
+      ),
+    );
+    expect(attached.conflictCopyId, copy.id);
     expect(saved.conflictCopyId, copy.id);
     expect((await notes.get(copy.id))!.conflictCopyId, isNull);
 
@@ -997,10 +1050,15 @@ final class _OfflineApi extends ApiService {
 final class _ReadGate extends QueryInterceptor {
   Completer<void>? _release;
   final Completer<void> _asked = Completer<void>();
+  Pattern _of = '';
 
   Future<void> get asked => _asked.future;
 
-  Completer<void> hold() => _release = Completer<void>();
+  /// Holds the next read, or the next that [of] is found in.
+  Completer<void> hold({Pattern of = ''}) {
+    _of = of;
+    return _release = Completer<void>();
+  }
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -1009,7 +1067,7 @@ final class _ReadGate extends QueryInterceptor {
     List<Object?> args,
   ) async {
     final release = _release;
-    if (release != null) {
+    if (release != null && '$statement $args'.contains(_of)) {
       _release = null;
       _asked.complete();
       await release.future;
