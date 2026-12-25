@@ -402,6 +402,11 @@ enum EmbedAddress {
       // The host gives a store of its own the web views' Tailscale rule.
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+      if !document.pageScript.isEmpty {
+        configuration.userContentController.addUserScript(
+          WKUserScript(
+            source: document.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+      }
       let web = WKWebView(frame: view.bounds, configuration: configuration)
       web.navigationDelegate = self
       web.uiDelegate = self

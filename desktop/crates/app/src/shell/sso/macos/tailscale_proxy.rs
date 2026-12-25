@@ -315,11 +315,45 @@ pub fn clear(webview: &wry::WebView) {
     }
 }
 
+/// Gives the pages `webview` loads from now on `script`, for every frame and
+/// before their own ([`TailscaleWebViewProxyDto::page_script`]). One it has
+/// stays: a server no longer set to Always gets WebRTC back in a new window.
+fn add_page_script(webview: &wry::WebView, script: &str) {
+    use objc2::rc::Allocated;
+    use objc2_foundation::NSString;
+    if script.is_empty() {
+        return;
+    }
+    let source = NSString::from_str(script);
+    // SAFETY: WebKit's documented API, on the main thread.
+    unsafe {
+        let content = webview.manager();
+        let has: Retained<NSArray<AnyObject>> = msg_send![&*content, userScripts];
+        let given = has.iter().any(|script| {
+            let own: Retained<NSString> = msg_send![&*script, source];
+            own == source
+        });
+        if given {
+            return;
+        }
+        let alloc: Allocated<AnyObject> = msg_send![objc2::class!(WKUserScript), alloc];
+        // WKUserScriptInjectionTimeAtDocumentStart.
+        let script: Retained<AnyObject> = msg_send![
+            alloc,
+            initWithSource: &*source,
+            injectionTime: 0isize,
+            forMainFrameOnly: false
+        ];
+        let _: () = msg_send![&*content, addUserScript: &*script];
+    }
+}
+
 /// Attaches `cfg` to `webview`'s non-persistent `WKWebsiteDataStore`
 /// via `setProxyConfigurations:` (macOS 14+). False when a rule that was
 /// needed could not be attached: a page it covers must not be loaded then.
 #[must_use]
 pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) -> bool {
+    add_page_script(webview, &cfg.page_script);
     if !cfg.enabled || cfg.port <= 0 {
         return true;
     }
@@ -391,6 +425,7 @@ mod tests {
         for state in ["disabled", "starting"] {
             let daemon = FakeDaemon::new();
             let refusing = TailscaleWebViewProxyDto {
+                page_script: String::new(),
                 enabled: true,
                 host: "127.0.0.1".into(),
                 port: 1,
@@ -436,6 +471,7 @@ mod tests {
     ) {
         let daemon = FakeDaemon::new();
         let refusing = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,
@@ -503,6 +539,7 @@ mod tests {
             ))
         };
         let rule = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,

@@ -9099,6 +9099,10 @@ pub struct EmbedDocument {
     pub html: String,
     /// The address to load `html` at.
     pub base_url: String,
+    /// Runs in every frame before the page's own scripts
+    /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 /// Wrapper around every notification payload.
@@ -18581,6 +18585,11 @@ pub struct TailscaleWebViewProxyDto {
     pub match_domains: Vec<String>,
     #[serde(default)]
     pub excluded_domains: Vec<String>,
+    /// Runs in every frame before the page's own scripts: it keeps a page of
+    /// a server set to Always off WebRTC, which the proxy doesn't carry.
+    /// Empty when no server is.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 impl std::fmt::Debug for TailscaleWebViewProxyDto {
@@ -18599,6 +18608,7 @@ impl Default for TailscaleWebViewProxyDto {
             password: Default::default(),
             match_domains: Default::default(),
             excluded_domains: Default::default(),
+            page_script: Default::default(),
         }
     }
 }
@@ -33406,7 +33416,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1952e91eafd0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
-    0x62f4d947aace, // dto EmbedDocument
+    0xd7f9d2c2fc75, // dto EmbedDocument
     0x4654565a69cc, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
@@ -33835,7 +33845,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1bf8655acbea, // dto TailscalePeerDto
     0xa6a28a568ab1, // dto TailscaleSnapshotDto
     0x1ca43c120a97, // dto TailscaleStatusDto
-    0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+    0x75f666920a9d, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x57b3ecc4ab22, // dto TerminalAttach

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
@@ -296,7 +299,14 @@ final class McpAppsService {
         debugMessage: 'the web views have no Tailscale rule for this embed',
       );
     }
-    return EmbedDocument(html: page, baseUrl: webEmbedBaseUrl(source));
+    return EmbedDocument(
+      html: page,
+      baseUrl: webEmbedBaseUrl(source),
+      pageScript: tailscalePageScript(
+        _container.read(tailscaleRouterProvider),
+        page: remote,
+      ),
+    );
   }
 
   /// `mcpApps.close`: the app hears it is going, then its host stops.

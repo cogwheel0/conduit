@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io' show Platform;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -1569,6 +1570,9 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
             javaScriptEnabled: true,
             useShouldOverrideUrlLoading: true,
             sharedCookiesEnabled: true,
+          ),
+          initialUserScripts: UnmodifiableListView(
+            tailscalePageScripts(Uri.tryParse(widget.config.serverConfig.url)),
           ),
           onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           onWebViewCreated: (controller) {

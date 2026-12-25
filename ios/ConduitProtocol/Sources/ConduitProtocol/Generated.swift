@@ -21347,30 +21347,38 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   public var html: String
   /// The address to load [html] at.
   public var baseUrl: String
+  /// Runs in every frame before the page's own scripts
+  /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+  public var pageScript: String
 
   public init(
     html: String,
-    baseUrl: String
+    baseUrl: String,
+    pageScript: String = ""
   ) {
     self.html = html
     self.baseUrl = baseUrl
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
     case html
     case baseUrl
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.html = try container.decode(String.self, forKey: .html)
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -43970,6 +43978,10 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
   public var password: String
   public var matchDomains: [String]
   public var excludedDomains: [String]
+  /// Runs in every frame before the page's own scripts: it keeps a page of
+  /// a server set to Always off WebRTC, which the proxy doesn't carry.
+  /// Empty when no server is.
+  public var pageScript: String
 
   public init(
     enabled: Bool = false,
@@ -43978,7 +43990,8 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     username: String = "",
     password: String = "",
     matchDomains: [String] = [],
-    excludedDomains: [String] = []
+    excludedDomains: [String] = [],
+    pageScript: String = ""
   ) {
     self.enabled = enabled
     self.host = host
@@ -43987,6 +44000,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = password
     self.matchDomains = matchDomains
     self.excludedDomains = excludedDomains
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -43997,6 +44011,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     case password
     case matchDomains
     case excludedDomains
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
@@ -44008,6 +44023,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
     self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
     self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44019,6 +44035,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     try container.encode(self.password, forKey: .password)
     try container.encode(self.matchDomains, forKey: .matchDomains)
     try container.encode(self.excludedDomains, forKey: .excludedDomains)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -58413,7 +58430,7 @@ let wireEntries: [UInt64] = [
   0x1952e91eafd0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
-  0x62f4d947aace, // dto EmbedDocument
+  0xd7f9d2c2fc75, // dto EmbedDocument
   0x4654565a69cc, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
@@ -58842,7 +58859,7 @@ let wireEntries: [UInt64] = [
   0x1bf8655acbea, // dto TailscalePeerDto
   0xa6a28a568ab1, // dto TailscaleSnapshotDto
   0x1ca43c120a97, // dto TailscaleStatusDto
-  0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+  0x75f666920a9d, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
   0x57b3ecc4ab22, // dto TerminalAttach

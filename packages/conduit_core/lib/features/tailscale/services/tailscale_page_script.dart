@@ -1,0 +1,45 @@
+/// Keeps web pages of a server set to always use Tailscale off WebRTC.
+library;
+
+import 'dart:convert';
+
+import '../../web_embed/web_embed_document.dart'
+    show webEmbedBlockedNetworkScript;
+import 'tailscale_host_key.dart';
+import 'tailscale_router.dart';
+
+/// The script for every frame of a web view, before the page's own scripts,
+/// that takes WebRTC out of pages of a server set to Always. A web view's
+/// Tailscale rule covers what a page loads, and not WebRTC, which would go out
+/// on the ordinary network. Empty when no server is set to Always.
+///
+/// [page] is what the web view opens. Where that is such a server, every frame
+/// is without WebRTC, whosever it is: a sandboxed page's frames can't tell
+/// whose page they are in. Otherwise a frame goes by its address and those
+/// above it, for a page that goes on to such a server later. Until the saved
+/// servers are read, any may be one. [alsoAlways]: servers not saved yet.
+String tailscalePageScript(
+  TailscaleRouter router, {
+  Uri? page,
+  Iterable<String> alsoAlways = const [],
+}) {
+  final always = {...router.alwaysHosts, ...alsoAlways};
+  if (router.webViewsHeldBack ||
+      page != null && always.contains(tailscaleHostKey(page.host))) {
+    return webEmbedBlockedNetworkScript;
+  }
+  if (always.isEmpty) return '';
+  return '''
+(() => {
+  const always = ${jsonEncode(always.toList()..sort())};
+  const hostOf = (address) => {
+    try { return new URL(address).hostname; } catch (_) { return ''; }
+  };
+  const isAlways = (address) => always.includes(hostOf(address)
+    .replace(/^\\[|\\]\$/g, '').replace(/\\.+\$/, ''));
+  if (![location.href, ...(location.ancestorOrigins ?? [])].some(isAlways)) {
+    return;
+  }
+$webEmbedBlockedNetworkScript})();
+''';
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
@@ -381,6 +382,9 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
         supportMultipleWindows: false,
         incognito: !_sharedStore,
         userAgent: signInWebViewUserAgent(),
+      ),
+      initialUserScripts: UnmodifiableListView(
+        tailscalePageScripts(shown.signInUrl),
       ),
       onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
       shouldOverrideUrlLoading: (_, action) async {

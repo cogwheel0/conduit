@@ -918,6 +918,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
           forMainFrameOnly: false,
           allowedOriginRules: const {'*'},
         ),
+        if (!widget.offline) ...tailscalePageScripts(_resolvedRemoteUri),
         if (widget.offline) ...[
           heldNetworkScript(),
           UserScript(
