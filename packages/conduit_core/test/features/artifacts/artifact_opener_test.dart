@@ -1,0 +1,345 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _id = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+const _secret = 'heron.token-of_this.session';
+const _path = '/api/v1/artifacts/view/$_secret/';
+
+final _api = NotifierProvider<_Account, ApiService?>(_Account.new);
+
+final class _Account extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+
+  set now(ApiService? value) => state = value;
+}
+
+/// An Open WebUI that opens one artifact.
+final class _Server {
+  late final HttpServer http;
+  late final ProviderContainer container;
+  late final WorkerManager workers;
+
+  /// What the page is, and what the two requests are answered with.
+  String page = '<!doctype html><html><head></head><body>Card</body></html>';
+  Object? view = {
+    'path': _path,
+    'closed': false,
+    'tools': <Object>[],
+    'state': {'name': '</script>Ada'},
+  };
+  bool? closed = false;
+  List<String> policies = [];
+  int viewStatus = 200;
+  int pageStatus = 200;
+  void Function()? beforePage;
+  final asked = <List<Object?>>[];
+
+  static Future<_Server> start({String under = ''}) async {
+    final server = _Server();
+    server.http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.http.listen((request) async {
+      final body = await utf8.decodeStream(request);
+      server.asked.add([
+        request.uri.path,
+        body.isEmpty ? null : jsonDecode(body),
+      ]);
+      final response = request.response;
+      if (request.uri.path.endsWith('/view')) {
+        response
+          ..statusCode = server.viewStatus
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode(switch (server.view) {
+              final Map<String, Object?> view => {
+                ...view,
+                'closed': server.closed,
+              },
+              final other => other,
+            }),
+          );
+      } else {
+        server.beforePage?.call();
+        response
+          ..statusCode = server.pageStatus
+          ..headers.contentType = ContentType.html
+          ..headers.set('Content-Security-Policy', server.policies)
+          ..write(server.page);
+      }
+      await response.close();
+    });
+    server.workers = WorkerManager();
+    server.container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+        workerManagerProvider.overrideWithValue(server.workers),
+      ],
+    );
+    server.signIn(under);
+    addTearDown(() async {
+      server.container.dispose();
+      server.workers.dispose();
+      await server.http.close(force: true);
+    });
+    return server;
+  }
+
+  String get origin => 'http://127.0.0.1:${http.port}';
+
+  void signIn([String under = '']) =>
+      container.read(_api.notifier).now = ApiService(
+        serverConfig: ServerConfig(
+          id: 'shed',
+          name: 'Shed',
+          url: '$origin$under',
+        ),
+        workerManager: workers,
+        authToken: 'signed-in',
+      );
+
+  Future<ArtifactPage> open() => container.read(openArtifactProvider)(
+    const MadeArtifact(id: _id, title: 'Gift "card"'),
+    dark: true,
+    language: 'en',
+  );
+}
+
+/// The policies of the page [html], in order.
+List<String> _policies(String html) => [
+  for (final tag in RegExp(
+    '<meta http-equiv="Content-Security-Policy" content="([^"]*)">',
+  ).allMatches(html))
+    _text(tag[1]!),
+];
+
+/// The page in the frame of [html].
+String _frame(String html) =>
+    _text(RegExp('srcdoc="([^"]*)"').firstMatch(html)![1]!);
+
+String _text(String attribute) => attribute
+    .replaceAll('&#39;', "'")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
+final class _Log implements LogSink {
+  _Log(this.said);
+
+  final List<String> said;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => said.add('$message $error $stackTrace');
+}
+
+void main() {
+  test('a page opens at its current version, and loads from where the server '
+      'lets it', () async {
+    final server = await _Server.start();
+    final page = await server.open();
+    check(server.asked).deepEquals([
+      [
+        '/api/v1/artifacts/$_id/view',
+        {'origin': server.origin},
+      ],
+      [_path, null],
+    ]);
+    check(page.hosts).deepEquals([server.origin]);
+    check(page.webAddress).equals(Uri.parse('${server.origin}/artifacts/$_id'));
+    check(page.loadsOtherSites).isFalse();
+    check(page.document)
+      ..contains('&lt;body&gt;Card')
+      ..contains('title="Gift &quot;card&quot;"')
+      // The saved words end no script of ours.
+      ..not((it) => it.contains('</script>Ada'));
+    check(page.anySite).isTrue();
+    check(_policies(page.document)).deepEquals(["form-action 'none'"]);
+    check(_policies(_frame(page.document))).isEmpty();
+
+    // What the server's admin asks for, in the page's own words.
+    server.policies = [
+      "sandbox allow-scripts; img-src 'self' https://tides.example, "
+          "frame-ancestors 'self'; font-src 'none'",
+    ];
+    check(_policies(_frame((await server.open()).document))).deepEquals([
+      'img-src ${server.origin} https://tides.example',
+      "font-src 'none'",
+    ]);
+  });
+
+  test('a page that may call tools reaches its own files alone', () async {
+    final server = await _Server.start()
+      ..closed = true;
+    final page = await server.open();
+    check(page.anySite).isFalse();
+    check(page.hosts).deepEquals([server.origin]);
+    final [policy, scripts] = _policies(page.document);
+    check(policy)
+      ..startsWith("default-src 'none'")
+      ..contains('${server.origin}/api/v1/artifacts/view/')
+      ..not((it) => it.contains(_secret))
+      ..not((it) => it.contains('https:'));
+    check(scripts).startsWith('script-src');
+
+    check(_policies(_frame(page.document))).isEmpty();
+
+    // Every policy it came with holds it too, the server's own and one that a
+    // proxy adds, each with the address the app uses.
+    server.policies = [
+      "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; "
+          'img-src data: http://inside.example/api/v1/artifacts/view/',
+      "script-src 'none'; img-src 'self' "
+          'http://inside.example/ui/api/v1/artifacts/view/$_secret/',
+    ];
+    final files = '${server.origin}/api/v1/artifacts/view/';
+    check(_policies(_frame((await server.open()).document))).deepEquals([
+      "default-src 'none'; img-src data: $files",
+      "script-src 'none'; img-src ${server.origin} $files$_secret/",
+    ]);
+
+    // One that does not say is held too.
+    server.closed = null;
+    check((await server.open()).anySite).isFalse();
+  });
+
+  test('a frame may do what the app and every policy allow', () async {
+    final server = await _Server.start();
+    const all = 'allow-scripts allow-forms allow-modals allow-popups';
+    for (final (policies, flags) in [
+      (<String>[], all),
+      (["img-src 'self'"], all),
+      // Open WebUI's own, for a page without tools and for one with them.
+      (
+        [
+          'sandbox allow-scripts allow-forms allow-modals allow-downloads '
+              'allow-popups',
+        ],
+        all,
+      ),
+      (['sandbox allow-scripts allow-forms allow-modals; img-src data:'], all),
+      (
+        ['sandbox allow-same-origin allow-scripts'],
+        'allow-scripts allow-popups',
+      ),
+      (
+        [
+          'img-src data:;  SANDBOX  Allow-Forms , sandbox allow-scripts allow-forms',
+        ],
+        'allow-forms allow-popups',
+      ),
+      (['sandbox'], 'allow-popups'),
+    ]) {
+      server.policies = policies;
+      check(
+        because: '$policies',
+        (await server.open()).document,
+      ).contains('sandbox="$flags"');
+    }
+  });
+
+  test('a server under a path of its own keeps it', () async {
+    final server = await _Server.start(under: '/ui/');
+    final page = await server.open();
+    check(server.asked.map((asked) => asked.first))
+        .deepEquals(['/ui/api/v1/artifacts/$_id/view', '/ui$_path']);
+    check(page.webAddress)
+        .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
+  });
+
+  test(
+    'only a page held to its own files says that others are missing',
+    () async {
+      final server = await _Server.start()
+        ..page = '<img src="//cdn.example/a.png">';
+      for (final closed in [true, false]) {
+        server.closed = closed;
+        check((await server.open()).loadsOtherSites).equals(closed);
+      }
+    },
+  );
+
+  test('each refusal says why, and nothing of the address', () async {
+    final server = await _Server.start();
+    final said = <String>[];
+    DebugLogger.sink = _Log(said);
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    Future<void> refused(ArtifactRefusal reason) async {
+      Object? error;
+      try {
+        await server.open();
+      } catch (caught) {
+        error = caught;
+      }
+      check(error).isA<ArtifactRefusedException>()
+        ..has((e) => e.reason, 'reason').equals(reason)
+        ..has((e) => '$e', 'text').not((it) => it.contains(_secret));
+    }
+
+    for (final (status, reason) in [
+      (401, ArtifactRefusal.signedOut),
+      (403, ArtifactRefusal.notAllowed),
+      (404, ArtifactRefusal.gone),
+      (500, ArtifactRefusal.failed),
+    ]) {
+      server
+        ..viewStatus = status
+        ..pageStatus = 200;
+      await refused(reason);
+      server
+        ..viewStatus = 200
+        ..pageStatus = status;
+      await refused(reason);
+    }
+    server.pageStatus = 200;
+
+    final view = server.view;
+    for (final path in [
+      'https://elsewhere.example/api/v1/artifacts/view/a/',
+      '//elsewhere.example/',
+      '/api/v1/artifacts/view/../../users/',
+      null,
+    ]) {
+      server.view = {'path': path};
+      await refused(ArtifactRefusal.failed);
+    }
+    server.view = view;
+
+    server.page = 'x' * (kArtifactPageMaxLength + 1);
+    await refused(ArtifactRefusal.tooLarge);
+
+    server
+      ..page = ''
+      ..beforePage = server.signIn;
+    await refused(ArtifactRefusal.signedOut);
+
+    server.container.read(_api.notifier).now = null;
+    await refused(ArtifactRefusal.signedOut);
+
+    server.signIn();
+    await server.http.close(force: true);
+    await refused(ArtifactRefusal.offline);
+    check(said.join('\n')).not((it) => it.contains(_secret));
+  });
+}

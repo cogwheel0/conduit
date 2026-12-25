@@ -5786,6 +5786,7 @@
   "fileRefusalNotRegenerated": "Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.",
   "attachmentLeftOut": "Il modello non ha ricevuto {name}, inviato in precedenza nella chat.",
   "attachmentsLeftOut": "{count, plural, one{Il modello non ha ricevuto 1 allegato inviato in precedenza nella chat.} many{Il modello non ha ricevuto {count} allegati inviati in precedenza nella chat.} other{Il modello non ha ricevuto {count} allegati inviati in precedenza nella chat.}}",
+  "artifactNoChanges": "Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",

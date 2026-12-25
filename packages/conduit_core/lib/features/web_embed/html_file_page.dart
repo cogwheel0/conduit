@@ -4,6 +4,8 @@
 /// [WebEmbedNetwork.blocked]; its text is untrusted.
 library;
 
+import 'dart:math' show min;
+
 import 'html_tags.dart';
 import 'web_embed_document.dart';
 
@@ -43,23 +45,64 @@ final _htmlName = RegExp(r'\.html?$', caseSensitive: false);
 /// Read by its markup alone: what a script puts together is not seen. The
 /// time grows with the length alone, whatever the text holds: it may be long,
 /// and written to be slow to read.
-bool htmlFileLoadsOtherFiles(String html) => htmlTags(html).any(
+bool htmlFileLoadsOtherFiles(String html) => _loads(html, _isOutside);
+
+/// As [htmlFileLoadsOtherFiles], for a page whose own files are under [folder]
+/// and beside it: whether it loads something that is not among them, of another
+/// site or elsewhere on its own.
+bool htmlPageLoadsOtherSites(String html, {required Uri folder}) {
+  // Where the address read last ends. What looks like one inside it is none,
+  // and reading each of those to its end could take for ever.
+  var last = '';
+  var past = 0;
+  return _loads(html, (text, at) {
+    if (!_isOutside(text, at) || identical(text, last) && at < past) {
+      return false;
+    }
+    final ahead = text.substring(at, min(at + _longestAddress, text.length));
+    final end = ahead.indexOf(_addressEnd);
+    final words = end < 0 ? ahead : ahead.substring(0, end);
+    last = text;
+    past = at + words.length;
+    final address = Uri.tryParse(words);
+    return address != null && !_isUnder(folder, folder.resolveUri(address));
+  });
+}
+
+bool _isUnder(Uri folder, Uri target) =>
+    target.scheme == folder.scheme &&
+    target.host == folder.host &&
+    target.port == folder.port &&
+    target.path.startsWith(folder.path);
+
+const _longestAddress = 4096;
+final _addressEnd = RegExp('["\'`)\\s]');
+
+/// Whether the address in a text at a place is one that is asked about.
+typedef _AsksFor = bool Function(String text, int at);
+
+bool _loads(String html, _AsksFor asks) => htmlTags(html).any(
   (tag) =>
-      _tagLoads(tag.name, tag.attributes) ||
-      tag.name == 'style' && _styleLoads(tag.text) ||
+      _tagLoads(tag.name, tag.attributes, asks) ||
+      tag.name == 'style' && _styleLoads(tag.text, asks) ||
       tag.name == 'script' &&
           _scriptLoads(
             tag.text,
+            asks,
             module: tag.attributes['type']?.toLowerCase() == 'module',
           ),
 );
 
-bool _tagLoads(String name, Map<String, String> attributes) {
-  if (_styleLoads(attributes['style'] ?? '')) return true;
+bool _tagLoads(
+  String name,
+  Map<String, String> attributes,
+  _AsksFor asks,
+) {
+  if (_styleLoads(attributes['style'] ?? '', asks)) return true;
   if (const {'img', 'source'}.contains(name) &&
       (attributes['srcset'] ?? '')
           .split(RegExp(r'\s+'))
-          .any((word) => !_srcsetSize.hasMatch(word) && _isOutside(word, 0))) {
+          .any((word) => !_srcsetSize.hasMatch(word) && asks(word, 0))) {
     return true;
   }
   if (name == 'link' &&
@@ -78,18 +121,18 @@ bool _tagLoads(String name, Map<String, String> attributes) {
     'image' => const ['href', 'xlink:href'],
     _ => const <String>[],
   };
-  return loading.any((key) => _isOutside(attributes[key] ?? '', 0));
+  return loading.any((key) => asks(attributes[key] ?? '', 0));
 }
 
-bool _styleLoads(String css) => _styleAddress.allMatches(css).any((match) {
+bool _styleLoads(String css, _AsksFor asks) => _styleAddress.allMatches(css).any((match) {
   final at = match.end;
   final quoted = at < css.length && (css[at] == '"' || css[at] == "'");
-  return _isOutside(css, quoted ? at + 1 : at);
+  return asks(css, quoted ? at + 1 : at);
 });
 
 /// `from` and an `import` without brackets mean a file only in a [module]:
 /// elsewhere they are words like any other.
-bool _scriptLoads(String script, {required bool module}) =>
+bool _scriptLoads(String script, _AsksFor asks, {required bool module}) =>
     _scriptAddress.allMatches(script).any((match) {
       final called = match[2] != null;
       final loads = switch (match[1]!) {
@@ -97,7 +140,7 @@ bool _scriptLoads(String script, {required bool module}) =>
         'import' => module || called,
         _ => called,
       };
-      return loads && _isOutside(script, match.end);
+      return loads && asks(script, match.end);
     });
 
 /// Whether the address at [at] is outside the file. One that a script fills

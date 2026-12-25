@@ -1238,6 +1238,11 @@ abstract base class CoreStrings {
   ///
   /// Shown quietly at an answer. Attachments from earlier in the chat, perhaps all of one message, were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.
   String attachmentsLeftOut(int count);
+
+  /// Changes here aren't saved, and the page can't use your tools. Open it in a browser for that.
+  ///
+  /// Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet.
+  String get artifactNoChanges;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1968,6 +1973,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'The model didn\'t get 1 attachment from earlier in the chat.', other: 'The model didn\'t get $count attachments from earlier in the chat.');
+
+  @override
+  String get artifactNoChanges => 'Changes here aren\'t saved, and the page can\'t use your tools. Open it in a browser for that.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2698,6 +2706,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nedostal 1 dřívější přílohu z tohoto chatu.', few: 'Model nedostal $count dřívější přílohy z tohoto chatu.', many: 'Model nedostal $count dřívější přílohy z tohoto chatu.', other: 'Model nedostal $count dřívějších příloh z tohoto chatu.');
+
+  @override
+  String get artifactNoChanges => 'Změny se tady neukládají a stránka nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3428,6 +3439,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Das Modell hat 1 Anhang von weiter oben im Chat nicht erhalten.', other: 'Das Modell hat $count Anhänge von weiter oben im Chat nicht erhalten.');
+
+  @override
+  String get artifactNoChanges => 'Änderungen hier werden nicht gespeichert, und die Seite kann deine Tools nicht verwenden. Öffne sie dafür in einem Browser.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4158,6 +4172,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'El modelo no recibió 1 archivo adjunto enviado antes en el chat.', many: 'El modelo no recibió $count archivos adjuntos enviados antes en el chat.', other: 'El modelo no recibió $count archivos adjuntos enviados antes en el chat.');
+
+  @override
+  String get artifactNoChanges => 'Los cambios que hagas aquí no se guardan y la página no puede usar tus herramientas. Para eso, ábrela en un navegador.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4888,6 +4905,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Le modèle n\'a pas reçu $count pièce jointe ajoutée plus tôt dans le chat.', many: 'Le modèle n\'a pas reçu $count pièces jointes ajoutées plus tôt dans le chat.', other: 'Le modèle n\'a pas reçu $count pièces jointes ajoutées plus tôt dans le chat.');
+
+  @override
+  String get artifactNoChanges => 'Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5618,6 +5638,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Il modello non ha ricevuto 1 allegato inviato in precedenza nella chat.', many: 'Il modello non ha ricevuto $count allegati inviati in precedenza nella chat.', other: 'Il modello non ha ricevuto $count allegati inviati in precedenza nella chat.');
+
+  @override
+  String get artifactNoChanges => 'Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6348,6 +6371,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: 'このチャットの前のほうにある添付ファイル $count 件はモデルに送られませんでした。');
+
+  @override
+  String get artifactNoChanges => 'ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7078,6 +7104,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '이 채팅의 앞부분에 있는 첨부 파일 $count개는 모델에 전달되지 않았습니다.');
+
+  @override
+  String get artifactNoChanges => '여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7808,6 +7837,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Het model heeft 1 bijlage van eerder in de chat niet gekregen.', other: 'Het model heeft $count bijlagen van eerder in de chat niet gekregen.');
+
+  @override
+  String get artifactNoChanges => 'Wijzigingen hier worden niet opgeslagen en de pagina kan je tools niet gebruiken. Open de pagina daarvoor in een browser.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8538,6 +8570,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nie otrzymał 1 załącznika wysłanego wcześniej na czacie.', few: 'Model nie otrzymał $count załączników wysłanych wcześniej na czacie.', many: 'Model nie otrzymał $count załączników wysłanych wcześniej na czacie.', other: 'Model nie otrzymał $count załącznika wysłanego wcześniej na czacie.');
+
+  @override
+  String get artifactNoChanges => 'Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9268,6 +9303,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Модель не получила $count вложение, отправленное ранее в чате.', few: 'Модель не получила $count вложения, отправленные ранее в чате.', many: 'Модель не получила $count вложений, отправленных ранее в чате.', other: 'Модель не получила $count вложения, отправленного ранее в чате.');
+
+  @override
+  String get artifactNoChanges => 'Изменения здесь не сохраняются, и страница не может использовать ваши инструменты. Для этого откройте её в браузере.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -9998,6 +10036,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nedostal 1 skoršiu prílohu z tohto chatu.', few: 'Model nedostal $count skoršie prílohy z tohto chatu.', many: 'Model nedostal $count skoršej prílohy z tohto chatu.', other: 'Model nedostal $count skorších príloh z tohto chatu.');
+
+  @override
+  String get artifactNoChanges => 'Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10728,6 +10769,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '模型未收到此聊天前面的 $count 个附件。');
+
+  @override
+  String get artifactNoChanges => '在此处所做的更改不会保存，页面也无法使用你的工具。如需这些功能，请在浏览器中打开。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11458,4 +11502,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '模型未收到此聊天前面的 $count 個附件。');
+
+  @override
+  String get artifactNoChanges => '在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。';
 }
