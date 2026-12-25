@@ -121,12 +121,12 @@ define('document', {baseURI: 'https://app.invalid/index.html'});
 (0, eval)(${jsonEncode(mcpAppFrameScript())});
 const tap = (href) => {
   const link = {localName: 'a', getAttribute: () => href, hasAttribute: () => false};
-  const event = {type: 'click', composedPath: () => [link], preventDefault() {}};
+  const event = {type: 'click', bubbles: true, composedPath: () => [link], preventDefault() {}};
   const before = runs.length;
   runs[0](event);
   runs.splice(before).forEach((run) => run(event));
 };
-const all = () => { tap('/guide'); tap('https://a.example/x'); open('help'); open('https://a.example/y'); };
+const all = () => { tap('/guide'); tap('https://a.example/x'); open('help'); open('https://a.example/y'); open('//a.example/z'); };
 all();
 asked.push('|');
 document.baseURI = 'https://docs.example/en/';
@@ -135,9 +135,9 @@ asked.join(' ')''');
     if (asked == null) return;
     expect(
       asked,
-      'https://a.example/x https://a.example/y | '
+      'https://a.example/x https://a.example/y https://a.example/z | '
       'https://docs.example/guide https://a.example/x '
-      'https://docs.example/en/help https://a.example/y',
+      'https://docs.example/en/help https://a.example/y https://a.example/z',
     );
   });
 

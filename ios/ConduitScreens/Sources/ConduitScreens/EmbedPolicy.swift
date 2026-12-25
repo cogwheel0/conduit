@@ -14,10 +14,13 @@ public enum EmbedPolicy {
   }
 
   /// `webEmbedShouldAllowAutomaticNavigation`: web redirects and the inline
-  /// document's own schemes load in the frame; nothing else does.
-  public static func allowsAutomaticNavigation(_ targetUrl: String) -> Bool {
-    guard let parts = Parts(targetUrl.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-    return parts.scheme == "http" || parts.scheme == "https" || parts.isInlineDocument
+  /// document's own schemes load in the frame, and around it only the core's
+  /// page; nothing else does.
+  public static func allowsAutomaticNavigation(_ targetUrl: String, isForMainFrame: Bool = false) -> Bool {
+    let target = targetUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let parts = Parts(target) else { return false }
+    guard parts.scheme == "http" || parts.scheme == "https" else { return parts.isInlineDocument }
+    return !isForMainFrame || ["https://embed.conduit.local/", "http://embed.conduit.local/"].contains(target)
   }
 
   /// `webEmbedShouldAllowInlineFragmentNavigation`.
@@ -60,10 +63,12 @@ public enum EmbedPolicy {
   /// What the sheet does with a navigation, as Flutter's page decides it
   /// (`_handleNavigationAction`). `frameUrl` is the document of the frame
   /// that navigates: a fragment of it is the same page, which stays.
-  public static func navigation(_ target: String, frameUrl: String?, linkActivated: Bool) -> Navigation {
+  public static func navigation(
+    _ target: String, frameUrl: String?, linkActivated: Bool, isForMainFrame: Bool = false
+  ) -> Navigation {
     guard !target.isEmpty else { return .cancel }
     guard hasUserActivation(hasGesture: nil, linkActivated: linkActivated) else {
-      return allowsAutomaticNavigation(target) ? .allow : .cancel
+      return allowsAutomaticNavigation(target, isForMainFrame: isForMainFrame) ? .allow : .cancel
     }
     if allowsInlineFragmentNavigation(target) { return .allow }
     guard allowedExternalLink(target) != nil else { return .cancel }
