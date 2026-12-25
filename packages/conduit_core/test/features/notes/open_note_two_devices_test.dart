@@ -18,6 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
+import 'package:conduit_core/sync/note_sent_texts.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -336,6 +337,40 @@ void main() {
     editor.text = 'Something else';
     await Future.wait([first, editor.save()]);
     check(await here.notes()).deepEquals(['Herons: Something else']);
+  });
+
+  test('a copy is used again only if no word or symbol of it gets lost', () {
+    Map<String, dynamic> says(String md) => {
+      'content': {'md': md},
+    };
+    const text = 'Herons at the weir: 12 € → north ✅ 👩‍🔬 ≈ 3 m, 1️⃣ first';
+    for (final part in [
+      'Herons at the weir',
+      '12 € → north',
+      '✅',
+      '👩‍🔬 ≈ 3 m',
+      // Markdown's own marks and punctuation, however they are written.
+      '- [ ] **Herons** at the weir!',
+      '~~Herons~~ + 12 €',
+      // Written on at its end.
+      'Herons at the we',
+    ]) {
+      check(because: part, noteTextHolds(says(text), says(part))).isTrue();
+    }
+    for (final part in [
+      'Herons ✅ at the weir',
+      'Herons at the weir 🎉',
+      '12 \$',
+      '← north',
+      '👩‍🚀',
+      '≈ 3 m ✅',
+      'weir at the Herons',
+      'क़िला',
+    ]) {
+      check(because: part, noteTextHolds(says(text), says(part))).isFalse();
+    }
+    // Vowel signs are part of a word.
+    check(noteTextHolds(says('की और'), says('का और'))).isFalse();
   });
 
   test('ten saves in turn on two devices leave one copy', () async {

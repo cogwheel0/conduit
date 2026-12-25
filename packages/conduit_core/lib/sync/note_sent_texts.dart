@@ -96,7 +96,13 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
   return same ? NoteTextThere.same : NoteTextThere.kept;
 }
 
-final _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+/// A word with its marks, or one symbol: a currency sign, an arrow, an emoji or
+/// a part of one. Not the ASCII symbols, which are Markdown's own marks and
+/// written in more than one way, nor punctuation, for the same reason.
+final _word = RegExp(
+  r'[\p{L}\p{N}\p{M}]+|\p{Sc}|(?![\x00-\x7F])[\p{So}\p{Sm}\p{Sk}]',
+  unicode: true,
+);
 
 List<String> _wordsOf(Map<String, dynamic> data) {
   final Object? raw = data['content'];
@@ -115,7 +121,9 @@ List<String> _wordsOf(Map<String, dynamic> data) {
 }
 
 /// Whether note [text] has every word of note [part], in that order, so that
-/// nothing is lost with [part]. Its last word may have been written on.
+/// nothing is lost with [part]. Its last word may have been written on. How a
+/// line is marked (ticked, struck out, bold), its punctuation, and what [part]
+/// left out are not looked at.
 bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
   final words = _wordsOf(part);
   var at = 0;
