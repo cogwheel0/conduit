@@ -335,12 +335,20 @@ ${_running(html)}
     });
   });
 
-  test('a page that loads itself again goes on, unless it never stops', () async {
+  test('a page that loads itself again goes on, unless it never stops: then '
+      'the app hears that it is gone', () async {
     final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
     final did = runNode('''
-${_running((await server.open()).document)}
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(message);
+${_running(page.document)}
 (async () => {
   const seen = () => ({got: got.length, removed: frame.removed === true,
+    sent: [...sent],
     says: Object.keys(parts).filter((id) => parts[id].hidden === false)});
   const again = async (time) => {
     passes(time);
@@ -361,11 +369,22 @@ ${_running((await server.open()).document)}
 })();''');
     if (did == null) return;
     check(did as Map<String, dynamic>).deepEquals({
-      'once': {'got': 2, 'removed': false, 'says': <String>[]},
-      'steady': {'got': 12, 'removed': false, 'says': <String>[]},
+      'once': {
+        'got': 2,
+        'removed': false,
+        'sent': <String>[],
+        'says': <String>[],
+      },
+      'steady': {
+        'got': 12,
+        'removed': false,
+        'sent': <String>[],
+        'says': <String>[],
+      },
       'endless': {
         'got': 13,
         'removed': true,
+        'sent': ['{"type":"ended"}'],
         'says': ['restless'],
       },
     });
@@ -420,6 +439,12 @@ ${_running(page.document)}
   await saved(older);
   await deliver({type: 'change', changes: {items: 7, done: true}});
   await saved(newer);
+  // Set once the page has read what it was put back to: nothing undid it. The
+  // host page hears of the newer one only after the older one is saved.
+  const settled = await set(page, 40, 'items', 5);
+  page.port.postMessage({type: 'set', id: 41, key: 'items', value: 6});
+  await saved(settled);
+  await saved(sent.at(-1).id);
   // Set as the page is put back: the host page hears of it after that.
   const refused = await set(page, 4, 'name', 'y');
   page.port.postMessage({type: 'set', id: 5, key: 'items', value: 5});
@@ -436,8 +461,9 @@ ${_running(page.document)}
       1,
       2,
       {'done': true},
-      {'items': 4},
       3,
+      40,
+      41,
       {'items': 4},
       4,
       {'items': 5},
@@ -522,10 +548,7 @@ ${_running(page.document)}
       {'sent': 101, 'told': 99, 'note': note},
       {
         'sent': 101,
-        'told': [
-          {'n': 104},
-          'result',
-        ],
+        'told': ['result'],
         'note': '',
       },
       {

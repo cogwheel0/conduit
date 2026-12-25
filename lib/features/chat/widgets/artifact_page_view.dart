@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/artifact_saving.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,13 +18,14 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/web_content_embed.dart';
 import '../../terminal/widgets/terminal_section_components.dart';
 
-/// Shows [page] over the whole screen, until the user closes it or [api] and
+/// Shows [page] over the whole screen, until the user closes it or [account] and
 /// [session] are no longer those in use.
 void showArtifactPage(
   BuildContext context, {
   required String title,
   required ArtifactPage page,
-  required Object? api,
+  required ArtifactSaves saves,
+  required String account,
   required Object session,
 }) => unawaited(
   Navigator.of(context, rootNavigator: true).push(
@@ -32,7 +34,8 @@ void showArtifactPage(
       builder: (_) => ArtifactPageView(
         title: title,
         page: page,
-        api: api,
+        saves: saves,
+        account: account,
         session: session,
       ),
     ),
@@ -46,6 +49,19 @@ Future<bool> openArtifactInBrowser(Uri address) => launchExternalLink(
   mode: LaunchMode.externalApplication,
 );
 
+/// How an opened page's saves reach the app. It is there before the page, which
+/// is made with its [bridge].
+class ArtifactSaves {
+  ArtifactSaving? _saving;
+
+  late final WebContentChannel channel = WebContentChannel(
+    (message) async => await _saving?.receive(message) ?? const [],
+  );
+
+  ArtifactBridge get bridge =>
+      ArtifactBridge(toHost: channel.bridge, deliverName: channel.deliverName);
+}
+
 /// A page a model made, sealed off from the app. The web view, what it stored
 /// and what runs in it go with this.
 class ArtifactPageView extends ConsumerStatefulWidget {
@@ -53,16 +69,19 @@ class ArtifactPageView extends ConsumerStatefulWidget {
     super.key,
     required this.title,
     required this.page,
-    required this.api,
+    required this.saves,
+    required this.account,
     required this.session,
     this.debugTreatAsSupported,
   });
 
   final String title;
   final ArtifactPage page;
+  final ArtifactSaves saves;
 
-  /// The account the page was opened for.
-  final Object? api;
+  /// The account the page was opened for, by its server's id. Its client is
+  /// another once the server is reached at another address.
+  final String account;
   final Object session;
   final bool? debugTreatAsSupported;
 
@@ -72,7 +91,61 @@ class ArtifactPageView extends ConsumerStatefulWidget {
 
 class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
   bool _closing = false;
-  bool _asking = false;
+
+  /// The question over the page, if one is open.
+  Future<void>? _question;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.saves._saving = ref.read(artifactSavingProvider)(
+      widget.page,
+      _confirmSaving,
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.saves._saving?.close();
+    super.dispose();
+  }
+
+  Future<bool> _ask(
+    String title,
+    String message,
+    String confirm, [
+    String? cancel,
+  ]) async {
+    final answer = ThemedDialogs.confirm(
+      context,
+      title: title,
+      message: message,
+      confirmText: confirm,
+      cancelText: cancel,
+      goesWithPage: true,
+    );
+    _question = answer;
+    try {
+      return await answer && mounted && !_closing;
+    } finally {
+      _question = null;
+    }
+  }
+
+  /// Everybody who can open the page gets what it saves, and a model wrote it.
+  Future<bool> _confirmSaving(String title) async {
+    while (_question != null) {
+      await _question;
+    }
+    if (!mounted || _closing) return false;
+    final l10n = AppLocalizations.of(context)!;
+    return _ask(
+      l10n.artifactSaveTitle(title.isEmpty ? widget.title : title),
+      l10n.artifactSaveMessage,
+      l10n.mcpAppToolCallAllow,
+      l10n.directMcpApprovalDeny,
+    );
+  }
 
   /// Takes this page away, and a question over it.
   void _close() {
@@ -87,31 +160,38 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
     });
   }
 
+  /// The page in the web client, at the address the server is reached at now.
+  Uri get _webAddress {
+    final server = ref.read(apiServiceProvider)?.serverConfig;
+    return server?.id == widget.account
+        ? artifactWebAddress(Uri.parse(server!.url), widget.page.id)
+        : widget.page.webAddress;
+  }
+
   /// A script of the page can ask right after any tap, so the user sees where
   /// it leads first. One question at a time.
   Future<void> _openLink(Uri link) async {
-    if (_asking || _closing || !mounted) return;
-    _asking = true;
-    try {
-      final l10n = AppLocalizations.of(context)!;
-      final target = widget.page.linkToOpen(link);
-      final open = await ThemedDialogs.confirm(
-        context,
-        title: l10n.mcpAppOpenLinkTitle,
-        message: '$target',
-        confirmText: l10n.mcpAppOpenLinkConfirm,
-        goesWithPage: true,
-      );
-      if (open && mounted && !_closing) await openArtifactInBrowser(target);
-    } finally {
-      _asking = false;
+    if (_question != null || _closing || !mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final page = widget.page;
+    final own = page.linkToOpen(link);
+    final target = own == page.webAddress ? _webAddress : own;
+    if (await _ask(
+      l10n.mcpAppOpenLinkTitle,
+      '$target',
+      l10n.mcpAppOpenLinkConfirm,
+    )) {
+      await openArtifactInBrowser(target);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    if (!identical(ref.watch(apiServiceProvider), widget.api) ||
+    final account = ref.watch(
+      apiServiceProvider.select((api) => api?.serverConfig.id),
+    );
+    if (account != null && account != widget.account ||
         !identical(
           ref.watch(openWebUiAuthSessionEpochProvider),
           widget.session,
@@ -145,6 +225,7 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
               hosts: page.hosts,
               anySite: page.anySite,
               onLink: _openLink,
+              channel: widget.saves.channel,
               debugTreatAsSupported: widget.debugTreatAsSupported,
             ),
           ),
@@ -171,7 +252,7 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
                   iosIcon: CupertinoIcons.arrow_up_right,
                   materialIcon: Icons.open_in_new_rounded,
                   onPressed: () =>
-                      unawaited(openArtifactInBrowser(page.webAddress)),
+                      unawaited(openArtifactInBrowser(_webAddress)),
                 ),
               ],
             ),

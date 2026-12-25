@@ -61,33 +61,63 @@ ArtifactPage _page({bool anySite = true}) => ArtifactPage(
   loadsOtherSites: !anySite,
   webAddress: Uri.parse('https://chat.example.com/artifacts/$_card'),
   opening: 'opened-now',
+  id: _card,
 );
 
 /// Its web view is sure to run the scripts that hold a page in.
 const _iPhone = TargetPlatformVariant({TargetPlatform.iOS});
 
+final _client = NotifierProvider<_Client, ApiService?>(_Client.new);
+
+class _Client extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+
+  set now(ApiService api) => state = api;
+}
+
+class _Server extends ApiService {
+  _Server(
+    WorkerManager workers, {
+    String id = 's1',
+    String url = 'https://chat.example.com',
+  }) : super(
+         serverConfig: ServerConfig(id: id, name: 'Harbour', url: url),
+         workerManager: workers,
+       );
+
+  final saved = <(String, Object?)>[];
+
+  @override
+  Future<({String title, bool mayWrite})> getArtifactAccess(String id) async =>
+      (title: 'Gift card 2', mayWrite: true);
+
+  @override
+  Future<void> saveArtifactState(
+    String id,
+    String key,
+    Object? value, {
+    required String client,
+  }) async => saved.add((key, value));
+}
+
 void main() {
   late ProviderContainer container;
   late List<String> asked;
+  late _Server api;
+  late WorkerManager workers;
   late Future<ArtifactPage> Function() answer;
 
   setUp(() {
     asked = [];
     answer = () async => _page();
-    final workers = WorkerManager(maxConcurrentTasks: 1);
+    workers = WorkerManager(maxConcurrentTasks: 1);
     addTearDown(workers.dispose);
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 's1',
-        name: 'Harbour',
-        url: 'https://chat.example.com',
-      ),
-      workerManager: workers,
-    );
+    api = _Server(workers);
     addTearDown(api.dispose);
     container = ProviderContainer(
       overrides: [
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWith((ref) => ref.watch(_client) ?? api),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_session),
         ),
@@ -263,6 +293,58 @@ void main() {
     answers.last.complete(_page());
     await tester.pumpAndSettle();
     expect(find.byType(ArtifactPageView), findsOneWidget);
+  }, variant: _iPhone);
+
+  testWidgets('a change is saved after a yes, asked for when no other question '
+      'is open, and none once the page is closed', (tester) async {
+    final l10n = await pump(tester, {_card: 'Gift card'});
+    await tester.tap(find.text('Gift card'));
+    await tester.pumpAndSettle();
+    final frame = tester.widget<WebContentFrame>(find.byType(WebContentFrame));
+    Future<List<String>> change(int id) => frame.channel!.receive(
+      '{"type":"set","id":$id,"key":"packed","value":$id}',
+    );
+    final question = l10n.artifactSaveTitle('Gift card 2');
+
+    frame.onLink!(Uri.parse('https://tides.example/a'));
+    final first = change(1);
+    await tester.pumpAndSettle();
+    expect(find.text(question), findsNothing);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect(find.text(question), findsOneWidget);
+    expect(api.saved, isEmpty);
+    await tester.tap(find.text(l10n.mcpAppToolCallAllow));
+    await tester.pumpAndSettle();
+    expect(await first, contains('{"type":"result","id":1,"value":null}'));
+    await change(2);
+    expect(api.saved, [('packed', 1), ('packed', 2)]);
+
+    await tester.tap(find.text(l10n.close));
+    await tester.pumpAndSettle();
+    expect(await change(3), isEmpty);
+    expect(api.saved, hasLength(2));
+  }, variant: _iPhone);
+
+  testWidgets('a page stays when its server is reached at another address, and '
+      'goes with another server', (tester) async {
+    final l10n = await pump(tester, {_card: 'Gift card'});
+    await tester.tap(find.text('Gift card'));
+    await tester.pumpAndSettle();
+    final client = container.read(_client.notifier)
+      ..now = _Server(workers, url: 'https://away.example');
+    await tester.pumpAndSettle();
+    tester.widget<WebContentFrame>(find.byType(WebContentFrame)).onLink!(
+      Uri.parse('https://chat.example.com/view/opened-now/about.html'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('https://away.example/artifacts/$_card'), findsOneWidget);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+
+    client.now = _Server(workers, id: 's2');
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtifactPageView), findsNothing);
   }, variant: _iPhone);
 
   testWidgets('a page that arrives under another account is not shown', (

@@ -339,6 +339,74 @@ void main() {
     check(server.saved.last).equals(('items', 0));
   });
 
+  test('once the page is gone from its frame, what was not sent is not, and '
+      'it says so', () async {
+    Future<List<Object?>> ended() async => [
+      for (final message in await saving.receive('{"type":"ended"}'))
+        jsonDecode(message),
+    ];
+    server.holds = Completer();
+    final sent = set('items', 3);
+    final waiting = [
+      for (var n = 1; n < kArtifactSavesWaiting; n++) set('items', 4),
+    ];
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveFailed},
+    ]);
+    server.holds!.complete();
+    for (final save in [sent, ...waiting]) {
+      check(await save).isEmpty();
+    }
+    check(server.saved).deepEquals([('items', 3)]);
+    check(await set('items', 5)).isEmpty();
+    check(await ended()).isEmpty();
+  });
+
+  test(
+    'while too much is not known to be saved, nothing more is sent',
+    () async {
+      Future<void> lose(String key, Object? value) async {
+        server
+          ..unreachable = false
+          ..losesAnswer = ArtifactRefusal.offline;
+        final lost = set(key, value);
+        server.unreachable = true;
+        check(await lost).deepEquals(unknown(sequence));
+        server.losesAnswer = null;
+      }
+
+      Map<String, dynamic> shown() => {...server.state};
+      await set('items', 3);
+      for (var n = 0; n < kArtifactSavesWaiting; n++) {
+        await lose('$n', n);
+      }
+      final sent = server.saved.length;
+      check(await set('more', 1))
+          .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+      check(server.saved).length.equals(sent);
+      // The server says what it has: the page hears it, and goes on.
+      server
+        ..unreachable = false
+        ..state = {'items': 3, '0': 'x'};
+      check(await set('more', 1)).deepEquals([
+        change({
+          for (var n = 0; n < kArtifactSavesWaiting; n++)
+            '$n': n == 0 ? 'x' : null,
+        }),
+        ...kept(sequence),
+      ]);
+
+      // Few, but long.
+      final long = 'a' * (kArtifactSaveMaxLength ~/ 2);
+      for (final key in ['a', 'b']) {
+        await lose(key, long);
+      }
+      check(await set('more', 2))
+          .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+    },
+  );
+
   test('what is no save reaches no server', () async {
     for (final payload in [
       'x',

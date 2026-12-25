@@ -1309,9 +1309,9 @@ abstract base class CoreStrings {
   /// Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached.
   String get artifactSaveOffline;
 
-  /// It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.
+  /// It isn't known whether a change was saved. Check it once your server can be reached.
   ///
-  /// Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change.
+  /// Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change.
   String get artifactSaveUnknown;
 
   /// Switch to {name}?
@@ -2132,7 +2132,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get artifactSaveOffline => 'A change wasn\'t saved, because your server can\'t be reached.';
 
   @override
-  String get artifactSaveUnknown => 'It isn\'t known whether a change was saved, because your server didn\'t answer. Check it once your server can be reached.';
+  String get artifactSaveUnknown => 'It isn\'t known whether a change was saved. Check it once your server can be reached.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
@@ -2934,7 +2934,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get artifactSaveOffline => 'Změna se neuložila, protože server není dostupný.';
 
   @override
-  String get artifactSaveUnknown => 'Není známo, zda se změna uložila, protože server neodpověděl. Zkontrolujte ji, až bude server dostupný.';
+  String get artifactSaveUnknown => 'Není známo, zda se změna uložila. Zkontrolujte ji, až bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
@@ -3736,7 +3736,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get artifactSaveOffline => 'Eine Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.';
 
   @override
-  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.';
+  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde. Prüfe sie, sobald dein Server erreichbar ist.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
@@ -4538,7 +4538,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get artifactSaveOffline => 'Un cambio no se guardó porque no se puede acceder a tu servidor.';
 
   @override
-  String get artifactSaveUnknown => 'No se sabe si un cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.';
+  String get artifactSaveUnknown => 'No se sabe si un cambio se guardó. Compruébalo cuando se pueda acceder a tu servidor.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
@@ -5340,7 +5340,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get artifactSaveOffline => 'Une modification n\'a pas été enregistrée, car votre serveur est injoignable.';
 
   @override
-  String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée, car votre serveur n\'a pas répondu. Vérifiez-la dès que votre serveur est joignable.';
+  String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée. Vérifiez-la dès que votre serveur est joignable.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
@@ -6142,7 +6142,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get artifactSaveOffline => 'Una modifica non è stata salvata perché il tuo server non è raggiungibile.';
 
   @override
-  String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.';
+  String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata. Controllala quando il server sarà raggiungibile.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
@@ -6944,7 +6944,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get artifactSaveOffline => 'サーバーに接続できないため、保存されなかった変更があります。';
 
   @override
-  String get artifactSaveUnknown => 'サーバーから応答がなかったため、保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
+  String get artifactSaveUnknown => '保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
@@ -7746,7 +7746,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get artifactSaveOffline => '서버에 연결할 수 없어 저장되지 않은 변경 내용이 있습니다.';
 
   @override
-  String get artifactSaveUnknown => '서버가 응답하지 않아 저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
+  String get artifactSaveUnknown => '저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
@@ -8548,7 +8548,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get artifactSaveOffline => 'Een wijziging is niet opgeslagen, omdat je server niet bereikbaar is.';
 
   @override
-  String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.';
+  String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen. Controleer dit zodra je server bereikbaar is.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
@@ -9350,7 +9350,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get artifactSaveOffline => 'Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.';
 
   @override
-  String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.';
+  String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana. Sprawdź ją, gdy serwer będzie osiągalny.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
@@ -10152,7 +10152,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get artifactSaveOffline => 'Одно из изменений не сохранено, потому что сервер недоступен.';
 
   @override
-  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.';
+  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
@@ -10954,7 +10954,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get artifactSaveOffline => 'Zmena sa neuložila, pretože server nie je dostupný.';
 
   @override
-  String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.';
+  String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila. Skontrolujte ju, keď bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
@@ -11756,7 +11756,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get artifactSaveOffline => '由于无法连接你的服务器，有一项更改未保存。';
 
   @override
-  String get artifactSaveUnknown => '服务器没有响应，因此不清楚某项更改是否已保存。请在能够连接服务器后检查。';
+  String get artifactSaveUnknown => '不清楚某项更改是否已保存。请在能够连接服务器后检查。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
@@ -12558,7 +12558,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get artifactSaveOffline => '由於無法連線至你的伺服器，有一項變更未儲存。';
 
   @override
-  String get artifactSaveUnknown => '伺服器沒有回應，因此不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
+  String get artifactSaveUnknown => '不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';

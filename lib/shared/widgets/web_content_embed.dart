@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -14,6 +16,8 @@ import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
 import 'package:conduit_core/features/web_embed/web_embed_policy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
+import '../../features/direct_connections/widgets/direct_mcp_app_view.dart'
+    show directMcpAppBridgeMessageAllowed;
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
 import 'held_web_view.dart';
@@ -305,6 +309,53 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
   }
 }
 
+/// A way from a held page to the app: the page posts to [bridge], a JavaScript
+/// expression, and is handed each answer by its global function [deliverName].
+class WebContentChannel {
+  WebContentChannel(this.receive);
+
+  /// What to hand to the page for one message of it, in order.
+  final Future<List<String>> Function(String message) receive;
+
+  final String _handlerName = 'conduit_page_${_random()}';
+  final String _token = _random();
+  final String deliverName = 'conduitDeliver_${_random()}';
+
+  String get bridge =>
+      nativeBridgeScript(handlerName: _handlerName, token: _token);
+
+  static String _random() {
+    final random = Random.secure();
+    return [
+      for (var i = 0; i < 16; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+  }
+
+  void _listen(InAppWebViewController controller, String origin) {
+    controller.addJavaScriptHandler(
+      handlerName: _handlerName,
+      // Typed: the plugin hands a handler that takes any argument only the bare
+      // arguments, without the origin checked here.
+      callback: (JavaScriptHandlerFunctionData data) async {
+        if (!directMcpAppBridgeMessageAllowed(
+          data,
+          expectedOrigin: origin,
+          expectedToken: _token,
+        )) {
+          return false;
+        }
+        for (final message in await receive(data.args[1] as String)) {
+          await controller.evaluateJavascript(
+            source: '$deliverName(${jsonEncode(message)});',
+          );
+        }
+        return true;
+      },
+    );
+  }
+}
+
 /// The web view [WebContentEmbed] shows a page in, exactly as given.
 class WebContentFrame extends StatefulWidget {
   const WebContentFrame({
@@ -324,7 +375,8 @@ class WebContentFrame extends StatefulWidget {
        hosts = const [],
        anySite = false,
        address = null,
-       onLink = null;
+       onLink = null,
+       channel = null;
 
   /// An untrusted file's page, filling the space it is given and loading
   /// nothing from the network. On Android it can still have a host looked up
@@ -349,7 +401,8 @@ class WebContentFrame extends StatefulWidget {
        hosts = const [],
        anySite = false,
        address = null,
-       onLink = null;
+       onLink = null,
+       channel = null;
 
   /// As [WebContentFrame.offline], for a page that loads from [hosts] and
   /// nowhere else, or from any site with [anySite], given at [address].
@@ -364,6 +417,7 @@ class WebContentFrame extends StatefulWidget {
     required this.hosts,
     required this.anySite,
     required void Function(Uri link) this.onLink,
+    this.channel,
     this.debugTreatAsSupported,
   }) : source = document,
        offline = true,
@@ -385,6 +439,9 @@ class WebContentFrame extends StatefulWidget {
   final bool anySite;
   final String? address;
   final void Function(Uri link)? onLink;
+
+  /// How the page itself, never a frame in it, reaches the app.
+  final WebContentChannel? channel;
   final String argsText;
   final bool deferUntilExpanded;
   final bool initiallyExpanded;
@@ -655,6 +712,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
     } else {
       _controller = controller;
     }
+    widget.channel?._listen(controller, Uri.parse(_address).origin);
     if (_rulesHoldTheNetwork) return;
 
     try {
@@ -1016,6 +1074,10 @@ class _WebContentFrameState extends State<WebContentFrame> {
         databaseEnabled: !_hasHosts,
         thirdPartyCookiesEnabled: !_hasHosts,
         geolocationEnabled: !_hasHosts,
+        javaScriptHandlersForMainFrameOnly: _hasHosts,
+        javaScriptHandlersOriginAllowList: _hasHosts
+            ? {Uri.parse(_address).origin}
+            : null,
       ),
       // Not loaded from here as below: WebKit reads the rules first, and
       // a page given with the web view waits for them, or is not loaded
