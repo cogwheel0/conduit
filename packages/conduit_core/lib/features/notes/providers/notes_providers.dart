@@ -235,6 +235,14 @@ Future<void> sendRestingNotes(dynamic ref) async {
   }
 }
 
+/// [row] is opened: a conflict copy that waits with its note is sent now, as
+/// it is a note of its own to whoever writes in it. [ref] as above.
+void sendOpenedCopy(dynamic ref, NoteRow row) {
+  if (row.isConflictCopy && row.id.startsWith('local:')) {
+    unawaited(sendRestingNotes(ref));
+  }
+}
+
 /// Fire-and-forget drainer kick; failures are non-fatal (the op stays queued).
 /// With [rests] the note's update waits for its time.
 Future<void> _drainNotes(dynamic ref, {bool rests = false}) async {
@@ -466,12 +474,11 @@ Future<Note?> durableUpdateNote(
       localUpdatedAtNs: _localNoteNowNs(),
       enqueue: true,
     );
+    final now = (ref.read(syncClockProvider) as SyncClock).nowEpochSeconds();
     if (rests) {
-      await db.outboxDao.letNoteRest(
-        resolvedId,
-        nowEpochSeconds: (ref.read(syncClockProvider) as SyncClock)
-            .nowEpochSeconds(),
-      );
+      await db.outboxDao.letNoteRest(resolvedId, nowEpochSeconds: now);
+    } else if (seen != null) {
+      await db.outboxDao.endNoteRests(nowEpochSeconds: now);
     }
     written = await db.notesDao.getNote(resolvedId);
   });
@@ -800,6 +807,7 @@ Future<Note?> noteById(Ref ref, String id) async {
         : await db.notesDao.getNoteForUser(id, userId: userId);
     if (row != null && !row.deleted) {
       cachedNote = _noteFromRow(row);
+      if (ref.mounted) sendOpenedCopy(ref, row);
     }
   }
 

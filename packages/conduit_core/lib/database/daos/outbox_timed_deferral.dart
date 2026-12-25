@@ -28,7 +28,8 @@ const int kNoteRestSeconds = 5;
 const int kNoteLongestWaitSeconds = 30;
 
 /// When the update began to wait, in the payload of a `noteUpdate` op. A later
-/// edit is merged into the op and leaves it.
+/// edit is merged into the op and leaves it. It is there until the note or the
+/// app is left: while it is, the note is open in an editor.
 const String _waitsSinceKey = 'waits_since';
 
 extension OutboxTimedDeferral on OutboxDao {
@@ -55,31 +56,85 @@ extension OutboxTimedDeferral on OutboxDao {
       final int since when since <= nowEpochSeconds => since,
       _ => nowEpochSeconds,
     };
+    final due = min(
+      nowEpochSeconds + kNoteRestSeconds,
+      since + kNoteLongestWaitSeconds,
+    );
     await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
       OutboxOpsCompanion(
         payload: Value(jsonEncode({...payload, _waitsSinceKey: since})),
         lastError: const Value(kTimedDeferral),
-        nextAttemptAt: Value(
-          min(
-            nowEpochSeconds + kNoteRestSeconds,
-            since + kNoteLongestWaitSeconds,
-          ),
-        ),
+        nextAttemptAt: Value(due),
       ),
     );
+    await _putCopiesOff(noteId, due);
   }
 
-  /// Makes the updates that let their notes rest due now. False when there is
+  /// Puts the new conflict copies of note [noteId] off for the longest wait if
+  /// the edit they come from was made in an editor that is still open: written
+  /// on in, it uses them again (`NotesDao.keepInConflictCopy`). Runs in the
+  /// transaction that made them.
+  Future<void> letNewCopiesRest(
+    String noteId, {
+    required int nowEpochSeconds,
+  }) async {
+    final ops = await activeForChat(noteId, domainKind: OutboxKind.noteUpdate);
+    if (!ops.any(
+      (op) => (jsonDecode(op.payload) as Map).containsKey(_waitsSinceKey),
+    )) {
+      return;
+    }
+    await _putCopiesOff(noteId, nowEpochSeconds + kNoteLongestWaitSeconds);
+  }
+
+  /// Until [due], or until they were to go before. Not one tried before.
+  Future<void> _putCopiesOff(String noteId, int due) {
+    final notes = attachedDatabase.notes;
+    final copies = selectOnly(notes)
+      ..addColumns([notes.id])
+      ..where(notes.conflictOf.equals(noteId) & notes.id.like('local:%'));
+    return (update(outboxOps)..where(
+          (t) =>
+              t.chatId.isInQuery(copies) &
+              t.kind.equals(OutboxKind.noteCreate.name) &
+              t.status.equals(OutboxStatus.pending) &
+              t.attempts.equals(0) &
+              (t.lastError.isNull() |
+                  t.lastError.equals(kTimedDeferral) &
+                      t.nextAttemptAt.isBiggerThanValue(due)),
+        ))
+        .write(
+          OutboxOpsCompanion(
+            lastError: const Value(kTimedDeferral),
+            nextAttemptAt: Value(due),
+          ),
+        );
+  }
+
+  /// The note or the app is left: makes the updates that let their notes rest
+  /// due now, and the conflict copies that wait with them. False when there is
   /// none.
-  Future<bool> endNoteRests({required int nowEpochSeconds}) async =>
-      await (update(outboxOps)..where(
-            (t) =>
-                t.kind.equals(OutboxKind.noteUpdate.name) &
-                t.status.equals(OutboxStatus.pending) &
-                t.lastError.equals(kTimedDeferral),
-          ))
-          .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds))) >
-      0;
+  Future<bool> endNoteRests({
+    required int nowEpochSeconds,
+  }) => transaction(() async {
+    const kinds = [OutboxKind.noteUpdate, OutboxKind.noteCreate];
+    await customUpdate(
+      "UPDATE outbox_ops SET payload = json_remove(payload, '\$.$_waitsSinceKey') "
+      'WHERE kind = ?',
+      variables: [Variable.withString(OutboxKind.noteUpdate.name)],
+      updates: {outboxOps},
+      updateKind: UpdateKind.update,
+    );
+    final due =
+        await (update(outboxOps)..where(
+              (t) =>
+                  t.kind.isIn([for (final kind in kinds) kind.name]) &
+                  t.status.equals(OutboxStatus.pending) &
+                  t.lastError.equals(kTimedDeferral),
+            ))
+            .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds)));
+    return due > 0;
+  });
 
   /// When the first op put off with [kTimedDeferral] is due, or null when none
   /// waits so. One put off again for another reason (offline) waits for that.

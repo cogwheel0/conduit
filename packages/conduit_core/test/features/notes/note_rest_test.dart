@@ -126,7 +126,12 @@ void main() {
   Future<void> seconds(int n) => Future<void>.delayed(Duration(seconds: n));
 
   /// The save of an open editor.
-  Future<void> write(_App app, AppDatabase db, String md) async {
+  Future<void> write(
+    _App app,
+    AppDatabase db,
+    String md, {
+    String? shown,
+  }) async {
     await durableUpdateNote(
       app.container,
       db,
@@ -135,7 +140,7 @@ void main() {
       data: {
         'content': {'json': null, 'html': '', 'md': md},
       },
-      seen: NoteSeen(title: 'Herons', text: await _stored(db)),
+      seen: NoteSeen(title: 'Herons', text: shown ?? await _stored(db)),
     );
   }
 
@@ -212,6 +217,127 @@ void main() {
     await write(app, db, 'Two');
     await seconds(1);
     check(app.client.updateNoteCalls).equals(1);
+  });
+
+  /// 'Two here' written in the open note, and 'Two there' on the server before
+  /// it is sent.
+  Future<_App> overlap(AppDatabase db, _App Function() open) async {
+    final app = open();
+    await write(app, db, 'Two here');
+    app.client.server
+      ..tickNoteNs()
+      ..updateNote('n1', {
+        'title': 'Herons',
+        'data': {
+          'content': {'json': null, 'html': '', 'md': 'Two there'},
+        },
+      });
+    return app;
+  }
+
+  /// The conflict copies on the server, and here.
+  Future<(List<String>, List<String>)> copies(_App app, AppDatabase db) async {
+    final here = [
+      for (final note in await db.select(db.notes).get())
+        if (note.isConflictCopy) note,
+    ];
+    String text(Map<String, dynamic> data) =>
+        notePageMarkdown(data, kNoteMainPageId);
+    return (
+      [
+        for (final note in here)
+          if (app.client.server.getNoteById(note.id) case final there?)
+            text(there['data'] as Map<String, dynamic>),
+      ],
+      [for (final note in here) text(decodeNoteData(note.data))],
+    );
+  }
+
+  noteTest('an overlap in the open note leaves one copy, though it is written '
+      'on for ten seconds and closed', (db, open, _) async {
+    final app = await overlap(db, open);
+    await seconds(6);
+    check(await _stored(db)).equals('Two there');
+    final (sent, kept) = await copies(app, db);
+    check(sent).isEmpty();
+    check(kept).deepEquals(['Two here']);
+
+    var shown = 'Two here';
+    for (var at = 0; at < 10; at += 2) {
+      final next = '$shown, $at';
+      await write(app, db, next, shown: shown);
+      shown = next;
+      await seconds(2);
+    }
+    await sendRestingNotes(app.container);
+    await seconds(1);
+
+    check(_onServer(app)).equals('Two here, 0, 2, 4, 6, 8');
+    final (there, here) = await copies(app, db);
+    check(there).deepEquals(['Two there']);
+    check(here).deepEquals(['Two there']);
+  });
+
+  noteTest('a copy waits thirty seconds at most', (db, open, _) async {
+    final app = await overlap(db, open);
+    await seconds(33);
+    check((await copies(app, db)).$1).isEmpty();
+    await seconds(4);
+    check((await copies(app, db)).$1).deepEquals(['Two here']);
+  });
+
+  noteTest('a copy that waits goes no later than its note, however long that '
+      'is written on in', (db, open, _) async {
+    final app = await overlap(db, open);
+    await seconds(6);
+    var shown = 'Two here';
+    for (var at = 0; at < 8; at += 2) {
+      await write(app, db, '$shown, $at', shown: shown);
+      shown = '$shown, $at';
+      await seconds(2);
+    }
+    check((await copies(app, db)).$1).deepEquals(['Two there']);
+  });
+
+  for (final (what, leave)
+      in <(String, Future<void> Function(_App, _Lifecycle))>[
+        ('the note is left', (app, _) => sendRestingNotes(app.container)),
+        (
+          'the app leaves the screen',
+          (_, lifecycle) async {
+            lifecycle.go(AppLifecyclePhase.hidden);
+          },
+        ),
+      ]) {
+    for (final met in [false, true]) {
+      noteTest('a copy goes at once when $what '
+          '${met ? 'after' : 'before'} the overlap is met', (
+        db,
+        open,
+        lifecycle,
+      ) async {
+        final app = await overlap(db, open);
+        app.container.listen(syncTriggersProvider, (_, _) {});
+        if (met) {
+          await seconds(6);
+          check((await copies(app, db)).$1).isEmpty();
+        }
+        await leave(app, lifecycle);
+        await seconds(1);
+        check((await copies(app, db)).$1).deepEquals(['Two here']);
+      });
+    }
+  }
+
+  noteTest('a copy goes at once when it is opened', (db, open, _) async {
+    final app = await overlap(db, open);
+    await seconds(6);
+    final copy = (await db.select(db.notes).get()).firstWhere(
+      (note) => note.isConflictCopy,
+    );
+    await app.container.read(noteByIdProvider(copy.id).future);
+    await seconds(1);
+    check((await copies(app, db)).$1).deepEquals(['Two here']);
   });
 
   noteTest('an app that was killed sends it at the next start', (
