@@ -10780,6 +10780,13 @@
     }
   },
   "answerErrorImageModelUnavailable": "{name} nie ma tego modelu generowania obrazów. Wybierz inny w Ustawieniach, w pozycji „Domyślny model generowania obrazów”.",
+  "@answerErrorImageModelUnavailable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "answerErrorChatTooLong": "Ten czat jest za długi dla modelu. Rozpocznij nowy czat lub wybierz inny model.",
   "answerErrorDeclined": "{name} odmawia odpowiedzi na to. Zmień wiadomość i spróbuj ponownie.",
   "@answerErrorDeclined": {
