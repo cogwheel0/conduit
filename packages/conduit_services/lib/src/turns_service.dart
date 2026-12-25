@@ -97,6 +97,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart'
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -3798,6 +3800,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
     pending.startsOnceTaken = startsOnceTaken;
+    pending.queues =
+        _container.read(primaryAccountProvider).kind ==
+        PrimaryAccountKind.openWebUi;
     session.pending = pending;
 
     // A Hermes chat a restore or undo left stale is read again before any
@@ -3874,14 +3879,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
             failure: _describe(error),
           );
         }
-        if (!pending.started.isCompleted) {
+        if (!pending.started.isCompleted && !pending.expired) {
           // The app's chat: one the app has left meanwhile takes the words
           // no longer, whatever refused them. Any other failure is told as
           // itself.
           final left = session.root && _appOpenedAnother(session, pending);
           if (left && session.account != _accountNow()) _expirePending(session);
           // Asking can have ended the chat, and refused the send with it.
-          if (pending.started.isCompleted) return;
+          if (pending.started.isCompleted || pending.expired) return;
           pending.started.completeError(
             left
                 ? const RpcError(
@@ -6048,18 +6053,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.blocksEpoch++;
       _blockParser.releaseStream(companion.streamId);
     }
-  }
-
-  /// Refuses [session]'s send still on its way: its account went.
-  void _expirePending(_ChatSession session) {
-    final started = session.pending?.started;
-    if (started == null || started.isCompleted) return;
-    started.completeError(
-      const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed before the answer started',
-      ),
-    );
   }
 
   /// Tells the windows [turn] ended because its account's session did, with

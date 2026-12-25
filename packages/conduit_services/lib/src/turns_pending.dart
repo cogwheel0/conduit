@@ -31,6 +31,12 @@ final class _PendingTurn {
   bool get dropped => drop.isCompleted;
   final Completer<void> drop = Completer<void>();
 
+  /// Its account went before it started ([TurnsService._expirePending]).
+  bool expired = false;
+
+  /// Sent while Open WebUI had the chats, whose outbox keeps what is stored.
+  bool queues = false;
+
   /// Continue Response: a Stop while it prepares drops it, as one whose
   /// answer comes through the address is, so its request never goes out.
   bool continues = false;
@@ -181,6 +187,48 @@ final class _Companion {
 }
 
 extension _FailedSend on TurnsService {
+  /// Ends [session]'s send still on its way: its account went. An Open WebUI
+  /// message stored by the time it settles is told as taken, as it goes by
+  /// itself once the account signs in; a refusal would put its words back in
+  /// the box, to be sent twice.
+  void _expirePending(_ChatSession session) {
+    final pending = session.pending;
+    if (pending == null || pending.started.isCompleted || pending.expired) {
+      return;
+    }
+    pending.expired = true;
+    Future<void> tell() async {
+      if (pending.queues && pending.handle?.accepted != true) await pending.sending;
+      if (pending.started.isCompleted) return;
+      final handle = pending.handle;
+      final chatId = handle?.chatId;
+      if (!pending.queues ||
+          handle == null ||
+          !handle.accepted ||
+          chatId == null) {
+        pending.started.completeError(
+          const RpcError(
+            code: ConduitErrorCodes.sessionExpired,
+            debugMessage: 'the account changed before the answer started',
+          ),
+        );
+        return;
+      }
+      final turn = _Turn(
+        streamId: _nextStreamId++,
+        chatId: chatId,
+        messageId: handle.assistantMessageId,
+        model: pending.model,
+        userMessageId: handle.userMessageId ?? pending.userMessageId,
+        clientOwned: false,
+      );
+      pending.started.complete(turn);
+      _endExpired(session, turn);
+    }
+
+    unawaited(tell());
+  }
+
   /// The refusal [error] is already, or stands for by its reason.
   RpcError? _toldRefusal(Object error) => switch (error) {
     RpcError() => error,

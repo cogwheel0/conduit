@@ -38,6 +38,9 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// What another answer said since the last question: that a proxy gave it.
   bool? _seen;
 
+  /// Whether the last question was refused by Open WebUI itself.
+  bool _sessionRefused = false;
+
   @override
   String? build() {
     if (!ref.watch(proxySignInShownInPlaceProvider)) return null;
@@ -69,11 +72,12 @@ final class ProxySignInNeeded extends Notifier<String?> {
 
   /// A refusal counts only once the server itself has answered since: whether
   /// it does, asked who is signed in after this call. Not with a proxy's answer,
-  /// with none, or once another client is in use, which was refused nothing.
-  /// True unasked where [ask] would not ask.
+  /// with none, once another client is in use, which was refused nothing, or
+  /// when it is the session that the server refuses: the next sign-in may do
+  /// it. Where [ask] would not ask, only that last counts against it.
   Future<bool> serverAnswers() async {
     final api = _askable();
-    if (api == null) return true;
+    if (api == null) return _takesTheSession(ref.read(apiServiceProvider));
     // One already out may have been answered before the refusal.
     await _question;
     if (!ref.mounted ||
@@ -86,7 +90,17 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _seen = true;
     }
-    return await _putQuestion(api) == false;
+    return await _putQuestion(api) == false && !_sessionRefused;
+  }
+
+  Future<bool> _takesTheSession(ApiService? api) async {
+    final token = api?.authToken ?? '';
+    if (api == null || token.isEmpty) return true;
+    final over = await api.sessionCheck.isOver();
+    return !over &&
+        ref.mounted &&
+        identical(api, ref.read(apiServiceProvider)) &&
+        api.authToken == token;
   }
 
   ApiService? _askable() {
@@ -123,15 +137,15 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// Null without an answer that tells: none, or a server in trouble. Open
   /// WebUI's own refusal is reported as any request's is, and ends the
   /// session there.
-  static Future<bool?> _isAskedFor(ApiService api) async {
+  Future<bool?> _isAskedFor(ApiService api) async {
+    _sessionRefused = false;
     try {
       await api.getCurrentUser();
       return false;
     } catch (error) {
       if (turnedAwayByProxy(error)) return true;
-      return error is DioException && isConfirmedAuthFailure(error)
-          ? false
-          : null;
+      _sessionRefused = error is DioException && isConfirmedAuthFailure(error);
+      return _sessionRefused ? false : null;
     }
   }
 }

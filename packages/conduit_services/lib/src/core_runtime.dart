@@ -321,6 +321,7 @@ final class CoreRuntime {
           // Certification can precede the database reopening or the new
           // API client. Keep one pending pull until all three gates open.
           var pending = false;
+          var signedOut = false;
           void tryPull() {
             if (!pending ||
                 !ref.mounted ||
@@ -330,14 +331,18 @@ final class CoreRuntime {
               return;
             }
             pending = false;
-            unawaited(_pullAfterCertification(container));
+            unawaited(_pullAfterCertification(container, again: signedOut));
+            signedOut = false;
           }
 
           void changed() {
             if (pending) scheduleMicrotask(tryPull);
           }
 
-          ref.listen(isAuthenticatedProvider2, (_, _) => changed());
+          ref.listen(isAuthenticatedProvider2, (previous, next) {
+            if (previous == true && !next) signedOut = true;
+            changed();
+          });
           ref.listen(appDatabaseProvider, (_, _) => changed());
           ref.listen(syncApiClientProvider, (_, _) => changed());
           return () {
@@ -500,12 +505,14 @@ final class CoreRuntime {
   }
 
   static Future<void> _pullAfterCertification(
-    ProviderContainer container,
-  ) async {
+    ProviderContainer container, {
+    required bool again,
+  }) async {
     try {
-      await container
-          .read(syncEngineProvider.notifier)
-          .requestPull(reason: 'account-certified');
+      final sync = container.read(syncEngineProvider.notifier);
+      // What waited for this sign-in goes with the pull, not at its next retry.
+      if (again) await sync.makeWaitingDue();
+      await sync.requestPull(reason: 'account-certified');
     } on Object catch (error) {
       DebugLogger.error(
         'post-certification-pull-failed',

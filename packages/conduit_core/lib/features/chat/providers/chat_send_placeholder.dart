@@ -108,6 +108,12 @@ final class ChatSendPlaceholderHandle {
   final Object? _openWebUiAuthSessionEpoch;
   final String? _regenerationAttemptId;
 
+  /// The chat this send went into; null while a new chat's has made none.
+  String? get chatId => switch (_ownerConversationId) {
+    final owner? => ChatStorageIdentity.parse(owner).rawId,
+    null => null,
+  };
+
   void _bindConversation(Conversation conversation) {
     _ownerConversationId = chatMutationOwnerScopeForConversation(conversation);
   }

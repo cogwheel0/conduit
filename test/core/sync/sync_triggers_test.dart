@@ -333,6 +333,30 @@ void main() {
     );
   });
 
+  test('a sign-in after the session ended sends what waited, once', () async {
+    final container = makeContainer();
+    container.read(_authProvider.notifier).set(true);
+    container.read(_dbProvider.notifier).set(db);
+    container.read(_clientProvider.notifier).set(client);
+    container.read(syncTriggersProvider);
+    await flushMicrotasks();
+    check(drains).isEmpty();
+
+    container.read(_authProvider.notifier).set(false);
+    container.read(_clientProvider.notifier).set(null);
+    await flushMicrotasks();
+    check(drains).isEmpty();
+
+    container.read(_authProvider.notifier).set(true);
+    await flushMicrotasks();
+    check(drains).isEmpty();
+    container
+        .read(_clientProvider.notifier)
+        .set(FakeSyncApiClient(FakeOpenWebUiServer()));
+    await flushMicrotasks();
+    check(drains).deepEquals(['now']);
+  });
+
   group('active conversation edge', () {
     test(
       'chat-open drain is submitted before immediate disposal can skip it',

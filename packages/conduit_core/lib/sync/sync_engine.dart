@@ -509,6 +509,12 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     }
   });
 
+  /// Makes every op that waits out a retry due, for the drain that follows.
+  Future<void> makeWaitingDue() => _whileOpen(() async {
+    if (!_refreshBoundDependencies() || _inert) return;
+    await _ensureDrainer()?.resetBackoff();
+  });
+
   /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
   /// nothing else's delay is cut short.
   Future<void> drainAfterTailscaleReady() => _whileOpen(() async {
