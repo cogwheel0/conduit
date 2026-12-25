@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:conduit_core/features/mcp_apps/mcp_app_document.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
+import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -199,12 +199,28 @@ final class McpAppsService {
     });
     return McpAppSession(
       appId: appId,
-      document: mcpAppPageDocument(resource),
+      document: hostPage(app, resource, dark: request.theme == 'dark'),
       connectDomains: resource.declaredDomains('connectDomains'),
       resourceDomains: resource.declaredDomains('resourceDomains'),
       frameDomains: resource.declaredDomains('frameDomains'),
     );
   }
+
+  /// The page the window loads. It posts the app's messages to the web view's
+  /// message handler `conduitHost`, from its main frame, and takes the host's
+  /// with `conduitDeliver`: the names the window uses too
+  /// (`test/fixtures/mcp_apps/desktop_page.json` in the core).
+  static String hostPage(
+    OpenWebUiMcpApp app,
+    OpenWebUiMcpAppResource resource, {
+    required bool dark,
+  }) => mcpAppHostPage(
+    resource,
+    title: app.toolName,
+    bridge: '(m) => window.webkit.messageHandlers.conduitHost.postMessage(m)',
+    deliverName: 'conduitDeliver',
+    dark: dark,
+  );
 
   /// `mcpApps.message`: one message the page posted.
   Future<OkResult> message(McpAppMessage request) async {

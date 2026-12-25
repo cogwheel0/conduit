@@ -5,8 +5,8 @@
 //! * **Only the top document talks to the app.** Messages come through the
 //!   app's own script handler ([`HOST_HANDLER`]), which drops anything a
 //!   child frame posts (`WKFrameInfo.isMainFrame`), instead of wry's `ipc`
-//!   handler, which takes every frame's. For an embed the top document is
-//!   the app's host page; for an MCP App it is the app's document.
+//!   handler, which takes every frame's. The top document is a host page of
+//!   Conduit's, with the content in a frame.
 //! * **No file picker, camera or microphone, and no new windows.** The web
 //!   view's UI delegate is the app's, which refuses `<input type=file>`'s
 //!   open panel and media capture (wry's opens the panel and grants
@@ -25,6 +25,11 @@ use std::time::{Duration, Instant};
 
 /// The app's script handler: `window.webkit.messageHandlers.conduitHost`.
 pub const HOST_HANDLER: &str = "conduitHost";
+
+/// The function of an MCP App's host page that takes the host's messages. The
+/// daemon makes that page (`McpAppsService.hostPage`) with this name and
+/// [`HOST_HANDLER`].
+pub const APP_DELIVER: &str = "conduitDeliver";
 
 /// How long after a click or key press in a web view a link it asks for
 /// may still open.
