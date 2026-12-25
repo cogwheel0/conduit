@@ -1,0 +1,232 @@
+//! What is written in a channel stays there while something else is shown.
+
+use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+
+use super::*;
+use crate::stores::layout::LayoutStore;
+use crate::views::panes::AreaPane;
+use crate::views::sheet::bench::bench;
+
+fn area<'a>(
+    stores: &Stores,
+    vcx: &'a mut VisualTestContext,
+) -> (Entity<AreaPane>, &'a mut VisualTestContext) {
+    let temp = crate::temp_dir_kept_for_test();
+    let layout = vcx.new(|_| LayoutStore::load(temp.join("layout.json")));
+    let s = stores.clone();
+    vcx.add_window_view(move |window, cx| AreaPane::new(s, layout, window, cx))
+}
+
+/// Shows channel `id`, or a chat.
+fn show(
+    stores: &Stores,
+    area: &Entity<AreaPane>,
+    id: Option<&str>,
+    vcx: &mut VisualTestContext,
+) -> Option<Entity<ChannelPane>> {
+    stores.navigation.update(vcx, |n, cx| match id {
+        Some(id) => n.open_item(AreaItem::Channel(id.into()), cx),
+        None => n.open("chat-a", cx),
+    });
+    vcx.run_until_parked();
+    let item = id.map(|id| AreaItem::Channel(id.into()));
+    vcx.update(|window, cx| {
+        area.update(cx, |p, cx| {
+            crate::views::panes::channels::sync(p, item.as_ref(), window, cx)
+        })
+    });
+    vcx.run_until_parked();
+    area.read_with(vcx, |p, _| p.channel.clone())
+}
+
+fn write(pane: &Entity<ChannelPane>, text: &str, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.set_text(text, window, cx))
+    });
+    vcx.run_until_parked();
+}
+
+fn written(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> String {
+    pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
+}
+
+fn posts(pane: &Entity<ChannelPane>, can_post: bool, vcx: &mut VisualTestContext) {
+    let mut details = crate::stores::channel::tests::details("c1");
+    details.channel.can_post = can_post;
+    pane.update(vcx, |p, cx| {
+        p.store.update(cx, |s, cx| {
+            s.details = Some(details);
+            cx.notify();
+        })
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_channels_words_are_there_again_when_it_is(cx: &mut TestAppContext) {
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "Kelp on the slipway", vcx);
+
+    let other = show(&stores, &area, Some("c2"), vcx).unwrap();
+    assert_eq!(written(&other, vcx), "");
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "Kelp on the slipway");
+
+    // A chat in between, and the channel read-only by then.
+    show(&stores, &area, None, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    posts(&pane, false, vcx);
+    assert_eq!(written(&pane, vcx), "Kelp on the slipway");
+    pane.read_with(vcx, |p, cx| {
+        assert!(!p.composer.read(cx).can_send(cx), "a post that is refused")
+    });
+}
+
+#[gpui_kit::test]
+fn a_thread_a_file_and_an_edit_are_there_again_too(cx: &mut TestAppContext) {
+    use crate::stores::composer::Attachment;
+
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store.update(cx, |c, _| {
+            c.attachments
+                .push(Attachment::uploaded_for_test(7, "slipway.pdf", "f7"))
+        });
+        p.open_thread("m1".into(), window, cx);
+    });
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.thread_composer
+            .update(cx, |c, cx| c.set_text("In the thread", window, cx));
+        p.store.update(cx, |s, cx| {
+            s.start_editing(Some("m2".into()), cx);
+            s.edit_draft = Some("Kelp, all of it".into());
+            s.reply_to(Some("m3".into()), cx);
+        });
+    });
+    vcx.run_until_parked();
+
+    show(&stores, &area, Some("c2"), vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.read_with(vcx, |p, cx| {
+        let files = &p.composer_store.read(cx).attachments;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "slipway.pdf");
+        let store = p.store.read(cx);
+        assert_eq!(store.editing.as_deref(), Some("m2"));
+        assert_eq!(store.edit_draft.as_deref(), Some("Kelp, all of it"));
+        assert_eq!(store.replying_to.as_deref(), Some("m3"));
+    });
+    let in_thread = |id: &str, vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| p.open_thread(id.into(), window, cx));
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| p.thread_composer.read(cx).text(cx))
+    };
+    assert_eq!(in_thread("m9", vcx), "");
+    assert_eq!(in_thread("m1", vcx), "In the thread");
+}
+
+#[gpui_kit::test]
+fn words_stay_with_the_account_they_were_written_in(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::views::sheet::bench::switch_account;
+
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let use_a = |vcx: &mut VisualTestContext| {
+        let accounts = vec![
+            account("a", "Avery", true, true),
+            account("b", "Blake", false, true),
+        ];
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(accounts), cx));
+        vcx.run_until_parked();
+    };
+    use_a(vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "Avery's", vcx);
+
+    show(&stores, &area, None, vcx);
+    switch_account(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "", "one account's words under another");
+    write(&pane, "Blake's", vcx);
+
+    show(&stores, &area, None, vcx);
+    use_a(vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "Avery's");
+
+    // An account that is removed takes its words along.
+    show(&stores, &area, None, vcx);
+    stores.accounts.update(vcx, |a, cx| {
+        a.adopt(list(vec![account("b", "Blake", true, true)]), cx)
+    });
+    vcx.run_until_parked();
+    use_a(vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "");
+}
+
+/// Somebody else signs in to the same saved account: whether the channel was
+/// left or is still shown, they find nothing. The same person does.
+#[gpui_kit::test]
+fn words_are_not_there_for_the_next_person_of_an_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let signs_in = |name: &str, vcx: &mut VisualTestContext| {
+        for session in [false, true] {
+            // A sign-out leaves the last person's name.
+            let name = if session { name } else { "Avery" };
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", name, true, session)]), cx)
+            });
+            vcx.run_until_parked();
+        }
+    };
+    for left in [true, false] {
+        signs_in("Avery", vcx);
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "Kelp on the slipway", vcx);
+        drop(pane);
+        for (name, found) in [("Avery", "Kelp on the slipway"), ("Blake", "")] {
+            if left {
+                show(&stores, &area, None, vcx);
+            }
+            signs_in(name, vcx);
+            let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+            assert_eq!(written(&pane, vcx), found, "{name}, left: {left}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_post_refused_after_the_channel_was_left_gives_its_words_back(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.on::<methods::ChannelsPost>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+    });
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "Kelp on the slipway", vcx);
+    let held = daemon.hold_one::<methods::ChannelsPost>(0);
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.submit(window, cx))
+    });
+    vcx.run_until_parked();
+    assert_eq!(written(&pane, vcx), "");
+    drop(pane);
+
+    show(&stores, &area, Some("c2"), vcx);
+    held.release();
+    vcx.run_until_parked();
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "Kelp on the slipway");
+}

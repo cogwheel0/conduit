@@ -351,6 +351,12 @@ impl ChannelTimeline {
         field
     }
 
+    /// The words in the edit field of message `id`, while it is drawn here.
+    pub fn edited(&self, id: &str, cx: &App) -> Option<String> {
+        let (_, field, _) = self.edit.as_ref().filter(|(at, ..)| at == id)?;
+        Some(field.read(cx).value().to_string())
+    }
+
     fn save_edit(&mut self, id: &str, text: String, cx: &mut Context<Self>) {
         self.edit = None;
         self.remeasure_message(id);

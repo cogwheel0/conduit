@@ -26,8 +26,8 @@ pub mod link;
 pub mod members;
 pub mod model;
 pub mod timeline;
+pub mod words;
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -54,12 +54,12 @@ use crate::stores::Stores;
 use crate::stores::channel::{
     CHANNEL_EVENTS, ChannelStore, ChannelStoreEvent, Failure, Subscribe, scope,
 };
-use crate::stores::composer::{ComposerPrefs, ComposerStore, OneShot};
+use crate::stores::composer::ComposerStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
-use crate::views::chat_pane::daemon_uploader;
 use timeline::{ChannelTimeline, Source};
+use words::ChannelWords;
 
 /// The reactions the picker offers: the phone's six first, then more of
 /// the common ones.
@@ -136,10 +136,8 @@ pub struct ChannelPane {
     pub composer: Entity<ChatComposer>,
     thread_store: Entity<ComposerStore>,
     pub thread_composer: Entity<ChatComposer>,
-    /// The thread the thread composer holds words for, and the words (with
-    /// what they would send) left in the other threads opened here.
-    thread_parent: Option<String>,
-    thread_drafts: HashMap<String, (String, OneShot)>,
+    /// What is written here, which outlives the pane.
+    pub words: Entity<ChannelWords>,
     picker: Option<Picker>,
     picker_focus: FocusHandle,
     pub unavailable: bool,
@@ -152,6 +150,18 @@ impl ChannelPane {
     pub fn new(
         stores: Stores,
         channel_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let words = cx.new(|cx| ChannelWords::new(&stores, &channel_id, window, cx));
+        Self::with(stores, channel_id, words, window, cx)
+    }
+
+    /// The pane over what was written in the channel before.
+    pub fn with(
+        stores: Stores,
+        channel_id: String,
+        words: Entity<ChannelWords>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -173,34 +183,25 @@ impl ChannelPane {
             let (store, pane) = (store.clone(), pane.clone());
             cx.new(|cx| ChannelTimeline::new(store, pane, Source::Channel, cx))
         };
-        let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
-        let make_store = |cx: &mut Context<Self>| {
-            let store = cx.new(|_| {
-                ComposerStore::new(rpc.clone(), Some(daemon_uploader()))
-                    .for_channel(channel_id.clone())
-            });
-            store.update(cx, |c, cx| {
-                c.set_prefs(prefs.clone(), cx);
-                c.refresh_models(cx);
-            });
-            store
+        words.update(cx, |w, cx| w.refresh(&stores, cx));
+        let (composer_store, thread_store, composer, thread_composer, edit, replying_to) = {
+            let w = words.read(cx);
+            (
+                w.composer_store.clone(),
+                w.thread_store.clone(),
+                w.composer.clone(),
+                w.thread_composer.clone(),
+                w.edit.clone(),
+                w.replying_to.clone(),
+            )
         };
-        let composer_store = make_store(cx);
-        let thread_store = make_store(cx);
-        let make_composer =
-            |store: &Entity<ComposerStore>, window: &mut Window, cx: &mut Context<Self>| {
-                cx.new(|cx| {
-                    let mut c = ChatComposer::new(store.clone(), window, cx);
-                    c.channel_mode = true;
-                    c.inline_model = false;
-                    c.compare_ui = false;
-                    c.edit_last = false;
-                    c.new_chat = false;
-                    c
-                })
-            };
-        let composer = make_composer(&composer_store, window, cx);
-        let thread_composer = make_composer(&thread_store, window, cx);
+        store.update(cx, |s, cx| {
+            s.reply_to(replying_to, cx);
+            if let Some((id, text)) = edit {
+                s.start_editing(Some(id), cx);
+                s.edit_draft = text;
+            }
+        });
         let mut subscriptions = vec![
             cx.subscribe(&store, |this, _, e: &ChannelStoreEvent, cx| {
                 this.on_store_event(e, cx)
@@ -265,8 +266,7 @@ impl ChannelPane {
             composer,
             thread_store,
             thread_composer,
-            thread_parent: None,
-            thread_drafts: HashMap::new(),
+            words,
             picker: None,
             picker_focus: cx.focus_handle(),
             unavailable: false,
@@ -281,6 +281,18 @@ impl ChannelPane {
     /// The pane goes (another item, another account): the window stops
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let edit = store.editing.clone().map(|id| {
+            let shown = [Some(&self.timeline), self.thread.as_ref()];
+            let typed = shown
+                .into_iter()
+                .flatten()
+                .find_map(|t| t.read(cx).edited(&id, cx));
+            (id, typed.or_else(|| store.edit_draft.clone()))
+        });
+        let replying_to = store.replying_to.clone();
+        self.words
+            .update(cx, |w, _| (w.edit, w.replying_to) = (edit, replying_to));
         self.store.update(cx, |s, cx| s.close(cx));
         self.leave_front(cx);
     }
@@ -401,7 +413,8 @@ impl ChannelPane {
             .thread
             .as_ref()
             .map(|t| t.parent_id.clone());
-        self.swap_thread_draft(parent.clone(), window, cx);
+        self.words
+            .update(cx, |w, cx| w.open_thread(parent.clone(), window, cx));
         let shown = self.thread.as_ref().map(|t| t.read(cx).source.clone());
         match (parent, shown) {
             (Some(p), Some(Source::Thread(q))) if p == q => {}
@@ -418,96 +431,13 @@ impl ChannelPane {
         let why = read_only.map(|_| cx.l10n().read_only());
         for c in [&self.composer, &self.thread_composer] {
             c.update(cx, |c, cx| {
-                (c.offline, c.offline_reason) = (why.is_some(), why.clone());
-                cx.notify();
+                if (c.offline, &c.offline_reason) != (why.is_some(), &why) {
+                    (c.offline, c.offline_reason) = (why.is_some(), why.clone());
+                    cx.notify();
+                }
             });
         }
         cx.notify();
-    }
-
-    /// Another thread (or none) is open: the thread composer's words stay
-    /// with the thread they were typed for, and that thread's come back.
-    fn swap_thread_draft(
-        &mut self,
-        parent: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.thread_parent == parent {
-            return;
-        }
-        let text = self.thread_composer.read(cx).text(cx);
-        let mentions = self.thread_composer.read(cx).mentions(cx);
-        let used = self.thread_store.update(cx, |c, cx| c.take_draft(cx));
-        if let Some(left) = self.thread_parent.take()
-            && (!text.trim().is_empty() || !used.attachments.is_empty())
-        {
-            self.thread_drafts
-                .insert(left, (text, used.with_mentions(mentions)));
-        }
-        self.thread_composer
-            .update(cx, |c, cx| c.set_text("", window, cx));
-        if let Some((text, used)) = parent.as_ref().and_then(|p| self.thread_drafts.remove(p)) {
-            self.put_thread_draft(text, used, window, cx);
-        }
-        self.thread_parent = parent;
-    }
-
-    /// `text` and what it would send, back in the thread composer.
-    fn put_thread_draft(
-        &mut self,
-        text: String,
-        used: OneShot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mentions = used.mentions.clone();
-        if self.thread_store.update(cx, |c, cx| c.put_draft(used, cx)) {
-            self.thread_composer
-                .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
-        }
-    }
-
-    /// A post that failed: its words go back where they were typed. A thread
-    /// post's go to its own thread (kept for it while another is open).
-    fn post_failed(
-        &mut self,
-        parent: Option<String>,
-        text: String,
-        used: OneShot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(parent) = parent else {
-            self.composer
-                .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-            return;
-        };
-        // Words typed for the thread since stay, and so do the failed post's:
-        // both kept, the failed post's first, with both posts' files.
-        if self.thread_parent.as_ref() == Some(&parent) {
-            let typed = self.thread_composer.read(cx).text(cx);
-            let (text, used) = if typed.trim().is_empty() {
-                (text, used)
-            } else {
-                let mentions = self.thread_composer.read(cx).mentions(cx);
-                let later = self
-                    .thread_store
-                    .read(cx)
-                    .text_only()
-                    .with_mentions(mentions);
-                self.thread_composer
-                    .update(cx, |c, cx| c.set_text("", window, cx));
-                OneShot::merge(&text, used, &typed, later)
-            };
-            self.put_thread_draft(text, used, window, cx);
-        } else {
-            let (text, used) = match self.thread_drafts.remove(&parent) {
-                Some((typed, later)) => OneShot::merge(&text, used, &typed, later),
-                None => (text, used),
-            };
-            self.thread_drafts.insert(parent, (text, used));
-        }
     }
 
     fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -588,12 +518,27 @@ impl ChannelPane {
         let posted = self.store.update(cx, |s, cx| {
             s.post(text.clone(), mentions, files, parent.clone(), cx)
         });
+        self.words.update(cx, |w, _| w.posts());
+        // Both stay until it is known, though the pane may go.
+        let (words, store) = (self.words.clone(), self.store.clone());
+        let toasts = self.stores.toasts.clone();
         cx.spawn_in(window, async move |this, cx| {
-            if posted.await == Ok(false) {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.post_failed(parent, text, used, window, cx)
+            let failed = posted.await == Ok(false);
+            let _ = cx.update(|window, cx| {
+                words.update(cx, |w, cx| {
+                    w.posted();
+                    if failed {
+                        w.post_failed(parent, text, used, window, cx);
+                    }
                 });
-            }
+                if !failed || this.upgrade().is_some() {
+                    return;
+                }
+                let replying_to = store.read(cx).replying_to.clone();
+                words.update(cx, |w, _| w.replying_to = replying_to);
+                let why = cx.l10n().desktop_channel_send_failed();
+                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
+            });
         })
         .detach();
     }
@@ -954,7 +899,7 @@ impl ChannelPane {
         cx: &App,
     ) -> AnyElement {
         let t = cx.conduit();
-        let holds_words = !composer.read(cx).text(cx).trim().is_empty();
+        let holds_any = words::box_holds_any(composer, cx);
         let notice = (!can_post).then(|| {
             div()
                 .debug_selector(|| "channel-read-only".into())
@@ -978,7 +923,7 @@ impl ChannelPane {
                     .flex_col()
                     .children(extras)
                     .children(notice)
-                    .when(can_post || holds_words, |d| {
+                    .when(can_post || holds_any, |d| {
                         d.child(
                             div()
                                 .debug_selector(|| "channel-box".into())
@@ -1384,6 +1329,8 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
 }
 
 #[cfg(test)]
+mod kept_words_tests;
+#[cfg(test)]
 mod read_only_tests;
 
 #[cfg(test)]
@@ -1465,13 +1412,10 @@ mod tests {
         pane.update_in(vcx, |p, window, cx| p.open_thread("m2".into(), window, cx));
         vcx.run_until_parked();
         pane.update_in(vcx, |p, window, cx| {
-            p.post_failed(
-                Some("m1".into()),
-                "Seedlings by Friday".into(),
-                used,
-                window,
-                cx,
-            )
+            p.words.update(cx, |w, cx| {
+                let text = "Seedlings by Friday".into();
+                w.post_failed(Some("m1".into()), text, used, window, cx)
+            })
         });
         pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
         vcx.run_until_parked();
