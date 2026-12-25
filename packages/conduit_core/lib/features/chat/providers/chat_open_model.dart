@@ -546,7 +546,7 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
             openChatDecides: true,
           )
         : null) ??
-    ChatBackendNotReady.modelUnavailable;
+    whyModelIsGone(ref, _savedModelId(chat));
 
 /// Has the selection show what the open chat uses. A gone model keeps its
 /// name while it is shown; none takes its place. [relisted] says the lists

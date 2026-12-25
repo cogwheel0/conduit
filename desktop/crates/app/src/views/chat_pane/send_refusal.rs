@@ -8,6 +8,7 @@ use conduit_protocol::{ModelList, QueueState};
 use crate::l10n::L10n;
 use crate::stores::chat::ChatAction;
 use crate::stores::composer::find_model;
+use crate::views::words::tailscale_always_words;
 
 /// The send's refusal `args`: a comparison the core refused names its
 /// models (`models`, ids) as the picker does, from `models`; files held for
@@ -19,6 +20,9 @@ pub fn send_failure_text(
     models: Option<&ModelList>,
     l10n: &L10n,
 ) -> String {
+    if let Some(text) = tailscale_always_words(args, l10n) {
+        return text;
+    }
     let reason = args.get("reason").map(String::as_str);
     let named = || model_names(args.get("models").map(String::as_str), models, l10n);
     match reason {
@@ -92,7 +96,7 @@ pub fn action_failure_text(
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
         (_, Some("settingsUnread")) => Some(l10n.settings_unread()),
         (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
-        _ => not_ready_text(reason, l10n),
+        _ => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
     }
     .unwrap_or_else(|| super::failure_text(action, reason, l10n))
 }
@@ -106,7 +110,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .and_then(|args| match args.get("reason").map(String::as_str) {
             Some("fileRefused") => file_refusal_text(args, l10n),
             None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
-            reason => not_ready_text(reason, l10n),
+            reason => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
         })
         .or_else(|| queue.refusal.clone())
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())

@@ -9,6 +9,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason, alwaysRefusalIn;
 import 'package:conduit_core/models/model.dart' as model;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -51,6 +53,7 @@ export 'package:conduit_core/features/direct_connections/services/openwebui_dire
         OpenWebUiDirectConnectionConflictException;
 
 part 'direct_connection_providers.g.dart';
+part 'direct_connection_providers_discovery_gate.dart';
 
 enum DirectHistoryPolicy {
   /// Mirror direct chats to the active OpenWebUI server when one is available;
@@ -2084,6 +2087,7 @@ final class DirectModelDiscoveryState {
   DirectModelDiscoveryState({
     Iterable<model.Model> models = const [],
     Map<String, String> errorsByProfile = const {},
+    this.alwaysRefused = const {},
     this.isRefreshing = false,
   }) : models = List.unmodifiable(models),
        errorsByProfile = Map.unmodifiable(errorsByProfile);
@@ -2091,11 +2095,16 @@ final class DirectModelDiscoveryState {
   DirectModelDiscoveryState._withStableModels({
     required this.models,
     Map<String, String> errorsByProfile = const {},
+    this.alwaysRefused = const {},
     this.isRefreshing = false,
   }) : errorsByProfile = Map.unmodifiable(errorsByProfile);
 
   final List<model.Model> models;
   final Map<String, String> errorsByProfile;
+
+  /// Why a connection set to Always use Tailscale, by its profile, could not
+  /// be asked for its models ([alwaysRefusalIn]).
+  final Map<String, TailscaleRefusalReason> alwaysRefused;
   final bool isRefreshing;
 }
 
@@ -2218,6 +2227,7 @@ class DirectModelDiscoveryController
         DirectModelDiscoveryState._withStableModels(
           models: previous.models,
           errorsByProfile: previous.errorsByProfile,
+          alwaysRefused: previous.alwaysRefused,
           isRefreshing: true,
         ),
       );
@@ -2367,6 +2377,10 @@ class DirectModelDiscoveryController
     final result = DirectModelDiscoveryState._withStableModels(
       models: stableModels,
       errorsByProfile: errors,
+      alwaysRefused: {
+        for (final outcome in outcomes)
+          outcome.profile.id: ?outcome.alwaysRefused,
+      },
     );
     _ensureCurrentDiscovery(cancellation);
     _hasCompletedLiveDiscovery = true;
@@ -2539,6 +2553,10 @@ class DirectModelDiscoveryController
       DirectModelDiscoveryState._withStableModels(
         models: List<model.Model>.unmodifiable(retainedModels),
         errorsByProfile: retainedErrors,
+        alwaysRefused: {
+          for (final MapEntry(:key, :value) in previous.alwaysRefused.entries)
+            if (activeIds.contains(key)) key: value,
+        },
         isRefreshing: true,
       ),
     );
@@ -2600,6 +2618,7 @@ class DirectModelDiscoveryController
         signature: signature,
         models: canReuseCache ? _cache[profile.id] : null,
         error: _sanitizeRuntimeAdapterMessage(profile, normalized.message),
+        alwaysRefused: alwaysRefusalIn(error)?.reason,
       );
     }
   }
@@ -2617,109 +2636,13 @@ final class _DiscoveryOutcome {
     required this.signature,
     this.models,
     this.error,
+    this.alwaysRefused,
   });
   final DirectConnectionProfile profile;
   final int signature;
   final List<DirectRemoteModel>? models;
   final String? error;
-}
-
-/// Caps profile-level discovery across overlapping generations. A cancelled
-/// caller returns immediately, but its permit remains occupied until an
-/// adapter that ignores cancellation actually settles; this keeps the cap
-/// truthful even for runtime/third-party adapters.
-final class _DirectDiscoveryGate {
-  _DirectDiscoveryGate(this.maxConcurrent) {
-    if (maxConcurrent <= 0) {
-      throw RangeError.value(maxConcurrent, 'maxConcurrent');
-    }
-  }
-
-  final int maxConcurrent;
-  final Queue<_DirectDiscoveryGateWaiter> _waiters =
-      Queue<_DirectDiscoveryGateWaiter>();
-  int _active = 0;
-
-  Future<T> run<T>(
-    DirectDiscoveryCancellation cancellation,
-    Future<T> Function() operation,
-  ) async {
-    await _acquire(cancellation);
-    try {
-      cancellation.throwIfCancelled();
-    } catch (_) {
-      _release();
-      rethrow;
-    }
-
-    final operationFuture = Future<T>.sync(operation);
-    var released = false;
-    void releaseWhenSettled() {
-      if (released) return;
-      released = true;
-      _release();
-    }
-
-    unawaited(
-      operationFuture.then<void>(
-        (_) => releaseWhenSettled(),
-        onError: (Object _, StackTrace _) => releaseWhenSettled(),
-      ),
-    );
-    return Future.any<T>([
-      operationFuture,
-      cancellation.whenCancelled.then<T>(
-        (_) => throw DirectDiscoveryCancelled(cancellation.generation),
-      ),
-    ]);
-  }
-
-  Future<void> _acquire(DirectDiscoveryCancellation cancellation) {
-    cancellation.throwIfCancelled();
-    if (_active < maxConcurrent) {
-      _active++;
-      return Future<void>.value();
-    }
-
-    final waiter = _DirectDiscoveryGateWaiter(cancellation);
-    _waiters.addLast(waiter);
-    unawaited(
-      cancellation.whenCancelled.then<void>((_) {
-        if (_waiters.remove(waiter) && !waiter.completer.isCompleted) {
-          waiter.completer.completeError(
-            DirectDiscoveryCancelled(cancellation.generation),
-          );
-        }
-      }),
-    );
-    return waiter.completer.future;
-  }
-
-  void _release() {
-    assert(_active > 0);
-    _active--;
-    while (_waiters.isNotEmpty) {
-      final waiter = _waiters.removeFirst();
-      if (waiter.cancellation.isCancelled) {
-        if (!waiter.completer.isCompleted) {
-          waiter.completer.completeError(
-            DirectDiscoveryCancelled(waiter.cancellation.generation),
-          );
-        }
-        continue;
-      }
-      _active++;
-      waiter.completer.complete();
-      return;
-    }
-  }
-}
-
-final class _DirectDiscoveryGateWaiter {
-  _DirectDiscoveryGateWaiter(this.cancellation);
-
-  final DirectDiscoveryCancellation cancellation;
-  final Completer<void> completer = Completer<void>();
+  final TailscaleRefusalReason? alwaysRefused;
 }
 
 String _sanitizeRuntimeAdapterMessage(

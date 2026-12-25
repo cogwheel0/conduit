@@ -73,9 +73,7 @@ Future<void> continueOpenWebUiAnswer(
   if (model == null ||
       (hasReservedDirectIdentity(model) &&
           ref.read(directModelRegistryProvider).resolve(model) == null)) {
-    throw const ChatBackendNotReadyException(
-      ChatBackendNotReady.modelUnavailable,
-    );
+    throw ChatBackendNotReadyException(whyModelIsGone(ref, modelId));
   }
   // A model the app reaches by itself (on-device, or a connection of the
   // user's own) never saw the server's stored answer.
