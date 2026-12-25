@@ -32,6 +32,10 @@ extension _SignInServer on _AuthenticationPageState {
     }
     final server = _resolvedServerConfig;
     if (server == null) return null;
+    if (_passwordRefused case (:final from, :final to)
+        when from == server.url) {
+      return to;
+    }
     return ref
         .watch(
           httpsSignInAddressProvider((
@@ -43,6 +47,18 @@ extension _SignInServer on _AuthenticationPageState {
           )),
         )
         .value;
+  }
+
+  /// After a sign-in failed: asks anew where a password has to go, and keeps
+  /// what the client itself found as it held this one back. It has the server's
+  /// certificate, which the page's own question goes without.
+  void _learnHttpsOfPassword() {
+    ref.invalidate(httpsSignInAddressProvider);
+    final api = ref.read(apiServiceProvider);
+    final to = api?.httpsOfPassword;
+    _passwordRefused = to == null
+        ? null
+        : (from: api!.serverConfig.url, to: to);
   }
 
   /// [_loginError], but not a password refused for the redirect that the notice

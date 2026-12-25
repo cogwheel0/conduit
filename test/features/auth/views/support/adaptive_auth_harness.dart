@@ -55,6 +55,7 @@ class AdaptiveAuthHarness {
     this.applePccStatus,
     this.accountlessBackendUsable = false,
     this.authActions,
+    this.httpsOfPassword,
     this.savedUsername,
     this.savedAuthType,
     this.savedAccountId,
@@ -141,6 +142,9 @@ class AdaptiveAuthHarness {
 
   /// Replaces the sign-in actions, so a test controls the outcome of an attempt.
   final AuthActions? authActions;
+
+  /// Where the selected server's client found a password has to go.
+  final String? httpsOfPassword;
 
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
@@ -447,6 +451,7 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
+    when(() => api.httpsOfPassword).thenReturn(httpsOfPassword);
     when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;

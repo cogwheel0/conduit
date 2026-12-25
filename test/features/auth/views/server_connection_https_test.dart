@@ -218,6 +218,48 @@ void main() {
     });
   }
 
+  // The page asks without the server's certificate; its client has it.
+  testWidgets('a password refused for a redirect only the client was shown '
+      'leads to https too', (tester) async {
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _RedirectsToHttps()..redirects = false;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final harness = AdaptiveAuthHarness(
+      server: const ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'http://chat.example',
+        customHeaders: {'X-Team': 'blue'},
+      ),
+      backendConfig: const BackendConfig(),
+      authActions: _RefusesForTheRedirect(),
+      httpsOfPassword: 'https://chat.example',
+    );
+    addTearDown(harness.dispose);
+    saved(harness, OpenWebUiRegistry.empty);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await settle(tester);
+    final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+    expect(notice, findsNothing);
+    final fields = find.descendant(
+      of: find.byKey(const ValueKey('credentials_form')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(fields.at(0), 'ada@example.test');
+    await tester.enterText(fields.at(1), 'synthetic-word');
+    await settle(tester);
+    final signIn = find.byKey(const ValueKey('authentication-sign-in-button'));
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await settle(tester);
+
+    expect(notice, findsOneWidget);
+    expect(find.text(l10n.serverHttpsOfferAccept), findsOneWidget);
+    await harness.unmount(tester);
+  });
+
   // Kept at http, an account joins the saved server that has its very address.
   for (final (way, typed) in [
     ('the page', null),

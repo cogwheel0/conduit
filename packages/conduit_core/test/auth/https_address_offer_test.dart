@@ -444,6 +444,42 @@ void main() {
       check(sessions).equals(both ? 0 : 1);
     });
 
+    for (final (what, change) in <(String, OpenWebUiEndpoint? Function())>[
+      if (both) ('removed', () => null),
+      if (both)
+        (
+          'given other headers',
+          () => OpenWebUiEndpoint(
+            id: 'away',
+            url: https,
+            customHeaders: const {'X-Team': 'blue'},
+          ),
+        ),
+    ]) {
+      test('an https address $what while it is asked about is not told as '
+          'used', () async {
+        final (container, _) = await inUse();
+        final server =
+            (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+        final (failure, _, _) = await moved(
+          container,
+          user: 'user-a',
+          stopReply: () async {
+            await storage.editServerEndpoints(
+              server,
+              (endpoints) => [endpoints.first, ?change()],
+            );
+            return true;
+          },
+        );
+        check(failure).equals(
+          const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+        );
+        check((await storage.getServerConfigsStrict()).single.url)
+            .equals(http.url);
+      });
+    }
+
     test('left before the write, https is not '
         '$way', () async {
       final (container, before) = await inUse();
@@ -511,18 +547,58 @@ void main() {
     }
   });
 
-  test('a server that has both is asked at https first', () async {
-    final (container, server) = await signedIn(http);
-    await storage.editServerEndpoints(
-      server.id,
-      (endpoints) => [
-        ...endpoints,
-        OpenWebUiEndpoint(id: 'away', url: https),
-      ],
-    );
-    final (failure, urls, _) = await moved(container);
-    check(failure).isNull();
-    check(urls).deepEquals([https, http.url]);
+  group('a server used at http that has https too', () {
+    Future<ProviderContainer> withHttps({
+      Map<String, String> headers = const {},
+    }) async {
+      final (container, server) = await signedIn(http);
+      await storage.editServerEndpoints(
+        server.id,
+        (endpoints) => [
+          ...endpoints,
+          OpenWebUiEndpoint(id: 'away', url: https, customHeaders: headers),
+        ],
+      );
+      return container;
+    }
+
+    /// Where the account is reached now.
+    Future<String> inUse() async =>
+        (await storage.getServerConfigsStrict()).single.url;
+
+    test('is used at https from then on, though nobody is signed in', () async {
+      final container = await withHttps();
+      check(await inUse()).equals(http.url);
+      final (failure, urls, _) = await moved(container);
+      check(failure).isNull();
+      check(urls).deepEquals([https, http.url]);
+      check(await inUse()).equals(https);
+    });
+
+    test('stays at http while https cannot be used, and says why', () async {
+      final container = await withHttps();
+      final (failure, urls, _) = await moved(
+        container,
+        secure: 'badCertificate',
+      );
+      check(failure).isNotNull();
+      check(urls).deepEquals([http.url, https]);
+      check(await inUse()).equals(http.url);
+    });
+
+    test('with other headers keeps that address, and moves the chosen '
+        'one', () async {
+      const other = {'X-Team': 'blue'};
+      final container = await withHttps(headers: other);
+      final (failure, urls, _) = await moved(container, user: 'user-a');
+      check(failure).isNull();
+      check(urls).deepEquals([https, https]);
+      final saved = (await storage.getOpenWebUiRegistryStrict())
+          .servers.single.endpoints;
+      check([for (final endpoint in saved) endpoint.customHeaders])
+          .deepEquals([const {}, other]);
+      check(await inUse()).equals(https);
+    });
   });
 
   test('an address whose port is no number a port can be is offered '

@@ -144,8 +144,9 @@ final httpsSignInAddressProvider = FutureProvider.autoDispose
 /// saved nowhere: then it is the saved address reached exactly so, headers
 /// included, as two servers can share a URL. With none, nothing moves.
 ///
-/// Where that server has [to] too, it is asked there first. Where another one
-/// is reached there exactly so, an account being added ([joining]) joins that
+/// Where that server is reached at [to] too, with the same settings, it is used
+/// there from now on, once that was checked. Where another one is reached there
+/// exactly so, an account being added ([joining]) joins that
 /// one, and nothing moves.
 ///
 /// A reply arriving through the address in use ([replyArrives]) is asked about
@@ -178,23 +179,42 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
   }
   final (saved, endpoint) = from;
-  final there = saved.endpoints
-      .where((endpoint) => _samePlace(endpoint.url, to))
-      .firstOrNull;
-  if (there != null) {
+  final atHttps = server.copyWith(url: to);
+  if (_reachedAs([saved], atHttps) case (_, final there)?) {
+    final check = await checkServerAddressDraft(
+      container,
+      serverId: saved.id,
+      endpointId: there.id,
+      draft: ServerAddressDraft.of(there),
+    );
+    switch (check) {
+      case ServerAddressUnusable(:final failure):
+        return failure;
+      case ServerAddressBehindProxy():
+        return const ServerAddressProblemFailure(
+          ServerAddressProblem.needsSignIn,
+        );
+      case ServerAddressAnswered():
+    }
     await _untilNoReplyIsCut(
-      () => _putFirst(
+      () => _useFirst(
         container,
         saved.id,
-        there.id,
+        there,
         confirmChangingInUse: confirmChangingInUse,
         replyArrives: replyArrives,
         stillWanted: stillWanted,
       ),
     );
-    return null;
+    // Changed or removed while it was asked about: not the one agreed to.
+    final storage = container.read(optimizedStorageServiceProvider);
+    final now = (await storage.getOpenWebUiRegistryStrict()).server(saved.id);
+    final used = now?.selectedEndpoint(storage.endpointSelection[saved.id]);
+    return used?.id == there.id && used!.sameConnection(there)
+        ? null
+        : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
   }
-  if (_reachedAs(registry.servers, server.copyWith(url: to)) != null) {
+  if (_reachedAs(registry.servers, atHttps) != null) {
     return joining
         ? null
         : const ServerAddressProblemFailure(
@@ -245,30 +265,58 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   }
 }
 
-/// Has [serverId] asked at its address [endpointId] first.
-Future<void> _putFirst(
+/// Has [serverId] asked at its address [endpoint] first, and used there, unless
+/// that is another connection by now. The order alone moves nothing: a save
+/// keeps the address in use, and the resolver leaves it only once somebody is
+/// signed in.
+Future<void> _useFirst(
   ProviderContainer container,
   String serverId,
-  String endpointId, {
+  OpenWebUiEndpoint endpoint, {
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() replyArrives,
   required bool Function() stillWanted,
 }) async {
   bool leavesAddressInUse() {
     final route = container.read(openWebUiRouteResolverProvider);
-    return route.serverId == serverId && route.endpointId != endpointId;
+    return route.serverId == serverId && route.endpointId != endpoint.id;
+  }
+
+  // Asked again in each write, with nothing awaited between.
+  void requireFree() {
+    if (!stillWanted()) throw const HttpsMoveDeclined();
+    if (leavesAddressInUse() && replyArrives()) {
+      throw const ServerAddressReplyArriving();
+    }
   }
 
   if (leavesAddressInUse() && !await confirmChangingInUse()) {
     throw const HttpsMoveDeclined();
   }
+  var unchanged = false;
   await editServerAddresses(container, serverId, (endpoints) {
-    if (!stillWanted()) throw const HttpsMoveDeclined();
-    if (leavesAddressInUse() && replyArrives()) {
-      throw const ServerAddressReplyArriving();
-    }
-    return serverAddressesInOrder(endpoints, [endpointId]);
+    requireFree();
+    unchanged = endpoints.any(
+      (stored) => stored.id == endpoint.id && stored.sameConnection(endpoint),
+    );
+    return unchanged
+        ? serverAddressesInOrder(endpoints, [endpoint.id])
+        : endpoints;
   });
+  if (!unchanged) return;
+  final changed = await container
+      .read(optimizedStorageServiceProvider)
+      .selectEndpoint(
+        serverId,
+        endpoint.id,
+        canCommit: () {
+          requireFree();
+          return true;
+        },
+      );
+  if (changed) {
+    await reloadAfterRoutesEdited(container, serverId, endpointId: endpoint.id);
+  }
 }
 
 /// [save], from its questions on again when a reply began before it wrote.

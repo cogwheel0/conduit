@@ -100,6 +100,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   late ServerConfig? _serverConfig = widget.serverConfig;
   late BackendConfig? _backendConfig = widget.backendConfig;
   String? _loginError;
+  ({String from, String to})? _passwordRefused;
   bool _isSigningIn = false;
 
   /// The second step a password or LDAP sign-in stopped at, while it is
@@ -522,7 +523,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       // Don't clear server config on auth failure - user should be able to retry
       // The server config is valid (passed OpenWebUI verification), only the
       // credentials were wrong or there was a network issue
-      ref.invalidate(httpsSignInAddressProvider);
+      _learnHttpsOfPassword();
       setState(() {
         _loginError = _formatLoginError(e);
       });

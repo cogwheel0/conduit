@@ -333,9 +333,10 @@ mixin _AdminUsersApi on _ApiServiceBase {
     if (!changes) {
       return _adminFailure(action, OpenWebUiAdminFailure.unreachable, status);
     }
-    // Not sent at all, whatever the redirect's status.
-    if (e is! PasswordNeedsHttps &&
-        openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
+    if (e is PasswordNotSent) {
+      return _adminFailure(action, OpenWebUiAdminFailure.notSent, status);
+    }
+    if (openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
       return _adminFailure(
         action,
         OpenWebUiAdminFailure.outcomeUnknown,

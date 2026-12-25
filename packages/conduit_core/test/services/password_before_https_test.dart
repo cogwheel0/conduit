@@ -85,13 +85,55 @@ void main() {
             (error) =>
                 error is PasswordNeedsHttps ||
                 error is OpenWebUiAdminException &&
-                    error.failure == OpenWebUiAdminFailure.refused,
+                    error.failure == OpenWebUiAdminFailure.notSent,
             'told as not done',
           ).isTrue();
         });
         check(network.asked).single.startsWith('GET http://chat.example/api/');
         check(network.withSession).isEmpty();
       }
+    });
+
+    test('$what stays here when http leads to https only in the '
+        'end', () async {
+      final (api, network) = server('http://chat.example');
+      final path = switch (what) {
+        'a sign-in' => 'signin',
+        'an LDAP sign-in' => 'ldap',
+        'a changed password' => 'update/password',
+        'a person added' => 'add',
+        _ => null,
+      };
+      final first = path == null
+          ? '/api/v1/users/user-b/update'
+          : '/api/v1/auths/$path';
+      network.hops = {
+        first: '/one',
+        '/one': 'http://chat.example/two',
+        '/two': 'https://chat.example$first',
+      };
+      await check(send(api)).throws<Object>();
+      check(network.asked).deepEquals([
+        'GET http://chat.example$first',
+        'GET http://chat.example/one',
+        'GET http://chat.example/two',
+      ]);
+      check(network.withSession).isEmpty();
+    });
+
+    test('$what stays here when its address gives no answer', () async {
+      final (api, network) = server('http://chat.example');
+      network.fails = true;
+      await check(send(api)).throws<Object>((error) {
+        error.has(
+          (error) =>
+              error is PasswordNotSent ||
+              error is OpenWebUiAdminException &&
+                  error.failure == OpenWebUiAdminFailure.notSent,
+          'told as not sent',
+        ).isTrue();
+      });
+      check(network.asked).single.startsWith('GET ');
     });
 
     test('$what goes to a server that answers at http', () async {
@@ -135,6 +177,34 @@ void main() {
       check(refused).isNotNull();
       check(network.asked).length.equals(1);
     });
+  });
+
+  test('redirects over http that end there let a password go, and those '
+      'without an end do not', () async {
+    const first = '/api/v1/auths/signin';
+    final (api, network) = server('http://chat.example');
+    network.hops = {first: '/one'};
+    await login(api);
+    check(network.asked.last).equals('POST http://chat.example$first');
+
+    final (endless, asked) = server('http://chat.example');
+    asked.hops = {first: '/one', '/one': '/two', '/two': '/one'};
+    await check(login(endless)).throws<PasswordNotSent>();
+    check(asked.asked.where((request) => request.startsWith('POST'))).isEmpty();
+  });
+
+  test('the address a sign-in had to go to is known once it was '
+      'refused', () async {
+    final (api, network) = server(
+      'http://chat.example/owui',
+      redirect: 'https://chat.example',
+    );
+    check(api.httpsOfPassword).isNull();
+    await check(login(api)).throws<Object>();
+    check(api.httpsOfPassword).equals('https://chat.example/owui');
+    network.fails = true;
+    await check(login(api)).throws<Object>();
+    check(api.httpsOfPassword).isNull();
   });
 
   test('the refusal reads as a server that redirects', () async {
@@ -211,6 +281,10 @@ final class _Server implements HttpClientAdapter {
   final bool openWebUi;
   bool neverEnds = false;
   bool neverAnswers = false;
+  bool fails = false;
+
+  /// Where a GET of each of these paths leads.
+  Map<String, String> hops = const {};
   final asked = <String>[];
   final withSession = <String>[];
 
@@ -227,7 +301,22 @@ final class _Server implements HttpClientAdapter {
     )) {
       withSession.add(request);
     }
+    if (fails) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'synthetic',
+      );
+    }
     if (neverAnswers) return Completer<ResponseBody>().future;
+    if (hops[options.uri.path] case final to? when options.method == 'GET') {
+      return ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [to],
+        },
+      );
+    }
     final leads =
         redirect != null &&
         options.method == 'GET' &&
