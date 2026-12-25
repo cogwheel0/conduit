@@ -248,6 +248,10 @@ impl ChannelPane {
                 if let InputEvent::Change = e {
                     let has_text = !input.read(cx).value().trim().is_empty();
                     this.store.update(cx, |s, cx| s.typed(has_text, cx));
+                    // The box of a read-only channel goes with its words.
+                    if this.summary(cx).is_some_and(|c| !c.can_post) {
+                        cx.notify();
+                    }
                 }
             }));
         }
@@ -408,6 +412,15 @@ impl ChannelPane {
             }
             (None, Some(_)) => self.thread = None,
             (None, None) => {}
+        }
+        // Where the account may not post, Send waits, as without a network.
+        let read_only = self.summary(cx).filter(|c| !c.can_post);
+        let why = read_only.map(|_| cx.l10n().read_only());
+        for c in [&self.composer, &self.thread_composer] {
+            c.update(cx, |c, cx| {
+                (c.offline, c.offline_reason) = (why.is_some(), why.clone());
+                cx.notify();
+            });
         }
         cx.notify();
     }
@@ -930,12 +943,26 @@ impl ChannelPane {
         )
     }
 
+    /// The message box. Where the account may not post, "Read-only" in its
+    /// place, and over a box that still holds words: the server may have
+    /// refused them, and nobody else has them.
     fn composer_dock(
         &self,
         composer: &Entity<ChatComposer>,
         extras: Vec<AnyElement>,
         can_post: bool,
+        cx: &App,
     ) -> AnyElement {
+        let t = cx.conduit();
+        let holds_words = !composer.read(cx).text(cx).trim().is_empty();
+        let notice = (!can_post).then(|| {
+            div()
+                .debug_selector(|| "channel-read-only".into())
+                .py(px(6.))
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(SharedString::from(cx.l10n().read_only()))
+        });
         div()
             .flex_none()
             .w_full()
@@ -950,7 +977,14 @@ impl ChannelPane {
                     .flex()
                     .flex_col()
                     .children(extras)
-                    .when(can_post, |d| d.child(composer.clone())),
+                    .children(notice)
+                    .when(can_post || holds_words, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "channel-box".into())
+                                .child(composer.clone()),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -1007,7 +1041,7 @@ impl ChannelPane {
                     ),
             )
             .child(thread.clone())
-            .child(self.composer_dock(&self.thread_composer, vec![], can_post))
+            .child(self.composer_dock(&self.thread_composer, vec![], can_post, cx))
             .into_any_element()
     }
 
@@ -1111,7 +1145,7 @@ impl Render for ChannelPane {
             .flex()
             .flex_col()
             .child(self.timeline.clone())
-            .child(self.composer_dock(&self.composer, extras, can_post));
+            .child(self.composer_dock(&self.composer, extras, can_post, cx));
         let thread = self
             .thread
             .clone()
@@ -1348,6 +1382,9 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
     let view = cx.try_global::<crate::AppState>()?.main_view.clone()?;
     view.read(cx).area_pane.read(cx).channel.clone()
 }
+
+#[cfg(test)]
+mod read_only_tests;
 
 #[cfg(test)]
 mod tests {
