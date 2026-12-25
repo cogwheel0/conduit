@@ -667,3 +667,409 @@ fn the_model_shown_is_remembered_at_every_change(cx: &mut TestAppContext) {
     new_chat(&stores, vcx);
     assert_eq!(shown(vcx), "k");
 }
+
+/// The switch goes where it is moved though its model list does not answer, and
+/// stays there. Only the account's rule puts it back.
+#[gpui_kit::test]
+fn the_switch_goes_off_without_a_model_list(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = stored_draft(&daemon, "");
+    daemon.on::<methods::ModelsList>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Timeout,
+        ))
+    });
+    new_chat(&stores, vcx);
+    for on in [true, false] {
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        vcx.run_until_parked();
+        assert_eq!(is_temporary(&pane, vcx), on);
+    }
+    type_in("Which beans first?", &pane, vcx);
+    assert_eq!(*kept.lock().unwrap(), "Which beans first?");
+
+    rule(true, &stores, vcx);
+    assert!(is_temporary(&pane, vcx));
+}
+
+/// A message refused in a temporary new chat takes nothing with it: the stored
+/// draft stays until its words are sent, or deleted.
+#[gpui_kit::test]
+fn a_refused_message_leaves_the_stored_draft(cx: &mut TestAppContext) {
+    for sent in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = stored_draft(&daemon, "An older draft");
+        daemon.on::<methods::TurnsSend>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            ))
+        });
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        type_in(", and more", &pane, vcx);
+        submit(&pane, vcx);
+        assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+        assert_eq!(*kept.lock().unwrap(), "An older draft");
+
+        if sent {
+            daemon.on::<methods::TurnsSend>(|_| {
+                Ok(serde_json::json!({
+                    "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
+                }))
+            });
+            submit(&pane, vcx);
+        } else {
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| {
+                    c.set_text("", window, cx);
+                    c.text_changed(cx);
+                })
+            });
+            wait_past_saves(vcx);
+        }
+        assert_eq!(*kept.lock().unwrap(), "");
+    }
+}
+
+/// What is stored for the new chat in each folder ("": in none).
+type Drafts = Arc<Mutex<std::collections::HashMap<String, String>>>;
+
+const BEANS: &str = "Which beans first?";
+const PEAS: &str = "And peas in May?";
+
+fn drafts_by_folder(daemon: &FakeDaemon) -> Drafts {
+    let kept = Drafts::default();
+    kept.lock().unwrap().insert("".into(), BEANS.into());
+    kept.lock().unwrap().insert("f1".into(), PEAS.into());
+    keep(daemon, &kept);
+    kept
+}
+
+fn keep(daemon: &FakeDaemon, kept: &Drafts) {
+    let place = |p: &serde_json::Value| {
+        let chat = p["chatId"].as_str();
+        chat.or(p["folderId"].as_str()).unwrap_or("").to_string()
+    };
+    let stored = kept.clone();
+    daemon.on::<methods::DraftsSave>(move |p| {
+        let text = p["text"].as_str().unwrap().to_string();
+        stored.lock().unwrap().insert(place(p), text);
+        Ok(serde_json::json!({"text": p["text"]}))
+    });
+    let stored = kept.clone();
+    daemon.on::<methods::DraftsGet>(move |p| {
+        let text = stored.lock().unwrap().get(&place(p)).cloned();
+        Ok(serde_json::json!({"text": text.unwrap_or_default()}))
+    });
+}
+
+fn at(kept: &Drafts, folder: &str) -> String {
+    kept.lock().unwrap()[folder].clone()
+}
+
+fn submit(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.offline = false;
+            c.submit(window, cx)
+        })
+    });
+    wait_past_saves(vcx);
+}
+
+/// The next message is `accepted`, or refused.
+fn answers(accepted: bool, daemon: &FakeDaemon) {
+    daemon.on::<methods::TurnsSend>(move |_| match accepted {
+        true => Ok(serde_json::json!({
+            "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
+        })),
+        false => Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::ServerError,
+        )),
+    });
+}
+
+fn new_chat_in(folder: &str, stores: &Stores, vcx: &mut VisualTestContext) {
+    new_chat(stores, vcx);
+    if !folder.is_empty() {
+        let folder = folder.to_string();
+        let navigation = &stores.navigation;
+        navigation.update(vcx, |n, cx| n.new_chat_in_folder(folder, cx));
+        vcx.run_until_parked();
+    }
+}
+
+/// Two messages from two folders' new chats are on their way: neither's words
+/// are shown there meanwhile, and each decides over its own draft, whichever
+/// ends first.
+#[gpui_kit::test]
+fn each_message_on_its_way_decides_over_its_own_draft(cx: &mut TestAppContext) {
+    for (accepted, newest_first) in [
+        ([true, true], false),
+        ([true, false], false),
+        ([false, true], true),
+        ([false, false], true),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        rule(true, &stores, vcx);
+        let sends = daemon.hold::<methods::TurnsSend>();
+        for (folder, accepted) in ["", "f1"].into_iter().zip(accepted) {
+            new_chat_in(folder, &stores, vcx);
+            answers(accepted, &daemon);
+            submit(&pane, vcx);
+        }
+        for folder in ["", "f1"] {
+            new_chat_in(folder, &stores, vcx);
+            assert_eq!(text_of(&pane, vcx), "");
+        }
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        match newest_first {
+            true => sends.release_newest(),
+            false => sends.release_one(),
+        }
+        wait_past_saves(vcx);
+        sends.release();
+        wait_past_saves(vcx);
+        for (folder, words, accepted) in [("", BEANS, accepted[0]), ("f1", PEAS, accepted[1])] {
+            let left = if accepted { "" } else { words };
+            assert_eq!(at(&kept, folder), left);
+            new_chat_in(folder, &stores, vcx);
+            assert_eq!(text_of(&pane, vcx), left);
+        }
+    }
+}
+
+/// What else is sent, or kept in the box, while the first message (or note) is
+/// on its way decides nothing over that one's draft.
+#[gpui_kit::test]
+fn a_second_message_decides_nothing_over_the_firsts_draft(cx: &mut TestAppContext) {
+    for (accepted, as_note) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        answers(accepted, &daemon);
+        daemon.on::<methods::NotesSave>(move |_| match accepted {
+            true => Ok(serde_json::json!({
+                "summary": {"id": "n1", "title": "Beans", "updatedAtMs": 1}
+            })),
+            false => Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            )),
+        });
+        let notes = daemon.hold::<methods::NotesSave>();
+        let sends = daemon.hold::<methods::TurnsSend>();
+        if as_note {
+            pane.update_in(vcx, |p, window, cx| {
+                p.save_as_note(BEANS.into(), window, cx)
+            });
+            // Only the note's end is asked about.
+            answers(true, &daemon);
+        } else {
+            submit(&pane, vcx);
+        }
+        type_in("And carrots", &pane, vcx);
+        submit(&pane, vcx);
+        let kept_back = if as_note { "" } else { "And carrots" };
+        assert_eq!(text_of(&pane, vcx), kept_back);
+        new_chat(&stores, vcx);
+        assert_eq!(text_of(&pane, vcx), "");
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        sends.release();
+        wait_past_saves(vcx);
+        notes.release();
+        wait_past_saves(vcx);
+        assert_eq!(at(&kept, ""), if accepted { "" } else { BEANS });
+    }
+}
+
+/// A save of the draft that failed before, made again as New Chat opens, brings
+/// none of the words on their way back.
+#[gpui_kit::test]
+fn a_draft_owed_goes_with_its_message(cx: &mut TestAppContext) {
+    for accepted in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        kept.lock().unwrap().insert("".into(), String::new());
+        new_chat(&stores, vcx);
+        daemon.on::<methods::DraftsSave>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::Timeout,
+            ))
+        });
+        type_in(BEANS, &pane, vcx);
+        rule(true, &stores, vcx);
+        answers(accepted, &daemon);
+        let sends = daemon.hold::<methods::TurnsSend>();
+        submit(&pane, vcx);
+        keep(&daemon, &kept);
+        new_chat(&stores, vcx);
+        assert_eq!(text_of(&pane, vcx), "");
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        sends.release();
+        wait_past_saves(vcx);
+        new_chat(&stores, vcx);
+        let left = if accepted { "" } else { BEANS };
+        assert_eq!(text_of(&pane, vcx), left);
+        assert_eq!(at(&kept, ""), left);
+    }
+}
+
+/// New Chat is open again as the message is refused: its draft is back in the
+/// box, before what was typed there since. A newer draft stored by then stays.
+#[gpui_kit::test]
+fn a_refused_messages_draft_is_back_where_it_is_open(cx: &mut TestAppContext) {
+    for (typed, temporary, shown, stored) in [
+        ("", true, BEANS.to_string(), BEANS),
+        (PEAS, true, format!("{BEANS}\n\n{PEAS}"), BEANS),
+        (PEAS, false, PEAS.to_string(), PEAS),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        answers(false, &daemon);
+        let sends = daemon.hold::<methods::TurnsSend>();
+        submit(&pane, vcx);
+        rule(temporary, &stores, vcx);
+        new_chat(&stores, vcx);
+        assert_eq!(text_of(&pane, vcx), "");
+        if !typed.is_empty() {
+            type_in(typed, &pane, vcx);
+        }
+        sends.release();
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), shown);
+        assert_eq!(at(&kept, ""), stored);
+    }
+}
+
+/// Shared text has the box as the message is refused: once that is gone, the
+/// message's words are back, and its stored draft goes with them.
+#[gpui_kit::test]
+fn a_refused_messages_draft_is_back_behind_shared_text(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    picks_per_kind(&daemon, "k", "k");
+    let kept = drafts_by_folder(&daemon);
+    rule(true, &stores, vcx);
+    new_chat(&stores, vcx);
+    answers(false, &daemon);
+    let sends = daemon.hold::<methods::TurnsSend>();
+    submit(&pane, vcx);
+    let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(false, None, cx));
+    let content = crate::views::chat_pane::NewChatContent {
+        text: Some("Shared note".into()),
+        ..Default::default()
+    };
+    assert!(pane.update_in(vcx, |p, window, cx| {
+        p.compose_new_chat(&ticket, content, window, cx)
+    }));
+    wait_past_saves(vcx);
+    sends.release();
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Shared note");
+    for (shown, stored) in [(BEANS, BEANS), ("", "")] {
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_keystrokes("secondary-a backspace");
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), shown);
+        assert_eq!(at(&kept, ""), stored);
+    }
+}
+
+/// The connection is gone, and with it the message: its draft is stored once
+/// the daemon is back.
+#[gpui_kit::test]
+fn a_draft_is_back_though_the_daemon_was_away(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    picks_per_kind(&daemon, "k", "k");
+    let kept = drafts_by_folder(&daemon);
+    rule(true, &stores, vcx);
+    new_chat(&stores, vcx);
+    answers(false, &daemon);
+    let sends = daemon.hold::<methods::TurnsSend>();
+    submit(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    let away = |_: &serde_json::Value| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Timeout,
+        ))
+    };
+    daemon.on::<methods::DraftsSave>(away);
+    daemon.on::<methods::DraftsGet>(away);
+    sends.release();
+    wait_past_saves(vcx);
+    keep(&daemon, &kept);
+    new_chat(&stores, vcx);
+    assert_eq!(text_of(&pane, vcx), BEANS);
+    assert_eq!(at(&kept, ""), BEANS);
+}
+
+/// Typed while a temporary chat's first message was on its way, and refused as
+/// its second: the words are back in the box, and were never stored.
+#[gpui_kit::test]
+fn a_refused_follow_up_in_a_temporary_chat_is_not_stored(cx: &mut TestAppContext) {
+    let kept = {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        answers(true, &daemon);
+        let sends = daemon.hold::<methods::TurnsSend>();
+        submit(&pane, vcx);
+        type_in(PEAS, &pane, vcx);
+        daemon.on::<methods::ChatsGet>(|_| {
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": "local:t1", "title": "Beans", "updatedAtMs": 1},
+                "messages": [
+                    {"id": "m1", "role": "user", "content": BEANS, "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "content": "Broad", "timestampMs": 2,
+                        "model": "k"}
+                ],
+                "readOnly": false
+            }}))
+        });
+        sends.release();
+        wait_past_saves(vcx);
+        // The first answer ends: the next message is sent, not queued.
+        let chat = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        chat.update(vcx, |s, cx| {
+            s.on_event(
+                &conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "local:t1".into(),
+                    message_id: "a1".into(),
+                    text: "Broad".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert_eq!(text_of(&pane, vcx), PEAS);
+        let sent = daemon.calls::<methods::TurnsSend>().len();
+        answers(false, &daemon);
+        submit(&pane, vcx);
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), sent + 1);
+        assert_eq!(text_of(&pane, vcx), PEAS);
+        for save in daemon.calls::<methods::DraftsSave>() {
+            assert_eq!(save["text"], "", "stored: {save}");
+        }
+        kept
+    };
+    // The app is opened again.
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep(&daemon, &kept);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open("local:t1", cx));
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+}

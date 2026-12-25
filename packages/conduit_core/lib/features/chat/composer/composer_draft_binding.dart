@@ -97,6 +97,7 @@ class ComposerDraftBinding {
     this._controller, {
     required this.onFailure,
     this.onBound,
+    this.onFailureOver,
   }) {
     _observed = _controller.snapshotDraft();
     _controller.addListener(_changed);
@@ -108,6 +109,10 @@ class ComposerDraftBinding {
   /// After each bind that lands, the input holding the chat it was bound
   /// to, whether or not its text changed.
   final void Function()? onBound;
+
+  /// What [onFailure] told last no longer holds: the draft is saved now, or
+  /// the input moved on.
+  final void Function()? onFailureOver;
 
   final _drafts = <_Draft>[];
   _Draft? _draft;
@@ -291,7 +296,7 @@ class ComposerDraftBinding {
     _context = next;
     _loading = false;
     _loadFailed = false;
-    _failureSaid?.cancel();
+    _failureOver();
     if (moves) {
       _loading = true;
       _edited = false;
@@ -444,7 +449,7 @@ class ComposerDraftBinding {
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
         return draft.queued = draft.content;
       });
-      if (draft == _draft) _failureSaid?.cancel();
+      if (draft == _draft) _failureOver();
       _clearMoved(draft, write);
     } catch (error) {
       _logFailure('draft-save-failed', error);
@@ -481,12 +486,19 @@ class ComposerDraftBinding {
     }
   }
 
+  void _failureOver() {
+    if (_failureSaid == null) return;
+    _failureSaid?.cancel();
+    _failureSaid = null;
+    onFailureOver?.call();
+  }
+
   void _report(ComposerDraftContext context, {required bool loading}) {
     if (_failureSaid?.isActive ?? false) return;
     _failureSaid = Timer(_failureQuiet, () {});
     onFailure(loading, () {
       if (_disposed || context != _context || context != _requested) return;
-      _failureSaid?.cancel();
+      _failureOver();
       if (loading && !_edited) {
         unawaited(bind(context, reload: true));
       } else {

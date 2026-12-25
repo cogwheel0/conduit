@@ -282,8 +282,7 @@ impl AdminWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let mut subscriptions = vec![cx.subscribe(&search, |this, input, e: &InputEvent, cx| {
             if let InputEvent::Change = e {
                 let query = input.read(cx).value().to_string();
@@ -411,15 +410,7 @@ impl AdminWindow {
         let picker_search = forms::input(l.desktop_search(), false, window, cx);
         let settings_fields: Vec<(&'static str, Entity<InputState>)> = settings_view::TEXT_FIELDS
             .iter()
-            .map(|key| {
-                // The field's own placeholder: these fields are drawn bare
-                // (`bare_input`), which draws no form hint.
-                let hint = settings_view::placeholder(key, &l);
-                (
-                    *key,
-                    cx.new(|cx| InputState::new(window, cx).placeholder(hint)),
-                )
-            })
+            .map(|key| (*key, cx.new(|cx| InputState::new(window, cx))))
             .collect();
         for (key, input) in &settings_fields {
             let key: &'static str = key;
@@ -1113,6 +1104,13 @@ impl gpui_kit::Focusable for AdminWindow {
 impl Render for AdminWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.l10n().clone();
+        crate::views::forms::follow_placeholder(&self.search, l.desktop_search(), window, cx);
+        // The field's own placeholder: these fields are drawn bare
+        // (`bare_input`), which draws no form hint.
+        for (key, input) in &self.settings_fields {
+            let hint = settings_view::placeholder(key, &l);
+            crate::views::forms::follow_placeholder(input, hint, window, cx);
+        }
         let t = cx.conduit().clone();
         let r = t.roles;
         if window.focused(cx).is_none() {

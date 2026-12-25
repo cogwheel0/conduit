@@ -89,3 +89,21 @@ ChatMessage withAttachmentsLeftOut(
 ) => status == null || answer.statusHistory.contains(status)
     ? answer
     : answer.copyWith(statusHistory: [...answer.statusHistory, status]);
+
+/// [statuses] without the line of [kAttachmentsLeftOutAction], and that line:
+/// it is no step of the answer, and stands on its own after them.
+({List<ChatStatusUpdate> timeline, ChatStatusUpdate? leftOut})
+splitAttachmentsLeftOut(List<ChatStatusUpdate> statuses) {
+  bool isLeftOut(ChatStatusUpdate status) =>
+      status.action == kAttachmentsLeftOutAction;
+  final leftOut = statuses.where(isLeftOut).firstOrNull;
+  return leftOut == null
+      ? (timeline: statuses, leftOut: null)
+      : (
+          timeline: [
+            for (final status in statuses)
+              if (!isLeftOut(status)) status,
+          ],
+          leftOut: leftOut,
+        );
+}

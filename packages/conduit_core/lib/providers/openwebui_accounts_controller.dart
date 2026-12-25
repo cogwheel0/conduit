@@ -224,6 +224,32 @@ final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
   return entries.any((entry) => !entry.isActive && entry.hasSession);
 });
 
+/// Whether the account in charge is being switched or signed out of: on the
+/// way nobody can be in charge, which is nobody's choice. It can take as long
+/// as a server does to answer, and another change can end meanwhile: an account
+/// that is in charge by then is.
+final accountChangeUnderWayProvider =
+    NotifierProvider<AccountChangeUnderWay, bool>(AccountChangeUnderWay.new);
+
+class AccountChangeUnderWay extends Notifier<bool> {
+  /// One can be part of another.
+  int _changes = 0;
+
+  @override
+  bool build() => false;
+
+  Future<T> during<T>(Future<T> Function() change) async {
+    _changes++;
+    state = true;
+    try {
+      return await change();
+    } finally {
+      _changes--;
+      if (ref.mounted) state = _changes > 0;
+    }
+  }
+}
+
 final openWebUiAccountsControllerProvider =
     Provider<OpenWebUiAccountsController>(OpenWebUiAccountsController.new);
 
@@ -315,7 +341,13 @@ class OpenWebUiAccountsController {
   Future<OpenWebUiAccountChangeResult> signOut(
     String accountId, {
     bool force = false,
-  }) => _afterLastChange(() => _signOut(accountId, force: force));
+  }) => _afterLastChange(
+    () => _ref.read(settledActiveAccountIdProvider) == accountId
+        ? _ref
+              .read(accountChangeUnderWayProvider.notifier)
+              .during(() => _signOut(accountId, force: force))
+        : _signOut(accountId, force: force),
+  );
 
   Future<OpenWebUiAccountChangeResult> _signOut(
     String accountId, {
