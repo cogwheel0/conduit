@@ -1199,7 +1199,7 @@ class RpcSession {
       ConduitMethodSpecs.queueSendNow,
       (r) => _requireTurns().queueSendNow(r),
     );
-    _on(ConduitMethodSpecs.queueRetry, (r) => _requireTurns().queueRetry(r.id));
+    _on(ConduitMethodSpecs.queueRetry, (r) => _requireTurns().queueRetry(r));
     _on(
       ConduitMethodSpecs.queueRestore,
       (r) => _requireTurns().queueRestore(r),

@@ -388,12 +388,16 @@ class PushSync {
           };
         }
         if (renamed) blob['title'] = chat.title;
-        if (!edit.legacy) {
-          if (!edit.title) blob.remove('title');
-          if (!edit.params) blob.remove('params');
-          if (!edit.models) blob.remove('models');
-        }
-        return blob;
+        // No other field is ever changed here: the server keeps its own.
+        return blob..removeWhere(
+          (field, _) => switch (field) {
+            'history' || 'messages' => false,
+            'title' => !edit.title,
+            'params' => !edit.legacy && !edit.params,
+            'models' => !edit.legacy && !edit.models,
+            _ => true,
+          },
+        );
       }
 
       // A save that names no message changes none.

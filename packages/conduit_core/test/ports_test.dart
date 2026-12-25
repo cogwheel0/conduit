@@ -255,6 +255,8 @@ class _ApprovingUiRequests implements UiRequestPort {
     List<UiSelectOption> options = const [],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) async => initialValue;
 
   @override

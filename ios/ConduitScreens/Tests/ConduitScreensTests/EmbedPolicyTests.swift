@@ -49,7 +49,7 @@ final class EmbedPolicyTests: XCTestCase {
       }
       XCTAssertEqual(decided, testCase["expected"] as? Bool, name)
     }
-    XCTAssertEqual(blocked, 5, "the cases left out")
+    XCTAssertEqual(blocked, 8, "the cases left out")
   }
 
   /// A tapped fragment of a web page stays in its frame: "the same page" is

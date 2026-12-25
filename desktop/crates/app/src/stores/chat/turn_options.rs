@@ -93,6 +93,7 @@ impl TurnOptions {
             open_chat: false,
             shown_tray: None,
             follow_up: false,
+            earlier_messages: None,
         }
     }
 
