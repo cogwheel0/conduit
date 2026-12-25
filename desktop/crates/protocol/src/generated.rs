@@ -4058,6 +4058,10 @@ pub enum CallStandardReason {
     HermesVoiceLiveOff,
     #[serde(rename = "noAudio")]
     NoAudio,
+    /// The chat's Hermes session is on another saved connection than the one
+    /// in use; the call's first words offer to switch.
+    #[serde(rename = "hermesOtherConnection")]
+    HermesOtherConnection,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -16024,8 +16028,8 @@ pub struct RecordingDto {
     pub failure_noted: Option<i64>,
 }
 
-/// Reply to `recordings.list` and `recordings.discard`: the draft's
-/// recordings, oldest first.
+/// Reply to `recordings.list`, `recordings.discard` and
+/// `recordings.clearFailure`: the draft's recordings, oldest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingList {
@@ -16106,6 +16110,23 @@ pub struct RecordingRef {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// As `RecordingTarget.openChat`.
+    #[serde(default)]
+    pub open_chat: bool,
+}
+
+/// Params for `recordings.clearFailure`: a recording was transcribed outside
+/// the services, by the Mac's own recognizer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingFailureRef {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    /// The `RecordingDto.failureNoted` that is over: one noted since stays.
+    pub noted: i64,
     /// As `RecordingTarget.openChat`.
     #[serde(default)]
     pub open_chat: bool,
@@ -27826,6 +27847,18 @@ pub mod methods {
         type Result = super::VoiceTranscript;
     }
 
+    /// Forgets a saved recording's failure, for every window's next list.
+    ///
+    /// `recordings.clearFailure`: RecordingFailureRef -> RecordingList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct RecordingsClearFailure;
+
+    impl RpcMethod for RecordingsClearFailure {
+        const NAME: &'static str = "recordings.clearFailure";
+        type Params = super::RecordingFailureRef;
+        type Result = super::RecordingList;
+    }
+
     /// Checks an address for a LibreChat server and how to sign in there.
     ///
     /// `librechat.probe`: LibreChatProbe -> LibreChatProbeResult.
@@ -30628,6 +30661,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("VoiceTranscript"),
     },
     MethodSpec {
+        name: "recordings.clearFailure",
+        params: Some("RecordingFailureRef"),
+        result: Some("RecordingList"),
+    },
+    MethodSpec {
         name: "librechat.probe",
         params: Some("LibreChatProbe"),
         result: Some("LibreChatProbeResult"),
@@ -32352,6 +32390,7 @@ pub mod conformance {
         "ReasoningOptions",
         "RecordingChunk",
         "RecordingDto",
+        "RecordingFailureRef",
         "RecordingList",
         "RecordingRef",
         "RecordingSaved",
@@ -33238,6 +33277,7 @@ pub mod conformance {
             "ReasoningOptions" => roundtrip::<super::ReasoningOptions>(json),
             "RecordingChunk" => roundtrip::<super::RecordingChunk>(json),
             "RecordingDto" => roundtrip::<super::RecordingDto>(json),
+            "RecordingFailureRef" => roundtrip::<super::RecordingFailureRef>(json),
             "RecordingList" => roundtrip::<super::RecordingList>(json),
             "RecordingRef" => roundtrip::<super::RecordingRef>(json),
             "RecordingSaved" => roundtrip::<super::RecordingSaved>(json),
@@ -34118,6 +34158,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8bffa8fe804a, // dto ReasoningOptions
     0x975d1bff6d8c, // dto RecordingChunk
     0xa4c5bada9a38, // dto RecordingDto
+    0xb3f5aad2aa32, // dto RecordingFailureRef
     0x12a02a15c0b1, // dto RecordingList
     0x70d2289f92b8, // dto RecordingRef
     0xe8080295da5f, // dto RecordingSaved
@@ -34377,7 +34418,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind
-    0x4095d4acc191, // enum CallStandardReason
+    0x0fe990cbaccd, // enum CallStandardReason
     0x352aa8698da2, // enum ChannelAppReplyKind
     0x89bc1d323092, // enum ChannelKind
     0xe12577b2cf60, // enum ChannelMemberChangeResult
@@ -34955,6 +34996,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x320dc86ce008, // method queue.sendNow
     0xaec6e858e574, // method recordings.append
     0x943f6082c91b, // method recordings.begin
+    0x98384163ae9b, // method recordings.clearFailure
     0xcaf9257ec264, // method recordings.close
     0x5035f095a1e9, // method recordings.discard
     0xfedfd8140dba, // method recordings.list
@@ -35637,6 +35679,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xebc2a48f0cec, // name ConduitMethods.queueSendNow
     0xc7206fcf4d3c, // name ConduitMethods.recordingsAppend
     0xe4a91f4391ec, // name ConduitMethods.recordingsBegin
+    0x25dddeae6a3c, // name ConduitMethods.recordingsClearFailure
     0xbcb98497bab5, // name ConduitMethods.recordingsClose
     0xc86142d81ab5, // name ConduitMethods.recordingsDiscard
     0x8734f14aefb6, // name ConduitMethods.recordingsList

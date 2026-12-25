@@ -2994,6 +2994,12 @@ abstract final class ConduitMethodSpecs {
         params: RecordingTranscribe.fromJson,
         result: VoiceTranscript.fromJson,
       );
+  static const recordingsClearFailure =
+      ConduitMethodSpec<RecordingFailureRef, RecordingList>(
+        ConduitMethods.recordingsClearFailure,
+        params: RecordingFailureRef.fromJson,
+        result: RecordingList.fromJson,
+      );
 
   // librechat.*
 
@@ -3617,6 +3623,7 @@ abstract final class ConduitMethodSpecs {
         recordingsClose,
         recordingsDiscard,
         recordingsTranscribe,
+        recordingsClearFailure,
         librechatProbe,
         librechatSignIn,
         librechatVerify,

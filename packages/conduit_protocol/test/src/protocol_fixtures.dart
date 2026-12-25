@@ -2415,6 +2415,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'recordingChunk': const RecordingChunk(id: 'rec-2', pcm: 'AAABAAIA'),
   'recordingSaved': const RecordingSaved(id: 'rec-2', savedBytes: 32000),
   'recordingRef': const RecordingRef(id: 'rec-1', chatId: 'chat-1'),
+  'recordingFailureRef': const RecordingFailureRef(
+    id: 'rec-1',
+    chatId: 'chat-1',
+    noted: 2,
+  ),
   'recordingTranscribe': const RecordingTranscribe(
     id: 'rec-1',
     chatId: 'chat-1',
