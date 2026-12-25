@@ -2047,8 +2047,7 @@ final class ChatsService {
     try {
       read = await mutations.readSharedChatLink(_container, link);
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      if (status == 401 || status == 403 || status == 404) {
+      if (mutations.sharedChatRefusal(error) != null) {
         throw const RpcError(
           code: ConduitErrorCodes.notFound,
           debugMessage: 'no shared chat this account may read at that link',

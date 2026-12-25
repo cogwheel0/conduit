@@ -126,9 +126,10 @@ ComposerDraftContext resolveComposerDraftContext(
   final temporary = temporaryEnabled || isUnstoredChat(active);
   final readOnly =
       active != null &&
-      conversationUsesOpenWebUiStorage(active) &&
-      active.userId != null &&
-      active.userId != userId;
+      (isSharedLinkChatId(active.id) ||
+          conversationUsesOpenWebUiStorage(active) &&
+              active.userId != null &&
+              active.userId != userId);
   final scope = readOnly
       ? 'readonly'
       : active != null

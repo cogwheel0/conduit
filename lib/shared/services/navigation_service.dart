@@ -202,6 +202,21 @@ class NavigationService {
     return router.state.matchedLocation;
   }
 
+  /// Calls [onLeft] once another page than the one on screen, or the chat's,
+  /// is on top, until the function returned is called.
+  static VoidCallback watchLeaving(VoidCallback onLeft) {
+    final router = _router;
+    if (router == null) return () {};
+    final page = topMatchedLocation;
+    void look() {
+      final now = topMatchedLocation;
+      if (now != null && now != page && now != Routes.chat) onLeft();
+    }
+
+    router.routerDelegate.addListener(look);
+    return () => router.routerDelegate.removeListener(look);
+  }
+
   /// The path open now, under any page pushed over it; null without a router.
   static String? get locationUnderPushed =>
       _router?.routerDelegate.currentConfiguration.uri.path;
