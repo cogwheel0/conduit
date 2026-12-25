@@ -612,10 +612,14 @@ mod tests {
         assert_eq!(seen[seen.len() - 2..], [at(48., 262.), at(0., 400.)]);
     }
 
-    struct Floating(Rc<RefCell<Vec<Overlay>>>);
+    type Draw = Box<dyn Fn(&mut App) -> AnyElement>;
+    /// A place kept free: its height, where that is fixed, and its radius.
+    type Kept = (Option<Pixels>, Pixels);
+
+    struct Floating(Rc<RefCell<Vec<Overlay>>>, Draw);
 
     impl Render for Floating {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let seen = self.0.clone();
             div()
                 .size_full()
@@ -625,16 +629,7 @@ mod tests {
                     |_, _, _| {},
                     move |_, _, window, cx| *seen.borrow_mut() = overlays(window, cx),
                 ))
-                .child(gpui_kit::deferred(
-                    div()
-                        .absolute()
-                        .top(px(20.))
-                        .left(px(30.))
-                        .w(px(80.))
-                        .h(px(40.))
-                        .border_1()
-                        .child(card_marker(px(12.))),
-                ))
+                .child((self.1)(cx))
         }
     }
 
@@ -644,7 +639,20 @@ mod tests {
     fn what_floats_over_a_window_is_known_as_it_is_painted(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let seen = Rc::default();
-        let (view, cx) = cx.add_window_view(|_, _| Floating(Rc::clone(&seen)));
+        let draw: Draw = Box::new(|_| {
+            gpui_kit::deferred(
+                div()
+                    .absolute()
+                    .top(px(20.))
+                    .left(px(30.))
+                    .w(px(80.))
+                    .h(px(40.))
+                    .border_1()
+                    .child(card_marker(px(12.))),
+            )
+            .into_any_element()
+        });
+        let (view, cx) = cx.add_window_view(|_, _| Floating(Rc::clone(&seen), draw));
         for _ in 0..2 {
             view.update(cx, |_, cx| cx.notify());
             cx.run_until_parked();
@@ -655,5 +663,66 @@ mod tests {
             popover: false,
         };
         assert_eq!(*seen.borrow(), [card]);
+    }
+
+    /// What the window itself draws over a chat keeps its place over a page,
+    /// with its own corners.
+    #[gpui_kit::test]
+    fn banners_tooltips_and_a_dragged_chat_keep_their_place(cx: &mut TestAppContext) {
+        use crate::views::{sidebar::DraggedChat, status};
+        use conduit_components::{ActiveConduitTheme as _, views::focus::Tip};
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::views::test_globals(cx);
+        });
+        let row = cx.update(|cx| {
+            let t = cx.conduit();
+            (px(t.metrics.row_height), t.row_radius())
+        });
+        let cases: [(Draw, Vec<Kept>); 4] = [
+            (
+                Box::new(|cx| status::reconnect_banner("Waiting".into(), cx).into_any_element()),
+                vec![(Some(px(28.)), px(14.))],
+            ),
+            (
+                Box::new(|cx| status::offline_banner("Offline".into(), cx).into_any_element()),
+                vec![(None, px(14.))],
+            ),
+            (
+                Box::new(|cx| {
+                    let (label, shortcut) = ("New Chat".into(), None);
+                    cx.new(|_| Tip { label, shortcut }).into_any_element()
+                }),
+                vec![(None, px(5.))],
+            ),
+            (
+                Box::new(|cx| {
+                    cx.new(|_| DraggedChat {
+                        chat_id: "a".into(),
+                        title: "Garden".into(),
+                        folder_id: None,
+                        chat_ids: vec!["a".into(), "b".into()],
+                        grab: point(px(0.), px(0.)),
+                    })
+                    .into_any_element()
+                }),
+                // The row, and how many chats move.
+                vec![(Some(row.0), row.1), (Some(px(20.)), px(10.))],
+            ),
+        ];
+        for (at, (draw, expected)) in cases.into_iter().enumerate() {
+            let seen: Rc<RefCell<Vec<Overlay>>> = Rc::default();
+            let (_, cx) = cx.add_window_view(|_, _| Floating(Rc::clone(&seen), draw));
+            cx.run_until_parked();
+            let seen = seen.borrow();
+            assert_eq!(seen.len(), expected.len(), "case {at}: {seen:?}");
+            for (overlay, (height, radius)) in seen.iter().zip(expected) {
+                assert_eq!(overlay.radius, radius, "case {at}");
+                assert!(overlay.bounds.size.width > px(9.), "case {at}");
+                if let Some(height) = height {
+                    assert_eq!(overlay.bounds.size.height, height, "case {at}");
+                }
+            }
+        }
     }
 }

@@ -227,6 +227,7 @@ pub fn banner(window: &mut Window, cx: &mut App) -> Option<Div> {
                     .shadow(conduit_components::views::kit::pill_shadow(&t))
                     .text_size(px(t.metrics.small))
                     .text_color(r.text)
+                    .child(conduit_components::views::overlays::card_marker(px(16.)))
                     .child(icon(IconName::Megaphone, 14., r.text).flex_none())
                     .child(
                         div()
