@@ -22,7 +22,7 @@ void main() {
     check((screen.columns, screen.rows)).equals((50, 20));
   });
 
-  test('a cleared screen shows nothing of before at any later size', () {
+  test('a joined shell shows nothing of the one before at any later size', () {
     final screen = XtermTerminalScreen();
     final terminal = screen.terminal;
     for (final sizes in [
@@ -35,7 +35,6 @@ void main() {
       terminal.resize(sizes[1], 10);
       screen
         ..write(TerminalShell.resetScreen)
-        ..clear()
         ..write(r'b$ ');
       for (final columns in sizes.skip(2)) {
         terminal.resize(columns, 10);

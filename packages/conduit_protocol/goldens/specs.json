@@ -1433,7 +1433,7 @@
     },
     {
       "name": "calls.stopWork",
-      "params": null,
+      "params": "CallStopWork",
       "result": "CallState"
     },
     {
@@ -2630,6 +2630,11 @@
       "name": "recordings.transcribe",
       "params": "RecordingTranscribe",
       "result": "VoiceTranscript"
+    },
+    {
+      "name": "recordings.clearFailure",
+      "params": "RecordingFailureRef",
+      "result": "RecordingList"
     },
     {
       "name": "librechat.probe",

@@ -28,6 +28,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -662,6 +663,31 @@ void main() {
     await finishCommit(tester);
 
     expect(container.read(activeConversationProvider)?.id, 'server-chat');
+    expect(composerText(tester), isEmpty);
+  });
+
+  composerTest('a new chat whose draft moved to its server id with it shows '
+      'no sent text', (tester) async {
+    final container = await pump(tester, chatId: null);
+    await compareWhileCommitting(tester);
+    final localId = container.read(activeConversationProvider)!.id;
+
+    // As the sync does it: the rows first, then the open chat.
+    await pumpDatabaseOperation(
+      tester,
+      () => IdRemapper(db).remapChat(
+        localId: localId,
+        serverId: 'server-chat',
+        serverCreatedAt: 1,
+        serverUpdatedAt: 1,
+      ),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .remapIdInPlace(fromId: localId, toId: 'server-chat');
+    await settle(tester);
+    await finishCommit(tester);
+
     expect(composerText(tester), isEmpty);
   });
 

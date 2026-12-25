@@ -429,7 +429,7 @@ void main() {
         case CallStep.fails:
           host.turn.move(DelegatedTurnState.failed);
         case CallStep.stopsWork:
-          await engine.stopWork();
+          await engine.stopWork(engine.state.request ?? 0);
         case CallStep.tells || CallStep.isAboutToTell:
           final result = transport.sent.lastWhere(
             (command) => command['type'] == 'bridge.result',

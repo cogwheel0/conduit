@@ -1656,7 +1656,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         children: [
           Offstage(
             offstage: _editingWithKeyboard,
-            child: SafeArea(top: false, child: toolbar),
+            child: SafeArea(
+              top: false,
+              // Off the edge on a phone without a home indicator.
+              minimum: const EdgeInsets.only(bottom: Spacing.sm),
+              child: toolbar,
+            ),
           ),
           if (_editingContent) _buildFormattingToolbar(context),
         ],

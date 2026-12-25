@@ -1989,6 +1989,9 @@ abstract final class ConduitMethods {
 
   /// A saved recording, as text: by the model's backend or by whisper.
   static const String recordingsTranscribe = 'recordings.transcribe';
+
+  /// Forgets a saved recording's failure, for every window's next list.
+  static const String recordingsClearFailure = 'recordings.clearFailure';
   static const String librechatPrefix = 'librechat.';
 
   // librechat.* -- LibreChat accounts (signing in; the list and switching

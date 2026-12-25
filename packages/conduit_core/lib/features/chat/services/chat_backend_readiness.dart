@@ -322,6 +322,22 @@ Future<void>? accountStoreForTurn(
   }();
 }
 
+/// Waits, no longer than [kAccountStoreOpening], until the store of the account
+/// a sign-in or a switch just made current is open or has failed to open: until
+/// then no chat is known to be that account's, and reading one is refused as if
+/// it didn't exist. Null when there is nothing to wait for.
+Future<void>? accountStoreForRead(dynamic ref) {
+  if (_accountStore(ref) != null ||
+      !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
+      !(ref.read(isAuthenticatedProvider2) as bool)) {
+    return null;
+  }
+  final isolation = ref.read(
+    openWebUiAccountStorageIsolationProvider.notifier,
+  ) as OpenWebUiAccountStorageIsolation;
+  return isolation.opened(atMost: kAccountStoreOpening);
+}
+
 /// How long a new chat waits to hear whether its account may keep it.
 const Duration kAccountRightsWait = Duration(seconds: 3);
 

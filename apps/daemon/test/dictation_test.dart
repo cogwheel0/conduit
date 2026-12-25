@@ -508,6 +508,39 @@ void main() {
       expect(context.store!.recordings.failureOf(id), isNull);
     });
 
+    test('a recording transcribed elsewhere is over only with the failure '
+        'its window saw', () async {
+      final id = await record('mac-folder');
+      const ref = RecordingTarget(folderId: 'mac-folder');
+      final store = (await drafts.contextFor(null, 'mac-folder')).store!;
+      Future<int?> noted() async =>
+          (await saved.list(ref)).recordings.single.failureNoted;
+      Future<RecordingList> clear(int noted, {String? folder}) =>
+          saved.clearFailure(
+            RecordingFailureRef(
+              id: id,
+              folderId: folder ?? 'mac-folder',
+              noted: noted,
+            ),
+          );
+      void fail() => store.recordings.noteFailure(
+        id,
+        ComposerRecordingFailure.transcription,
+      );
+
+      fail();
+      final seen = (await noted())!;
+      // Another draft's window has no say in it.
+      await clear(seen, folder: 'other-folder');
+      expect(await noted(), seen);
+      expect((await clear(seen)).recordings.single.failure, isNull);
+      expect(await noted(), isNull, reason: 'gone for every window');
+
+      fail();
+      expect((await clear(seen)).recordings.single.failure, isNotNull);
+      expect(await noted(), greaterThan(seen));
+    });
+
     test('a transcription that fails after its recording was discarded '
         'leaves no failure behind', () async {
       final id = await record('gone-folder');

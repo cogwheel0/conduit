@@ -1607,8 +1607,9 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.callsSkip,
     result: CallState.fromJson,
   );
-  static const callsStopWork = ConduitMethodSpec<void, CallState>(
+  static const callsStopWork = ConduitMethodSpec<CallStopWork, CallState>(
     ConduitMethods.callsStopWork,
+    params: CallStopWork.fromJson,
     result: CallState.fromJson,
   );
   // apple.*
@@ -3001,6 +3002,12 @@ abstract final class ConduitMethodSpecs {
         params: RecordingTranscribe.fromJson,
         result: VoiceTranscript.fromJson,
       );
+  static const recordingsClearFailure =
+      ConduitMethodSpec<RecordingFailureRef, RecordingList>(
+        ConduitMethods.recordingsClearFailure,
+        params: RecordingFailureRef.fromJson,
+        result: RecordingList.fromJson,
+      );
 
   // librechat.*
 
@@ -3625,6 +3632,7 @@ abstract final class ConduitMethodSpecs {
         recordingsClose,
         recordingsDiscard,
         recordingsTranscribe,
+        recordingsClearFailure,
         librechatProbe,
         librechatSignIn,
         librechatVerify,

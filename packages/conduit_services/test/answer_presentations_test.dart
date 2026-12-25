@@ -48,7 +48,10 @@ void main() {
         messages: messages,
         models: const [],
         lookup: null,
-        abilities: ChatAbilities(deleteMessages: row['noDelete'] != true),
+        abilities: ChatAbilities(
+          deleteMessages: row['noDelete'] != true,
+          editMessages: row['noEdit'] != true,
+        ),
         readOnly: row['readOnly'] == true,
         temporary: row['temporary'] == true,
         currentUserId: 'owner',
@@ -115,6 +118,8 @@ void main() {
             terminalAgentChat: row['terminal'] == true,
             abilities: ChatAbilities(
               deleteMessages: !hermes && row['noDelete'] != true,
+              regenerate: row['noRegenerate'] != true,
+              readAloud: row['noReadAloud'] != true,
               merge: comparison,
               fork: comparison,
               branchFromHere: hermes,
