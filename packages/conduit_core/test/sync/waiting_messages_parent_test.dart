@@ -501,6 +501,22 @@ void main() {
     check(await db.select(db.outboxOps).get()).isEmpty();
   });
 
+  test('are listed under that question once its own answer goes', () async {
+    await send(2);
+    await send(3);
+    await db.chatsDao.settleHeldTurn(
+      _chatId,
+      questionId: 'q2',
+      assistantMessageIds: ['a2'],
+    );
+
+    final question = (await db.messagesDao.getMessage(_chatId, 'q2'))!;
+    check((jsonDecode(question.payload) as Map)['childrenIds'])
+        .isA<List>()
+        .deepEquals(['q3']);
+    check((await parentsHere())['q3']).equals('q2');
+  });
+
   for (final (how, take) in <(String, Future<void> Function())>[
     (
       'removed',

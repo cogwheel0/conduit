@@ -1934,24 +1934,6 @@ void main() {
 
     test('an empty answer the server kept is deleted there later', () async {
       await seedHeldTurn();
-      // Sent after it, and waiting for that answer.
-      await db.chatsDao.appendMessagesWithUpdateOp(
-        chatId: 'c1',
-        messages: [
-          MessageRowData(
-            id: 'u2',
-            chatId: 'c1',
-            parentId: 'a1',
-            role: 'user',
-            content: 'And then?',
-            createdAt: 4,
-            orderIndex: 0,
-            payload: {'id': 'u2', 'parentId': 'a1', 'role': 'user'},
-          ),
-        ],
-        enqueueUpdate: false,
-        enqueueCompletion: false,
-      );
 
       await db.chatsDao.settleHeldTurn(
         'c1',
@@ -1965,9 +1947,7 @@ void main() {
         (await db.messagesDao.getMessage('c1', 'u1'))!.payload,
       );
       check(question['meta']).isA<Map>().deepEquals({'status': 'pending'});
-      check(question['childrenIds']).isA<List>().deepEquals(['u2']);
-      final next = (await db.messagesDao.getMessage('c1', 'u2'))!;
-      check(next.parentId).equals('u1');
+      check(question['childrenIds']).isA<List>().isEmpty();
       final chat = (await db.chatsDao.getChat('c1'))!;
       check(chat.currentMessageId).equals('u1');
       check(chat.dirty).isFalse();
