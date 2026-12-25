@@ -4920,6 +4920,7 @@
   "backgroundServiceChannelName": "Usługa w tle",
   "backgroundServiceChannelDescription": "Usługa Conduit działająca w tle",
   "assistantSummarizePage": "Podsumuj stronę",
+  "assistantScreenNotSent": "Zawartość ekranu nie została wysłana. Otwórz wybrany czat i poproś ponownie.",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
   "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",

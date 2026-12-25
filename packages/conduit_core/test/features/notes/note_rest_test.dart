@@ -408,17 +408,28 @@ void main() {
     check(await db.select(db.outboxOps).get()).isEmpty();
   });
 
-  for (final (what, then) in [
+  for (final (what, kind, then) in [
     (
       'given up',
+      OutboxKind.noteUpdate,
       const OutboxOpsCompanion(status: Value(OutboxStatus.failed)),
     ),
     (
       'tried again later',
+      OutboxKind.noteUpdate,
       const OutboxOpsCompanion(
         status: Value(OutboxStatus.pending),
         attempts: Value(1),
         lastError: Value('refused'),
+        nextAttemptAt: Value(1 << 40),
+      ),
+    ),
+    (
+      'a pin that waits offline',
+      OutboxKind.notePin,
+      const OutboxOpsCompanion(
+        status: Value(OutboxStatus.pending),
+        lastError: Value('offline'),
         nextAttemptAt: Value(1 << 40),
       ),
     ),
@@ -440,7 +451,7 @@ void main() {
       );
       await write(app, db, 'Two and three');
       check(await db.outboxDao.earliestTimedDeferral()).isNotNull();
-      await put(then);
+      await put(then.copyWith(kind: Value(kind.name)));
       check(await db.outboxDao.earliestTimedDeferral()).isNull();
     });
   }

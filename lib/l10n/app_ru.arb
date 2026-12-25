@@ -3219,6 +3219,7 @@
   "backgroundServiceChannelName": "Фоновая служба",
   "backgroundServiceChannelDescription": "Фоновая служба Conduit",
   "assistantSummarizePage": "Кратко изложить страницу",
+  "assistantScreenNotSent": "Содержимое экрана не отправлено. Откройте нужный чат и повторите запрос.",
   "assistantAskAboutPage": "Спросить о странице",
   "shareImportInterrupted": "Импорт переданного содержимого прерван. Поделитесь файлами ещё раз.",
   "shareImportTimedOut": "Conduit больше не ждёт переданные файлы. Они ещё могут появиться, поэтому проверьте чат, прежде чем делиться ими снова.",
