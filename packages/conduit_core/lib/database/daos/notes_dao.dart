@@ -489,27 +489,67 @@ LIMIT 1
   }
 
   /// The conflict copy of note [noteId] that is left and was filled last on
-  /// this device ([Notes.conflictFill]), or null. The note may be asked for by
-  /// the `local:` id it had.
-  Future<String?> conflictCopyOf(String noteId) async {
+  /// this device, with its [Notes.conflictFill]; both null without one. The
+  /// note may be asked for by the `local:` id it had. `newest` is the last fill
+  /// of any copy here, also of one that is gone: a copy filled after this is
+  /// higher.
+  Future<({String? id, int? fill, int newest})> conflictCopyOf(
+    String noteId,
+  ) => transaction(() async {
+    const kept =
+        'SELECT value FROM sync_meta '
+        "WHERE \"key\" = '${SyncMetaDao.kConflictFillKey}'";
     final row = await customSelect(
-      'SELECT id FROM notes WHERE conflict_of IN '
+      'SELECT $_newestConflictFill AS newest, ($kept) AS kept, '
+      'copy.id, copy.conflict_fill '
+      'FROM (SELECT 1) LEFT JOIN ('
+      'SELECT id, conflict_fill FROM notes WHERE conflict_of IN '
       '(?1, (SELECT value FROM sync_meta WHERE "key" = ?2)) '
       'AND is_conflict_copy = 1 AND deleted = 0 AND conflict_fill IS NOT NULL '
-      'ORDER BY conflict_fill DESC LIMIT 1',
+      'ORDER BY conflict_fill DESC LIMIT 1) AS copy',
       variables: [
         Variable.withString(noteId),
         Variable.withString(SyncMetaDao.noteRemapKey(noteId)),
       ],
       readsFrom: {notes, attachedDatabase.syncMeta},
-    ).getSingleOrNull();
-    return row?.read<String>('id');
-  }
+    ).getSingle();
+    final newest = row.read<int>('newest');
+    // Copies from before the number was kept: what is told here is not given
+    // again once they are deleted.
+    if (newest > 0 && row.readNullable<String>('kept') == null) {
+      await attachedDatabase.syncMetaDao.setValue(
+        SyncMetaDao.kConflictFillKey,
+        '$newest',
+      );
+    }
+    return (
+      id: row.readNullable<String>('id'),
+      fill: row.readNullable<int>('conflict_fill'),
+      newest: newest,
+    );
+  });
+
+  /// Note [id] with its [conflictCopyOf], both of one moment.
+  Future<(NoteRow?, ({String? id, int? fill, int newest}))> getNoteWithCopy(
+    String id,
+  ) => transaction(() async => (await getNote(id), await conflictCopyOf(id)));
+
+  /// Counted on past the copies that are left: the last one filled can be
+  /// deleted, and its number is not given again.
+  static const _newestConflictFill =
+      'MAX(COALESCE((SELECT MAX(conflict_fill) FROM notes), 0), '
+      'COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta '
+      "WHERE \"key\" = '${SyncMetaDao.kConflictFillKey}'), 0))";
 
   Future<int> _nextConflictFill() async {
-    final last = notes.conflictFill.max();
-    final row = await (selectOnly(notes)..addColumns([last])).getSingle();
-    return (row.read(last) ?? 0) + 1;
+    final row = await customSelect('SELECT $_newestConflictFill AS newest')
+        .getSingle();
+    final next = row.read<int>('newest') + 1;
+    await attachedDatabase.syncMetaDao.setValue(
+      SyncMetaDao.kConflictFillKey,
+      '$next',
+    );
+    return next;
   }
 
   /// Keeps the local edit of [existing] as a note of its own: a `local:` row
@@ -823,12 +863,32 @@ LIMIT 1
 
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
-  /// server has it, if the account may still read it. Returns the row it was.
-  /// Caller holds the note lock.
+  /// server has it, if the account may still read it. A conflict copy stays as
+  /// it was till then: it is the account's own note, and that it is a copy, only
+  /// its row tells. Returns the row it was. Caller holds the note lock.
   Future<NoteRow?> dropRefusedDelete(String id) {
     return transaction(() async {
       final row = await getNote(id);
-      await purgeReconciledNote(id);
+      if (row != null && row.isConflictCopy) {
+        await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
+        // Put in anew: the search index dropped it as it was deleted.
+        await (delete(notes)..where((t) => t.id.equals(id))).go();
+        await into(notes).insert(
+          row.copyWith(
+            deleted: false,
+            dirtyTitle: false,
+            dirtyData: false,
+            dirtyPinned: false,
+            // Older than the server's, so that the pull takes that one, but
+            // still a base: what is written here before is kept.
+            serverUpdatedAt: Value(
+              row.serverUpdatedAt == null ? null : row.serverUpdatedAt! - 1,
+            ),
+          ),
+        );
+      } else {
+        await purgeReconciledNote(id);
+      }
       final meta = attachedDatabase.syncMetaDao;
       // Always back, if by one only: a pull under way tells by that.
       final now = await meta.getNotesPullWatermark();

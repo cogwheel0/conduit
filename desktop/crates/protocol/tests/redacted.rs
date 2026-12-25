@@ -12,7 +12,8 @@ use conduit_protocol::{
     AdminModelRef, AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange,
     AdminSetting, AdminSettingChange, AdminSettingValue, AdminSettings, AdminSettingsEdit,
     AdminSettingsResult, AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage,
-    AdminUserQuery, AdminUserRef, AdminUserRow, ArtifactDocument,
+    AdminUserQuery, AdminUserRef, AdminUserRow, ArtifactDocument, ArtifactPageAnswer,
+    ArtifactPageMessage,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -350,13 +351,23 @@ fn every_generated_admin_struct_is_redacted() {
 }
 
 /// An opened artifact's page holds the address it was opened at, and what it
-/// saved.
+/// saved, which its messages carry too.
 #[test]
 fn an_opened_artifact_prints_nothing() {
-    let text = printed::<ArtifactDocument>(json!({
+    let page = printed::<ArtifactDocument>(json!({
         "html": "<base href='https://chat.example.com/made-up-opening/'>",
         "baseUrl": "https://embed.example/",
         "webAddress": "https://chat.example.com/artifacts/made-up",
+        "pageId": "p1",
     }));
-    assert_eq!(text, "ArtifactDocument(<redacted>)");
+    assert_eq!(page, "ArtifactDocument(<redacted>)");
+    let message = json!({"pageId": "p1", "payload": "made-up"});
+    assert_eq!(
+        printed::<ArtifactPageMessage>(message),
+        "ArtifactPageMessage(<redacted>)"
+    );
+    assert_eq!(
+        printed::<ArtifactPageAnswer>(json!({"deliver": ["made-up"]})),
+        "ArtifactPageAnswer(<redacted>)"
+    );
 }

@@ -19,9 +19,12 @@ impl Stored {
     fn of(daemon: &FakeDaemon) -> Self {
         let note = Arc::new(Mutex::new(bench::detail("n1", "main", "Ridge at dawn")));
         let read = note.clone();
-        daemon.on::<methods::NotesGet>(move |_| {
-            let note = Some(read.lock().unwrap().clone());
-            Ok(serde_json::to_value(NoteResult { note }).unwrap())
+        daemon.on::<methods::NotesGet>(move |p| {
+            let note = match p["id"].as_str().unwrap() {
+                "n1" => read.lock().unwrap().clone(),
+                id => bench::detail(id, "main", "Kept"),
+            };
+            Ok(serde_json::to_value(NoteResult { note: Some(note) }).unwrap())
         });
         let write = note.clone();
         daemon.on::<methods::NotesSave>(move |p| {
@@ -31,6 +34,15 @@ impl Stored {
             Ok(serde_json::to_value(&*note).unwrap())
         });
         Self(note)
+    }
+
+    /// The copy left that was filled last, and when; the last fill of any is
+    /// `newest`.
+    fn has_copy(&self, copy: Option<(&str, i64)>, newest: i64) {
+        let mut note = self.0.lock().unwrap();
+        note.conflict_copy_id = copy.map(|c| c.0.into());
+        note.conflict_copy_fill = copy.map(|c| c.1);
+        note.conflict_fills = Some(newest);
     }
 
     fn changed(&self, ops: Vec<Value>, pane: &Entity<NotePane>, vcx: &mut VisualTestContext) {
@@ -189,4 +201,163 @@ fn a_file_attached_while_writing_shows_and_saves_nothing(cx: &mut TestAppContext
     assert!(bench::text(&pane, vcx).contains("Cairn "));
     wait(vcx, Duration::from_secs(5));
     assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+}
+
+fn says_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
+    pane.read_with(vcx, |p, _| p.copy.shown())
+}
+
+/// Both sides changed the note, and the copy that comes of it is told once the
+/// text shown is the stored one: after the rest, or as the note is written on.
+#[gpui_kit::test]
+fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
+    use crate::stores::navigation::{AreaItem, Selection};
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    write(&pane, "Cairn ", vcx);
+    wait(vcx, SAVE_DELAY + Duration::from_secs(2));
+    assert!(!says_copy(&pane, vcx));
+    stored.has_copy(Some(("c5", 6)), 6);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(!says_copy(&pane, vcx), "it holds the very text shown");
+    wait(vcx, NOTE_REST);
+    assert_eq!(bench::text(&pane, vcx), WEB);
+    assert!(says_copy(&pane, vcx));
+
+    pane.update(vcx, |p, cx| p.dismiss_copy(cx));
+    stored.changed(text_ops("Ridge at dusk"), &pane, vcx);
+    assert!(!says_copy(&pane, vcx), "told twice");
+
+    stored.has_copy(Some(("c6", 7)), 7);
+    write(&pane, "Moss ", vcx);
+    wait(vcx, SAVE_DELAY);
+    assert!(says_copy(&pane, vcx));
+    pane.update(vcx, |p, cx| p.open_copy(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        stores
+            .navigation
+            .read_with(vcx, |n, _| n.selection().clone()),
+        Selection::Area(AreaItem::Note("c6".into()))
+    );
+}
+
+/// The line is about a text that went into the copy named since the note opened
+/// (its last fill was 5) or since the line was dismissed, whatever the copy's
+/// id does.
+#[gpui_kit::test]
+fn the_line_is_about_fills_not_yet_told(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    for (what, copy, newest, told) in [
+        ("an old one", Some(("c0", 5)), 5, false),
+        ("back after a refused deletion", Some(("c4", 4)), 5, false),
+        ("a new one", Some(("local:c1", 6)), 6, true),
+        ("it got the server's id", Some(("c1", 6)), 6, true),
+        ("deleted, an old one is left", Some(("c0", 5)), 6, false),
+        (
+            "deleted, and one filled since",
+            Some(("local:c2", 7)),
+            7,
+            true,
+        ),
+        ("another note's copy", Some(("local:c2", 7)), 8, true),
+        ("none left", None, 8, false),
+    ] {
+        stored.has_copy(copy, newest);
+        stored.changed(text_ops(WEB), &pane, vcx);
+        assert_eq!(says_copy(&pane, vcx), told, "{what}");
+        let id = pane.read_with(vcx, |p, _| p.copy.id.clone());
+        assert_eq!(id.as_deref(), copy.map(|c| c.0), "{what}");
+    }
+    for (what, fill, told) in [
+        ("a new one", 9, true),
+        ("the same one, dismissed", 9, false),
+        ("the same one, filled again", 10, true),
+    ] {
+        if !told {
+            pane.update(vcx, |p, cx| p.dismiss_copy(cx));
+        }
+        stored.has_copy(Some(("local:c3", fill)), fill);
+        stored.changed(text_ops(WEB), &pane, vcx);
+        assert_eq!(says_copy(&pane, vcx), told, "{what}");
+    }
+}
+
+/// While the page rests, a line that shows goes with its copy, or to the newest
+/// one. One that doesn't show waits for the text.
+#[gpui_kit::test]
+fn a_line_that_shows_follows_its_copy_during_the_rest(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    stored.has_copy(Some(("c5", 6)), 6);
+    write(&pane, "Cairn ", vcx);
+    wait(vcx, SAVE_DELAY + Duration::from_secs(2));
+    assert!(says_copy(&pane, vcx));
+    for (copy, newest, told) in [
+        (Some(("c6", 7)), 7, true),
+        (None, 7, false),
+        (Some(("c7", 8)), 8, false),
+    ] {
+        stored.has_copy(copy, newest);
+        stored.changed(text_ops(WEB), &pane, vcx);
+        assert_eq!(says_copy(&pane, vcx), told, "{copy:?}");
+        if told {
+            let id = pane.read_with(vcx, |p, _| p.copy.id.clone());
+            assert_eq!(id.as_deref(), copy.map(|c| c.0));
+        }
+        assert_eq!(bench::text(&pane, vcx), "Cairn Ridge at dawn");
+    }
+    wait(vcx, NOTE_REST);
+    assert!(says_copy(&pane, vcx));
+}
+
+/// A change that comes while a save is out is looked at after it, also when
+/// nobody has written for a while.
+#[gpui_kit::test]
+fn a_change_during_a_long_save_is_not_dropped(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    let save = daemon.hold::<methods::NotesSave>();
+    write(&pane, "Cairn ", vcx);
+    wait(vcx, NOTE_REST + Duration::from_secs(1));
+    pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+    drop(save);
+    vcx.run_until_parked();
+    assert!(!says_copy(&pane, vcx));
+    // As it is once the save was answered.
+    stored.0.lock().unwrap().ops = text_ops(WEB);
+    stored.has_copy(Some(("c5", 6)), 6);
+    wait(vcx, Duration::from_secs(1));
+    wait(vcx, Duration::from_secs(2));
+    assert_eq!(bench::text(&pane, vcx), WEB);
+    assert!(says_copy(&pane, vcx));
+}
+
+/// Leaving the note takes the line away, also when its pane is kept for a save
+/// still out and shown again.
+#[gpui_kit::test]
+fn a_note_shown_again_has_no_old_line(cx: &mut TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    stored.has_copy(Some(("c5", 6)), 6);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_copy(&pane, vcx));
+    let save = daemon.hold::<methods::NotesSave>();
+    write(&pane, "Cairn ", vcx);
+    for item in [AreaItem::AllNotes, AreaItem::Note("n1".into())] {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    }
+    assert_eq!(bench::pane(&area, vcx), pane, "a pane of its own");
+    assert!(!says_copy(&pane, vcx));
+    drop(save);
+    vcx.run_until_parked();
+    assert!(!says_copy(&pane, vcx));
 }
