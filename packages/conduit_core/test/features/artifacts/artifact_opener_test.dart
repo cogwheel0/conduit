@@ -370,6 +370,78 @@ ${_running((await server.open()).document)}
     });
   });
 
+  test('a page shows the newest value it has on its way, whatever comes of '
+      'the ones before it', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  const connect = async () => {
+    start();
+    await asks();
+    passes(500);
+    await tick();
+    return pages.at(-1);
+  };
+  const set = async (page, id, key, value) => {
+    page.port.postMessage({type: 'set', id, key, value});
+    await tick();
+    return sent.at(-1).id;
+  };
+  const deliver = async (message) => {
+    window.deliver(JSON.stringify(message));
+    await tick();
+  };
+  const page = await connect();
+  page.told.length = 0;
+  const saved = (id) => deliver({type: 'result', id, value: null});
+  const refuse = async (id, state) => {
+    window.deliver(JSON.stringify({type: 'state', without: id, state}));
+    await deliver({type: 'result', id, error: 'no'});
+  };
+  const first = await set(page, 1, 'name', 'x');
+  const older = await set(page, 2, 'items', 3);
+  await refuse(first, {items: 2});
+  const newer = await set(page, 3, 'items', 4);
+  await saved(older);
+  await deliver({type: 'change', changes: {items: 7, done: true}});
+  await saved(newer);
+  // Set as the page is put back: the host page hears of it after that.
+  const refused = await set(page, 4, 'name', 'y');
+  page.port.postMessage({type: 'set', id: 5, key: 'items', value: 5});
+  await refuse(refused, {items: 4});
+  await saved(sent.at(-1).id);
+  passes(5000);
+  await saved(await set(page, 6, 'items', 6));
+  console.log(JSON.stringify(page.told.map(({type, state, changes, id}) =>
+    state ?? changes ?? id)));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as List<Object?>).deepEquals([
+      {'items': 3},
+      1,
+      2,
+      {'done': true},
+      {'items': 4},
+      3,
+      {'items': 4},
+      4,
+      {'items': 5},
+      5,
+      6,
+    ]);
+  });
+
   test('a page that loaded itself again hears what was saved before, but not '
       'over what it asked to save since', () async {
     final server = await _Server.start();

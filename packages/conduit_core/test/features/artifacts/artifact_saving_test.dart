@@ -141,7 +141,7 @@ void main() {
     {'type': 'saving', 'note': ''},
   ];
   List<Object?> refused(int id, String words, Map<String, dynamic> state) => [
-    {'type': 'state', 'state': state},
+    {'type': 'state', 'without': id, 'state': state},
     {'type': 'result', 'id': id, 'error': words},
     {'type': 'saving', 'note': words},
   ];
@@ -195,8 +195,8 @@ void main() {
     {'type': 'saving', 'note': strings.artifactSaveUnknown},
   ];
 
-  test('a refused save is not tried again, and one that was waiting shows '
-      'once it is saved', () async {
+  test('a refused save is not tried again, and one that was waiting '
+      'still goes', () async {
     await set('items', 3);
     server
       ..refuses = ArtifactRefusal.failed
@@ -207,15 +207,8 @@ void main() {
     server.holds!.complete();
     check(await lost)
         .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
-    // It was asked before the page was put back.
     server.refuses = null;
-    check(await waiting).deepEquals([
-      {
-        'type': 'change',
-        'changes': {'done': true},
-      },
-      ...kept(3),
-    ]);
+    check(await waiting).deepEquals(kept(3));
     check(server.saved).deepEquals([('items', 3), ('done', true)]);
   });
 
@@ -318,29 +311,7 @@ void main() {
       change({'items': 7}),
       ...kept(5),
     ]);
-    check(await waiting).deepEquals([
-      change({'items': 8}),
-      ...kept(6),
-    ]);
-  });
-
-  test('a page that was put back shows again what is not known to be '
-      'saved', () async {
-    server
-      ..refuses = ArtifactRefusal.notAllowed
-      ..holds = Completer();
-    final first = set('items', 3);
-    final lost = set('items', 4);
-    await pumpEventQueue();
-    server.holds!.complete();
-    await first;
-    server
-      ..refuses = ArtifactRefusal.offline
-      ..unreachable = true;
-    check(await lost).deepEquals([
-      change({'items': 4}),
-      ...unknown(2),
-    ]);
+    check(await waiting).deepEquals(kept(6));
   });
 
   test('a save that is refused at once is, in its turn', () async {
@@ -353,10 +324,7 @@ void main() {
     check(await first).deepEquals(kept(1));
     check(await long)
         .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
-    check(await last).deepEquals([
-      change({'items': 5}),
-      ...kept(3),
-    ]);
+    check(await last).deepEquals(kept(3));
   });
 
   test('what is no save, or is too long, reaches no server', () async {

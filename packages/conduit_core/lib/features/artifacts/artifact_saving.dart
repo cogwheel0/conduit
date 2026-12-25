@@ -86,9 +86,6 @@ final class ArtifactSaving {
   /// The page's own values that it isn't known to have or not, by key.
   final Map<String, Object?> _unsure = {};
 
-  /// How often the page was put back to [_state].
-  int _reverts = 0;
-
   Future<void> _last = Future.value();
   int _waiting = 0;
   bool? _allowed;
@@ -101,15 +98,14 @@ final class ArtifactSaving {
     final (:id, :key, :value) =
         _read(payload) ?? (id: null, key: '', value: null);
     if (id == null || _closed.isCompleted) return const [];
-    final reverts = _reverts;
-    // In its turn too: what an earlier save brings would undo it otherwise.
     final taken =
         payload.length <= kArtifactSaveMaxLength &&
         _waiting < kArtifactSavesWaiting;
     _waiting++;
+    // Refused in its turn too, so that the page hears of its saves in order.
     final saved = _last.then(
       (_) async => taken
-          ? await _save(id, key, value, reverts)
+          ? await _save(id, key, value)
           : _refused(id, _strings().artifactSaveFailed),
     );
     _last = saved.then<void>((_) {}, onError: (_) {});
@@ -125,12 +121,7 @@ final class ArtifactSaving {
     if (!_closed.isCompleted) _closed.complete();
   }
 
-  Future<List<String>> _save(
-    Object id,
-    String key,
-    Object? value,
-    int reverts,
-  ) async {
+  Future<List<String>> _save(Object id, String key, Object? value) async {
     if (_closed.isCompleted) return const [];
     var api = _api();
     final strings = _strings();
@@ -161,7 +152,7 @@ final class ArtifactSaving {
       _state = {..._state, key: value}
         ..removeWhere((_, value) => value == null);
       final settled = _unsure.isEmpty ? null : await _readState();
-      return _saved(id, key, value, reverts, settled);
+      return _saved(id, settled);
     } on ArtifactRefusedException catch (refused) {
       final mayBeSaved =
           sent &&
@@ -174,11 +165,11 @@ final class ArtifactSaving {
           : null;
       if (_closed.isCompleted) return const [];
       if (mayBeSaved && settled == null) {
-        return _notKnown(id, key, value, reverts);
+        return _notKnown(id, key, value);
       }
       if (mayBeSaved &&
           const DeepCollectionEquality().equals(_state[key], value)) {
-        return _saved(id, key, value, reverts, settled);
+        return _saved(id, settled);
       }
       return _refused(id, switch (refused.reason) {
         ArtifactRefusal.offline when !sent => strings.artifactSaveOffline,
@@ -204,22 +195,12 @@ final class ArtifactSaving {
     }
   }
 
-  /// [key] is saved. The page hears [settled] too, and [value] where it was put
-  /// back since it asked and no longer shows it.
-  List<String> _saved(
-    Object id,
-    String key,
-    Object? value,
-    int reverts,
-    Map<String, Object?>? settled,
-  ) {
+  /// It is saved. The page hears [settled] too.
+  List<String> _saved(Object id, Map<String, Object?>? settled) {
     if (_closed.isCompleted) return const [];
-    final changes = {...?settled, if (reverts != _reverts) key: value};
-    // What waits may be under one of these keys, and is shown again then.
-    if (settled?.isNotEmpty ?? false) _reverts++;
     return [
-      if (changes.isNotEmpty)
-        jsonEncode({'type': 'change', 'changes': changes}),
+      if (settled?.isNotEmpty ?? false)
+        jsonEncode({'type': 'change', 'changes': settled}),
       jsonEncode({'type': 'result', 'id': id, 'value': null}),
       jsonEncode({
         'type': 'saving',
@@ -229,28 +210,24 @@ final class ArtifactSaving {
   }
 
   /// The page keeps [value], and hears that it may not be saved.
-  List<String> _notKnown(Object id, String key, Object? value, int reverts) {
+  List<String> _notKnown(Object id, String key, Object? value) {
     _unsure[key] = value;
     final words = _strings().artifactSaveUnknown;
     return [
-      if (reverts != _reverts)
-        jsonEncode({
-          'type': 'change',
-          'changes': {key: value},
-        }),
       jsonEncode({'type': 'result', 'id': id, 'error': words, 'kept': true}),
       jsonEncode({'type': 'saving', 'note': words}),
     ];
   }
 
-  /// The page shows a value before it is saved, so it gets back what is, with
-  /// its own values where that isn't known.
+  /// The page shows a value before it is saved, so without the save [id] it
+  /// gets back what is, with its own values where that isn't known. What it has
+  /// on its way besides, the host page knows (`artifactHostPage`).
   List<String> _refused(Object id, String words) {
     if (_closed.isCompleted) return const [];
-    _reverts++;
     return [
       jsonEncode({
         'type': 'state',
+        'without': id,
         'state': {..._state, ..._unsure}
           ..removeWhere((_, value) => value == null),
       }),

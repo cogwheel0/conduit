@@ -221,6 +221,22 @@ String artifactHostPage(
   // page's: one that was put back counts from the start again.
   const saves = new Map();
   let sequence = 0;
+  // Tells the page what is saved. For a key it shows the newest value it has on
+  // its way, whatever comes of the ones before.
+  let told = 0;
+  const tell = (message) => {
+    const newer = Object.fromEntries([...saves]
+      .filter(([id, save]) => save.port === port && id !== message.without)
+      .map(([, save]) => [save.key, save.value]));
+    told = Date.now();
+    if (message.type === 'state') {
+      port?.postMessage({type: 'state', state: {...message.state, ...newer}});
+      return;
+    }
+    const changes = Object.fromEntries(Object.entries(message.changes)
+      .filter(([key]) => !Object.hasOwn(newer, key)));
+    if (Object.keys(changes).length) port?.postMessage({type: 'change', changes});
+  };
   if (toHost) Object.defineProperty(window, ${jsonForInlineScript(bridge?.deliverName ?? '')}, {
     value: (payload) => {
       const message = JSON.parse(payload);
@@ -234,11 +250,10 @@ String artifactHostPage(
         if (message.error === undefined || message.kept) {
           state = {...state, [save.key]: save.value};
           if (save.value === null) delete state[save.key];
-          // It loaded itself again meanwhile, and shows what was there before.
-          // One it asked to save since then stays.
-          if (port !== save.port && ![...saves.values()]
-              .some((later) => later.port === port && later.key === save.key)) {
-            port?.postMessage({type: 'change', changes: {[save.key]: save.value}});
+          // The page shows it already, unless it loaded itself again since, or
+          // was told something else at the moment it set this.
+          if (port !== save.port || save.crossed) {
+            tell({type: 'change', changes: {[save.key]: save.value}});
           }
         }
         save.port.postMessage({...message, id: save.id});
@@ -248,7 +263,7 @@ String artifactHostPage(
           state = Object.fromEntries(Object.entries({...state, ...message.changes})
             .filter(([, value]) => value !== null));
         }
-        port?.postMessage(message);
+        tell(message);
       }
     },
     writable: false,
@@ -308,7 +323,7 @@ String artifactHostPage(
       if (data?.type !== 'set' && data?.type !== 'call') return;
       if (toHost && data.type === 'set') {
         const save = {port: own, id: data.id, key: String(data.key),
-          value: data.value ?? null};
+          value: data.value ?? null, crossed: Date.now() - told < 1000};
         saves.set(++sequence, save);
         toHost(JSON.stringify({type: 'set', id: sequence, key: save.key,
           value: save.value}));
