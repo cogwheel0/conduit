@@ -141,6 +141,7 @@ final class CallsService {
         asked: asked,
         folderId: request.folderId,
         temporary: request.temporary,
+        earlierMessages: request.earlierMessages,
       );
     } on Object {
       if (!wanted()) return _state;

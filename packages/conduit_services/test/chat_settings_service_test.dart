@@ -440,6 +440,8 @@ void main() {
       final query = ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model');
       check((await settings.get(query)).entry).equals(ChatSettingsEntry.editor);
       await settings.save(prompt(chatId, 'Answer in Danish.'));
+      // From what is kept of the chat, not its scope.
+      await closed(chatId);
       check((await settings.get(query)).systemPrompt.text)
           .equals('Answer in Danish.');
     });
@@ -479,6 +481,8 @@ void main() {
       check((await settings.get(query)).entry).equals(ChatSettingsEntry.editor);
       await settings.save(prompt(chatId, 'Answer in Danish.'));
       turns.releaseScope(chatId);
+      // From what is kept of the chat, not its scope.
+      await closed(chatId);
       check((await settings.get(query)).systemPrompt.text)
           .equals('Answer in Danish.');
     });

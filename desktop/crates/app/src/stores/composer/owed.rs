@@ -2,7 +2,7 @@
 //! until the daemon has confirmed it: asked again after a reconnect and before
 //! that draft is read, and shown instead of an older stored copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 
@@ -11,12 +11,15 @@ use super::*;
 pub(super) struct Owed {
     drafts: HashMap<DraftKey, (u64, String)>,
     saves: u64,
+    /// The drafts last stored as none.
+    emptied: HashSet<DraftKey>,
 }
 
 impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
+        self.emptied.clear();
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -30,6 +33,11 @@ impl Owed {
 impl ComposerStore {
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            self.owed.emptied.insert(key.clone());
+        } else {
+            self.owed.emptied.remove(key);
+        }
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed
@@ -48,6 +56,29 @@ impl ComposerStore {
             });
         })
         .detach();
+    }
+
+    /// The message `used` went with was not sent: the stored draft it took is
+    /// stored again, unless a newer one is by now, and shown where it is open.
+    pub(crate) fn put_draft_back(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        let Some((key, text)) = used.along.draft.clone() else {
+            return;
+        };
+        let from = used.ticket();
+        if from.scope != self.scope || !self.owed.emptied.contains(&key) {
+            return;
+        }
+        self.save_now(&key, &text, cx);
+        // Its own composition gets the words back from the message.
+        if self.holds(from) {
+            self.draft_saved = text;
+        } else if !self.stored_aside(from, &text)
+            && self.draft.as_ref() == Some(&key)
+            && !self.from_outside()
+        {
+            self._draft = None;
+            self.read_draft(key, cx);
+        }
     }
 
     fn save_again(&mut self, key: &DraftKey, cx: &mut Context<Self>) {

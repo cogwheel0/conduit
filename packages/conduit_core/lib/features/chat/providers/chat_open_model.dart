@@ -659,7 +659,8 @@ void showChatModel(
 /// for ([chatTurnModel]), then whether its backend can take the turn
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
-/// and [StateError] when the chat, an account or the model changed while it
+/// [EarlierMessagesNotSent] where the person has to be asked first, and
+/// [StateError] when the chat, an account or the model changed while it
 /// waited, or it is no longer [wanted]: then no gateway is switched to and the
 /// selection stays. [temporary] is what the message was sent as
 /// ([ChatSendOwner]); null reads the switch.
@@ -682,7 +683,11 @@ Future<void>? prepareChatTurnBackend(
   final ready = model is Future<Model?>
       ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
       : _requireAnsweringBackendReady(ref, temporary);
-  return ready?.then((_) => ask());
+  if (ready == null) {
+    requireEarlierMessagesSent(ref);
+    return null;
+  }
+  return ready.then((_) => ask()).then((_) => requireEarlierMessagesSent(ref));
 }
 
 /// The saved connection a Hermes session's own chat with [identity] is on.

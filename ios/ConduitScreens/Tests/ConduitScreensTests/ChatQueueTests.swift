@@ -218,7 +218,7 @@ final class ChatQueueTests: XCTestCase {
     XCTAssertEqual(sent, .admitted)
     XCTAssertEqual(host.params(Methods.QueueEdit.self), [QueueEdit(chatId: "c1", draftId: "d1", text: "And hills")])
     XCTAssertEqual(host.params(Methods.QueueRemoveFile.self), [QueueFileRef(chatId: "c1", draftId: "d1", key: "k1")])
-    XCTAssertEqual(host.params(Methods.QueueRetry.self), [ChatRef(id: "c1")])
+    XCTAssertEqual(host.params(Methods.QueueRetry.self), [QueueRetry(id: "c1")])
     XCTAssertEqual(host.params(Methods.QueueSendNow.self), [QueueDraftRef(chatId: "c1", draftId: "d1")])
     XCTAssertEqual(queue.state?.drafts, [], "Stop & Send's reply is the queue now")
   }

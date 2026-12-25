@@ -1203,6 +1203,7 @@ Future<void> regenerateMessage(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
+  requireEarlierMessagesSent(ref);
   if (!reviewerMode &&
       !modelCanRegenerateIn(activeConversation, selectedModel)) {
     throw const ChatBackendNotReadyException(

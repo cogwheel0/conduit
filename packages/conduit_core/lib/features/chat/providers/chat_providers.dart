@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart' show Clock, clock;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart'
     show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
@@ -55,6 +56,7 @@ import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/folder.dart'
     show Folder, FolderProjectDefaults;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -95,6 +97,8 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show ChatTurnHolds, chatTurnHoldsProvider, whileChatHeldByCore;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -121,7 +125,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, asItsOwners;
+    show ChatOwner, asItsOwners, asTheAccounts;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -207,7 +211,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
-    show isImageFileRecord;
+    show declaredFileType, isImageFileRecord;
 import 'package:conduit_core/features/chat/utils/follow_ups_socket_event.dart';
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 
@@ -337,6 +341,7 @@ part 'chat_data_controls_controller.dart';
 part 'chat_direct_routing.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
 part 'chat_generation_control.dart';
@@ -348,6 +353,7 @@ part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
+part 'chat_hermes_session_cleanup.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
 part 'chat_librechat_pauses.dart';

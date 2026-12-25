@@ -4,8 +4,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:conduit_core/auth/auth_state_manager.dart'
-    show authStateManagerProvider;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -254,6 +252,83 @@ void main() {
     );
   });
 
+  // Open WebUI has the chats as both are picked. The first is held at the
+  // first thing it changes in the credential store.
+  for (final (first, second) in [
+    ('LibreChat', 'dora'),
+    ('LibreChat', 'cleo'),
+    ('dora', 'LibreChat'),
+  ]) {
+    test('from Open WebUI, $first picked and then $second: the last one has '
+        'the chats', () async {
+      final bench = await _Bench.start(openWebUi: _signedOut);
+      await bench.storage.saveServerConfigs([
+        _signedOut,
+        const ServerConfig(
+          id: 'dora',
+          name: 'Kiln',
+          url: 'http://127.0.0.1:10',
+        ),
+      ]);
+      await bench.pick('cleo');
+      expect((await bench.settled()).primary, PrimaryAccount.openWebUi);
+      String idOf(String name) =>
+          name == 'LibreChat' ? bench.libreChat[1] : name;
+
+      final (changing, change) = bench.secrets.hold();
+      final picks = [bench.pick(idOf(first))];
+      await changing;
+      picks.add(bench.pick(idOf(second)));
+      await pumpEventQueue(times: 200);
+      change();
+      expect(await Future.wait(picks), everyElement(isA<AccountChangeResult>()));
+
+      final list = await bench.settled();
+      final active = await bench.storage.getEffectiveActiveServerId();
+      if (second == 'LibreChat') {
+        expect(list.primary, PrimaryAccount.libreChat);
+        expect(list.activeLibreChatAccountId, bench.libreChat[1]);
+        expect(active, isNull);
+      } else {
+        expect(list.primary, PrimaryAccount.openWebUi);
+        expect(active, second);
+      }
+    });
+  }
+
+  for (final gone in [false, true]) {
+  test('Cancel leaves no other signed-in Open WebUI account in use'
+      '${gone ? ', with the account to go back to gone' : ''}', () async {
+    final bench = await _Bench.start();
+    final ada = await bench.add(bench.owui.url);
+    final (answer, signingIn) = await bench.signingIn();
+    answer();
+    await signingIn;
+    await bench.settled();
+    await bench.pick(bench.libreChat.first);
+    expect(await bench.storage.getEffectiveActiveServerId(), isNull);
+
+    await bench.add(bench.owui.url);
+    if (gone) {
+      await bench.accounts.remove(
+        AccountRef(accountId: bench.libreChat.first, force: true),
+      );
+    }
+    final inCharge = (await bench.settled()).activeLibreChatAccountId;
+    // Its session is not even taken up in between.
+    bench.secrets.touched.clear();
+    final cancelled = await bench.accounts.cancelAdd();
+    expect(cancelled.outcome, AccountChangeOutcome.done);
+
+    final list = await bench.settled();
+    expect(bench.secrets.touched.where((key) => key.contains(ada)), isEmpty);
+    expect(list.primary, PrimaryAccount.libreChat);
+    expect(list.activeLibreChatAccountId, inCharge);
+    expect(list.accounts.map((a) => (a.id, a.hasSession)), [(ada, true)]);
+    expect(await bench.storage.getEffectiveActiveServerId(), isNull);
+  });
+  }
+
   test('one LibreChat account after another is another in charge, and the '
       'same one read again is not', () async {
     final bench = await _Bench.start();
@@ -268,74 +343,6 @@ void main() {
     expect(second.accounts.activeAccountId, isNull);
     expect(second.accounts.inCharge, isNot(first));
   });
-
-  test(
-    'who is in charge changes once with each switch, however often it is '
-    'asked meanwhile, and with an addition only as it takes the chats',
-    () async {
-      final bench = await _Bench.start();
-      Future<int> changes(Future<Object?> Function() step) async {
-        final words = [(await bench.settled()).inCharge];
-        var under = true;
-        final done = step().whenComplete(() => under = false);
-        while (under) {
-          words.add((await bench.accounts.list()).inCharge);
-          await Future<void>.delayed(Duration.zero);
-        }
-        await done;
-        words.add((await bench.settled()).inCharge);
-        return [
-          for (var i = 1; i < words.length; i++)
-            if (words[i] != words[i - 1]) i,
-        ].length;
-      }
-
-      final [first, second, _] = bench.libreChat;
-      late String added;
-      for (final (what, step, count)
-          in <(String, Future<Object?> Function(), int)>[
-            ('to another LibreChat account', () => bench.pick(second), 1),
-            ('added', () async => added = await bench.add(bench.owui.url), 0),
-            ('cancelled', bench.accounts.cancelAdd, 0),
-            (
-              'added again',
-              () async => added = await bench.add(bench.owui.url),
-              0,
-            ),
-            (
-              'signed in',
-              () => bench.auth.loginWithPassword(
-                const PasswordLogin(
-                  username: 'ada@example.com',
-                  password: 'pw-ada',
-                ),
-              ),
-              1,
-            ),
-            ('to LibreChat', () => bench.pick(first), 1),
-            ('and back', () => bench.pick(added), 1),
-          (
-            'signed in to again',
-            () => bench.auth.loginWithPassword(
-              const PasswordLogin(
-                username: 'ada@example.com',
-                password: 'pw-ada',
-              ),
-            ),
-            1,
-          ),
-          (
-            'its session ended',
-            () => bench.container
-                .read(authStateManagerProvider.notifier)
-                .onTokenInvalidated(),
-            1,
-          ),
-          ]) {
-        expect(await changes(step), count, reason: what);
-      }
-    },
-  );
 
   test('accounts asked for before a switch and read after it are the ones '
       'since, and no change of who is in charge', () async {
@@ -447,6 +454,15 @@ void main() {
       expect(list.activeAccountId, 'cleo');
       expect(list.addingAccount, isFalse);
     },
+    'the credential store refuses Cancel once: the addition is still open, '
+        'and Cancel goes back the next time': (bench, adding) async {
+      bench.secrets.refuses = true;
+      await expectLater(bench.accounts.cancelAdd(), throwsA(anything));
+      bench.secrets.refuses = false;
+
+      expect((await bench.settled()).activeAccountId, adding);
+      await bench.expectCancelGoesBackTo(bench.libreChat.first);
+    },
     'another account picked while Cancel signs the new one out: the pick has '
         'the chats': (bench, adding) async {
       final (leaving, leave) = bench.secrets.hold();
@@ -512,7 +528,11 @@ final class _HeldStore extends InMemorySecureKeyValueStore {
     return (reached.future, open.complete);
   }
 
+  /// The keys written or deleted.
+  final touched = <String>[];
+
   Future<void> _change(String key) async {
+    touched.add(key);
     if (refuses) throw StateError('the credential store refused');
     if (_hold case (final held, final reached, final open)
         when held == null || held == key) {

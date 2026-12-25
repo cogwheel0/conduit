@@ -861,12 +861,33 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// nowhere, and nothing opens it again): its queue goes with it. Its id
   /// changing in place is the same chat.
   void _leftTemporaryChat(Conversation? previous, Conversation? next) {
-    if (previous == null ||
-        previous.id == next?.id ||
-        isActiveConversationInPlaceRemap(ref, previous.id, next?.id)) {
+    if (previous == null || previous.id == next?.id) return;
+    if (isActiveConversationInPlaceRemap(ref, previous.id, next?.id)) {
+      _keepUnderOwnerOf(next!);
       return;
     }
     _drop((queue) => queue.temporary && queue.chatId == previous.id);
+  }
+
+  /// A device's temporary chat that goes on as the account's [chat]
+  /// ([takeEarlierMessagesToAccount]) has its queue under that account.
+  void _keepUnderOwnerOf(Conversation chat) {
+    final kind = _chatOf(chat);
+    for (final queue in state) {
+      if (!queue.temporary || queue.chatId != chat.id || queue.kind == kind) {
+        continue;
+      }
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(
+          owner: (
+            kind: kind,
+            account: chatDraftQueueAccount(ref.read, kind),
+            token: captureChatMutationOwner(ref, chat),
+          ),
+        ),
+      );
+    }
   }
 
   void _drop(bool Function(ChatDraftQueue queue) gone) {

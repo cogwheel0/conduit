@@ -31,7 +31,9 @@ abstract interface class UiRequestPort {
   });
 
   /// Returns the entered value unchanged, or null when cancelled, left empty, or
-  /// unanswerable.
+  /// unanswerable. A question of one chat names it ([chatId]), for a host that
+  /// shows several. Once [until] completes nobody waits for the answer: the
+  /// question goes.
   Future<String?> promptForText({
     required String title,
     String message,
@@ -41,6 +43,8 @@ abstract interface class UiRequestPort {
     List<UiSelectOption> options = const [],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   });
 
   /// Fire-and-forget notice. Never blocks the stream.
@@ -73,6 +77,8 @@ class NullUiRequestPort implements UiRequestPort {
     List<UiSelectOption> options = const [],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) async => null;
 
   @override

@@ -299,6 +299,8 @@ Future<void> regenerateHistoricalMessageById(
           null) {
     return;
   }
+  // Before the transcript is cut.
+  requireEarlierMessagesSent(ref);
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,

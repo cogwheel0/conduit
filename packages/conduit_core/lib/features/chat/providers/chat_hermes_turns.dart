@@ -1183,7 +1183,7 @@ Future<void> _dispatchHermesRunFromChat(
   bool forceNewSession = false,
   String? previousResponseIdOverride,
   HermesChatInput? responseInput,
-  List<Map<String, dynamic>>? responseHistory,
+  HermesReplay? responseHistory,
   String? localDocumentPromptText,
   List<String> localDocumentEnvelopes = const <String>[],
   required String? reasoningEffort,
@@ -1295,7 +1295,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required bool forceNewSession,
   required String? previousResponseIdOverride,
   required HermesChatInput? responseInput,
-  required List<Map<String, dynamic>>? responseHistory,
+  required HermesReplay? responseHistory,
   required String? localDocumentPromptText,
   required List<String> localDocumentEnvelopes,
   required String? reasoningEffort,
@@ -1641,58 +1641,6 @@ StreamSubscription<RemapEvent> trackHermesConversationRemaps({
   });
 }
 
-Future<void> _deleteLateHermesSessionWithinDeadline(
-  HermesBackendService service,
-  String sessionId, {
-  required Duration deadline,
-}) async {
-  if (deadline <= Duration.zero) {
-    throw ArgumentError.value(deadline, 'deadline');
-  }
-
-  // The run token is already cancelled in this branch. Cleanup needs an
-  // independent token so Dio can send the best-effort DELETE, while the outer
-  // timeout remains an absolute bound even if the peer keeps trickling bytes.
-  final cleanupCancelToken = CancelToken();
-  await service
-      .deleteSession(sessionId, cancelToken: cleanupCancelToken)
-      .timeout(
-        deadline,
-        onTimeout: () {
-          if (!cleanupCancelToken.isCancelled) {
-            cleanupCancelToken.cancel('late-session-cleanup-timeout');
-          }
-          throw TimeoutException(
-            'Hermes late-session cleanup exceeded its deadline.',
-          );
-        },
-      );
-}
-
-void _deleteLateHermesSessionBestEffort(
-  HermesBackendService service,
-  String sessionId, {
-  required Duration deadline,
-}) {
-  unawaited(
-    _deleteLateHermesSessionWithinDeadline(
-      service,
-      sessionId,
-      deadline: deadline,
-    ).then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {
-        // Provider errors and stacks may reflect credentials or opaque ids.
-        // This cleanup is detached from run/database ownership by design.
-        DebugLogger.error(
-          'late-session-cleanup-failed',
-          scope: 'hermes/transport',
-        );
-      },
-    ),
-  );
-}
-
 Future<void> _dispatchRegisteredHermesRunFromChat(
   dynamic ref, {
   required String assistantMessageId,
@@ -1701,7 +1649,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required bool forceNewSession,
   required String? previousResponseIdOverride,
   required HermesChatInput? responseInput,
-  required List<Map<String, dynamic>>? responseHistory,
+  required HermesReplay? responseHistory,
   required String? localDocumentPromptText,
   required List<String> localDocumentEnvelopes,
   required String? reasoningEffort,
@@ -1768,12 +1716,36 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     if (owner.isActive(ref)) visibleMutation();
   }
 
+  // What the history this turn carries left out, until the answer says so.
+  // Not before the answer starts: a status takes the place of the sign that
+  // it is on its way.
+  ChatStatusUpdate? leftOutStatus;
+  void noteLeftOut(HermesReplay? sent) => leftOutStatus = sent == null
+      ? null
+      : attachmentsLeftOutStatus(
+          sent.leftOut,
+          messages: existingMessages,
+          words: ref.read(coreStringsProvider),
+        );
+  void sayLeftOut() {
+    final status = leftOutStatus;
+    if (status == null) return;
+    leftOutStatus = null;
+    ChatMessage told(ChatMessage message) =>
+        withAttachmentsLeftOut(message, status);
+    updateProjectionIfOwned(
+      told,
+      () => notifier.updateMessageById(assistantMessageId, told),
+    );
+  }
+
   void appendProjectedContent(String content) {
     if (content.isEmpty) return;
     if (!projectionStore.appendContent(projection, content)) return;
     if (owner.isActive(ref)) {
       notifier.appendToMessageById(assistantMessageId, content);
     }
+    sayLeftOut();
   }
 
   void replaceProjectedContent(String content) {
@@ -1781,6 +1753,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       (message) => message.copyWith(content: content),
       () => notifier.replaceMessageContentById(assistantMessageId, content),
     );
+    sayLeftOut();
   }
 
   void appendProjectedStatus(ChatStatusUpdate update) {
@@ -1788,6 +1761,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       (message) => _appendHermesProjectionStatus(message, update),
       () => notifier.appendStatusUpdate(assistantMessageId, update),
     );
+    sayLeftOut();
   }
 
   void updateProjectedMessage(
@@ -2250,6 +2224,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     sendHandle?._beginStoring();
     noteRunStart(sessionId);
     onRunStarting?.call();
+    // A Desktop gateway keeps the session's history itself.
+    if (responseStartsNewChain && !isDesktop) noteLeftOut(responseHistory);
     await dispatchHermesTurn(
       source: _hermesSource(ref),
       // The Desktop gateway's connects and opens the session; its prompt is
@@ -2271,7 +2247,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           responseInput ?? HermesChatInput.text(input),
           sessionId: sessionId,
           previousResponseId: responsePreviousResponseId,
-          conversationHistory: responseStartsNewChain ? responseHistory : null,
+          conversationHistory: responseStartsNewChain
+              ? responseHistory?.history
+              : null,
           reasoningEffort: reasoningEffort,
           cancelToken: turnCancelToken,
         ),
@@ -2531,10 +2509,21 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // Replay a bounded visible transcript explicitly on every text turn; this
   // is the documented Runs contract and also lets reopened server sessions
   // continue when their message rows do not expose response identifiers.
+  // It carries no pictures. A server that reads them is told what is missing;
+  // it is asked only where there is one.
   final conversationHistory = _hermesVisibleHistory(
     existingMessages,
-    inputImagesSupported: false,
+    inputImagesSupported:
+        existingMessages.any(
+          (message) => _persistedHermesReplayRequiresResponses(
+            message.files ?? const [],
+            message.attachmentIds ?? const [],
+          ),
+        ) &&
+        await _hermesInputImagesSupported(ref),
+    maxReplayImages: 0,
   );
+  if (cancelled()) return;
 
   if (service is! HermesApiService) {
     failPreflight(StateError('Hermes Responses API is unavailable.'));
@@ -2570,6 +2559,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   sendHandle?._beginStoring();
   noteRunStart(sessionId);
   onRunStarting?.call();
+  noteLeftOut(conversationHistory);
   await dispatchHermesRun(
     service: service,
     registry: registry,
@@ -2578,7 +2568,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     currentRunKey: currentRunKey,
     input: input,
     sessionId: sessionId,
-    conversationHistory: conversationHistory,
+    conversationHistory: conversationHistory.history,
     reasoningEffort: reasoningEffort,
     cancelToken: cancelToken,
     appendContent: appendProjectedContent,
@@ -2784,7 +2774,9 @@ Future<void> dispatchHermesRunFromChatForTest(
     forceNewSession: forceNewSession,
     previousResponseIdOverride: previousResponseIdOverride,
     responseInput: responseInput,
-    responseHistory: responseHistory,
+    responseHistory: responseHistory == null
+        ? null
+        : (history: responseHistory, leftOut: const <DirectAttachment>[]),
     localDocumentPromptText: localDocumentPromptText,
     localDocumentEnvelopes: localDocumentEnvelopes,
     reasoningEffort: ref.read(configuredReasoningEffortProvider),
