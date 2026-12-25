@@ -101,10 +101,17 @@ void main() {
         online: false,
       );
 
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value).isNull();
+
       server.offline = false;
       // Four fifths of the token's 15 minutes after it was kept, then
       // every 30 seconds while it stays.
       await Future<void>.delayed(const Duration(minutes: 13));
+      check(settings.read().value?.enableCalendar).equals(true);
 
       final renewed = process.current.token!;
       check(renewed).not((it) => it.equals(began));
@@ -137,6 +144,32 @@ void main() {
       });
     });
   }
+
+  test('settings read as anybody are read again when another read of them '
+      'renews the session', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 20),
+        online: true,
+        beforeStart: () => server.refreshOffline = true,
+      );
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value).isNotNull();
+      check(settings.read().value?.enableCalendar).isNull();
+
+      server.refreshOffline = false;
+      final other = await process.container
+          .read(apiServiceProvider)!
+          .getBackendConfig(withAudio: false);
+      check(other?.enableCalendar).equals(true);
+      check(server.refreshes).length.equals(1);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      check(settings.read().value?.enableCalendar).equals(true);
+    });
+  });
 
   test('a server that tells an account no more than anybody is read twice and '
       'renews once, however long the app is open; a new sign-in asks anew', () {
