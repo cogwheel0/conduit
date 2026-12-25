@@ -295,6 +295,63 @@ void main() {
     check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
   });
 
+  test('a conflict copy whose deletion is refused stays one, and is found by '
+      'its words', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    Map<String, dynamic> server(String id, String md) => {
+      'id': id,
+      'title': 'Tides',
+      'data': {
+        'content': {'json': null, 'html': '', 'md': md},
+      },
+      'created_at': 1,
+      'updated_at': 5,
+    };
+    await db.into(db.notes).insert(serverToNoteRow(server('n1', 'High')));
+    await db.notesDao.spawnConflictCopy(
+      (await db.notesDao.getNote('n1'))!,
+      data: server('', 'Slack water')['data'] as Map<String, dynamic>,
+    );
+    final made = (await db.notesDao.conflictCopyOf('n1'))!;
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    await remapper.remapNote(
+      localId: made,
+      serverId: 's1',
+      serverCreatedAt: 5,
+      serverUpdatedAt: 5,
+    );
+    Future<List<String>> found() async => [
+      for (final row
+          in await db
+              .customSelect(
+                "SELECT chat_id FROM chat_fts WHERE chat_fts MATCH 'slack'",
+              )
+              .get())
+        row.read<String>('chat_id'),
+    ];
+    check(await found()).deepEquals(['s1']);
+    await (db.update(db.notes)..where((t) => t.id.equals('s1'))).write(
+      const NotesCompanion(deleted: Value(true)),
+    );
+    check(await found()).isEmpty();
+
+    await db.notesDao.dropRefusedDelete('s1');
+    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+    check(await found()).deepEquals(['s1']);
+    // The pull that follows brings it as the server has it.
+    await db.notesDao.mergeServerNote(
+      serverRaw: server('s1', 'Slack water at noon'),
+    );
+    final back = (await db.notesDao.getNote('s1'))!;
+    check(back.data).contains('at noon');
+    check(back.isConflictCopy).isTrue();
+    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+    // By the id it had before the server's, too.
+    check(await db.notesDao.resolveNoteRemapTarget(made)).equals('s1');
+  });
+
   test('a note is asked for by its old id, and copies of both ids count by '
       'when they were filled', () async {
     final db = AppDatabase(NativeDatabase.memory());

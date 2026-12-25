@@ -823,12 +823,28 @@ LIMIT 1
 
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
-  /// server has it, if the account may still read it. Returns the row it was.
-  /// Caller holds the note lock.
+  /// server has it, if the account may still read it. A conflict copy stays as
+  /// it was till then: it is the account's own note, and that it is a copy, only
+  /// its row tells. Returns the row it was. Caller holds the note lock.
   Future<NoteRow?> dropRefusedDelete(String id) {
     return transaction(() async {
       final row = await getNote(id);
-      await purgeReconciledNote(id);
+      if (row != null && row.isConflictCopy) {
+        await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
+        // Put in anew: the search index dropped it as it was deleted.
+        await (delete(notes)..where((t) => t.id.equals(id))).go();
+        await into(notes).insert(
+          row.copyWith(
+            deleted: false,
+            dirtyTitle: false,
+            dirtyData: false,
+            dirtyPinned: false,
+            serverUpdatedAt: const Value(null),
+          ),
+        );
+      } else {
+        await purgeReconciledNote(id);
+      }
       final meta = attachedDatabase.syncMetaDao;
       // Always back, if by one only: a pull under way tells by that.
       final now = await meta.getNotesPullWatermark();
