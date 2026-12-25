@@ -97,6 +97,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart'
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -104,8 +106,6 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/services/media_upload.dart'
-    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -1945,6 +1945,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (_) => regenerateHistoricalMessageById(
           session.scope.container,
           request.messageId,
+          onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
     } finally {
@@ -2052,6 +2053,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               session.scope.container,
               request.messageId,
               stopped: () => ask.stopped || (pending?.dropped ?? false),
+              onAssistantPlaceholderCreated: pending?.follow,
             );
           },
         );
@@ -2143,6 +2145,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               newText: text,
               isStillCurrent: () => !session.scope.isDisposed,
               isCancelled: () => pending?.dropped ?? false,
+              onAssistantPlaceholderCreated: pending?.follow,
               onTaken: () {
                 pending?.taken = true;
                 _project(session);
@@ -3799,6 +3802,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
     pending.startsOnceTaken = startsOnceTaken;
+    pending.queues =
+        _container.read(primaryAccountProvider).kind ==
+        PrimaryAccountKind.openWebUi;
     session.pending = pending;
 
     // A Hermes chat a restore or undo left stale is read again before any
@@ -3875,14 +3881,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
             failure: _describe(error),
           );
         }
-        if (!pending.started.isCompleted) {
+        if (!pending.started.isCompleted && !pending.expired) {
           // The app's chat: one the app has left meanwhile takes the words
           // no longer, whatever refused them. Any other failure is told as
           // itself.
           final left = session.root && _appOpenedAnother(session, pending);
           if (left && session.account != _accountNow()) _expirePending(session);
           // Asking can have ended the chat, and refused the send with it.
-          if (pending.started.isCompleted) return;
+          if (pending.started.isCompleted || pending.expired) return;
           pending.started.completeError(
             left
                 ? const RpcError(
@@ -5636,9 +5642,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         chatFolderMachineProvider,
         (_, _) => _followAccountTerminal(scope.container),
       ),
-      // The messages queued behind the answer, and whether one may be.
-      scope.container.listen<List<ChatDraftQueue>>(
-        chatDraftQueueProvider,
+      // The messages queued behind the answer, and whether one may be. The
+      // chat's own queue, which [_queueState] reads, not the list it follows:
+      // told of that list first, it would read the queue as it was before.
+      scope.container.listen<ChatDraftQueue?>(
+        activeChatDraftQueueProvider,
         (_, _) => _publishQueue(session),
       ),
       scope.container.listen<bool>(
@@ -6056,18 +6064,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// Refuses [session]'s send still on its way: its account went.
-  void _expirePending(_ChatSession session) {
-    final started = session.pending?.started;
-    if (started == null || started.isCompleted) return;
-    started.completeError(
-      const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed before the answer started',
-      ),
-    );
-  }
-
   /// Tells the windows [turn] ended because its account's session did, with
   /// the words it had.
   void _endExpired(_ChatSession session, _Turn turn) {
@@ -6191,6 +6187,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The Hermes agent cards (`hermes.*` work and decisions), told about
   /// every answer a scope projects.
   HermesCardsService? hermesCards;
+
+  /// The model a window's chat shows now, for a turn that names none
+  /// ([ModelsService.modelFor]): a refused queue goes on with it.
+  Future<String> Function(String chatId)? modelNow;
 
   /// Opens [chatId]'s live scope, or joins the one open, and keeps it open
   /// until [releaseScope]: a window showing a Hermes chat follows its
@@ -6936,6 +6936,11 @@ final class _ChatSession {
 
   /// The queue as `queue.changed` last published it.
   QueueState? lastQueue;
+
+  /// The queue was refused, or sent again by the user (`queue.retry`): its
+  /// next batch goes with the model the chat shows then, not the one the
+  /// chat's last turn ran on ([TurnsQueue._shownModel]).
+  bool queueTakesShownModel = false;
 
   /// A merge (Merge Responses) writing in this chat.
   _Merge? merge;

@@ -19,6 +19,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_provide
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
+import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart'
+    show chatBackendNotReadyMessage;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
@@ -109,9 +111,10 @@ String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
     ? l10n.chatContextNotTaken
     : switch (queue.fileRefusal) {
         final refusal? => fileRefusalText(l10n, refusal),
-        null when queue.refusal == kDirectChatOtherModelMessage =>
-          l10n.chatStaysOnDeviceNeedsDirectModel,
-        null => queue.refusal,
+        null => switch (queue.backendRefusal) {
+          final reason? => chatBackendNotReadyMessage(l10n, reason),
+          null => queue.refusal,
+        },
       };
 
 /// The "N queued messages" row above the composer, opening its sheet.
