@@ -17,12 +17,6 @@ import '../../services/api_service.dart';
 import 'artifact_page.dart';
 import 'made_artifact.dart';
 
-/// The longest message of a page that is read. The server has no limit.
-const int kArtifactSaveMaxLength = 1024 * 1024;
-
-/// How many of a page's saves wait for the one before them.
-const int kArtifactSavesWaiting = 100;
-
 /// Asks the user whether the page of the artifact named [title], which can be
 /// empty, may save for everybody who can open it.
 typedef ConfirmArtifactSaving = Future<bool> Function(String title);
@@ -88,6 +82,9 @@ final class ArtifactSaving {
 
   Future<void> _last = Future.value();
   int _waiting = 0;
+
+  /// The last message was too much, and that was said.
+  bool _full = false;
   bool? _allowed;
   bool _mayWrite = true;
   final _closed = Completer<void>();
@@ -95,19 +92,22 @@ final class ArtifactSaving {
   /// Takes one message of the host page's (`ArtifactBridge.toHost`), and gives
   /// those to hand to it in turn (`ArtifactBridge.deliverName`). Never fails.
   Future<List<String>> receive(String payload) async {
+    if (_closed.isCompleted) return const [];
+    // The host page sends no such message. So it isn't read, and not kept.
+    if (_waiting >= kArtifactSavesWaiting ||
+        payload.length > kArtifactSaveMaxLength) {
+      if (_full) return const [];
+      _full = true;
+      return [
+        jsonEncode({'type': 'saving', 'note': _strings().artifactSaveFailed}),
+      ];
+    }
     final (:id, :key, :value) =
         _read(payload) ?? (id: null, key: '', value: null);
-    if (id == null || _closed.isCompleted) return const [];
-    final taken =
-        payload.length <= kArtifactSaveMaxLength &&
-        _waiting < kArtifactSavesWaiting;
+    if (id == null) return const [];
+    _full = false;
     _waiting++;
-    // Refused in its turn too, so that the page hears of its saves in order.
-    final saved = _last.then(
-      (_) async => taken
-          ? await _save(id, key, value)
-          : _refused(id, _strings().artifactSaveFailed),
-    );
+    final saved = _last.then((_) => _save(id, key, value));
     _last = saved.then<void>((_) {}, onError: (_) {});
     try {
       return await saved;

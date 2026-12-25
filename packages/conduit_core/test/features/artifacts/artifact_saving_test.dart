@@ -314,20 +314,32 @@ void main() {
     check(await waiting).deepEquals(kept(6));
   });
 
-  test('a save that is refused at once is, in its turn', () async {
+  test('what is too much is kept nowhere, and said once', () async {
+    final said = [
+      {'type': 'saving', 'note': strings.artifactSaveFailed},
+    ];
     server.holds = Completer();
-    final first = set('items', 3);
-    final long = set('items', 'a' * kArtifactSaveMaxLength);
-    final last = set('items', 5);
-    await pumpEventQueue();
+    final taken = [
+      for (var n = 1; n <= kArtifactSavesWaiting; n++) set('items', n),
+    ];
+    // Answered while the first is still on its way.
+    check(await set('items', 'late')).deepEquals(said);
+    for (var n = 0; n < 1000; n++) {
+      check(await set('items', 'late')).isEmpty();
+    }
     server.holds!.complete();
-    check(await first).deepEquals(kept(1));
-    check(await long)
-        .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
-    check(await last).deepEquals(kept(3));
+    for (final (n, save) in taken.indexed) {
+      check(await save).deepEquals(kept(n + 1));
+    }
+    check(server.saved)
+        .deepEquals([for (var n = 1; n <= taken.length; n++) ('items', n)]);
+
+    check(await set('items', 0)).deepEquals(kept(sequence));
+    check(await set('items', 'a' * kArtifactSaveMaxLength)).deepEquals(said);
+    check(server.saved.last).equals(('items', 0));
   });
 
-  test('what is no save, or is too long, reaches no server', () async {
+  test('what is no save reaches no server', () async {
     for (final payload in [
       'x',
       '[]',
@@ -336,8 +348,6 @@ void main() {
     ]) {
       check(await saving.receive(payload)).isEmpty();
     }
-    check(await set('items', 'a' * kArtifactSaveMaxLength))
-        .deepEquals(refused(1, strings.artifactSaveFailed, {'items': 2}));
     check(asked).isEmpty();
   });
 

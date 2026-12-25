@@ -46,6 +46,7 @@ final openArtifactProvider = Provider<OpenArtifact>(
         missingFiles: strings.artifactMissingFiles,
         left: strings.artifactLeft,
         restless: strings.artifactNotOpened,
+        notSaved: strings.artifactSaveFailed,
       ), debugLabel: 'artifact_page');
     } on ArtifactRefusedException {
       rethrow;
@@ -74,7 +75,8 @@ ArtifactPage _artifactPage(
     ArtifactBridge? bridge,
     String missingFiles,
     String left,
-  String restless,
+    String restless,
+    String notSaved,
   })
   of,
 ) => artifactPage(
@@ -93,4 +95,5 @@ ArtifactPage _artifactPage(
   missingFiles: of.missingFiles,
   left: of.left,
   restless: of.restless,
+  notSaved: of.notSaved,
 );

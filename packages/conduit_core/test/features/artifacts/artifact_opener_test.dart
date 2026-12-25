@@ -7,6 +7,7 @@ import 'package:conduit_core/features/artifacts/artifact_opener.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -444,6 +445,100 @@ ${_running(page.document)}
     ]);
   });
 
+  test('a page that asks to save too much is told so at once, and what was '
+      'taken goes on', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  start();
+  await asks();
+  const page = pages.at(-1);
+  page.told.length = 0;
+  const set = (id, key, value) =>
+    page.port.postMessage({type: 'set', id, key, value});
+  const seen = async () => {
+    await tick();
+    const told = page.told.splice(0).map(({type, changes, error}) =>
+      changes ?? (error === undefined ? type : 'refused'));
+    return {sent: sent.length, told,
+      note: parts.saving?.hidden === false ? parts.saving.textContent : ''};
+  };
+  const saved = (id) => {
+    window.deliver(JSON.stringify({type: 'result', id, value: null}));
+    window.deliver(JSON.stringify({type: 'saving', note: ''}));
+  };
+  const looks = [];
+  for (let id = 1; id <= $kArtifactSavesWaiting; id++) set(id, 'n', id);
+  looks.push(await seen());
+  set(101, 'n', 'late');
+  set(102, 'name', 'late');
+  set(103, 'toString', 'late');
+  looks.push(await seen());
+  saved(sent[0].id);
+  looks.push(await seen());
+  set(104, 'n', 104);
+  await tick();
+  for (const {id} of sent.slice(1, -1)) saved(id);
+  const before = await seen();
+  looks.push({...before, told: before.told.length});
+  saved(sent.at(-1).id);
+  looks.push(await seen());
+  set(105, 'n', 'a'.repeat($kArtifactSaveMaxLength));
+  looks.push(await seen());
+  console.log(JSON.stringify(looks));
+  process.exit();
+})();''');
+    if (did == null) return;
+    final note = CoreStrings.of('en').artifactSaveFailed;
+    check(did as List<Object?>).deepEquals([
+      {'sent': 100, 'told': <Object?>[], 'note': ''},
+      {
+        'sent': 100,
+        'told': [
+          {'n': 100},
+          'refused',
+          {'name': '</script>Ada'},
+          'refused',
+          {'toString': null},
+          'refused',
+        ],
+        'note': note,
+      },
+      {
+        'sent': 100,
+        'told': ['result'],
+        'note': note,
+      },
+      {'sent': 101, 'told': 99, 'note': note},
+      {
+        'sent': 101,
+        'told': [
+          {'n': 104},
+          'result',
+        ],
+        'note': '',
+      },
+      {
+        'sent': 101,
+        'told': [
+          {'n': 104},
+          'refused',
+        ],
+        'note': note,
+      },
+    ]);
+  });
+
   test('a page that loaded itself again hears what was saved before, but not '
       'over what it asked to save since', () async {
     final server = await _Server.start();
@@ -586,39 +681,40 @@ ${_running(page.document)}
     },
   );
 
-  test('a save sends one key, and the page that sent it', () async {
+  test('a save sends one key as it is, and the page that sent it', () async {
     final server = await _Server.start();
-    await server.container
-        .read(apiServiceProvider)!
-        .saveArtifactState(_id, 'packed', null, client: 'page-1');
-    check(server.asked).deepEquals([
-      [
-        '/api/v1/artifacts/$_id/state/update',
+    for (final (key, value) in [
+      ('packed', null),
+      // Names the app keeps things of its own under in a chat.
+      (
+        'metadata',
         {
-          'changes': {'packed': null},
-          'client_id': 'page-1',
+          'z': 1,
+          'metadata': {'openrouterFileAnnotationsV1': 'example'},
+          'files': [
+            {'name': 'a.txt', 'direct_extracted_text': 'example'},
+          ],
+          'error': {'conduitError': 'example'},
+          'a': [1e21, 0.1, 9007199254740991, -1, null, '\u2028'],
         },
-      ],
-    ]);
-  });
-
-  test('what a page saves arrives as it is, also under names the app keeps '
-      'things of its own under in a chat', () async {
-    final server = await _Server.start();
-    const value = {
-      'z': 1,
-      'metadata': {'openrouterFileAnnotationsV1': 'example'},
-      'files': [
-        {'name': 'a.txt', 'direct_extracted_text': 'example'},
-      ],
-      'error': {'conduitError': 'example'},
-      'a': [1e21, 0.1, 9007199254740991, -1, null, '\u2028'],
-    };
-    await server.container
-        .read(apiServiceProvider)!
-        .saveArtifactState(_id, 'metadata', value, client: 'page-1');
-    final changes = (server.asked.single.last! as Map)['changes'] as Map;
-    check(jsonEncode(changes['metadata'])).equals(jsonEncode(value));
+      ),
+    ]) {
+      server.asked.clear();
+      await server.container
+          .read(apiServiceProvider)!
+          .saveArtifactState(_id, key, value, client: 'page-1');
+      check(jsonEncode(server.asked)).equals(
+        jsonEncode([
+          [
+            '/api/v1/artifacts/$_id/state/update',
+            {
+              'changes': {key: value},
+              'client_id': 'page-1',
+            },
+          ],
+        ]),
+      );
+    }
   });
 
   test('each refusal says why, and nothing of the address', () async {

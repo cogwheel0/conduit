@@ -39,6 +39,12 @@ import '../web_embed/web_view_host_rules.dart';
 /// The longest page shown.
 const int kArtifactPageMaxLength = 5 * 1024 * 1024;
 
+/// The longest message of a page that is taken. The server has no limit.
+const int kArtifactSaveMaxLength = 1024 * 1024;
+
+/// How many of a page's saves can be without an answer at a time.
+const int kArtifactSavesWaiting = 100;
+
 /// An artifact's page as a web view shows it.
 @immutable
 final class ArtifactPage {
@@ -128,7 +134,9 @@ final class ArtifactBridge {
 /// It answers the script the server puts into every page (`artifact_page.js`):
 /// the page gets [state], what it saved, and the look. It saves by [bridge]
 /// (`ArtifactSaving`), and not at all without one; it cannot use tools. It is
-/// told so, and [refusal] says it to the user, once.
+/// told so, and [refusal] says it to the user, once. What it asks to save beyond
+/// [kArtifactSavesWaiting] or [kArtifactSaveMaxLength] is refused here, and
+/// [notSaved] says so.
 ///
 /// With [asksForFiles] it tries whether the web view reaches [folder] by itself,
 /// and says [missingFiles] when it does not: the page's own files are loaded
@@ -157,6 +165,7 @@ String artifactHostPage(
   required String missingFiles,
   required String left,
   required String restless,
+  required String notSaved,
   ArtifactBridge? bridge,
 }) {
   // Not the page's own folder: a browser prints a policy in its console, and
@@ -204,6 +213,7 @@ String artifactHostPage(
   const context = {theme: '${dark ? 'dark' : 'light'}', font: '', fontSize: '',
     language: ${jsonForInlineScript(language)}};
   const say = (note) => { document.getElementById(note).hidden = false; };
+  const notSaved = ${jsonForInlineScript(notSaved)};
   if ($asksForFiles) addEventListener('DOMContentLoaded', () => {
     const asked = new AbortController();
     const waited = setTimeout(() => asked.abort(), 10000);
@@ -237,16 +247,36 @@ String artifactHostPage(
       .filter(([key]) => !Object.hasOwn(newer, key)));
     if (Object.keys(changes).length) port?.postMessage({type: 'change', changes});
   };
+  const note = (words) => {
+    const line = document.getElementById('saving');
+    if (line.textContent !== words) line.textContent = words;
+    line.hidden = !words;
+  };
+  // The last save taken when one was too much, which is said until one asked for
+  // after it is saved; and the last one with an answer.
+  let over = -1;
+  let answered = 0;
+  // Kept nowhere: the page hears it at once, not in the order it asked.
+  const tooMuch = (own, id, key) => {
+    const newer = [...saves.values()]
+      .filter((save) => save.port === own && save.key === key).at(-1);
+    const value = newer ? newer.value
+      : Object.hasOwn(state, key) ? state[key] : null;
+    told = true;
+    own.postMessage({type: 'change', changes: {[key]: value}});
+    own.postMessage({type: 'result', id, error: notSaved});
+    over = sequence;
+    note(notSaved);
+  };
   if (toHost) Object.defineProperty(window, ${jsonForInlineScript(bridge?.deliverName ?? '')}, {
     value: (payload) => {
       const message = JSON.parse(payload);
       if (message.type === 'saving') {
-        const note = document.getElementById('saving');
-        note.textContent = message.note;
-        note.hidden = !message.note;
+        note(message.note || (answered <= over ? notSaved : ''));
       } else if (message.type === 'result') {
         const save = saves.get(message.id);
         saves.delete(message.id);
+        answered = message.id;
         if (message.error === undefined || message.kept) {
           state = {...state, [save.key]: save.value};
           if (save.value === null) delete state[save.key];
@@ -325,9 +355,16 @@ String artifactHostPage(
       if (toHost && data.type === 'set') {
         const save = {port: own, id: data.id, key: String(data.key),
           value: data.value ?? null, after: told};
+        const message = saves.size < $kArtifactSavesWaiting
+          ? JSON.stringify({type: 'set', id: sequence + 1, key: save.key,
+              value: save.value})
+          : null;
+        if (message === null || message.length > $kArtifactSaveMaxLength) {
+          tooMuch(own, save.id, save.key);
+          return;
+        }
         saves.set(++sequence, save);
-        toHost(JSON.stringify({type: 'set', id: sequence, key: save.key,
-          value: save.value}));
+        toHost(message);
         return;
       }
       say('refused');
@@ -437,6 +474,7 @@ ArtifactPage artifactPage(
   required String missingFiles,
   required String left,
   required String restless,
+  required String notSaved,
   ArtifactBridge? bridge,
 }) {
   final folder = _under(server, path);
@@ -460,6 +498,7 @@ ArtifactPage artifactPage(
       missingFiles: missingFiles,
       left: left,
       restless: restless,
+      notSaved: notSaved,
     ),
     baseUrl: webEmbedBaseUrl('$folder'),
     hosts: [folder.origin],
