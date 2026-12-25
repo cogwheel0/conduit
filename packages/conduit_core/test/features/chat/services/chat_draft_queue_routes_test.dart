@@ -230,9 +230,10 @@ void main() {
 
         q.refuseWith = null;
         q.queue.retryAdmission();
+        // Before the batch goes, which takes the queue with it.
+        check(q.active!.backendRefusal).isNull();
         await q.sentOnce;
         check(q.sent).deepEquals(['Compare these']);
-        check(q.active?.backendRefusal).isNull();
       });
     }
 

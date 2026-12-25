@@ -70,6 +70,7 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
         "hermesNotConfigured" => l10n.chat_backend_hermes_not_set_up(),
         "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
         "directChatOtherModel" => l10n.chat_stays_on_device_needs_direct_model(),
+        "modelsUnread" => l10n.error_message(),
         _ => return None,
     })
 }
@@ -305,6 +306,7 @@ mod tests {
             said(&[("reason", "directChatOtherModel")]),
             l10n.chat_stays_on_device_needs_direct_model()
         );
+        assert_eq!(said(&[("reason", "modelsUnread")]), l10n.error_message());
         assert_eq!(
             said(&[("model", "")]),
             l10n.chat_backend_model_unavailable()
