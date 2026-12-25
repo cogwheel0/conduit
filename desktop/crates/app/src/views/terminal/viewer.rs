@@ -9,6 +9,7 @@
 //! at the page the model names.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -19,8 +20,9 @@ use conduit_components::views::kit::{Button, Segment, Segmented};
 use conduit_protocol::{TerminalFileContent, TerminalHtmlFile, TerminalPath, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, Entity, FocusHandle, Global, Role,
-    SharedString, Task, Window, WindowId, div, px,
+    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, Entity, FocusHandle, Global,
+    ListAlignment, ListSizingBehavior, ListState, Pixels, Role, SharedString, Task, Window,
+    WindowId, div, list, px,
 };
 
 use super::files;
@@ -280,12 +282,60 @@ struct Source {
     began: InSession,
 }
 
+/// A text file's lines. Only those shown are made: a long file has many.
+struct Lines {
+    text: SharedString,
+    at: Rc<[Range<usize>]>,
+    list: ListState,
+    /// How many were made so far.
+    #[cfg(test)]
+    made: Rc<std::cell::Cell<usize>>,
+}
+
+impl Lines {
+    fn new(text: SharedString) -> Self {
+        let start = text.as_ptr() as usize;
+        let at: Rc<[Range<usize>]> = text
+            .lines()
+            .map(|line| {
+                let from = line.as_ptr() as usize - start;
+                from..from + line.len()
+            })
+            .collect();
+        Self {
+            list: ListState::new(at.len(), ListAlignment::Top, px(400.)),
+            text,
+            at,
+            #[cfg(test)]
+            made: Rc::default(),
+        }
+    }
+
+    fn view(&self, height: Pixels) -> impl IntoElement + use<> {
+        let (text, at) = (self.text.clone(), self.at.clone());
+        #[cfg(test)]
+        let made = self.made.clone();
+        list(self.list.clone(), move |i, _, _| {
+            #[cfg(test)]
+            made.set(made.get() + 1);
+            div()
+                .w_full()
+                .min_h(height)
+                .child(SharedString::from(text[at[i].clone()].to_string()))
+                .into_any_element()
+        })
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .w_full()
+        .max_h(px(396.))
+    }
+}
+
 /// A text file (or one with no preview) in a sheet.
 pub struct FileSheet {
     stores: Stores,
     of: Source,
     name: String,
-    text: Option<String>,
+    lines: Option<Lines>,
     page: Option<Entity<HtmlPage>>,
     copied: bool,
     focus: FocusHandle,
@@ -311,9 +361,10 @@ impl FileSheet {
         })
         .detach();
         window.focus(&focus, cx);
+        let text = text.map(SharedString::from);
         let page = text.clone().zip(html).map(|(text, html)| {
             let began = of.began.clone();
-            let page = cx.new(|cx| HtmlPage::new(text.into(), html, began, window, cx));
+            let page = cx.new(|cx| HtmlPage::new(text, html, began, window, cx));
             cx.observe(&page, |_, _, cx| cx.notify()).detach();
             cx.subscribe(&page, |sheet, _, _: &Left, cx| sheet.done(cx))
                 .detach();
@@ -323,7 +374,7 @@ impl FileSheet {
             stores,
             of,
             name,
-            text,
+            lines: text.map(Lines::new),
             page,
             copied: false,
             focus,
@@ -335,7 +386,7 @@ impl FileSheet {
     }
 
     pub fn text(&self) -> Option<&str> {
-        self.text.as_deref()
+        self.lines.as_ref().map(|lines| lines.text.as_ref())
     }
 
     /// The page of an HTML file.
@@ -447,7 +498,7 @@ impl SheetBody for FileSheet {
                 files::download(stores, handle, path, began, cx);
             }
         }));
-        let copy = self.text.as_ref().map(|_| {
+        let copy = self.lines.as_ref().map(|_| {
             Button::new(
                 "terminal-file-copy",
                 if self.copied {
@@ -458,8 +509,8 @@ impl SheetBody for FileSheet {
             )
             .on_click(Rc::new(move |_, _, cx| {
                 view.update(cx, |v, cx| {
-                    if let Some(text) = &v.text {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    if let Some(text) = v.text() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
                         v.copied = true;
                         cx.notify();
                     }
@@ -489,14 +540,12 @@ impl Render for FileSheet {
         let m = t.metrics;
         let l = cx.l10n().clone();
         let page = self.page.as_ref().and_then(|p| p.read(cx).element());
-        let body = match (page, &self.text) {
+        let body = match (page, &self.lines) {
             (Some(page), _) => page,
-            (None, Some(text)) => div()
+            (None, Some(lines)) => div()
                 .id("terminal-file-text")
                 .role(Role::Document)
                 .aria_label(SharedString::from(self.name.clone()))
-                .max_h(px(420.))
-                .overflow_y_scroll()
                 .p(px(12.))
                 .rounded(px(8.))
                 .border_1()
@@ -505,11 +554,7 @@ impl Render for FileSheet {
                 .font_family(mono_font())
                 .text_size(px(m.small))
                 .text_color(r.text)
-                .children(text.lines().map(|line| {
-                    div()
-                        .min_h(px(m.small * 1.4))
-                        .child(SharedString::from(line.to_string()))
-                }))
+                .child(lines.view(px(m.small * 1.4)))
                 .into_any_element(),
             (None, None) => div()
                 .id("terminal-file-unavailable")
@@ -612,6 +657,51 @@ mod tests {
             assert_eq!(opened.get(), !later_looks);
             drop(later);
         }
+    }
+
+    /// Of a long file only the lines shown are made, also after scrolling to
+    /// its end; Copy still takes all of it.
+    #[gpui_kit::test]
+    fn a_long_file_makes_only_the_lines_shown(cx: &mut gpui_kit::TestAppContext) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        let text: String = (0..100_000)
+            .map(|i| format!("High water {i}\r\n"))
+            .collect();
+        daemon.returns::<methods::TerminalRead>(content("text/plain", Some(&text), None));
+        vcx.update(|window, cx| {
+            let asked = Asked {
+                path: "/srv/tides.txt".into(),
+                page: None,
+                failed: String::new(),
+            };
+            let until = Until::new(&stores, |_| true, cx);
+            show(stores.clone(), "h1".into(), asked, until, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        let sheet = vcx.update(|_, cx| sheet::current::<FileSheet>(cx).expect("no sheet"));
+        for to_end in [false, true] {
+            sheet.update(vcx, |s, cx| {
+                let lines = s.lines.as_ref().expect("no lines");
+                lines.made.set(0);
+                if to_end {
+                    lines.list.scroll_to_end();
+                }
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let made = sheet.read_with(vcx, |s, _| s.lines.as_ref().unwrap().made.get());
+            assert!(
+                (1..1_000).contains(&made),
+                "to its end {to_end}: {made} lines"
+            );
+        }
+        sheet.read_with(vcx, |s, _| {
+            let lines = s.lines.as_ref().unwrap();
+            assert_eq!(lines.at.len(), 100_000);
+            assert_eq!(&lines.text[lines.at[99_999].clone()], "High water 99999");
+            assert_eq!(s.text(), Some(text.as_str()));
+        });
     }
 
     /// Esc in an HTML file's page closes the sheet: the web view has the keys.
