@@ -228,6 +228,31 @@ void main() {
     }
   });
 
+  testWidgets('on Android each tapped link is asked for its address by a web '
+      'view that takes its window, mail and web alike', (tester) async {
+    await show(tester, preview('<h1>Tides</h1>'));
+    final view = webViews.shown.single;
+    for (final (id, underFinger) in [
+      (7, 'harbour@example.test'),
+      (8, 'https://harbour.example/tides'),
+      (9, 'tel:not-allowed'),
+    ]) {
+      final taken = await view.widget.params.onCreateWindow!(
+        InAppWebViewController.fromPlatform(platform: view.page),
+        CreateWindowAction(
+          windowId: id,
+          request: URLRequest(url: WebUri(underFinger)),
+          isForMainFrame: true,
+        ),
+      );
+      // Not refused: that would leave the window pending.
+      expect(taken, isTrue, reason: underFinger);
+      expect(webViews.windows.removeLast().params.windowId, id);
+      expect(webViews.windows, isEmpty);
+    }
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('on an iPhone rules of the web view hold the network, and the '
       'page waits for them, as does the next one', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
