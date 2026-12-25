@@ -1146,6 +1146,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (previous?.id == next?.id) return;
     if (!isActiveConversationInPlaceRemap(_container, previous?.id, next?.id)) {
+      if (TemporaryChats.isUnstored(previous)) temporary.left(previous!.id);
       _events.emit(
         ConduitEventSpecs.chatsOpenChanged,
         OpenChat(chatId: next?.id),
@@ -3472,6 +3473,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         throw _callOver;
       }
       final earlier = _agreedTo(session, chosen, earlierMessages);
+      // The call holds the yes, and takes the chat along once it listens.
+      final wanted = asked;
+      agreed = earlier == null
+          ? null
+          : await _yesTo(
+              earlier,
+              session,
+              requireWanted: () {
+                if (!wanted.isWanted) throw _callOver;
+              },
+            );
+      account.require('the settings on their way were saved');
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {
@@ -3496,18 +3509,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
           folderId: (folderId?.isNotEmpty ?? false) ? folderId : null,
         );
       }
-      // The call holds the yes, and takes the chat along once it listens.
-      final wanted = asked;
-      agreed = earlier == null
-          ? null
-          : await _yesTo(
-              earlier,
-              session,
-              requireWanted: () {
-                if (!wanted.isWanted) throw _callOver;
-              },
-            );
-      account.require('the settings on their way were saved');
     } on Object {
       _release(session);
       rethrow;
@@ -3542,13 +3543,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     ChatSendVoiceContext? voice,
     void Function(ChatSendPlaceholderHandle handle)?
     onAssistantPlaceholderCreated,
+    EarlierMessagesYes? agreed,
   }) async {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
     // The call's choice for a new chat, as these words began: a call that
     // ends while they wait below still makes the chat as it chose.
     final choice = session.callNewChat;
-    final model = scope.read(selectedModelProvider);
+    final model = turnModelNow(scope, agreed);
     final sent = Completer<void>();
     session.holds++;
     try {
@@ -3615,6 +3617,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               onPlaceholder(handle);
               onAssistantPlaceholderCreated?.call(handle);
             },
+            agreed: agreed,
           );
           sending.then(
             (_) {
@@ -5607,6 +5610,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             isVoiceMode = false,
             voice,
             onAssistantPlaceholderCreated,
+            agreed,
           }) => _voiceSend(
             session,
             text,
@@ -5615,6 +5619,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             isVoiceMode: isVoiceMode,
             voice: voice,
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+            agreed: agreed,
           ),
         ),
         // A batch of queued messages goes out through [_run], so it is

@@ -806,10 +806,10 @@ final class DirectFilesService {
 
   String? _currentId(String? chatId) => _successors[chatId] ?? chatId;
 
-  /// Lets go of every file held for [chatId], and refuses any still on its
-  /// way to it: the chat is gone, by whichever id it is named.
+  /// Lets go of every file held for [chatId], by the id it goes by now
+  /// ([TemporaryChats.now]), and refuses any still on its way to it: the chat is
+  /// gone. An id it had before names it no more: it may be another account's.
   Future<void> releaseChat(String chatId) {
-    chatId = _currentId(chatId)!;
     _deletedChats
       ..remove(chatId)
       ..add(chatId);

@@ -1136,14 +1136,16 @@ Future<void> regenerateMessage(
     answerId: comparisonAnswerId,
   );
   final selectedModelCandidate = comparisonTarget == null
-      ? ref.read(selectedModelProvider) as Model?
+      ? turnModelNow(ref, agreed)
       : _listedModel(ref, comparisonTarget.modelId);
+  final choices = agreed?._takenChoices;
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
   final codeInterpreterAtRegenerationStart =
+      choices?.codeInterpreter ??
       ref.read(codeInterpreterEnabledProvider) == true &&
-      selectedModelCandidate != null &&
-      _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
+          selectedModelCandidate != null &&
+          _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
   final usesHermesAtRegenerationStart =
       !reviewerMode &&
       selectedModelCandidate != null &&
@@ -1334,13 +1336,16 @@ Future<void> regenerateMessage(
   try {
     // Picked once: the settings are read for these, and one picked during the
     // waits below could be gone from the server.
-    final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
+    final selectedToolIds =
+        choices?.toolIds ?? ref.read(selectedToolIdsProvider) as List<String>;
     final terminalIdForApi = terminalIdForModelRequest(
       selectedModel,
-      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+      selectedTerminalId: choices != null
+          ? choices.terminalId
+          : ref.read(selectedTerminalIdProvider) as String?,
     );
     final turnUserSettings =
-        agreed?._settingsFor(selectedToolIds, terminalIdForApi) ??
+        agreed?._takenSettings ??
         await _TurnUserSettings.read(
       ref,
       first: () => api!.getUserSettings(),
@@ -1521,12 +1526,14 @@ Future<void> regenerateMessage(
 
     // The composer's switches, as far as the model that answers has them.
     final webSearchEnabled =
+        choices?.webSearch ??
         ref.read(webSearchEnabledProvider) &&
-        webSearchAvailableFor(ref.read, selectedModel);
+            webSearchAvailableFor(ref.read, selectedModel);
     final imageGenerationEnabled = forceImageGeneration
         ? imageRetryAvailableFor(ref.read, selectedModel)
-        : ref.read(imageGenerationEnabledProvider) &&
-              imageGenerationAvailableFor(ref.read, selectedModel);
+        : choices?.imageGeneration ??
+              ref.read(imageGenerationEnabledProvider) &&
+                  imageGenerationAvailableFor(ref.read, selectedModel);
 
     final modelItem = _buildLocalModelItem(
       selectedModel,

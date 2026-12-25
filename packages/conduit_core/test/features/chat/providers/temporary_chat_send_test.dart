@@ -28,6 +28,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
@@ -59,6 +60,7 @@ void main() {
     Model model = _model,
     List<Override> overrides = const [],
     Future<Map<String, dynamic>> Function()? permissions,
+    SocketService? socket,
   }) {
     final client = NotifierProvider<_Client, ApiService>(() => _Client(server));
     final rights = NotifierProvider<_Rights, bool>(() => _Rights(enforced));
@@ -91,7 +93,7 @@ void main() {
             return permissions();
           }),
         ],
-        socketServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(socket),
         ...overrides,
       ],
     );
@@ -916,6 +918,7 @@ void main() {
       List<ChatMessage>? messages,
       ServerConfig Function()? at,
       List<ServerConfig> accounts = const [home],
+      SocketService? socket,
     }) async {
       final container = signedInTo(
         server,
@@ -923,7 +926,10 @@ void main() {
           activeServerProvider.overrideWith((_) async => at?.call() ?? home),
           personalConnectionsOfferedProvider.overrideWithValue(true),
           serverConfigsProvider.overrideWith((_) async => accounts),
+          if (socket != null)
+            temporaryChatNeedsSocketProvider.overrideWithValue(true),
         ],
+        socket: socket,
       );
       await container.read(activeServerProvider.future);
       await container.read(serverConfigsProvider.future);
@@ -1236,34 +1242,66 @@ void main() {
     }
 
     for (final MapEntry(key: what, value: (start, told)) in starts.entries) {
-      test('a $what with a tool server of the person\'s own goes out on the '
-          'settings read before the handover', () async {
+      test('a $what goes out with what it was agreed to with, whatever is '
+          'picked while the account is asked, and asks it nothing after the '
+          'handover', () async {
         final server = _Server();
         final container = await opened(server);
-        container.read(selectedToolIdsProvider.notifier).set([
-          'direct_server:tide-tables',
-        ]);
+        final tools = container.read(selectedToolIdsProvider.notifier);
+        final terminal = container.read(selectedTerminalIdProvider.notifier);
+        tools.set(['direct_server:tide-tables', 'tides']);
+        terminal.set('pier');
         await pumpEventQueue();
-        // The next read is the last the server answers.
-        server.settingsAnswered = server.settingsReads + 1;
+        server.onSettings = () {
+          container
+              .read(selectedModelProvider.notifier)
+              .set(const Model(id: 'model-2', name: 'Model 2'));
+          tools.set(['direct_server:gone']);
+          terminal.set('gone');
+        };
+        container.listen(activeConversationProvider, (_, next) {
+          if (next?.id != chatId) server.refusesSettings = true;
+        });
         final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
         await (what == 'message'
             ? durableSend(
                 container,
                 'Any egrets?',
                 null,
-                toolIds: ['direct_server:tide-tables'],
+                toolIds: ['direct_server:tide-tables', 'tides'],
                 agreed: yes,
               )
             : start(container, yes));
         check(container.read(chatMessagesProvider).last.error).isNull();
         await server.completed.future;
+        final request = server.completions.single;
         check([
-          for (final message in server.completions.single['messages'] as List)
+          for (final message in request['messages'] as List)
             (message as Map)['content'],
         ]).deepEquals(told);
+        check(request['model']).equals('model-1');
+        check(request['tool_ids'] as List).contains('tides');
+        check(request['terminal_id']).equals('pier');
+        check(container.read(selectedModelProvider)?.id).equals('model-2');
       });
     }
+
+    test('stays as it was when the connection it would hang on changed after '
+        'the waits', () async {
+      final socket = _Socket(home);
+      final container = await opened(_Server(), socket: socket);
+      final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+      await readyToTakeEarlierMessages(container, yes);
+      socket.session = 'socket-b';
+      check(() => takeAgreedEarlierMessages(container, yes))
+          .throws<ChatSendNotSent>();
+      check(container.read(activeConversationProvider)?.id).equals(chatId);
+      // The waits again, on the new one.
+      await readyToTakeEarlierMessages(container, yes);
+      check(takeAgreedEarlierMessages(container, yes)).isTrue();
+      check(container.read(activeConversationProvider)!.id)
+          .startsWith('local:socket-b:');
+    });
 
     test('a message agreed to takes along just the context that was looked '
         'at', () async {

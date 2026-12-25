@@ -11,7 +11,7 @@ final class EarlierMessages {
     required this.agreement,
     required this.server,
     required this.serverHost,
-    required this.model,
+    required this._asked,
     required this.hasDocuments,
   });
 
@@ -28,8 +28,10 @@ final class EarlierMessages {
   final String server;
   final String? serverHost;
 
+  final Model _asked;
+
   /// The name of the model asked next.
-  final String model;
+  String get model => _asked.name;
 
   /// Whether a document read on this device is among them: its text stays here.
   final bool hasDocuments;
@@ -107,7 +109,7 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
         '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}',
     server: name,
     serverHost: address,
-    model: asked.name,
+    asked: asked,
     hasDocuments: messages.any(
       (message) => messageFileIds(message).any(isDeviceDocumentId),
     ),
@@ -151,37 +153,54 @@ final class EarlierMessagesYes {
   final void Function()? requireWanted;
 
   _HandoverReady? _ready;
+
+  /// What the turn goes with, read once: what is picked later is for the next.
+  _TurnChoices? _choices;
   bool _taken = false;
 
-  /// The settings read for the turn before the chat was taken along, for that
-  /// turn to go on with: it has none left to be refused for. Null for any other
-  /// turn, and for one with other tools.
-  _TurnUserSettings? _settingsFor(List<String> toolIds, String? terminalId) =>
-      switch (_ready) {
-        final ready?
-            when _taken &&
-                ready.terminalId == terminalId &&
-                listEquals(ready.toolIds, toolIds) =>
-          ready.settings,
-        _ => null,
-      };
+  /// The turn's own, where the chat was taken along for it: it has nothing left
+  /// to be refused for. Null for any other turn.
+  _TurnChoices? get _takenChoices => _taken ? _choices : null;
+  _TurnUserSettings? get _takenSettings => _taken ? _ready?.settings : null;
+
+  /// The tools the turn goes with, [asked] where they were not read yet.
+  List<String>? _toolsOr(List<String>? asked) => switch (_choices) {
+    final choices? => choices.toolIds.isEmpty ? null : choices.toolIds,
+    null => asked,
+  };
 }
+
+/// The composer's choices for a turn, but for its model ([turnModelNow]).
+typedef _TurnChoices = ({
+  List<String> toolIds,
+  String? terminalId,
+  bool webSearch,
+  bool imageGeneration,
+  bool codeInterpreter,
+});
 
 /// What [readyToTakeEarlierMessages] waited for.
 typedef _HandoverReady = ({
   Object api,
   Object? session,
   String? socket,
-  List<String> toolIds,
-  String? terminalId,
   _TurnUserSettings settings,
 });
+
+/// The model of a turn asked for now: the one the person said [yes] to, whatever
+/// is picked by then, else the one selected.
+Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes]) {
+  final selected = ref.read(selectedModelProvider) as Model?;
+  final asked = yes?.agreed._asked;
+  // The selection's own is the listed one, should the list be read again.
+  return asked == null || asked.id == selected?.id ? selected : asked;
+}
 
 /// Refuses a turn on the selected model that would take what was said before
 /// to the account's server without a [yes] to just that. Nothing of the turn is
 /// written before it.
 void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
-  final earlier = earlierMessagesNotSent(ref);
+  final earlier = earlierMessagesNotSent(ref, model: turnModelNow(ref, yes));
   if (earlier == null) return;
   if (yes == null || yes._taken || yes.agreed.agreement != earlier.agreement) {
     throw EarlierMessagesNotSent(earlier);
@@ -191,35 +210,33 @@ void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
 /// The waits of a handover, before the last checks of what starts: null without
 /// a [yes], or where they are done. Throws as a send does when the account
 /// cannot take the turn, its server included: nothing moves for one that can't
-/// be reached. The turn's own settings are read here ([toolIds] are its tools),
-/// and go with the [yes].
+/// be reached. What the turn goes with is read here, once ([toolIds] are its
+/// tools, the picked ones when null), and goes with the [yes].
 Future<void>? readyToTakeEarlierMessages(
   dynamic ref,
   EarlierMessagesYes? yes, {
   List<String>? toolIds,
 }) {
-  if (yes == null || yes._taken || earlierMessagesNotSent(ref) == null) {
-    return null;
-  }
-  final tools = toolIds ?? ref.read(selectedToolIdsProvider) as List<String>;
-  final asked = ref.read(selectedModelProvider) as Model?;
-  final terminalId = asked == null
-      ? null
-      : terminalIdForModelRequest(
-          asked,
-          selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
-        );
-  if (yes._ready case final ready?
-      when identical(_readApiServiceOrNull(ref), ready.api) &&
-          identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
-          ready.terminalId == terminalId &&
-          listEquals(ready.toolIds, tools) &&
-          _connectedSocketSessionId(
-                _readOpenWebUiSocketForApi(ref, ready.api),
-              ) ==
-              ready.socket) {
-    return null;
-  }
+  if (yes == null || yes._taken) return null;
+  final asked = turnModelNow(ref, yes);
+  if (earlierMessagesNotSent(ref, model: asked) == null) return null;
+  final choices = yes._choices ??= (
+    toolIds: List.unmodifiable(
+      toolIds ?? ref.read(selectedToolIdsProvider) as List<String>,
+    ),
+    terminalId: ref.read(selectedTerminalIdProvider) as String?,
+    webSearch:
+        ref.read(webSearchEnabledProvider) == true &&
+        webSearchAvailableFor(ref.read, asked),
+    imageGeneration:
+        ref.read(imageGenerationEnabledProvider) == true &&
+        imageGenerationAvailableFor(ref.read, asked),
+    codeInterpreter:
+        ref.read(codeInterpreterEnabledProvider) == true &&
+        asked != null &&
+        _codeInterpreterBlockForModel(ref, asked) == null,
+  );
+  if (yes._ready case final ready? when _isStillReady(ref, ready)) return null;
   return () async {
     final api = _readApiServiceOrNull(ref);
     final session = _readOpenWebUiAuthSessionEpoch(ref);
@@ -234,8 +251,11 @@ Future<void>? readyToTakeEarlierMessages(
     final settings = await _TurnUserSettings.read(
       ref,
       first: () => api.getUserSettings(),
-      toolIds: tools,
-      terminalId: terminalId,
+      toolIds: choices.toolIds,
+      terminalId: terminalIdForModelRequest(
+        asked,
+        selectedTerminalId: choices.terminalId,
+      ),
     );
     final socket = _readOpenWebUiSocketForApi(ref, api);
     final needsSocket = ref.read(temporaryChatNeedsSocketProvider) as bool;
@@ -249,12 +269,19 @@ Future<void>? readyToTakeEarlierMessages(
       api: api,
       session: session,
       socket: socketSession,
-      toolIds: List.unmodifiable(tools),
-      terminalId: terminalId,
       settings: settings,
     );
   }();
 }
+
+/// Whether the account is still the one [ready] waited for, and so is the
+/// socket session where the new chat would hang on it.
+bool _isStillReady(dynamic ref, _HandoverReady ready) =>
+    identical(_readApiServiceOrNull(ref), ready.api) &&
+    identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
+    (ref.read(temporaryChatNeedsSocketProvider) != true ||
+        _connectedSocketSessionId(_readOpenWebUiSocketForApi(ref, ready.api)) ==
+            ready.socket);
 
 /// The last step of what starts, once nothing can refuse it any more: goes on
 /// with the open temporary chat as one of the account's. A new temporary chat
@@ -265,16 +292,17 @@ Future<void>? readyToTakeEarlierMessages(
 ///
 /// Whether it did: false where there was nothing to ask. There is no wait in
 /// it. It throws, and leaves the chat as it was, when the person did not agree
-/// to just this ([EarlierMessagesNotSent]), or the account changed.
+/// to just this ([EarlierMessagesNotSent]), or the account or its connection
+/// changed.
 bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
-  final now = earlierMessagesNotSent(ref);
+  final asked = turnModelNow(ref, yes);
+  final now = earlierMessagesNotSent(ref, model: asked);
   if (now == null) return false;
   requireEarlierMessagesSent(ref, yes);
   final ready = yes!._ready;
   if (ready == null) throw EarlierMessagesNotSent(now);
-  if (!identical(_readApiServiceOrNull(ref), ready.api) ||
-      !identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session)) {
-    throw ChatSendNotSent('Not sent: the account changed.');
+  if (!_isStillReady(ref, ready)) {
+    throw ChatSendNotSent('Not sent: the account or its connection changed.');
   }
   if (ref.read(isChatStreamingProvider) == true) {
     throw ChatSendNotSent('Not sent: the chat changed.');
@@ -285,11 +313,10 @@ bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
   }
   yes.requireWanted?.call();
   final chat = ref.read(activeConversationProvider) as Conversation;
-  final asked = ref.read(selectedModelProvider) as Model;
   final next = asTheAccounts(
     chat.copyWith(
       id: newTemporaryChatId(ready.socket),
-      model: asked.id,
+      model: asked!.id,
       messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
       updatedAt: DateTime.now(),
     ),

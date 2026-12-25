@@ -676,15 +676,18 @@ Future<void>? prepareChatTurnBackend(
 }) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
-  FutureOr<Model?> ask() =>
-      chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
+  FutureOr<Model?> ask() => agreed != null
+      ? turnModelNow(ref, agreed)
+      : chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
   final offer = _hermesConnectionSwitchOffered(ref, chat)
       ? _offerHermesConnectionSwitchForMixedChat(ref, wanted: wanted)
       : null;
   final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
-      ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
-      : _requireAnsweringBackendReady(ref, temporary);
+      ? model.then<void>(
+          (_) => _requireAnsweringBackendReady(ref, temporary, agreed),
+        )
+      : _requireAnsweringBackendReady(ref, temporary, agreed);
   if (ready == null) {
     requireEarlierMessagesSent(ref, agreed);
     return null;

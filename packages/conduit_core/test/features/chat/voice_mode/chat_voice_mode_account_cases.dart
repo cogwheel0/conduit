@@ -183,6 +183,7 @@ final class _AccountCall {
         isVoiceMode = false,
         voice,
         onAssistantPlaceholderCreated,
+        agreed,
       }) async {
         sent.add(text);
       }),

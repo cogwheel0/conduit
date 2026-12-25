@@ -12,10 +12,9 @@ final class _Server implements HttpClientAdapter {
   final created = <Object?>[];
   final completions = <Map<String, dynamic>>[];
   bool refusesSettings = false;
-  int settingsReads = 0;
 
-  /// How many reads of the settings are answered.
-  int settingsAnswered = 1000;
+  /// Run as the settings are read.
+  void Function()? onSettings;
   final completed = Completer<void>();
 
   /// Holds the account's folders as [held] holds an answer.
@@ -44,8 +43,8 @@ final class _Server implements HttpClientAdapter {
     switch (options.path) {
       case '/api/v1/users/user/settings':
         await hold(_Wait.settings);
-        settingsReads++;
-        if (refusesSettings || settingsReads > settingsAnswered) status = 500;
+        onSettings?.call();
+        if (refusesSettings) status = 500;
         body = const <String, dynamic>{'ui': <String, dynamic>{}};
       case final path when path.startsWith('/api/v1/files/file-1'):
         await hold(_Wait.file);
@@ -171,4 +170,21 @@ final class _Client extends Notifier<ApiService> {
     api.dio.interceptors.clear();
     return api;
   }
+}
+
+/// A connected socket, whose session a reconnect changes.
+final class _Socket extends SocketService {
+  _Socket(ServerConfig server) : super(serverConfig: server);
+  String session = 'socket-a';
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  String? get sessionId => session;
+
+  @override
+  Future<bool> ensureConnected({
+    Duration timeout = const Duration(seconds: 2),
+  }) async => true;
 }

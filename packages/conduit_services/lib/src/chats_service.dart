@@ -1538,14 +1538,17 @@ final class ChatsService {
 
   /// Deletes the chat [id] names now ([TemporaryChats.now]).
   Future<void> _deleteNow(String id) async {
-    final now = _temporary.now(
-      id,
-      isOpen: (id) => _container.read(activeConversationProvider)?.id == id,
-    );
+    bool isOpen(String id) =>
+        _container.read(activeConversationProvider)?.id == id;
+    final now = _temporary.now(id, isOpen: isOpen);
     switch (now) {
       // Never on the server: forgetting it here is the whole delete.
       case TemporaryChatKept(:final chatId):
         _temporary.delete(chatId);
+        // The app's own page, where it shows the chat.
+        if (isOpen(chatId)) {
+          await mutations.deleteConversation(_container, chatId);
+        }
         await directFiles?.releaseChat(chatId);
         _events?.emit(
           ConduitEventSpecs.chatsChanged,

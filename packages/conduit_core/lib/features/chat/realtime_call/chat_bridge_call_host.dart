@@ -37,6 +37,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     this._ref, {
     required void Function(ChatVoiceModeNotice) onNotice,
     this._account,
+    this._takeFirstTurn,
   }) : _onNotice = onNotice,
        _chat = _ref.read(activeConversationProvider);
 
@@ -46,6 +47,9 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   /// Whose the call is. Once an account of it is gone nothing it still holds is
   /// stored: a chat not begun yet would begin in the next account.
   final VoiceCallAccount? _account;
+
+  /// The yes the call took its chat along with, once.
+  final EarlierMessagesYes? Function()? _takeFirstTurn;
   bool get _accountGone => _account?.isGone ?? false;
   Conversation? _chat;
   final _sentMessageIds = <String>{};
@@ -155,6 +159,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         ),
       ),
       onAssistantPlaceholderCreated: _sent,
+      agreed: _takeFirstTurn?.call(),
     );
   }
 
@@ -190,6 +195,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         placeholder = handle;
         if (!placed.isCompleted) placed.complete(handle.assistantMessageId);
       },
+      agreed: _takeFirstTurn?.call(),
     );
     unawaited(
       sending.then(

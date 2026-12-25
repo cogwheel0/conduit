@@ -28,7 +28,7 @@ Future<void> _sendMessageInternal(
   // Everything below is captured from the chat on show: it must still be the
   // one this was asked for in.
   _requireChatStillOpen(ref, asked.chat);
-  _refuseFilesHeldForAnotherModel(ref, filesModelId);
+  _refuseFilesHeldForAnotherModel(ref, filesModelId, agreed);
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
   // composer's text, as for any send that did not go.
@@ -50,7 +50,9 @@ Future<void> _sendMessageInternal(
   }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, libreChatActive);
-  final turnModel = chatTurnModel(ref, libreChatActive, askedAs: owner);
+  final turnModel = agreed != null
+      ? turnModelNow(ref, agreed)
+      : chatTurnModel(ref, libreChatActive, askedAs: owner);
   final libreChatSelected = turnModel is Future<Model?>
       ? await turnModel
       : turnModel;
@@ -91,6 +93,7 @@ Future<void> _sendMessageInternal(
     chat: conversationAtSendStart,
     attachments: attachments,
     states: sentStates,
+    agreed: agreed,
   );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
@@ -117,19 +120,23 @@ Future<void> _sendMessageInternal(
   final Object? directSourceAuthSessionEpoch = directSourceApi == null
       ? null
       : _readOpenWebUiAuthSessionEpoch(ref);
-  final selectedModelCandidate = ref.read(selectedModelProvider) as Model?;
+  final selectedModelCandidate = turnModelNow(ref, agreed);
+  final choices = agreed?._takenChoices;
   final reasoningEffortAtSendStart = ref.read(
     configuredReasoningEffortProvider,
   );
   final webSearchAtSendStart =
+      choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+          ref.read(webSearchAvailableProvider);
   final imageGenerationAtSendStart =
+      choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+          ref.read(imageGenerationAvailableProvider);
   // Admitted with the account and model this send started under. The request
   // below drops it if a terminal turns out to be part of the same request.
-  final codeInterpreterAtSendStart = _admitCodeInterpreter(ref);
+  final codeInterpreterAtSendStart =
+      choices?.codeInterpreter ?? _admitCodeInterpreter(ref);
   final localMcpToolIdsAtSendStart = (toolIds ?? const <String>[])
       .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
       .toList(growable: false);
@@ -170,7 +177,8 @@ Future<void> _sendMessageInternal(
     );
   }
   if (resolvedDirectRoute != null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
+      choices == null &&
+      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -317,7 +325,8 @@ Future<void> _sendMessageInternal(
     );
   }
   if (resolvedDirectRoute != null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
+      choices == null &&
+      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -1068,7 +1077,9 @@ Future<void> _sendMessageInternal(
   _TurnUserSettings? turnUserSettings;
   Map<String, dynamic>? userSettingsData;
   // Picked once: the settings are read for it.
-  final selectedTerminalId = ref.read(selectedTerminalIdProvider) as String?;
+  final selectedTerminalId = choices != null
+      ? choices.terminalId
+      : ref.read(selectedTerminalIdProvider) as String?;
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {
@@ -1077,7 +1088,7 @@ Future<void> _sendMessageInternal(
       selectedModel,
       selectedTerminalId: selectedTerminalId,
     );
-    final read = agreed?._settingsFor(toolIds ?? const [], turnTerminalId);
+    final read = agreed?._takenSettings;
     final settingsFuture = read != null
         ? Future.value(read)
         : _TurnUserSettings.read(

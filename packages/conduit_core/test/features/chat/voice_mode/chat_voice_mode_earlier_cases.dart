@@ -66,11 +66,18 @@ void _earlierMessagesCases() {
           },
           false,
         ),
+        (
+          'waited for the server until its time was up',
+          (_, _, harbor) => harbor.gate = Completer<void>(),
+          false,
+        ),
       ]) {
+    final timesOut = what.endsWith('time was up');
     test('a call that $what ${starts ? 'takes' : 'leaves'} the temporary chat '
         'it was agreed to for', () async {
       final input = _FakeVoiceInputService();
       final harbor = _Harbor();
+      final sent = <EarlierMessagesYes?>[];
       const server = ServerConfig(
         id: 'harbor',
         name: 'Harbor',
@@ -100,6 +107,22 @@ void _earlierMessagesCases() {
           voiceModeInputProvider.overrideWithValue(input),
           voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
           voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          if (timesOut)
+            chatVoiceModeServiceLifecycleTimeoutProvider.overrideWithValue(
+              Duration.zero,
+            ),
+          chatVoiceSendProvider.overrideWithValue((
+            ref,
+            text, {
+            toolIds,
+            contextAttachments,
+            isVoiceMode = false,
+            voice,
+            onAssistantPlaceholderCreated,
+            agreed,
+          }) async {
+            sent.add(agreed);
+          }),
           chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
             _FakeChatVoiceBackgroundCoordinator(),
           ),
@@ -142,23 +165,39 @@ void _earlierMessagesCases() {
           );
       refuse(container, input, harbor);
 
+      final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
       final result = await container
           .read(chatVoiceModeControllerProvider.notifier)
           .start(
             startNewConversation: false,
             admittedModel: _model,
-            agreed: EarlierMessagesYes(earlierMessagesNotSent(container)!),
+            agreed: yes,
           );
 
       check(result == ChatVoiceModeStartResult.started).equals(starts);
-      if (harbor.gate != null) {
-        check(result).equals(ChatVoiceModeStartResult.cancelled);
+      if (harbor.gate case final gate?) {
+        check(result).equals(
+          timesOut
+              ? ChatVoiceModeStartResult.failed
+              : ChatVoiceModeStartResult.cancelled,
+        );
+        // The server answers after all: nothing starts any more.
+        gate.complete();
+        await pumpEventQueue();
+        check(container.read(recorderOwnershipProvider).use).isNull();
+        check(container.read(chatVoiceModeControllerProvider).isActive)
+            .isFalse();
       }
       final open = container.read(activeConversationProvider)!;
       check(open.id == chatId).equals(!starts);
       check(open.messages.map((message) => message.content))
           .deepEquals(['Any herons?', 'Two.']);
       check(earlierMessagesNotSent(container) == null).equals(starts);
+      if (starts) {
+        await input.completeCurrent('And egrets?', close: false);
+        await pumpEventQueue();
+        check(sent).deepEquals([yes]);
+      }
     });
   }
 }

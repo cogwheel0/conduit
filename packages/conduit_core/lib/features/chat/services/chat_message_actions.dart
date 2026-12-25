@@ -30,7 +30,6 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -429,7 +428,7 @@ Future<bool> resendEditedUserMessage(
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
-    final selected = ref.read(selectedModelProvider) as Model?;
+    final selected = turnModelNow(ref, agreed);
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }

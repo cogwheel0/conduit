@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/account_change_chats.dart'
     show asTheAccounts;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -17,10 +18,12 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         modelsProvider,
         selectedModelProvider;
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
+import 'support/call_window.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
@@ -36,6 +39,7 @@ void main() {
   late FakeOwuiAuthServer owui;
   late ScriptedOpenAi provider;
   late TurnsService turns;
+  late EventBus events;
   late Map<_By, String> models;
   late AuthService auth;
   late ChatsService chats;
@@ -67,7 +71,7 @@ void main() {
     temporary = Directory.systemTemp.createTempSync('temporary-chat-models');
     runtime = await startTestCore(temporary);
     final container = runtime.container;
-    final events = EventBus();
+    events = EventBus();
     runtime.apple.bind(events);
     final apple = AppleModelsService(container, bridge: runtime.apple);
     var order = 0;
@@ -632,6 +636,42 @@ void main() {
       });
     }
 
+    test('for the app\'s own temporary chat, left for another', () async {
+      final open = runtime.container.read(activeConversationProvider.notifier);
+      Conversation page(String id) => Conversation(
+        id: id,
+        title: 'Terns',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        messages: const [],
+        metadata: const {'backend': 'direct'},
+      );
+      open.set(page('local:left'));
+      await pumpEventQueue();
+      open.set(page('local:opened'));
+      await pumpEventQueue();
+      check(await deletesAt(() => chats.delete('local:left'))).isEmpty();
+      check(runtime.container.read(activeConversationProvider)?.id)
+          .equals('local:opened');
+      open.clear();
+    });
+
+    test('and closes the app\'s page where it shows the chat', () async {
+      final chatId = await begunWith(_By.direct);
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(turns.temporary.conversation(chatId)!);
+      await pumpEventQueue();
+      check(turns.temporary.contains(chatId)).isTrue();
+      final done = deletesAt(
+        () => chats.bulk(
+          BulkChats(chatIds: [chatId], action: BulkChatAction.delete),
+        ),
+      );
+      check(await done).isEmpty();
+      check(runtime.container.read(activeConversationProvider)).isNull();
+    });
+
     test('but to its own for a saved chat, by the id it had before', () async {
       final chatId = await begunWith(_By.direct);
       final saved = (await turns.saveTemporary(chatId)).chatId;
@@ -662,6 +702,69 @@ void main() {
     check(hold.chatId).equals(chatId);
     hold.release();
     check(turns.temporary.isDeleted(chatId)).isFalse();
+
+    // Over by the time it is about to hold the chat: nothing in it changed.
+    final picked = turns.scopeOf(chatId)!.read(selectedModelProvider.notifier)
+      ..set(await turns.modelForTurn(models[_By.direct]!));
+    var asks = 0;
+    await check(
+      turns.holdForCall(
+        chatId: chatId,
+        model: models[_By.openWebUi],
+        asked: turns.ask(chatId, wanted: () => ++asks == 1),
+        earlierMessages: agreement,
+      ),
+    ).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.cancelled),
+    );
+    check(turns.scopeOf(chatId)!.read(selectedModelProvider)?.id)
+        .equals(models[_By.direct]);
+    picked.set(null);
+  });
+
+  test('a Standard call takes it along as it listens, and says its words '
+      'there', () async {
+    final container = runtime.container;
+    await container
+        .read(appSettingsProvider.notifier)
+        .setVoiceCallMode(VoiceCallMode.standard);
+    final speech = SpeechService(
+      container,
+      events: events,
+      voice: VoiceService(container),
+    );
+    final calls = CallsService(
+      container,
+      events: events,
+      turns: turns,
+      ports: runtime.calls,
+      speech: speech,
+    );
+    addTearDown(() async {
+      events.detach('call');
+      await calls.dispose();
+      await speech.dispose();
+    });
+    final window = CallWindow(events, calls, speech, name: 'call');
+    final chatId = await begunWith(_By.direct);
+    final moved = remapWaits[chatId] = Completer<String>();
+    await calls.start(
+      CallStart(
+        chatId: chatId,
+        model: models[_By.openWebUi],
+        earlierMessages: await yesFor(chatId),
+      ),
+    );
+    await window.until(() => window.listens.isNotEmpty);
+    check(window.listens).length.equals(1);
+    final next = await moved.future;
+    await window.until(() => window.last?.phase == CallPhase.listening);
+    check(window.last!.chatId).equals(next);
+    window.say(window.listens.single.listen, 'And egrets?');
+    await window.until(() => window.spoken.isNotEmpty);
+    check(_wordsOf(owui.chats.completions.last['messages']))
+        .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
+    await calls.end();
   });
 }
 

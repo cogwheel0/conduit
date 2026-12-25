@@ -134,6 +134,11 @@ final class TemporaryChats {
     _ended.add(chatId);
   }
 
+  /// The app left [chatId], which nothing keeps unless it is kept here.
+  void left(String chatId) {
+    if (!contains(chatId)) _ended.add(chatId);
+  }
+
   /// Forgets [chatId] for good: the user deleted it.
   void delete(String chatId) {
     forget(chatId);

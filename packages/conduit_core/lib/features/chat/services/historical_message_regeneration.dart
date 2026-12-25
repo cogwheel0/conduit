@@ -224,6 +224,7 @@ Future<void> regenerateHistoricalMessageById(
     assistantMessageId,
   );
   if (asked != null &&
+      agreed == null &&
       comparisonColumnModelId(
             question: asked.userMessage,
             answer: asked.assistantMessage,
@@ -248,12 +249,14 @@ Future<void> regenerateHistoricalMessageById(
   if (shown != null) {
     final backendReady = requireChatBackendReady(
       ref,
-      regenerationModelFor(
-        ref,
-        question: shown.userMessage,
-        answer: shown.assistantMessage,
-        answerId: columnAnswerId,
-      ),
+      agreed != null
+          ? turnModelNow(ref, agreed)
+          : regenerationModelFor(
+              ref,
+              question: shown.userMessage,
+              answer: shown.assistantMessage,
+              answerId: columnAnswerId,
+            ),
       conversation: openChat,
       openChatDecides: true,
     );
@@ -262,7 +265,8 @@ Future<void> regenerateHistoricalMessageById(
       // Another chat or model since: this regenerate was not for it; an
       // answer started meanwhile blocks it as one running before did.
       if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
-          !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
+          agreed == null &&
+              !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
           ref.read(isChatAnswerOwedProvider) == true) {
         return;
       }
@@ -271,10 +275,8 @@ Future<void> regenerateHistoricalMessageById(
 
   if (readyToTakeEarlierMessages(ref, agreed) case final ready?) {
     final owner = captureChatSendOwner(ref);
-    final picked = ref.read(selectedModelProvider);
     await ready;
     if (!chatSendOwnerIsCurrent(ref, owner) ||
-        !identical(ref.read(selectedModelProvider), picked) ||
         ref.read(isChatAnswerOwedProvider) == true) {
       return;
     }
@@ -296,7 +298,7 @@ Future<void> regenerateHistoricalMessageById(
   final targetUser = target.userMessage;
   // Nothing in the composer: only a comparison's answer, which runs on its
   // own column's model, has a model to regenerate with.
-  if (ref.read(selectedModelProvider) == null &&
+  if (turnModelNow(ref, agreed) == null &&
       comparisonColumnModelId(
             question: targetUser,
             answer: targetAssistant,

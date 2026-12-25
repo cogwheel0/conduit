@@ -164,7 +164,7 @@ void main() {
             contextAttachments,
             isVoiceMode = false,
             voice,
-            onAssistantPlaceholderCreated,
+            onAssistantPlaceholderCreated, agreed,
           }) async {
             sent.add(text);
             await replyGate.future;
@@ -242,7 +242,7 @@ void main() {
             contextAttachments,
             isVoiceMode = false,
             voice,
-            onAssistantPlaceholderCreated,
+            onAssistantPlaceholderCreated, agreed,
           }) async {
             sendDone.complete();
           }),
@@ -398,7 +398,7 @@ void main() {
             contextAttachments,
             isVoiceMode = false,
             voice,
-            onAssistantPlaceholderCreated,
+            onAssistantPlaceholderCreated, agreed,
           }) async {
             sendDone.complete();
           }),
@@ -3226,7 +3226,7 @@ void main() {
             chatVoiceSendProvider.overrideWithValue((
               ref, text, {
               toolIds, contextAttachments, isVoiceMode = false,
-              voice, onAssistantPlaceholderCreated,
+              voice, onAssistantPlaceholderCreated, agreed,
             }) => Completer<void>().future),
           realtimeCallRouteResolverProvider.overrideWithValue((
             _, {
@@ -3664,7 +3664,7 @@ void main() {
               contextAttachments,
               isVoiceMode = false,
               voice,
-              onAssistantPlaceholderCreated,
+              onAssistantPlaceholderCreated, agreed,
             }) async {
               sent.complete((text, isVoiceMode));
             }),
@@ -4546,7 +4546,7 @@ Future<void> _sendUnanswered(
   bool isVoiceMode = false,
   ChatSendVoiceContext? voice,
   void Function(ChatSendPlaceholderHandle handle)?
-  onAssistantPlaceholderCreated,
+  onAssistantPlaceholderCreated, Object? agreed,
 }) async {}
 
 ProviderContainer _callContainer(

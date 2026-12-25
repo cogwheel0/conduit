@@ -304,8 +304,9 @@ Future<void> _durableQueueSend(
 class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   bool _drainScheduled = false;
 
-  /// The yes given with [retryAdmission], for that queue's next batch.
-  ({String queueId, EarlierMessagesYes yes})? _yes;
+  /// The yes given with [retryAdmission], by the queue whose next batch it is
+  /// for.
+  final Map<String, EarlierMessagesYes> _agreed = {};
 
   /// The queues whose batch is being admitted ([_admit]). One admission runs
   /// per queue, claimed before its first wait: a drain asked for meanwhile
@@ -645,7 +646,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   void retryAdmission({EarlierMessagesYes? agreed}) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
-    _yes = agreed == null ? null : (queueId: queue.id, yes: agreed);
+    if (agreed == null) {
+      _agreed.remove(queue.id);
+    } else {
+      _agreed[queue.id] = agreed;
+    }
     _replace(
       queue.id,
       (queue) => queue._copyWith(
@@ -912,6 +917,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         if (!dropped.contains(queue)) queue,
     ];
     for (final queue in dropped) {
+      _agreed.remove(queue.id);
       _releaseAttachments(queue.id, [
         for (final draft in queue.drafts) ...draft.attachmentIds,
       ]);
@@ -1028,10 +1034,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ) async {
     if (!_admitting.add(queueId)) return ChatDraftSendNowOutcome.changed;
     try {
-      return await _admitClaimed(queueId, draftIds);
+      return await _admitClaimed(queueId, draftIds, _agreed.remove(queueId));
     } finally {
       _admitting.remove(queueId);
-      _yes = null;
       if (ref.mounted) {
         // A temporary chat left while its batch waited is gone, and its
         // queue with it ([_leftTemporaryChat] let it be meanwhile).
@@ -1048,6 +1053,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   Future<ChatDraftSendNowOutcome> _admitClaimed(
     String queueId,
     List<String> draftIds,
+    EarlierMessagesYes? agreed,
   ) async {
     // A Stop settles the visible answer before the server has answered, so the
     // response being idle says nothing about its cancellation: a turn is not
@@ -1189,7 +1195,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         attachmentStates: fileStates,
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
-        agreed: _yes?.queueId == queueId ? _yes?.yes : null,
+        agreed: agreed,
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,
         onCommitted: () {
           if (committed) return;
