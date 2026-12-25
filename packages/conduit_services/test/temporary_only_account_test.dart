@@ -8,6 +8,8 @@ import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -165,6 +167,7 @@ void main() {
     expect(shown.temporary, isTrue);
     expect(shown.messages, hasLength(4));
     expect(shown.abilities.saveTemporary, isFalse);
+    expect(shown.summary.menu.delete, isTrue);
     await refused(chatId);
     // Refused, it still answers.
     expect((await chats.get(chatId))!.messages, hasLength(4));
@@ -253,5 +256,61 @@ void main() {
     final chatId = await say('Herons?');
     expect((await chats.get(chatId))!.temporary, isFalse);
     expect(owui.chats.stored.keys, [chatId]);
+  });
+
+  test('what is taken from the account leaves its composer, and the windows '
+      'are told', () async {
+    await start(enforced: false);
+    await app
+        .read(appSettingsProvider.notifier)
+        .setAdvancedFeaturesEnabled(true);
+    final models = await app.read(modelsProvider.future);
+    app
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((model) => model.id == 'gpt-5'));
+    Future<List<String>> offered() async {
+      final options = await composer.options(
+        const ComposerOptionsQuery(modelId: 'gpt-5'),
+      );
+      final attachments = options.attachments;
+      return [
+        if (attachments.files) 'files',
+        if (attachments.images) 'images',
+        if (attachments.serverFiles) 'serverFiles',
+        if (attachments.webPage) 'webPage',
+        if (options.context) 'context',
+        if (options.compareModels) 'compareModels',
+        if (options.dictation) 'dictation',
+      ];
+    }
+
+    expect(await offered(), [
+      'files',
+      'images',
+      'serverFiles',
+      'webPage',
+      'context',
+      'compareModels',
+      'dictation',
+    ]);
+
+    final told = Completer<void>();
+    final untap = events.tap((event, _, _) {
+      if (event == ConduitEvents.modelsChanged && !told.isCompleted) {
+        told.complete();
+      }
+    });
+    addTearDown(untap);
+    owui.permissions = const {
+      'chat': {
+        'file_upload': false,
+        'web_upload': false,
+        'multiple_models': false,
+        'stt': false,
+      },
+    };
+    await app.read(userPermissionsRereadsProvider).changed();
+    await told.future;
+    expect(await offered(), isEmpty);
   });
 }

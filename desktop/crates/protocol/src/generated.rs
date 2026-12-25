@@ -6003,7 +6003,7 @@ pub struct ChatSummary {
 /// (the phone's conversation menu rules), as loaded when it was listed: a
 /// permission still loading reads as not allowed, and the list is sent
 /// again once it loads. A window leaves out what is false.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMenuAbilities {
     /// Share Chat… (a LibreChat chat where its server allows links).
@@ -6030,27 +6030,8 @@ pub struct ChatMenuAbilities {
     /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
     /// selection, the archive. False for another user's chat, and where the
     /// Open WebUI account may not delete chats (its server refuses it).
-    #[serde(default = "default_chat_menu_abilities_delete")]
+    #[serde(default)]
     pub delete: bool,
-}
-
-impl Default for ChatMenuAbilities {
-    fn default() -> Self {
-        Self {
-            share: Default::default(),
-            duplicate: Default::default(),
-            r#move: Default::default(),
-            mark_unread: Default::default(),
-            generate_title: Default::default(),
-            export: Default::default(),
-            tags: Default::default(),
-            delete: default_chat_menu_abilities_delete(),
-        }
-    }
-}
-
-fn default_chat_menu_abilities_delete() -> bool {
-    true
 }
 
 /// A folder as the sidebar shows it.
@@ -7785,7 +7766,7 @@ pub struct ComposerTemporary {
 /// Decided by the daemon from the server's permissions and the selected
 /// model, the same way the mobile app decides it, so the two front ends
 /// offer the same switches for the same account.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerOptions {
     /// The model display name or native Hermes bot title, already shortened
@@ -7827,7 +7808,8 @@ pub struct ComposerOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_interpreter_block: Option<String>,
     /// What the + menu may attach for the selected model, as mobile's
-    /// `_overflowAttachmentAvailability` decides it.
+    /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+    /// shared goes by it as well. Files a message has already still go.
     #[serde(default)]
     pub attachments: AttachmentAvailability,
     /// `$` lists Open WebUI skills: an Open WebUI account, and a model
@@ -7885,8 +7867,9 @@ pub struct ComposerOptions {
     #[serde(default)]
     pub image_conversions: Vec<String>,
     /// "Compare Models" may send one message to two models: an Open WebUI
-    /// account and model, a stored chat, and the Advanced setting on, as
-    /// the core's `comparisonCommandAvailableProvider` decides.
+    /// account that may, and its model, a stored chat, and the Advanced setting
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+    /// models chosen before: the first one answers, and the composer says so.
     #[serde(default)]
     pub compare_models: bool,
     /// The quick pills Settings › Chats chose that this model can turn on,
@@ -7902,6 +7885,10 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not dictate to its models: no
+    /// microphone then, though this device could listen itself.
+    #[serde(default = "default_composer_options_dictation")]
+    pub dictation: bool,
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
     /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -7919,6 +7906,45 @@ pub struct ComposerOptions {
     /// Terminal section offers no other. Null when the folder fixes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_terminal: Option<FolderTerminal>,
+}
+
+impl Default for ComposerOptions {
+    fn default() -> Self {
+        Self {
+            placeholder_name: None,
+            web_search: Default::default(),
+            image_generation: Default::default(),
+            tools: Default::default(),
+            mcp_tools: Default::default(),
+            filters: Default::default(),
+            filter_defaults: Default::default(),
+            code_interpreter: Default::default(),
+            code_interpreter_block: None,
+            attachments: Default::default(),
+            skills: Default::default(),
+            context: Default::default(),
+            notes: Default::default(),
+            mentions: Default::default(),
+            steer: Default::default(),
+            redirect: Default::default(),
+            hermes_paths: Default::default(),
+            hermes_files: None,
+            attachment_route: None,
+            direct_limits: None,
+            image_conversions: Default::default(),
+            compare_models: Default::default(),
+            quick_pills: Default::default(),
+            voice_call: Default::default(),
+            dictation: default_composer_options_dictation(),
+            agent_chat: Default::default(),
+            own_effort_control: Default::default(),
+            folder_terminal: None,
+        }
+    }
+}
+
+fn default_composer_options_dictation() -> bool {
+    true
 }
 
 /// Params for `composer.options`: the chat the composer is for. Nothing set
@@ -33824,7 +33850,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xca103a1dd194, // dto ChatMenuAbilities
+    0xa2d7dab0204b, // dto ChatMenuAbilities
     0x9814f10d4214, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
@@ -33864,7 +33890,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x6177cf9615a6, // dto ComposerOptions
+    0x83a095545aec, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary

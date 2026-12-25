@@ -330,6 +330,7 @@ final class ComposerService {
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
+      dictation: dictationAllowedFor(read, model),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,
@@ -360,6 +361,7 @@ final class ComposerService {
       // or a Hermes one would refuse it.
       context:
           _container.read(apiServiceProvider) != null &&
+          attachingAllowedFor(read, model) &&
           (model == null ||
               chatSendTakesContext(
                 chatSendRouteFactsFor(

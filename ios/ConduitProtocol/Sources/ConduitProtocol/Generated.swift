@@ -13844,7 +13844,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     generateTitle: Bool = false,
     export: Bool = false,
     tags: Bool = false,
-    delete: Bool = true
+    delete: Bool = false
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -13876,7 +13876,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
-    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? true
+    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18036,7 +18036,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `serverDisabled`, ...); null when it can.
   public var codeInterpreterBlock: String?
   /// What the + menu may attach for the selected model, as mobile's
-  /// `_overflowAttachmentAvailability` decides it.
+  /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+  /// shared goes by it as well. Files a message has already still go.
   public var attachments: AttachmentAvailability
   /// `$` lists Open WebUI skills: an Open WebUI account, and a model
   /// that is not Hermes, LibreChat or an on-device Direct one.
@@ -18082,8 +18083,9 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `alwaysConvertImageFormats`).
   public var imageConversions: [String]
   /// "Compare Models" may send one message to two models: an Open WebUI
-  /// account and model, a stored chat, and the Advanced setting on, as
-  /// the core's `comparisonCommandAvailableProvider` decides.
+  /// account that may, and its model, a stored chat, and the Advanced setting
+  /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+  /// models chosen before: the first one answers, and the composer says so.
   public var compareModels: Bool
   /// The quick pills Settings › Chats chose that this model can turn on,
   /// in their order (the core's `composerQuickPills`, as mobile's composer
@@ -18096,6 +18098,9 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model while its connection is there, or else a signed-in Open WebUI
   /// account's. The composer's call button and Start Voice Call follow it.
   public var voiceCall: Bool
+  /// False where the Open WebUI account may not dictate to its models: no
+  /// microphone then, though this device could listen itself.
+  public var dictation: Bool
   /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
   /// selected model is one, or the chat was started with one or has a
   /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -18136,6 +18141,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
+    dictation: Bool = true,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
     folderTerminal: FolderTerminal? = nil
@@ -18164,6 +18170,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = compareModels
     self.quickPills = quickPills
     self.voiceCall = voiceCall
+    self.dictation = dictation
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
     self.folderTerminal = folderTerminal
@@ -18194,6 +18201,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case compareModels
     case quickPills
     case voiceCall
+    case dictation
     case agentChat
     case ownEffortControl
     case folderTerminal
@@ -18225,6 +18233,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
+    self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
@@ -18256,6 +18265,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
+    try container.encode(self.dictation, forKey: .dictation)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
@@ -59082,7 +59092,7 @@ let wireEntries: [UInt64] = [
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
-  0xca103a1dd194, // dto ChatMenuAbilities
+  0xa2d7dab0204b, // dto ChatMenuAbilities
   0x9814f10d4214, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
@@ -59122,7 +59132,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x6177cf9615a6, // dto ComposerOptions
+  0x83a095545aec, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary

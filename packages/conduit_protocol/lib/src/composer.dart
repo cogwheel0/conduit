@@ -127,7 +127,8 @@ abstract class ComposerOptions with _$ComposerOptions {
     String? codeInterpreterBlock,
 
     /// What the + menu may attach for the selected model, as mobile's
-    /// `_overflowAttachmentAvailability` decides it.
+    /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+    /// shared goes by it as well. Files a message has already still go.
     @Default(AttachmentAvailability()) AttachmentAvailability attachments,
 
     /// `$` lists Open WebUI skills: an Open WebUI account, and a model
@@ -185,8 +186,9 @@ abstract class ComposerOptions with _$ComposerOptions {
     @Default(<String>[]) List<String> imageConversions,
 
     /// "Compare Models" may send one message to two models: an Open WebUI
-    /// account and model, a stored chat, and the Advanced setting on, as
-    /// the core's `comparisonCommandAvailableProvider` decides.
+    /// account that may, and its model, a stored chat, and the Advanced setting
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+    /// models chosen before: the first one answers, and the composer says so.
     @Default(false) bool compareModels,
 
     /// The quick pills Settings › Chats chose that this model can turn on,
@@ -201,6 +203,10 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// model while its connection is there, or else a signed-in Open WebUI
     /// account's. The composer's call button and Start Voice Call follow it.
     @Default(false) bool voiceCall,
+
+    /// False where the Open WebUI account may not dictate to its models: no
+    /// microphone then, though this device could listen itself.
+    @Default(true) bool dictation,
 
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
