@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/html_tags.dart';
 
 /// The page an MCP App runs as: the host's tags first, as in Open WebUI's
 /// web client, then the app's own HTML.
@@ -17,21 +18,14 @@ String mcpAppPageDocument(OpenWebUiMcpAppResource resource, {String head = ''}) 
       ? ''
       : '<meta http-equiv="Content-Security-Policy" '
             'content="${const HtmlEscape(HtmlEscapeMode.attribute).convert(policy)}">';
-  final doctype = _leadingDoctype.firstMatch(resource.html);
+  final doctype = leadingDoctype.firstMatch(resource.html);
   final page = doctype == null
       ? resource.html
       : resource.html.substring(doctype.end);
-  return '${doctype?.group(1) ?? ''}'
+  return '${doctype?[0] ?? ''}'
       '<meta http-equiv="X-DNS-Prefetch-Control" content="off">'
       '${csp(resource.csp)}${csp(resource.additionalCsp)}'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
       '<style>*{scrollbar-width:none}::-webkit-scrollbar{display:none}</style>'
       '$head$page';
 }
-
-// Comments may come before the doctype and it still counts, so they move
-// with it.
-final RegExp _leadingDoctype = RegExp(
-  r'^(\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>)',
-  caseSensitive: false,
-);
