@@ -144,6 +144,7 @@ import 'models_service.dart';
 import 'queued_completions_service.dart';
 import 'servers_service.dart' show AddressReplies;
 import 'settled.dart';
+import 'stored_chat.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
 
@@ -5277,14 +5278,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       messages = open.scope.messages;
     } else {
       try {
-        conversation = await readSettled(
-          _container,
-          loadConversationProvider(chatId).future,
-        );
+        conversation = await readStoredChat(_container, chatId);
       } on Object {
         return null;
       }
-      messages = conversation?.messages ?? const <ChatMessage>[];
+      messages = conversation.messages;
     }
     if (conversation == null ||
         !conversationUsesOpenWebUiStorage(conversation) ||
@@ -5791,10 +5789,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await readStoredChat(_container, chatId);
     } on RpcError {
       rethrow;
     } on Object catch (error) {

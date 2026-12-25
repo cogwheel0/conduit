@@ -84,6 +84,7 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
 import 'settled.dart';
+import 'stored_chat.dart';
 import 'tool_sign_in_watch.dart';
 
 part 'models_service_current.dart';
@@ -803,10 +804,7 @@ final class ModelsService {
       final kept = await _temporary?.read(chatId);
       if (kept != null) return kept;
       account.require('the chat is asked for');
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await readStoredChat(_container, chatId);
     } on Object {
       return null;
     } finally {
