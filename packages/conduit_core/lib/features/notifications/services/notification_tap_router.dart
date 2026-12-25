@@ -23,7 +23,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -126,9 +126,12 @@ abstract interface class NotificationTapNavigator {
   /// While LibreChat owns the Chats tab: gives the tab back to Open WebUI
   /// with [accountId] in use, as the Accounts page does. [force] stops a
   /// reply still being written.
+  /// [stillFrom] is asked at the switch's turn, as
+  /// [PrimaryAccountSwitcher.useOpenWebUi] asks it.
   Future<PrimarySwitchResult> useOpenWebUiForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   });
 
   /// What the user has chosen to see: it changes when another chat or New
@@ -384,6 +387,8 @@ class NotificationTapRouter {
     return openableChatId(_ref, chatId);
   }
 
+  PrimaryAccountRef _inCharge() => _ref.read(primaryAccountProvider);
+
   bool _accountInUse(String accountId) =>
       _ref.mounted &&
       _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi &&
@@ -392,23 +397,29 @@ class NotificationTapRouter {
   /// Makes [accountId] active and signed in. Returns whether it is, having
   /// said why not when it was removed or the switch failed.
   Future<bool> _enterOpenWebUiAccount(String accountId) async {
-    final entries = await _ref.read(openWebUiAccountsProvider.future);
-    if (!_ref.mounted) return false;
-    final entry = entries.where((entry) => entry.id == accountId).firstOrNull;
-    if (entry == null) {
-      _navigator.showTargetUnavailable();
-      return false;
-    }
+    // The switch is asked for before anything is waited for: a pick made
+    // after the tap comes after it.
     if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
-      return _takeTabFromLibreChat(accountId, hasSession: entry.hasSession);
+      return _takeTabFromLibreChat(accountId);
     }
     final OpenWebUiAccountChangeResult? result;
     try {
-      result = await switchOpenWebUiAccountConfirming(
-        _ref.read(primaryAccountSwitcherProvider).switchOpenWebUi,
-        accountId,
+      final switcher = _ref.read(primaryAccountSwitcherProvider);
+      result = await pickAccountConfirming(
+        ({required force, stillFrom}) => switcher.switchOpenWebUi(
+          accountId,
+          force: force,
+          stillFrom: stillFrom,
+        ),
+        blocked: OpenWebUiAccountChangeResult.blockedByActiveReply,
+        inCharge: _inCharge,
         confirmStopReply: _navigator.confirmSwitchStopsReply,
       );
+    } on AccountNotSaved {
+      _navigator.showTargetUnavailable();
+      return false;
+    } on AccountChangeSuperseded {
+      return false;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'account-switch-failed',
@@ -434,17 +445,21 @@ class NotificationTapRouter {
   /// While LibreChat owns the Chats tab, Open WebUI is parked and none of its
   /// accounts is in use: [accountId] takes the tab back the way the accounts
   /// page does, so the tab and the account in use agree.
-  Future<bool> _takeTabFromLibreChat(
-    String accountId, {
-    required bool hasSession,
-  }) async {
-    PrimarySwitchResult result;
+  Future<bool> _takeTabFromLibreChat(String accountId) async {
+    final PrimarySwitchResult? result;
     try {
-      result = await _navigator.useOpenWebUiForChats(accountId, force: false);
-      if (result == PrimarySwitchResult.blockedByActiveReply) {
-        if (!await _navigator.confirmSwitchStopsReply()) return false;
-        result = await _navigator.useOpenWebUiForChats(accountId, force: true);
-      }
+      result = await pickAccountConfirming(
+        ({required force, stillFrom}) => _navigator.useOpenWebUiForChats(
+          accountId,
+          force: force,
+          stillFrom: stillFrom,
+        ),
+        blocked: PrimarySwitchResult.blockedByActiveReply,
+        inCharge: _inCharge,
+        confirmStopReply: _navigator.confirmSwitchStopsReply,
+      );
+    } on AccountChangeSuperseded {
+      return false;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'primary-switch-failed',
@@ -459,10 +474,12 @@ class NotificationTapRouter {
       case PrimarySwitchResult.unknownAccount:
         _navigator.showTargetUnavailable();
         return false;
-      case PrimarySwitchResult.blockedByActiveReply:
+      case null || PrimarySwitchResult.blockedByActiveReply:
         return false;
       case PrimarySwitchResult.done:
-        if (!hasSession) {
+        final entries = await _ref.read(openWebUiAccountsProvider.future);
+        if (!_ref.mounted) return false;
+        if (!entries.any((entry) => entry.id == accountId && entry.hasSession)) {
           await _openSignInFor(accountId);
           return false;
         }
@@ -540,25 +557,18 @@ class NotificationTapRouter {
   /// that account is in use with its chats ready to open.
   Future<bool> _enterLibreChatAccount(String accountId) async {
     if (_libreChatInUse(accountId)) return _awaitLibreChatChats(accountId);
-    PrimarySwitchResult result;
+    final PrimarySwitchResult? result;
     try {
-      final from = _ref.read(primaryAccountProvider);
-      result = await _navigator.useLibreChatForChats(accountId, force: false);
-      if (result == PrimarySwitchResult.blockedByActiveReply) {
-        if (!await _navigator.confirmSwitchStopsReply()) return false;
-        // The answer was about the reply of the account then in charge:
-        // another tap or switch meanwhile makes it no answer for this one.
-        if (!_ref.mounted || _ref.read(primaryAccountProvider) != from) {
-          return false;
-        }
-        // Asked again at the switch's turn: one queued or running ahead of
-        // it may still change the account in charge.
-        result = await _navigator.useLibreChatForChats(
+      result = await pickAccountConfirming(
+        ({required force, stillFrom}) => _navigator.useLibreChatForChats(
           accountId,
-          force: true,
-          stillFrom: () => _ref.read(primaryAccountProvider) == from,
-        );
-      }
+          force: force,
+          stillFrom: stillFrom,
+        ),
+        blocked: PrimarySwitchResult.blockedByActiveReply,
+        inCharge: _inCharge,
+        confirmStopReply: _navigator.confirmSwitchStopsReply,
+      );
     } on AccountChangeSuperseded {
       return false;
     } catch (error, stackTrace) {
@@ -575,7 +585,7 @@ class NotificationTapRouter {
       case PrimarySwitchResult.unknownAccount:
         _navigator.showTargetUnavailable();
         return false;
-      case PrimarySwitchResult.blockedByActiveReply:
+      case null || PrimarySwitchResult.blockedByActiveReply:
         return false;
       case PrimarySwitchResult.done:
         return _awaitLibreChatChats(accountId);

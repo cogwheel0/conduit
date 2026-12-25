@@ -32,6 +32,37 @@ enum PrimarySwitchResult {
   unknownAccount,
 }
 
+/// The picked account is no longer saved here.
+final class AccountNotSaved implements Exception {
+  const AccountNotSaved();
+
+  @override
+  String toString() => 'AccountNotSaved';
+}
+
+/// Makes a pick of an account through [change], asking [confirmStopReply]
+/// once when it would stop a reply still being written ([blocked]). Returns
+/// null when the user kept the reply.
+///
+/// A yes is about the account [inCharge] as the reply was in the way: with
+/// another one in charge by the pick's turn it is no answer, and
+/// [AccountChangeSuperseded] is thrown before anything stops.
+Future<R?> pickAccountConfirming<R extends Object>(
+  Future<R> Function({required bool force, bool Function()? stillFrom})
+  change, {
+  required R blocked,
+  required PrimaryAccountRef Function() inCharge,
+  required Future<bool> Function() confirmStopReply,
+}) async {
+  final result = await change(force: false);
+  if (result != blocked) return result;
+  final from = inCharge();
+  if (!await confirmStopReply()) return null;
+  if (inCharge() != from) throw const AccountChangeSuperseded();
+  // Asked again at the pick's turn: one ahead of it may still change that.
+  return change(force: true, stillFrom: () => inCharge() == from);
+}
+
 final primaryAccountSwitcherProvider = Provider<PrimaryAccountSwitcher>(
   PrimaryAccountSwitcher.new,
 );
@@ -184,24 +215,29 @@ final class PrimaryAccountSwitcher {
   /// signed out of and removed, and LibreChat account [backTo] is in charge.
   /// Null, with nothing changed, once the addition is over at its turn:
   /// another account is active, or [stillAdding] says so.
+  ///
+  /// Parked first, so a park that fails leaves the addition open, and the
+  /// sign-out, of an account no longer active, hands over to no other.
   Future<PrimarySwitchResult?> cancelAddition(
     String accountId, {
     required String backTo,
     required bool Function() stillAdding,
   }) => _afterLastSwitch(() async {
-    if (!await _isActiveOpenWebUi(accountId) || !stillAdding()) return null;
+    if (!stillAdding() ||
+        !await _ref
+            .read(authStateManagerProvider.notifier)
+            .parkActiveAccount(only: accountId)) {
+      return null;
+    }
     await _ref
         .read(openWebUiAccountsControllerProvider)
         .signOut(accountId, force: true);
-    // The sign-out hands over to the next Open WebUI account: parked again,
-    // as it was before the addition.
-    return _useLibreChat(
-      backTo,
-      force: true,
-      leaving: await _ref
-          .read(optimizedStorageServiceProvider)
-          .getEffectiveActiveServerId(),
-    );
+    // Signed out of meanwhile, there is none to go back to: whoever has the
+    // chats keeps them.
+    final back = await _useLibreChat(backTo, force: true);
+    return back == PrimarySwitchResult.unknownAccount
+        ? PrimarySwitchResult.done
+        : back;
   });
 
   /// [accountId], added while LibreChat had the chats, signed in: Open WebUI
@@ -348,12 +384,14 @@ final class PrimaryAccountSwitcher {
     bool force = false,
     Future<bool> Function()? mayLeave,
     bool Function()? stillFrom,
-  }) async => _primaryResult(
-    await switchOpenWebUi(
-      accountId,
-      force: force,
-      mayLeave: mayLeave,
-      stillFrom: stillFrom,
+  }) => _afterLastSwitch(
+    () async => _primaryResult(
+      await _useOpenWebUi(
+        accountId,
+        force: force,
+        mayLeave: mayLeave,
+        stillFrom: stillFrom,
+      ),
     ),
   );
 
@@ -366,22 +404,24 @@ final class PrimaryAccountSwitcher {
     _ => PrimarySwitchResult.done,
   };
 
-  /// [useOpenWebUi], with how the account itself came into use; null when it
-  /// is not saved here. Every pick of an Open WebUI account goes through
+  /// [useOpenWebUi], with how the account itself came into use. Throws
+  /// [AccountNotSaved] for one not saved here. Every pick of an Open WebUI account goes through
   /// here, whoever has the chats as it is made: a switch asked for before it
   /// can still change that.
-  Future<OpenWebUiAccountChangeResult?> switchOpenWebUi(
+  Future<OpenWebUiAccountChangeResult> switchOpenWebUi(
     String accountId, {
     bool force = false,
     Future<bool> Function()? mayLeave,
     bool Function()? stillFrom,
   }) => _afterLastSwitch(
-    () => _useOpenWebUi(
-      accountId,
-      force: force,
-      mayLeave: mayLeave,
-      stillFrom: stillFrom,
-    ),
+    () async =>
+        await _useOpenWebUi(
+          accountId,
+          force: force,
+          mayLeave: mayLeave,
+          stillFrom: stillFrom,
+        ) ??
+        (throw const AccountNotSaved()),
   );
 
   Future<OpenWebUiAccountChangeResult?> _useOpenWebUi(
@@ -425,6 +465,11 @@ final class PrimaryAccountSwitcher {
     if (stillWanted != null && !stillWanted()) {
       await PrimarySwitchIntent.clear();
       return OpenWebUiAccountChangeResult.done;
+    }
+    // Not past here: the next write puts Open WebUI in charge itself.
+    if (!(stillFrom?.call() ?? true)) {
+      await PrimarySwitchIntent.clear();
+      throw const AccountChangeSuperseded();
     }
     // Open WebUI owns the tab before its account switch runs, so that
     // switch's own fallbacks see Open WebUI in charge.

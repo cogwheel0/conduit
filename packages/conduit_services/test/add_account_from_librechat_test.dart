@@ -292,7 +292,9 @@ void main() {
     });
   }
 
-  test('Cancel leaves no other signed-in Open WebUI account in use', () async {
+  for (final gone in [false, true]) {
+  test('Cancel leaves no other signed-in Open WebUI account in use'
+      '${gone ? ', with the account to go back to gone' : ''}', () async {
     final bench = await _Bench.start();
     final ada = await bench.add(bench.owui.url);
     final (answer, signingIn) = await bench.signingIn();
@@ -303,14 +305,25 @@ void main() {
     expect(await bench.storage.getEffectiveActiveServerId(), isNull);
 
     await bench.add(bench.owui.url);
-    await bench.accounts.cancelAdd();
+    if (gone) {
+      await bench.accounts.remove(
+        AccountRef(accountId: bench.libreChat.first, force: true),
+      );
+    }
+    final inCharge = (await bench.settled()).activeLibreChatAccountId;
+    // Its session is not even taken up in between.
+    bench.secrets.touched.clear();
+    final cancelled = await bench.accounts.cancelAdd();
+    expect(cancelled.outcome, AccountChangeOutcome.done);
 
     final list = await bench.settled();
+    expect(bench.secrets.touched.where((key) => key.contains(ada)), isEmpty);
     expect(list.primary, PrimaryAccount.libreChat);
-    expect(list.activeLibreChatAccountId, bench.libreChat.first);
+    expect(list.activeLibreChatAccountId, inCharge);
     expect(list.accounts.map((a) => (a.id, a.hasSession)), [(ada, true)]);
     expect(await bench.storage.getEffectiveActiveServerId(), isNull);
   });
+  }
 
   test('a signed-out Open WebUI account picked instead ends the addition: '
       'Cancel then takes no account away', () async {
@@ -405,6 +418,15 @@ void main() {
       expect(list.activeAccountId, 'cleo');
       expect(list.addingAccount, isFalse);
     },
+    'the credential store refuses Cancel once: the addition is still open, '
+        'and Cancel goes back the next time': (bench, adding) async {
+      bench.secrets.refuses = true;
+      await expectLater(bench.accounts.cancelAdd(), throwsA(anything));
+      bench.secrets.refuses = false;
+
+      expect((await bench.settled()).activeAccountId, adding);
+      await bench.expectCancelGoesBackTo(bench.libreChat.first);
+    },
     'another account picked while Cancel signs the new one out: the pick has '
         'the chats': (bench, adding) async {
       final (leaving, leave) = bench.secrets.hold();
@@ -470,7 +492,11 @@ final class _HeldStore extends InMemorySecureKeyValueStore {
     return (reached.future, open.complete);
   }
 
+  /// The keys written or deleted.
+  final touched = <String>[];
+
   Future<void> _change(String key) async {
+    touched.add(key);
     if (refuses) throw StateError('the credential store refused');
     if (_hold case (final held, final reached, final open)
         when held == null || held == key) {

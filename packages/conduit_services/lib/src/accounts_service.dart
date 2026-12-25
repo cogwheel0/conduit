@@ -689,12 +689,13 @@ final class AccountsService {
                 await _mayLeave(force: request.force),
             stillFrom: bound == null ? null : () => bound.isCurrent,
           );
-      if (result == null) throw _noSuchAccount(request.accountId);
       if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
         return await _result(AccountChangeOutcome.blockedByActiveReply);
       }
       if (addition?.accountId != request.accountId) _ended(addition);
       return await _result(await _settled(_outcome(result)), announce: true);
+    } on AccountNotSaved {
+      throw _noSuchAccount(request.accountId);
     } on AccountChangeSuperseded {
       // Another account took charge while it waited its turn.
       throw refused;

@@ -8,6 +8,8 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/services/notification_router.dart';
 import 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:test/test.dart';
 
@@ -92,9 +94,12 @@ void main() {
       final accounts = _Accounts(
         (row['results'] as List).cast<String>().iterator,
       );
-      final result = await switchOpenWebUiAccountConfirming(
-        accounts.switchTo,
-        'a',
+      final result = await pickAccountConfirming(
+        ({required force, stillFrom}) =>
+            accounts.switchTo('a', force: force, stillFrom: stillFrom),
+        blocked: OpenWebUiAccountChangeResult.blockedByActiveReply,
+        inCharge: () =>
+            const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'b'),
         confirmStopReply: () async {
           accounts.events.add('confirm');
           return row['confirm'] == true;

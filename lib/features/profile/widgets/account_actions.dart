@@ -13,6 +13,9 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -134,24 +137,42 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
     final switcher = ref.read(primaryAccountSwitcherProvider);
     final used = await _usePrimary(
       context,
-      (force) => switcher.useOpenWebUi(accountId, force: force),
+      ({required force, stillFrom}) => switcher.useOpenWebUi(
+        accountId,
+        force: force,
+        stillFrom: stillFrom,
+      ),
     );
     if (used) router.go(Routes.chat);
     // The account was not in use while LibreChat was.
     return used ? OpenWebUiAccountChangeResult.done : null;
   }
   final switcher = ref.read(primaryAccountSwitcherProvider);
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
-    final result = await switchOpenWebUiAccountConfirming(
-      switcher.switchOpenWebUi,
-      accountId,
+    final result = await pickAccountConfirming(
+      ({required force, stillFrom}) => switcher.switchOpenWebUi(
+        accountId,
+        force: force,
+        stillFrom: stillFrom,
+      ),
+      blocked: OpenWebUiAccountChangeResult.blockedByActiveReply,
+      inCharge: () => container.read(primaryAccountProvider),
       confirmStopReply: () async =>
           context.mounted && await confirmSwitchStopsReply(context),
     );
     if (result == OpenWebUiAccountChangeResult.needsSignIn) {
       openActiveAccountSignIn(router);
+    } else if (result != null &&
+        router.routerDelegate.currentConfiguration.uri.path ==
+            Routes.backendChooser) {
+      // The pick waited for a switch to LibreChat: while the account was
+      // restored, the router found none, as above.
+      router.go(Routes.chat);
     }
     return result;
+  } on AccountChangeSuperseded {
+    return null;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'account-switch-failed',
@@ -385,7 +406,11 @@ Future<void> switchToLibreChatAccount(
   final switcher = ref.read(primaryAccountSwitcherProvider);
   final used = await _usePrimary(
     context,
-    (force) => switcher.useLibreChat(accountId, force: force),
+    ({required force, stillFrom}) => switcher.useLibreChat(
+      accountId,
+      force: force,
+      stillFrom: stillFrom,
+    ),
   );
   if (!used) return;
   // The sheet the switch began in may have closed while it ran: there is
@@ -398,22 +423,30 @@ Future<void> switchToLibreChatAccount(
 /// blocks it. Returns whether it happened.
 Future<bool> _usePrimary(
   BuildContext context,
-  Future<PrimarySwitchResult> Function(bool force) change,
+  Future<PrimarySwitchResult> Function({
+    required bool force,
+    bool Function()? stillFrom,
+  })
+  change,
 ) async {
   final l10n = AppLocalizations.of(context)!;
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
-    var result = await change(false);
-    if (result == PrimarySwitchResult.blockedByActiveReply) {
-      if (!context.mounted) return false;
-      if (!await confirmSwitchStopsReply(context)) return false;
-      result = await change(true);
-    }
+    final result = await pickAccountConfirming(
+      change,
+      blocked: PrimarySwitchResult.blockedByActiveReply,
+      inCharge: () => container.read(primaryAccountProvider),
+      confirmStopReply: () async =>
+          context.mounted && await confirmSwitchStopsReply(context),
+    );
     // An account gone by the time the switch ran (signed out of meanwhile)
     // says so; a reply the user chose not to stop is answer enough.
     if (result == PrimarySwitchResult.unknownAccount && context.mounted) {
       UiUtils.showMessage(context, l10n.errorMessage);
     }
     return result == PrimarySwitchResult.done;
+  } on AccountChangeSuperseded {
+    return false;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'primary-switch-failed',

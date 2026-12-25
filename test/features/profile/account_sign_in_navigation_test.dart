@@ -74,12 +74,14 @@ void main() {
     WidgetTester tester, {
     required ServerConfig? next,
     bool replyInProgress = false,
+    void Function()? restoring,
   }) async {
     active = _home;
     auth = AuthNavigationState.authenticated;
     late final ProviderContainer container;
     final accounts = _SignedOutHandover(
       replyInProgress: replyInProgress,
+      restoring: restoring,
       leave: () {
         active = next;
         auth = AuthNavigationState.needsLogin;
@@ -142,6 +144,14 @@ void main() {
           path: Routes.authentication,
           builder: (context, state) => const Text('sign in'),
         ),
+        GoRoute(
+          path: Routes.backendChooser,
+          builder: (context, state) => const Text('choose'),
+        ),
+        GoRoute(
+          path: Routes.chat,
+          builder: (context, state) => const Text('chat'),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -186,6 +196,20 @@ void main() {
     check(location()).equals(Routes.authentication);
   });
 
+  testWidgets('sent to choosing a backend while the account is restored, the '
+      'switch still ends in chat', (tester) async {
+    await pumpProfile(
+      tester,
+      next: _work,
+      restoring: () => router.go(Routes.backendChooser),
+    );
+
+    await tester.tap(find.text('switch'));
+    await tester.pumpAndSettle();
+
+    check(location()).equals(Routes.chat);
+  });
+
   testWidgets('signing out into an account that needs sign-in opens it', (
     tester,
   ) async {
@@ -217,7 +241,14 @@ void main() {
 /// Leaves another account active and signed out, as the accounts controller
 /// reports for one without a session.
 class _SignedOutHandover extends Fake implements OpenWebUiAccountsController {
-  _SignedOutHandover({required this.replyInProgress, required this.leave});
+  _SignedOutHandover({
+    required this.replyInProgress,
+    required this.leave,
+    this.restoring,
+  });
+
+  /// Runs while the account is restored, signed in.
+  final void Function()? restoring;
 
   final bool replyInProgress;
   final void Function() leave;
@@ -225,6 +256,10 @@ class _SignedOutHandover extends Fake implements OpenWebUiAccountsController {
   Future<OpenWebUiAccountChangeResult> _change(bool force) async {
     if (replyInProgress && !force) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    }
+    if (restoring != null) {
+      restoring!();
+      return OpenWebUiAccountChangeResult.done;
     }
     leave();
     return OpenWebUiAccountChangeResult.needsSignIn;

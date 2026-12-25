@@ -74,9 +74,10 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   Future<PrimarySwitchResult> useOpenWebUiForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   }) => _ref
       .read(primaryAccountSwitcherProvider)
-      .useOpenWebUi(accountId, force: force);
+      .useOpenWebUi(accountId, force: force, stillFrom: stillFrom);
 
   @override
   Object? chatChoice() => (
