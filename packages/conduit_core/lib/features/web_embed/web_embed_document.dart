@@ -216,6 +216,77 @@ const String webEmbedBlockedNetworkScript = '''
   })();
 ''';
 
+/// For every frame of a [WebEmbedNetwork.blocked] page: what a tapped link
+/// does. Left to the browser, any would end on an error page: the policy stops
+/// it before the host's navigation rules are asked, and `#part` is read as an
+/// address of the page around the frame.
+///
+/// A link to a part of the page scrolls there. One to a full address asks for
+/// a window, which the host opens or not by its own rules
+/// (`web_embed_policy.dart`). Any other (a file beside the page, a download, a
+/// `data:` page) does nothing.
+///
+/// The page's own handlers come first, and one that cancels the tap has
+/// handled it. So the decision is made last, on the window, or right after a
+/// handler that keeps the tap from getting there.
+const String webEmbedBlockedLinksScript = r'''
+  (() => {
+    const open = window.open.bind(window);
+    const linkOf = (event) => event.composedPath().find((node) =>
+      (node.localName === 'a' || node.localName === 'area') &&
+      hrefOf(node) !== null);
+    const hrefOf = (link) => link.getAttribute('href') ??
+      link.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    const partOf = (name) => {
+      const find = (id) => document.getElementById(id) ??
+        [...document.getElementsByName(id)].find((n) => n.localName === 'a');
+      let decoded = name;
+      try { decoded = decodeURIComponent(name); } catch (_) {}
+      return find(name) ?? find(decoded) ??
+        (name === '' || name.toLowerCase() === 'top'
+          ? document.documentElement : null);
+    };
+    const follow = (event) => {
+      if (event.defaultPrevented) return;
+      const link = linkOf(event);
+      const href = link && hrefOf(link).trim();
+      if (!link || /^javascript:/i.test(href)) return;
+      event.preventDefault();
+      if (href.startsWith('#')) {
+        // The frame's own address, not the link's: `:target` and `hashchange`
+        // follow. Set to what it is already, it scrolls nowhere by itself.
+        try { location.hash = href; } catch (_) {}
+        partOf(href.slice(1))?.scrollIntoView();
+        return;
+      }
+      if (link.hasAttribute('download')) return;
+      let url;
+      try {
+        url = new URL(href.startsWith('//') ? `https:${href}` : href);
+      } catch (_) {
+        return;
+      }
+      if (/^(about|blob|data):$/.test(url.protocol)) return;
+      open(url.href, '_blank');
+    };
+    const first = (event) => {
+      if (event.type === 'auxclick' && event.button !== 1) return;
+      if (!linkOf(event)) return;
+      window.addEventListener(event.type, follow, { once: true });
+      for (const name of ['stopPropagation', 'stopImmediatePropagation']) {
+        const stop = event[name];
+        event[name] = () => {
+          stop.call(event);
+          window.removeEventListener(event.type, follow);
+          queueMicrotask(() => follow(event));
+        };
+      }
+    };
+    window.addEventListener('click', first, true);
+    window.addEventListener('auxclick', first, true);
+  })();
+''';
+
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
 String webEmbedFrameBootstrapScript(String argsText) {
   return '''

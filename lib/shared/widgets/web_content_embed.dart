@@ -898,12 +898,16 @@ class _WebContentFrameState extends State<WebContentFrame> {
                 allowedOriginRules: const {'*'},
               ),
               if (widget.offline)
-                UserScript(
-                  source: webEmbedBlockedNetworkScript,
-                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                  forMainFrameOnly: false,
-                  allowedOriginRules: const {'*'},
-                ),
+                for (final script in const [
+                  webEmbedBlockedNetworkScript,
+                  webEmbedBlockedLinksScript,
+                ])
+                  UserScript(
+                    source: script,
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                    forMainFrameOnly: false,
+                    allowedOriginRules: const {'*'},
+                  ),
             ]),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,

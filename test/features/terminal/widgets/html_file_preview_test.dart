@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/features/terminal/widgets/html_file_preview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -8,6 +10,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,6 +153,10 @@ void main() {
       expect(view.page.document, htmlFilePage(html).document);
       expect(view.page.document, contains("default-src 'none'"));
       expect(view.widget.params.initialSettings!.blockNetworkLoads, isTrue);
+      expect(
+        view.widget.params.initialUserScripts!.map((script) => script.source),
+        containsAll([webEmbedBlockedNetworkScript, webEmbedBlockedLinksScript]),
+      );
       final navigate = view.widget.params.shouldOverrideUrlLoading!;
       for (final (url, policy) in [
         ('https://harbour.example/?told=1', NavigationActionPolicy.CANCEL),
@@ -168,6 +175,52 @@ void main() {
         );
       }
     }
+  });
+
+  test('a tapped link scrolls in the page, asks for a window or does nothing, '
+      'and never leaves the page', () {
+    final fixture = File(
+      'packages/conduit_core/test/fixtures/web_embed/blocked_links.js',
+    ).readAsStringSync();
+    final ProcessResult run;
+    try {
+      run = Process.runSync('node', [
+        '-e',
+        'const linksScript = ${jsonEncode(webEmbedBlockedLinksScript)};\n$fixture',
+      ]);
+    } on ProcessException {
+      // CI has node: missing there, the test must not go quiet.
+      if (Platform.environment['CI'] == 'true') rethrow;
+      markTestSkipped('node, which runs the page, is not on the PATH');
+      return;
+    }
+    expect(run.exitCode, 0, reason: '${run.stderr}');
+    expect(jsonDecode('${run.stdout}'), {
+      'part': 'hash #end, scroll end',
+      'anchor by name': 'hash #old, scroll old',
+      'encoded': 'hash #caf%C3%A9, scroll café',
+      'badly encoded': 'hash #%E0%A4%A',
+      'top': 'hash #, scroll top',
+      'no such part': 'hash #nowhere',
+      'outside': 'open https://harbour.example/tides _blank',
+      'two slashes': 'open https://harbour.example/tides _blank',
+      'drawing': 'open https://harbour.example/svg _blank',
+      'middle': 'open https://harbour.example/tides _blank',
+      // Opens a menu, not the link.
+      'right button': 'left',
+      'beside': '',
+      'empty': '',
+      'download': '',
+      'data': '',
+      'blob': '',
+      'about': '',
+      // The page's own code, and no link at all.
+      'script': 'left',
+      'no link': 'left',
+      'cancelled': '',
+      'kept from the window': 'hash #end, scroll end',
+      'kept, then cancelled': '',
+    });
   });
 
   testWidgets('the page ends when its source or another file is shown, and '
