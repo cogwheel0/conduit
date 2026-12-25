@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show chatTurnHoldsProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -33,11 +35,22 @@ void main() {
   late TurnsService turns;
   late Map<_By, String> models;
   late AuthService auth;
+  late ChatsService chats;
 
   /// What the turn that writes an answer came to, by the answer's id.
   final ended = <String, Completer<TurnFinished>>{};
   Completer<TurnFinished> endOf(String id) =>
       ended.putIfAbsent(id, Completer<TurnFinished>.new);
+
+  /// What waits for a chat's queue to come to something.
+  final queueWaits = <(bool Function(QueueState), Completer<QueueState>)>[];
+  Future<QueueState> queueOf(String chatId, bool Function(QueueState) holds) {
+    final now = turns.queueGet(chatId);
+    if (holds(now)) return Future.value(now);
+    final told = Completer<QueueState>();
+    queueWaits.add(((queue) => queue.chatId == chatId && holds(queue), told));
+    return told.future;
+  }
 
   /// The chats that go on under another id.
   final remaps = <(String, String)>[];
@@ -93,6 +106,12 @@ void main() {
         final remap = RouteRemap.fromJson(payload);
         remaps.add((remap.fromId, remap.toId));
       }
+      if (event == ConduitEvents.queueChanged) {
+        final queue = QueueState.fromJson(payload);
+        for (final (holds, told) in queueWaits) {
+          if (!told.isCompleted && holds(queue)) told.complete(queue);
+        }
+      }
       if (event != ConduitEvents.turnFinished) return;
       final end = TurnFinished.fromJson(payload);
       final done = endOf(end.messageId);
@@ -137,6 +156,7 @@ void main() {
         return Future<void>(() {});
       },
     );
+    chats = ChatsService(container, events: events, temporary: turns.temporary);
     models = {
       _By.direct: DirectModelId.encode(
         saved.connections.single.id,
@@ -150,6 +170,7 @@ void main() {
     };
     addTearDown(() async {
       await turns.dispose();
+      chats.dispose();
       auth.dispose();
       accounts.dispose();
     });
@@ -305,10 +326,7 @@ void main() {
     provider.release('owls');
     await endOf(running.assistantMessageId).future;
     // The batch goes once the chat has settled after the answer.
-    for (var i = 0; i < 100 && !turns.queueGet(chatId).admissionFailed; i++) {
-      await pumpEventQueue();
-    }
-    final waiting = turns.queueGet(chatId);
+    final waiting = await queueOf(chatId, (queue) => queue.admissionFailed);
     check(waiting.drafts.single.text).equals('Egrets?');
     check(waiting.refusalArgs).isNotNull()['reason']
         .equals('earlierMessagesNotSent');
@@ -324,17 +342,88 @@ void main() {
       QueueRetry(id: chatId, earlierMessages: agreement),
     );
     check(gone.chatId).not((it) => it.equals(chatId));
-    for (
-      var i = 0;
-      i < 100 && turns.queueGet(gone.chatId).drafts.isNotEmpty;
-      i++
-    ) {
-      await pumpEventQueue();
-    }
+    await queueOf(gone.chatId, (queue) => queue.drafts.isEmpty);
     check(_wordsOf(owui.chats.completions.last['messages'])).last
         .equals('Egrets?');
-    check(turns.queueGet(gone.chatId).drafts).isEmpty();
     await turns.settled(gone.chatId);
+  });
+
+  /// A yes to what [chatId]'s next turn on the account's model asks.
+  Future<String> yesFor(String chatId) => turns
+      .send(
+        SendTurn(model: models[_By.openWebUi], text: 'Egrets?', chatId: chatId),
+      )
+      .then(
+        (_) => '',
+        onError: (Object e) => (e as RpcError).args['agreement']!,
+      );
+
+  /// Runs [act] once the handover of [chatId] has begun its waits.
+  void onceHandedOver(String chatId, void Function() act) {
+    var done = false;
+    final watch = turns.scopeOf(chatId)!.listen(chatTurnHoldsProvider, (
+      _,
+      held,
+    ) {
+      if (done || !held.containsKey(chatId)) return;
+      done = true;
+      act();
+    });
+    addTearDown(watch.close);
+  }
+
+  test('one deleted while it is handed over is gone, and nothing is '
+      'sent', () async {
+    final chatId = await begunWith(_By.direct);
+    final yes = await yesFor(chatId);
+    final before = (asked(), remaps.length, turns.temporary.ids.length);
+    onceHandedOver(chatId, () => turns.temporary.delete(chatId));
+    await check(
+      turns.send(
+        SendTurn(
+          model: models[_By.openWebUi],
+          text: 'Egrets?',
+          chatId: chatId,
+          earlierMessages: yes,
+        ),
+      ),
+    ).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+    check(asked()).deepEquals(before.$1);
+    check(remaps).length.equals(before.$2);
+    check(turns.temporary.ids).length.equals(before.$3 - 1);
+  });
+
+  test('a delete by its old id that comes after the handover reaches the '
+      'chat it went on as', () async {
+    final chatId = await begunWith(_By.direct);
+    final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
+    await endOf(gone.assistantMessageId).future;
+    await turns.settled(gone.chatId);
+    await chats.delete(chatId);
+    check(turns.temporary.contains(gone.chatId)).isFalse();
+    check(turns.temporary.isDeleted(gone.chatId)).isTrue();
+  });
+
+  test('a call ended while its chat is handed over leaves the chat as it '
+      'was', () async {
+    final chatId = await begunWith(_By.direct);
+    final yes = await yesFor(chatId);
+    var wanted = true;
+    onceHandedOver(chatId, () => wanted = false);
+    await check(
+      turns.holdForCall(
+        chatId: chatId,
+        model: models[_By.openWebUi],
+        asked: turns.ask(chatId, wanted: () => wanted),
+        earlierMessages: yes,
+      ),
+    ).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.cancelled),
+    );
+    check(turns.temporary.contains(chatId)).isTrue();
+    check(await yesFor(chatId)).equals(yes);
   });
 
   test('a call in it asks too, and after a yes the chat is the account\'s '

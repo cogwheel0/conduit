@@ -3460,14 +3460,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
-      if (!asked.isWanted) {
-        throw const RpcError(
-          code: ConduitErrorCodes.cancelled,
-          debugMessage: 'the call ended before it took the chat',
-        );
-      }
+      if (!asked.isWanted) throw EarlierMessagesTurns._callEnded;
+      final wanted = asked;
       chatId =
-          await _agreedToEarlier(session, chosen, earlierMessages) ?? chatId;
+          await _agreedToEarlier(
+            session,
+            chosen,
+            earlierMessages,
+            isWanted: () => wanted.isWanted,
+          ) ??
+          chatId;
       account.require('the earlier messages were taken along');
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;

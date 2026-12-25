@@ -49,6 +49,7 @@ final class _Server implements HttpClientAdapter {
   final answer = Completer<void>();
   final created = <Object?>[];
   final completions = <Map<String, dynamic>>[];
+  final completed = Completer<void>();
 
   /// Holds the account's folders as [held] holds an answer.
   bool holdsFolders = false;
@@ -99,6 +100,7 @@ final class _Server implements HttpClientAdapter {
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
         );
+        if (!completed.isCompleted) completed.complete();
         if (streams case final streams?) {
           return ResponseBody(
             streams.stream,
@@ -1073,13 +1075,13 @@ void main() {
     Future<ProviderContainer> opened(
       _Server server, {
       List<ChatMessage>? messages,
-      ServerConfig at = home,
+      ServerConfig Function()? at,
       List<ServerConfig> accounts = const [home],
     }) async {
       final container = signedInTo(
         server,
         overrides: [
-          activeServerProvider.overrideWith((_) async => at),
+          activeServerProvider.overrideWith((_) async => at?.call() ?? home),
           serverConfigsProvider.overrideWith((_) async => accounts),
         ],
       );
@@ -1168,7 +1170,7 @@ void main() {
         final server = home.copyWith(name: name, url: url);
         final container = await opened(
           _Server(),
-          at: server,
+          at: () => server,
           accounts: [
             server,
             for (final (index, (name, url)) in others.indexed)
@@ -1286,6 +1288,21 @@ void main() {
       );
     }
 
+    test('a yes is asked for again where the server\'s address was edited, '
+        'which the agreement does not tell', () async {
+      var server = home;
+      final container = await opened(_Server(), at: () => server);
+      final earlier = earlierMessagesNotSent(container)!;
+      check(earlier.agreement).not((it) => it.contains('first.example.test'));
+      server = home.copyWith(url: 'https://second.example.test');
+      container.invalidate(activeServerProvider);
+      await container.read(activeServerProvider.future);
+      await check(takeEarlierMessagesToAccount(container, earlier))
+          .throws<ChatSendNotSent>();
+      check(earlierMessagesNotSent(container)!.agreement)
+          .not((it) => it.equals(earlier.agreement));
+    });
+
     test('goes on as the account\'s after a yes, with its waiting messages and '
         'its draft, and nothing late finds the old one', () async {
       final server = _Server();
@@ -1302,14 +1319,18 @@ void main() {
       );
       final draft = container.read(composerDraftContextProvider);
       check(queue.enqueue('Any egrets?')).isNotNull();
+      Future<void> queueIs(bool Function(ChatDraftQueue?) holds) {
+        final told = Completer<void>();
+        final watch = container.listen(activeChatDraftQueueProvider, (_, now) {
+          if (!told.isCompleted && holds(now)) told.complete();
+        }, fireImmediately: true);
+        return told.future.whenComplete(watch.close);
+      }
+
       container.read(chatMessagesProvider.notifier).finishStreaming();
-      await pumpEventQueue();
+      await queueIs((now) => now?.admissionFailed ?? false);
       // Nobody was asked: the message waits.
       check(server.completions).isEmpty();
-      check(container.read(activeChatDraftQueueProvider))
-          .isNotNull()
-          .has((q) => q.admissionFailed, 'refused')
-          .isTrue();
 
       final earlier = earlierMessagesNotSent(container)!;
       final certified = container.read(
@@ -1339,12 +1360,12 @@ void main() {
       check(container.read(activeChatDraftQueueProvider)?.drafts.single.text)
           .equals('Any egrets?');
       queue.retryAdmission();
-      await pumpEventQueue(times: 200);
+      await queueIs((now) => now == null);
+      await server.completed.future;
       check([
         for (final message in server.completions.single['messages'] as List)
           (message as Map)['content'],
       ]).deepEquals(['Any herons?', 'Two.', 'Any egrets?']);
-      check(container.read(activeChatDraftQueueProvider)).isNull();
     });
   });
 }

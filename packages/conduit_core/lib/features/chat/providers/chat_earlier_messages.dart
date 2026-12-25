@@ -18,8 +18,9 @@ final class EarlierMessages {
   final String chatId;
 
   /// What a yes to these names: this chat, on this server, and by a
-  /// fingerprint what was said in it. An answer asked for again keeps its
-  /// message's id, so the ids alone would not tell.
+  /// fingerprint what was said in it and the address it goes to. An answer
+  /// asked for again keeps its message's id, and a server its own when its
+  /// address is edited, so the ids alone would not tell.
   final String agreement;
 
   /// What the account's server is called, and its address where another one
@@ -34,14 +35,15 @@ final class EarlierMessages {
   final bool hasDocuments;
 }
 
-/// A fingerprint of what [messages] would tell the server: their words, files
-/// and tool output, and those of the versions beside them. What comes to a
-/// message later without being said (its usage, suggested follow-ups) is not
-/// in it.
-String _fingerprintOf(List<ChatMessage> messages) => sha256
+/// A fingerprint of [address] and what [messages] would tell the server there:
+/// their words, files and tool output, and those of the versions beside them.
+/// What comes to a message later without being said (its usage, suggested
+/// follow-ups) is not in it.
+String _fingerprintOf(String? address, List<ChatMessage> messages) => sha256
     .convert(
       utf8.encode(
         jsonEncode([
+          address,
           for (final message in messages) ...[
             message.id,
             message.role,
@@ -101,7 +103,8 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final (name, address) = _serverCalled(server, others);
   return EarlierMessages._(
     chatId: chat.id,
-    agreement: '${server?.id} ${chat.id} ${_fingerprintOf(messages)}',
+    agreement:
+        '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}',
     server: name,
     serverHost: address,
     model: asked.name,
@@ -152,16 +155,19 @@ void requireEarlierMessagesSent(dynamic ref) {
 ///
 /// Throws [EarlierMessagesNotSent] when the chat is no longer what was agreed
 /// to, and as a send does when the account cannot take the turn: the old chat
-/// then stays as it was.
+/// then stays as it was. So it does when [requireWanted], asked after every
+/// wait, throws.
 Future<String> takeEarlierMessagesToAccount(
   dynamic ref,
   EarlierMessages agreed, {
   Model? model,
+  void Function()? requireWanted,
 }) {
   final asked = model ?? ref.read(selectedModelProvider) as Model?;
   final api = _readApiServiceOrNull(ref);
   final session = _readOpenWebUiAuthSessionEpoch(ref);
   void requireAgreed() {
+    requireWanted?.call();
     if (!identical(_readApiServiceOrNull(ref), api) ||
         !identical(_readOpenWebUiAuthSessionEpoch(ref), session)) {
       throw ChatSendNotSent('Not sent: the account changed.');
