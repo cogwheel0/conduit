@@ -809,6 +809,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'answerPresentationDto': AnswerPresentationDto.fromJson,
       'chatMessageCompared': ChatMessageDto.fromJson,
       'chatMessageServerWritten': ChatMessageDto.fromJson,
+      'chatMessageAnswerParts': ChatMessageDto.fromJson,
       'serverWrittenRowDto': ServerWrittenRowDto.fromJson,
       'chatMessageVersionFailed': ChatMessageVersionDto.fromJson,
       'chatAbilities': ChatAbilities.fromJson,

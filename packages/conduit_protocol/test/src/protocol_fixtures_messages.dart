@@ -3,6 +3,15 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 /// The samples of a chat's messages, spread into `protocolFixtures` where
 /// they have always stood.
 final Map<String, Object> messageFixtures = <String, Object>{
+  'chatMessageAnswerParts': const ChatMessageDto(
+    id: 'msg-a3',
+    role: 'assistant',
+    content: 'There are 12 markers.',
+    timestampMs: 1758412800000,
+    parentId: 'msg-a2',
+    answerParts: <String>['msg-a1', 'msg-a2', 'msg-a3'],
+    regenerateFrom: 'msg-a2',
+  ),
   'chatMessageServerWritten': const ChatMessageDto(
     id: 'msg-s1',
     role: 'user',

@@ -4725,6 +4725,7 @@ mod tests {
             held: false,
             server_rows: vec![],
             answer_parts: None,
+            regenerate_from: None,
             server_written: None,
             hidden: false,
         }
