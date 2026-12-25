@@ -73,11 +73,15 @@ impl ToolSignInsSection {
                 let _ = this.update(cx, |s, cx| match options {
                     Ok(options) => {
                         s.tools = options.tools;
-                        s.tools.retain(|t| t.signed_in);
-                        // A failure is of the sign-in it was asked for.
-                        let listed = |id: &String| s.tools.iter().any(|t| t.id == *id);
-                        s.asked
-                            .retain(|id, asked| *asked == SignOut::Pending || listed(id));
+                        // A failure is of the sign-in it was asked for, and
+                        // over once that one ended after all. A tool not
+                        // listed says nothing: the list may be unread.
+                        for tool in s.tools.extract_if(.., |t| !t.signed_in) {
+                            if s.asked.get(&tool.id) == Some(&SignOut::Failed) {
+                                s.asked.remove(&tool.id);
+                                cx.set_global(ToolSignedOut(tool.id));
+                            }
+                        }
                         cx.notify();
                     }
                     Err(e) => log::warn!("composer.options: {e}"),
@@ -258,13 +262,24 @@ mod tests {
         assert_eq!(rows(vcx), [failed]);
         assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
 
-        // Signed out of elsewhere, then in again: a new sign-in, not failed.
-        for (signed_in, expected) in [(false, vec![]), (true, vec![row("ferry", None)])] {
-            offers(vec![tool("ferry", signed_in)]);
+        // A list that couldn't be read has none of the tools: what is said of
+        // the first is there again with it. Signed out of after all, or
+        // elsewhere, the message boxes hear of it; then in again: a new
+        // sign-in, not failed.
+        let failed = row("ferry", Some(SignOut::Failed));
+        for (tools, expected, told) in [
+            (vec![], vec![], "lamp"),
+            (vec![tool("ferry", true)], vec![failed], "lamp"),
+            (vec![tool("ferry", false)], vec![], "ferry"),
+            (vec![tool("ferry", true)], vec![row("ferry", None)], "ferry"),
+        ] {
+            offers(tools);
             view.update(vcx, |s, cx| s.refresh(cx));
             vcx.run_until_parked();
             assert_eq!(rows(vcx), expected);
+            assert_eq!(vcx.update(|_, cx| said(cx)), Some(told.to_string()));
         }
+        vcx.update(|_, cx| cx.set_global(ToolSignedOut("lamp".into())));
 
         // Answered once another account is in charge: nothing is said of its
         // tool of that id, whether it worked or not.

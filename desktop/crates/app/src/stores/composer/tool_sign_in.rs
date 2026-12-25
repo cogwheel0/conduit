@@ -39,8 +39,8 @@ struct Attempt {
     _released: Subscription,
 }
 
-/// The tool the user just signed out of in Settings, set once it is done:
-/// every open message box drops it then.
+/// The tool the user signed out of in Settings, set once it is done, also when
+/// that shows only later: every open message box drops it then.
 pub(crate) struct ToolSignedOut(pub(crate) String);
 
 impl Global for ToolSignedOut {}
@@ -55,6 +55,10 @@ pub(crate) fn follow_sign_outs(composer: &Entity<ComposerStore>, cx: &mut App) -
             s.tool_ids.remove(&id);
             if let Some(tool) = s.options.tools.iter_mut().find(|t| t.id == id) {
                 (tool.signed_in, tool.needs_sign_in) = (false, true);
+            }
+            // An answer still out may be from before.
+            if s.route_pending {
+                s.refresh_options(cx);
             }
             cx.notify();
         });
@@ -628,6 +632,31 @@ mod tests {
         }
         // Signed in again in the web app, and run out since.
         pick(cx);
+    }
+
+    /// The tools were asked for before the sign-out, and are answered after.
+    #[gpui_kit::test]
+    fn a_list_from_before_the_sign_out_does_not_undo_it(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
+        let _follow = cx.update(|cx| follow_sign_outs(&store, cx));
+        let offers = |tool: ToolSummary| {
+            daemon.returns::<methods::ComposerOptions>(conduit_protocol::ComposerOptions {
+                tools: vec![tool],
+                ..Default::default()
+            });
+        };
+        offers(ferry(false));
+        let held = daemon.hold_one::<methods::ComposerOptions>(0);
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        offers(ferry(true));
+        cx.update(|cx| cx.set_global(ToolSignedOut(FERRY.into())));
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|cx| store.read(cx).options.tools.clone()),
+            [ferry(true)]
+        );
     }
 
     #[gpui_kit::test]
